@@ -131,7 +131,8 @@ namespace Factory
                 lastWrongToast = Time.unscaledTime;
                 string why = s.substance == Substance.Areia ? "A areia tem de passar primeiro no forno."
                     : !o.MaterialOk(s) ? $"Material errado: a encomenda é de {o.target.substance.ToString().ToLower()}."
-                    : o.PaintOk(s) ? "Peça diferente da pedida." : $"Falta a cor {FaceTag.PaintNames[o.paint].ToLower()}.";
+                    : o.join != null && s.bodies.Count < 2 ? "A encomenda é de duas peças já juntas."
+                    : o.PaintOk(s) ? "Peça diferente da pedida." : o.paint < 0 ? "As cores não são as pedidas." : $"Falta a cor {FaceTag.PaintNames[o.paint].ToLower()}.";
                 hud.Toast($"{why} Vai para a sucata: +{ScrapPrice} €", true);
                 return false;
             }
@@ -174,6 +175,8 @@ namespace Factory
             grid.Add(m);
             // Um tapete que já acabava em frente à entrada fica ligado.
             if (grid[m.FeedCell] is Belt b && b.outs == 0) b.outs = 1 << m.rot;
+            for (int k = 0; k < 2 && bp.IsAssembler; k++)
+                if (grid[m.Second - Dir.Cell(m.rot + k)] is Belt b2 && b2.outs == 0) b2.outs = 1 << ((m.rot + k) & 3);
             RefreshBelts();
             return m;
         }

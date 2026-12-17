@@ -22,12 +22,32 @@ namespace Factory
         /// <summary>Quantas destas peças leva cada objeto.</summary>
         public int perObject;
 
+        /// <summary>Peças de uma encomenda para montar, e como se juntam. Null nas outras.</summary>
+        public PartShape[] parts;
+        public string[] partNames;
+        public ToolStep join;
+
         public const float MinSimilarity = 0.95f;
         public const float MinPaint = 0.9f;
 
-        public bool PaintOk(PartShape s) => paint < 0 || s.TagShare(FaceTag.FirstPaint + paint) >= MinPaint;
-        public bool MaterialOk(PartShape s) => s.substance == target.substance;
+        public bool PaintOk(PartShape s) => join != null ? SameColours(s, target) : paint < 0 || s.TagShare(FaceTag.FirstPaint + paint) >= MinPaint;
+        public bool MaterialOk(PartShape s) => SameMaterials(s, target);
         public bool Accepts(PartShape s) => MaterialOk(s) && PaintOk(s) && s.Similarity(target) >= MinSimilarity;
+        /// <summary>Serve como uma das peças a juntar?</summary>
+        public bool PartOk(int i, PartShape s) => SameMaterials(s, parts[i]) && SameColours(s, parts[i]) && s.Similarity(parts[i]) >= MinSimilarity;
+
+        static bool SameMaterials(PartShape a, PartShape b)
+        {
+            foreach (Substance m in Enum.GetValues(typeof(Substance))) if (Mathf.Abs(a.Share(m) - b.Share(m)) > 0.1f) return false;
+            return true;
+        }
+
+        static bool SameColours(PartShape a, PartShape b)
+        {
+            for (int c = 0; c < FaceTag.PaintNames.Length; c++)
+                if (Mathf.Abs(a.TagShare(FaceTag.FirstPaint + c) - b.TagShare(FaceTag.FirstPaint + c)) > 1 - MinPaint) return false;
+            return true;
+        }
     }
 
     /// <summary>
@@ -78,6 +98,8 @@ namespace Factory
                 Mold(TurnProfile.Bloco, 1, 0.1f, 1)));
             queue.Enqueue(Make("Cunha de ferro", "Corta um cubo de ferro na diagonal, a 45°. O ferro demora mais a cortar.", Iron(RawForm.Cubo), 6, 70, Blade(45, 0, 0.5f)));
             Rocket();
+            queue.Enqueue(Join("Foguetão: corpo e nariz", "Faz os dois em ramos separados e junta-os numa máquina de juntar peças: o corpo é a peça 1, o nariz fica por cima.",
+                RocketCount, 260, new ToolStep { type = ToolType.Junta }, projectParts[0], projectParts[3]));
             queue.Enqueue(Make("Rampa", "Corta o cubo na diagonal, a 45°.", RawForm.Cubo, 6, 45, Blade(45, 0, 0.5f)));
             queue.Enqueue(Make("Copo", "No Forno: Cilindro oco, com 50 de diâmetro e 70 de altura.", RawKind.Sand, 6, 90, Mold(TurnProfile.Cilindro, 0.5f, 0.7f, 0.5f, true)));
             queue.Enqueue(Make("Bloco furado", "Um furo de cima a baixo, mesmo ao centro.", RawForm.Cubo, 6, 45, Hole(0, 0, 0.4f)));
@@ -85,9 +107,16 @@ namespace Factory
                 Blade(45, 0, 0.5f), Hole(0, 0, 0.3f)));
             queue.Enqueue(Make("Anilha de ferro", "Corta um cilindro de ferro a 20% da altura. Depois um furo ao centro com 40 cm.", Iron(RawForm.Cilindro), 8, 110,
                 Blade(0, 0, 0.2f), Hole(0, 0, 0.4f)));
+            queue.Enqueue(Join("Cruz de ferro", "Duas Barras de ferro, sem cortar nada. A de cima roda 90° e prende-se com solda.", 4, 220,
+                new ToolStep { type = ToolType.Junta, turn = 90, fixing = Fixing.Solda },
+                Make("Barra de baixo", "", Iron(RawForm.Barra), 1, 0), Make("Barra de cima", "", Iron(RawForm.Barra), 1, 0)));
             queue.Enqueue(Make("Bola vermelha", "Um cubo no Torno, em Esfera.", RawForm.Cubo, 6, 70, Turn(TurnProfile.Esfera), Paint(0)));
             queue.Enqueue(Make("Peão de xadrez", "Um Varão no Torno, em Desenho. Segue a linha tracejada.", RawForm.Varão, 6, 100,
                 new ToolStep { type = ToolType.Torno, profile = TurnProfile.Desenho, radii = new[] { 1, 0.9f, 0.5f, 0.4f, 0.35f, 0.35f, 0.75f, 0.7f, 0 } }));
+            queue.Enqueue(Join("Roda com eixo", "Roda: Cilindro a 20% da altura, com um furo de 40 cm. Eixo: Cilindro no Torno, em Cilindro, com 38% de grossura. Junta com Encaixe: o braço desce o eixo até parar.", 4, 240,
+                new ToolStep { type = ToolType.Junta, fixing = Fixing.Encaixe },
+                Make("Roda", "", RawForm.Cilindro, 1, 0, Blade(0, 0, 0.2f), Hole(0, 0, 0.4f)),
+                Make("Eixo", "", RawForm.Cilindro, 1, 0, new ToolStep { type = ToolType.Torno, profile = TurnProfile.Cilindro, amount = 0.38f })));
             queue.Enqueue(Make("Telhado azul", "Duas lâminas inclinadas fazem o bico. Pinta no fim.", RawForm.Cubo, 8, 120,
                 Blade(45, 0, 0.75f, 0.75f), Blade(45, 180, 0.75f, 0.25f), Paint(1)));
             queue.Enqueue(Make("Jarra", "No Forno: Desenho oco, com 70 de diâmetro e 100 de altura. Segue a linha tracejada.", RawKind.Sand, 6, 140, new ToolStep {
@@ -149,6 +178,14 @@ namespace Factory
             }
             return new Order { title = title, hint = hint, raw = raw, target = s, paint = paint, quantity = quantity, price = price };
         }
+
+        /// <summary>Encomenda de duas peças já juntas.</summary>
+        static Order Join(string title, string hint, int quantity, int price, ToolStep join, Order a, Order b) => new Order
+        {
+            title = title, hint = hint, raw = a.raw, quantity = quantity, price = price, join = join,
+            parts = new[] { a.target, b.target }, partNames = new[] { a.part ?? a.title, b.part ?? b.title },
+            target = Joint.Make(a.target, b.target, join).main
+        };
 
         Order Random()
         {

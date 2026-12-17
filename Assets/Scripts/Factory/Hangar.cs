@@ -36,13 +36,7 @@ namespace Factory
 
         static void Floor(Transform parent)
         {
-            var mesh = new Mesh { name = "Chão" };
-            mesh.SetVertices(new List<Vector3> { new Vector3(West, 0, South), new Vector3(West, 0, North), new Vector3(East, 0, North), new Vector3(East, 0, South) });
-            mesh.SetNormals(new List<Vector3> { Vector3.up, Vector3.up, Vector3.up, Vector3.up });
-            // A textura repete a cada 2 células, com as juntas nas linhas da grelha.
-            mesh.SetUVs(0, new List<Vector2> { Uv(West, South), Uv(West, North), Uv(East, North), Uv(East, South) });
-            mesh.SetTriangles(new[] { 0, 1, 2, 0, 2, 3 }, 0);
-            Kit.Show("Chão", parent, mesh, Mats.Floor);
+            Kit.Show("Chão", parent, Concrete(), Mats.Floor);
 
             var k = new Kit();
             float x0 = -0.5f, x1 = FactoryGrid.Width - 0.5f, z0 = -0.5f, z1 = FactoryGrid.Height - 0.5f;
@@ -54,7 +48,51 @@ namespace Factory
             k.Build("Marcas", parent);
         }
 
-        static Vector2 Uv(float x, float z) => new Vector2((x + 0.5f) / 2, (z + 0.5f) / 2);
+        /// <summary>
+        /// A textura cobre 8 x 8 células, com as juntas nas linhas da grelha. Cada bloco leva-a virada
+        /// de outra maneira, para as manchas não se repetirem de longe.
+        /// </summary>
+        static Mesh Concrete()
+        {
+            const int block = 8;
+            var v = new List<Vector3>();
+            var n = new List<Vector3>();
+            var uv = new List<Vector2>();
+            var tan = new List<Vector4>();
+            var tr = new List<int>();
+            var r = new System.Random(3);
+            for (int i = Mathf.FloorToInt((West + 0.5f) / block); i * block - 0.5f < East; i++)
+                for (int j = Mathf.FloorToInt((South + 0.5f) / block); j * block - 0.5f < North; j++)
+                {
+                    float ox = i * block - 0.5f, oz = j * block - 0.5f;
+                    int turn = r.Next(8), b = v.Count;
+                    for (int k = 0; k < 4; k++)
+                    {
+                        float x = Mathf.Clamp(ox + (k < 2 ? 0 : block), West, East), z = Mathf.Clamp(oz + (k is 1 or 2 ? block : 0), South, North);
+                        v.Add(new Vector3(x, 0, z));
+                        n.Add(Vector3.up);
+                        uv.Add(Turned(new Vector2((x - ox) / block, (z - oz) / block), turn));
+                        Vector2 du = Turned(Vector2.right, turn) - Turned(Vector2.zero, turn), dv = Turned(Vector2.up, turn) - Turned(Vector2.zero, turn);
+                        // Direção no chão em que a textura avança em U; o sinal diz para que lado fica V.
+                        tan.Add(new Vector4(du.x, 0, dv.x, dv.x * du.y - du.x * dv.y));
+                    }
+                    tr.AddRange(new[] { b, b + 1, b + 2, b, b + 2, b + 3 });
+                }
+            var mesh = new Mesh { name = "Chão" };
+            mesh.SetVertices(v);
+            mesh.SetNormals(n);
+            mesh.SetUVs(0, uv);
+            mesh.SetTangents(tan);
+            mesh.SetTriangles(tr, 0);
+            return mesh;
+        }
+
+        static Vector2 Turned(Vector2 p, int turn)
+        {
+            if ((turn & 1) != 0) p.x = 1 - p.x;
+            if ((turn & 2) != 0) p.y = 1 - p.y;
+            return (turn & 4) != 0 ? new Vector2(p.y, p.x) : p;
+        }
 
         static void Line(Kit k, float ax, float az, float bx, float bz)
         {
@@ -131,11 +169,12 @@ namespace Factory
             {
                 float y = 0.55f + l * 1.15f;
                 foreach (int x in new[] { -1, 1 }) k.Box(new Vector3(x * 0.55f, y, 0), new Vector3(0.08f, 0.13f, 3.5f), Pal.Orange, 0.015f);
-                k.Box(new Vector3(0, y + 0.07f, 0), new Vector3(1.1f, 0.04f, 3.4f), Pal.WoodMid);
+                k.Planks(new Vector3(0, y + 0.07f, 0), new Vector3(1.1f, 0.04f, 3.4f), 5, Pal.WoodMid);
             }
             k.Build("Estrutura", root);
         }
 
+        static int planks;
         static (Mesh mesh, Material[] mats) box;
 
         /// <summary>Caixa aberta em cima de uma palete, com quatro formas raw lá dentro.</summary>
@@ -146,7 +185,7 @@ namespace Factory
             {
                 var k = new Kit();
                 for (int i = -1; i <= 1; i++) k.Box(new Vector3(i * 0.34f, 0.04f, 0), new Vector3(0.1f, 0.08f, 0.86f), Pal.WoodDark);
-                k.Box(new Vector3(0, 0.1f, 0), new Vector3(0.9f, 0.04f, 0.9f), Pal.WoodMid);
+                k.Planks(new Vector3(0, 0.1f, 0), new Vector3(0.9f, 0.04f, 0.9f), 4, Pal.WoodMid);
                 foreach (int s in new[] { -1, 1 })
                     for (int r = 0; r < 2; r++)
                     {
@@ -170,6 +209,8 @@ namespace Factory
                 foreach (int z in new[] { -1, 1 })
                 {
                     var p = Kit.Show("Raw", go.transform, shape.Mesh, Mats.ForShape(shape)).transform;
+                    // Cada peça sai de outro sítio do tronco.
+                    p.GetComponent<MeshRenderer>().SetShaderUserValue((uint)(++planks % 1000 + 1));
                     p.localScale = Vector3.one * 0.36f;
                     p.localPosition = new Vector3(x * 0.19f, 0.34f, z * (form == RawForm.Barra ? 0.21f : 0.19f));
                     if (form == RawForm.Barra) { p.localRotation = Quaternion.Euler(90, 0, 0); p.localScale = Vector3.one * 0.34f; }
@@ -203,7 +244,7 @@ namespace Factory
             }
             // Bancada de ferramentas.
             var b = new Vector3(16.5f, 0, North - 1.2f);
-            k.Box(b + new Vector3(0, 0.86f, 0), new Vector3(3, 0.1f, 1), Pal.WoodMid, 0.02f);
+            k.Planks(b + new Vector3(0, 0.86f, 0), new Vector3(3, 0.1f, 1), 4, Pal.WoodMid, 0.01f);
             foreach (int x in new[] { -1, 1 }) k.Box(b + new Vector3(x * 1.25f, 0.4f, 0), new Vector3(0.4f, 0.82f, 0.85f), Pal.Red, 0.03f);
             for (int i = 0; i < 4; i++) k.Box(b + new Vector3(-1.25f, 0.16f + i * 0.19f, -0.44f), new Vector3(0.3f, 0.03f, 0.03f), Pal.SteelLight);
             k.Box(b + new Vector3(0, 1.7f, 0.45f), new Vector3(2.8f, 1.2f, 0.06f), Pal.Teal, 0.02f);

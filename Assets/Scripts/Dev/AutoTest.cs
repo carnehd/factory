@@ -147,6 +147,159 @@ namespace Factory
 
         static WaitForSecondsRealtime Wait(float s) => new WaitForSecondsRealtime(s);
 
+        static Vector2Int C(int x, int y) => new Vector2Int(x, y);
+        /// <summary>Numa montagem: o movimento dá para as peças da encomenda.</summary>
+        static bool Serves => Root.Query<Label>(className: "match").First().text == "Serve para a encomenda";
+        static bool Good => Root.Query<Label>(className: "match").First().ClassListContains("good");
+
+        /// <summary>Imagens seguidas do braço a trabalhar na Oficina.</summary>
+        IEnumerator FilmTest(string name, int count, float every)
+        {
+            Game.I.workshop.StartTest();
+            for (int i = 0; i < count; i++) { yield return Wait(every); Shot(name); }
+            yield return Wait(0.3f);
+        }
+
+        /// <summary>Juntar peças: corpo e nariz do foguetão, ferro soldado e um eixo num furo.</summary>
+        IEnumerator JoinParts()
+        {
+            var g = Game.I;
+            while (g.orders.Current.title != "Foguetão: corpo e nariz") g.orders.Skip();
+            yield return Wait(0.3f);
+            Shot("encomenda_montada");
+            yield return ClickUi("open-workshop");
+            yield return Wait(0.8f);
+            Check(g.workshop.Draft.IsAssembler && Serves, "a Oficina abre na montagem e o movimento serve para o corpo e o nariz");
+            Shot("juntar_oficina");
+            yield return Wait(0.2f);
+            var s = g.workshop.Draft.steps[0];
+            yield return MoveTo(ScreenOf(Root.Q("handle-move")));
+            yield return Press(true);
+            yield return MoveTo(at + new Vector2(160, 0), 15);
+            yield return Press(false);
+            yield return Wait(0.2f);
+            Check(Mathf.Abs(s.shiftA) + Mathf.Abs(s.shiftB) > 0.1f && !Serves, $"arrastar a peça 2 para fora deixa de servir (lado {s.shiftA:0.00}, fundo {s.shiftB:0.00})");
+            Shot("juntar_mal");
+            yield return Wait(0.2f);
+            s.shiftA = s.shiftB = 0;
+            yield return ClickText("Solda");
+            yield return Wait(0.2f);
+            Check(!Serves, "a madeira não se solda");
+            yield return ClickText("Pregos");
+            yield return Wait(0.2f);
+            Check(Serves, "com pregos já serve");
+            yield return FilmTest("juntar_pregos", 12, 0.42f);
+            yield return ClickText("Cola");
+            yield return FilmTest("juntar_cola", 12, 0.5f);
+            yield return ClickText("Encaixe");
+            yield return Wait(0.2f);
+            Check(Good && !Serves, "com encaixe continua pronta para outras peças");
+            yield return FilmTest("juntar_encaixe", 10, 0.42f);
+            yield return ClickText("À frente");
+            yield return Wait(0.2f);
+            Shot("juntar_frente");
+            yield return FilmTest("juntar_frente", 10, 0.42f);
+            yield return ClickText("Por cima");
+            yield return ClickText("Cola");
+            yield return Wait(0.2f);
+            Check(Serves, "volta à cola por cima e serve outra vez");
+            g.workshop.Draft.name = "Juntar foguetão";
+            yield return ClickUi("ws-save");
+            yield return Wait(0.6f);
+
+            // Dois ramos: o corpo segue a direito, o nariz dá a volta e entra pela célula do braço.
+            g.RemoveEntity(g.grid[C(9, 7)]);
+            for (int x = 5; x < 22; x++) if (g.grid[C(x, 7)] != null) g.RemoveEntity(g.grid[C(x, 7)]);
+            g.SetRaw(RawForm.Varão);
+            ToolStep Blade(float y) => new ToolStep { type = ToolType.Lamina, pos = new Vector3(0.5f, y, 0.5f) };
+            g.PlaceMachine(new MachineBlueprint { name = "Corpo", steps = { Blade(0.8f), new ToolStep { type = ToolType.Tinta, color = 4 } } }, C(8, 7), 1);
+            g.PlaceMachine(new MachineBlueprint { name = "Nariz", steps = { Blade(0.35f), new ToolStep { type = ToolType.Torno }, new ToolStep { type = ToolType.Tinta } } }, C(8, 10), 1);
+            Vector2Int[] Line(Vector2Int a, Vector2Int b)
+            {
+                var l = new List<Vector2Int> { a };
+                while (a != b) { a += C(Math.Sign(b.x - a.x), a.x == b.x ? Math.Sign(b.y - a.y) : 0); l.Add(a); }
+                return l.ToArray();
+            }
+            g.PlaceBelts(Line(C(4, 7), C(7, 7)));
+            g.PlaceBelts(Line(C(4, 7), C(4, 10)));
+            g.PlaceBelts(Line(C(4, 10), C(7, 10)));
+            yield return MoveTo(ScreenOf(C(12, 7)));
+            if (g.build.Rotation != 1) Check(false, "a máquina devia estar virada para a entrega");
+            Shot("juntar_colocar");
+            yield return Wait(0.2f);
+            yield return Click(ScreenOf(C(12, 7)));
+            var m = g.grid[C(12, 7)] as Machine;
+            Check(m != null && m.bp.IsAssembler && g.grid[C(12, 8)] == m, "a máquina de juntar fica em 2 células");
+            g.build.SetMode(BuildMode.Select);
+            g.PlaceBelts(Line(C(9, 7), C(11, 7)));
+            g.PlaceBelts(Line(C(9, 10), C(12, 10)));
+            g.PlaceBelts(Line(C(12, 10), C(12, 9)));
+            g.PlaceBelts(Line(C(13, 7), Delivery.In));
+            int d0 = g.Delivered, w0 = g.Wrong;
+            g.simSpeed = 4;
+            yield return Until(() => m.Core.Processed >= 1, 60);
+            g.simSpeed = 1;
+            for (int i = 0; i < 8; i++) { yield return Wait(0.6f); Shot("juntar_linha"); }
+            yield return Wait(0.3f);
+            g.simSpeed = 4;
+            yield return Until(() => g.Delivered >= d0 + 2, 60);
+            Check(g.Delivered >= d0 + 2, $"os foguetões montados são aceites ({g.Delivered - d0} certos, {g.Wrong - w0} errados)");
+
+            // A mesma linha com outras formas: um cilindro furado e um pino fino, numa máquina acabada de criar.
+            foreach (var e in g.grid.entities.ToArray()) g.RemoveEntity(e);
+            g.SetRaw(RawForm.Cubo);
+            ToolStep Round(float thick) => new ToolStep { type = ToolType.Torno, profile = TurnProfile.Cilindro, amount = thick };
+            g.PlaceMachine(new MachineBlueprint { name = "Tubo", steps = { Round(1), new ToolStep { type = ToolType.Broca } } }, C(8, 7), 1);
+            var peg = g.PlaceMachine(new MachineBlueprint { name = "Pino", color = 4, steps = { Round(0.22f) } }, C(8, 10), 1);
+            m = g.PlaceMachine(new MachineBlueprint { name = "Encaixar", color = 1, steps = { new ToolStep { type = ToolType.Junta, fixing = Fixing.Encaixe } } }, C(12, 7), 1);
+            g.PlaceBelts(Line(Dock.Out, C(7, 7)));
+            g.PlaceBelts(Line(C(4, 7), C(4, 10)));
+            g.PlaceBelts(Line(C(4, 10), C(7, 10)));
+            g.PlaceBelts(Line(C(9, 7), C(11, 7)));
+            g.PlaceBelts(Line(C(9, 10), C(12, 10)));
+            g.PlaceBelts(Line(C(12, 10), C(12, 9)));
+            g.PlaceBelts(Line(C(13, 7), Delivery.In));
+            g.rig.LookAt(FactoryGrid.World(C(12, 8)), 11);
+            yield return Until(() => m.Core.Processed >= 1, 60);
+            Check(m.Core.Processed >= 1 && m.Core.Problem == null, "um pino fino entra num furo largo sem indicar as formas");
+            g.simSpeed = 1;
+            for (int i = 0; i < 12; i++) { yield return Wait(0.45f); Shot("pino_no_furo"); }
+            yield return Wait(0.3f);
+            peg.Refit(new MachineBlueprint { name = "Pino grosso", color = 4, steps = { Round(0.6f) } });
+            g.simSpeed = 4;
+            yield return Until(() => m.Core.Problem != null, 60);
+            g.simSpeed = 1;
+            yield return Wait(0.5f);
+            Check(m.Core.Problem != null && m.Core.Problem.Contains("não entrou"), "um pino mais largo do que o furo não junta e diz porquê");
+            Shot("pino_grosso");
+            yield return Wait(0.3f);
+            g.rig.FitFactory();
+
+            // Repõe a linha de exemplo.
+            foreach (var e in g.grid.entities.ToArray()) g.RemoveEntity(e);
+            g.BuildExample();
+            g.simSpeed = 1;
+        }
+
+        /// <summary>Uma encomenda para montar, acertada nos controlos e testada na Oficina.</summary>
+        IEnumerator JoinOrder(string title, string name)
+        {
+            var g = Game.I;
+            while (g.orders.Current.title != title) g.orders.Skip();
+            yield return ClickUi("open-workshop");
+            yield return Wait(0.8f);
+            var j = g.workshop.Draft.steps[0];
+            j.turn = g.orders.Current.join.turn;
+            yield return ClickText(g.orders.Current.join.fixing.ToString());
+            yield return Wait(0.2f);
+            Check(Serves, "a montagem faz a encomenda sem escolher peças: " + title);
+            Shot("juntar_" + name);
+            yield return Wait(0.2f);
+            yield return FilmTest("juntar_" + name, 12, 0.42f);
+            yield return ClickText("Sair sem guardar");
+            yield return Wait(0.4f);
+        }
+
         // ---------- Guião ----------
 
         IEnumerator Start()
@@ -208,6 +361,7 @@ namespace Factory
             yield return ClickUi("raw-Madeira");
             while (g.orders.Current.project == null) g.orders.Skip();
             Check(g.orders.Current.project == "Foguetão", "seguem-se as peças do foguetão");
+            yield return JoinParts();
             while (g.orders.Current.title != "Rampa") g.orders.Skip();
 
             // 2. Desenhar a máquina de corte diagonal
@@ -310,6 +464,7 @@ namespace Factory
             Check((g.grid[new Vector2Int(9, 7)] as Machine)?.bp.steps.Count == 5, "guardar atualiza a máquina que já estava na linha");
 
             // 6. Torno
+            yield return JoinOrder("Cruz de ferro", "cruz");
             while (g.orders.Current.title != "Bola vermelha") g.orders.Skip();
             yield return ClickUi("open-workshop");
             yield return Wait(0.8f);
@@ -359,6 +514,8 @@ namespace Factory
             yield return Wait(0.2f);
             yield return ClickText("Sair sem guardar");
             yield return Wait(0.4f);
+
+            yield return JoinOrder("Roda com eixo", "eixo");
 
             // 7. Desenhar um forno à mão
             while (g.orders.Current.title != "Jarra") g.orders.Skip();

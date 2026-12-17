@@ -48,11 +48,12 @@ namespace Factory
             if (Placing != null)
             {
                 machineGhost = MachineModel.Body(Placing, ghostRoot);
-                if (!Placing.IsFurnace) new RobotArm(Placing.color, machineGhost.transform);
+                RobotArm.For(Placing, machineGhost.transform);
                 footprint = Kit.Show("Base", machineGhost.transform, new Kit().Box(new Vector3(-0.5f, 0.02f, 0), new Vector3(2, 0.04f, 1), Pal.Cream).ToMesh("Base", out _), Mats.Ghost(good)).GetComponent<MeshRenderer>();
                 // Setas nas células vizinhas: onde o tapete chega e de onde sai.
                 var arrows = new Kit().Arrow(new Vector3(0, BeltPath.Top + 0.06f, -1), 0, 0.6f, Pal.Green).Arrow(new Vector3(0, BeltPath.Top + 0.06f, 1), 0, 0.6f, Pal.Orange);
                 if (Placing.UsesSecondOutlet) arrows.Arrow(new Vector3(1, BeltPath.Top + 0.06f, 0), 90, 0.6f, Pal.Orange);
+                if (Placing.IsAssembler) arrows.Arrow(new Vector3(-1, BeltPath.Top + 0.06f, -1), 0, 0.6f, Pal.Green).Arrow(new Vector3(-2, BeltPath.Top + 0.06f, 0), 90, 0.6f, Pal.Green);
                 arrows.Build("Setas", machineGhost.transform);
                 machineGhost.SetActive(false);
             }
@@ -113,7 +114,9 @@ namespace Factory
                     {
                         HoverText = m.Core.Blocked
                             ? $"{m.bp.name}: saída bloqueada. Liga um tapete à seta laranja."
-                            : $"{m.bp.name}: {m.Core.Processed} peças feitas. Clica para editar o desenho.";
+                            : m.Core.Problem != null ? $"{m.bp.name} não juntou: {m.Core.Problem}"
+                            : m.Core.Waiting ? $"{m.bp.name}: à espera da peça 2, que entra pela célula do braço."
+                            : $"{m.bp.name}: {(m.Core.Processed == 1 ? "1 peça feita" : m.Core.Processed + " peças feitas")}. Clica para editar o desenho.";
                         if (press) game.OpenWorkshop(m.bp);
                     }
                     break;

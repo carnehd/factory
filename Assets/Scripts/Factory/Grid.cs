@@ -27,7 +27,7 @@ namespace Factory
         public abstract bool CanEnter(Vector2Int cell, int dir);
         /// <summary>É uma entrada, mesmo que agora esteja ocupada?</summary>
         public abstract bool IsInput(Vector2Int cell, int dir);
-        public abstract void Reserve(PartItem item);
+        public abstract void Reserve(PartItem item, Vector2Int cell);
         public abstract void Unreserve(PartItem item);
         public abstract void Enter(PartItem item, Vector2Int cell, int dir, float overshoot);
         public virtual void Tick(float dt) { }
@@ -83,6 +83,7 @@ namespace Factory
         public Vector3 offset;
         readonly MeshFilter filter;
         readonly MeshRenderer renderer;
+        static uint made;
 
         public PartItem(PartShape shape, Transform parent)
         {
@@ -92,13 +93,21 @@ namespace Factory
             t.localScale = Vector3.one * Scale;
             filter = go.AddComponent<MeshFilter>();
             renderer = go.AddComponent<MeshRenderer>();
+            // Cada peça sai de outro sítio do tronco, para não haver duas iguais.
+            renderer.SetShaderUserValue(++made % 1000 + 1);
             SetShape(shape);
         }
 
         public float HalfHeight => Shape.size.y * 0.5f * Scale;
 
+        GameObject marks;
+
+        /// <summary>Solda, pregos ou cola à vista. Saem quando a peça volta a ser trabalhada.</summary>
+        public void Mark(Mesh mesh, Material[] mats) => marks = Kit.Show("Marcas", t, mesh, mats);
+
         public void SetShape(PartShape s)
         {
+            if (marks) Object.Destroy(marks);
             Shape = s;
             filter.sharedMesh = s.Mesh;
             renderer.sharedMaterials = Mats.ForShape(s);

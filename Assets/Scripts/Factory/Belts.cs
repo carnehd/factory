@@ -60,7 +60,7 @@ namespace Factory
         // Não aceita peças que venham de frente contra uma das suas saídas.
         public override bool IsInput(Vector2Int c, int dir) => !HasOut(Dir.Opposite(dir));
         public override bool CanEnter(Vector2Int c, int dir) => occupant == null && IsInput(c, dir);
-        public override void Reserve(PartItem item) => occupant = item;
+        public override void Reserve(PartItem item, Vector2Int c) => occupant = item;
         public override void Unreserve(PartItem item) { if (occupant == item) occupant = null; }
         public override void Enter(PartItem item, Vector2Int c, int dir, float overshoot) => Game.I.belts.Ride(item, this, dir, overshoot);
         public override void OnRemoved() => Game.I.belts.DropFrom(this);
@@ -169,7 +169,7 @@ namespace Factory
                 var c = r.belt.cell + Dir.Cell(d);
                 var e = grid[c];
                 if (e == null || !e.CanEnter(c, d)) continue;
-                e.Reserve(r.item);
+                e.Reserve(r.item, c);
                 r.belt.occupant = null;
                 r.outDir = d;
                 r.next = e;

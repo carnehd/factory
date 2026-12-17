@@ -27,18 +27,22 @@ namespace Factory
         public static Color Get(int i) =>
             new Color(((Hex[i] >> 16) & 255) / 255f, ((Hex[i] >> 8) & 255) / 255f, (Hex[i] & 255) / 255f);
 
-        /// <summary>0 = mate, 1 = metal, 2 = luminoso.</summary>
-        public static int Finish(int i) => i is Steel or SteelDark or SteelLight ? 1 : i >= GlowWarm && i <= GlowBlue ? 2 : 0;
+        /// <summary>0 = mate, 1 = metal, 2 = luminoso, 3 = madeira, 4 = parede.</summary>
+        public static int Finish(int i) => i is Steel or SteelDark or SteelLight ? 1 : i >= GlowWarm && i <= GlowBlue ? 2 : i is WoodLight or WoodMid or WoodDark ? 3 : i is WallDark or WallLight ? 4 : 0;
+
+        /// <summary>Tinta sobre metal: nas arestas vê-se o metal por baixo. Cartão, borracha e vidro não.</summary>
+        public static bool Chips(int i) => i is not (Cardboard or Rubber or Window or Concrete or ConcreteDark);
     }
 
     public static class Mats
     {
         static Material Load(string n) => Resources.Load<Material>("Mats/" + n);
-        static Material matte, metal, glow, wood, woodCut, paint, belt, floor, ghost, iron, ironCut, glass, sand;
+        static Material matte, metal, glow, wall, wood, woodCut, paint, paintMetal, belt, floor, ghost, iron, ironCut, glass, sand;
 
         public static Material Matte => matte ? matte : matte = Load("Matte");
         public static Material Metal => metal ? metal : metal = Load("Metal");
         public static Material Glow => glow ? glow : glow = Load("Glow");
+        public static Material Wall => wall ? wall : wall = Load("Wall");
         public static Material Wood => wood ? wood : wood = Load("Wood");
         public static Material WoodCut => woodCut ? woodCut : woodCut = Load("WoodCut");
         public static Material Iron => iron ? iron : iron = Load("Iron");
@@ -49,6 +53,7 @@ namespace Factory
         /// <summary>Cópia em memória, para o desenho correr sem alterar o ficheiro.</summary>
         public static Material Belt => belt ? belt : belt = new Material(Load("Belt"));
         static Material Paint => paint ? paint : paint = Load("Paint");
+        static Material PaintMetal => paintMetal ? paintMetal : paintMetal = Load("PaintMetal");
         static Material GhostBase => ghost ? ghost : ghost = Load("Ghost");
 
         static readonly Dictionary<Color, Material> ghosts = new Dictionary<Color, Material>();
@@ -63,7 +68,7 @@ namespace Factory
             return m;
         }
 
-        static readonly Dictionary<int, Material> tags = new Dictionary<int, Material>();
+        static readonly Dictionary<(int, Substance), Material> tags = new Dictionary<(int, Substance), Material>();
         public static Material ForTag(int tag, Substance m)
         {
             if (tag == FaceTag.Sand) return Sand;
@@ -74,11 +79,13 @@ namespace Factory
                     Substance.Vidro => Glass,
                     _ => tag == FaceTag.Raw ? Wood : WoodCut
                 };
-            if (!tags.TryGetValue(tag, out var p) || !p)
+            if (!tags.TryGetValue((tag, m), out var p) || !p)
             {
-                p = new Material(Paint);
+                // Só por baixo da tinta da madeira é que se nota o veio.
+                p = new Material(m == Substance.Madeira ? Paint : PaintMetal);
+                if (m == Substance.Vidro) p.SetFloat("_Smoothness", 0.85f);
                 p.SetColor("_BaseColor", FaceTag.PaintColors[tag - FaceTag.FirstPaint]);
-                tags[tag] = p;
+                tags[(tag, m)] = p;
             }
             return p;
         }
@@ -86,9 +93,12 @@ namespace Factory
         public static Material[] ForShape(PartShape s)
         {
             var r = new Material[s.SubmeshTags.Length];
-            for (int i = 0; i < r.Length; i++) r[i] = ForTag(s.SubmeshTags[i], s.substance);
+            for (int i = 0; i < r.Length; i++) r[i] = ForTag(s.SubmeshTags[i] % 1000, (Substance)(s.SubmeshTags[i] / 1000));
             return r;
         }
+
+        /// <summary>Pela ordem de Pal.Finish.</summary>
+        public static Material ForFinish(int f) => f switch { 1 => Metal, 2 => Glow, 3 => Wood, 4 => Wall, _ => Matte };
     }
 
     /// <summary>Constrói modelos low poly por código: caixas chanfradas, cilindros e cones numa só malha.</summary>
@@ -97,8 +107,15 @@ namespace Factory
         readonly List<Vector3> v = new List<Vector3>();
         readonly List<Vector3> n = new List<Vector3>();
         readonly List<Vector2> uv = new List<Vector2>();
-        readonly List<int>[] tris = { new List<int>(), new List<int>(), new List<int>() };
+        readonly List<int>[] tris = { new List<int>(), new List<int>(), new List<int>(), new List<int>(), new List<int>() };
         Matrix4x4 m = Matrix4x4.identity;
+
+        // Textura das superfícies, presa ao modelo. Na madeira: sítio no tronco e, na cor, topo, tom e desgaste.
+        // No resto: coordenadas ao comprido da face e, no vermelho, se é uma aresta.
+        readonly List<Vector3> place = new List<Vector3>();
+        readonly List<Color> look = new List<Color>();
+        Matrix4x4 plank = Matrix4x4.identity;
+        float shade, edge;
 
         public Kit At(Vector3 pos, Quaternion rot) { m = Matrix4x4.TRS(pos, rot, Vector3.one); return this; }
         public Kit At(Vector3 pos) => At(pos, Quaternion.identity);
@@ -107,14 +124,47 @@ namespace Factory
         public Kit Face(int color, params Vector3[] p)
         {
             var normal = Vector3.Cross(p[1] - p[0], p[2] - p[0]).normalized;
-            normal = m.MultiplyVector(normal).normalized;
             int b = v.Count;
+            int finish = Pal.Finish(color);
+            if (finish == 3)
+            {
+                float tone = color == Pal.WoodLight ? 0.1f : color == Pal.WoodMid ? 0.3f : 0.62f;
+                var c = new Color(Mathf.Abs(plank.MultiplyVector(normal).normalized.z), Mathf.Clamp01(tone + shade), 0.25f + tone * 0.6f);
+                foreach (var q in p) { place.Add(plank.MultiplyPoint3x4(q)); look.Add(c); }
+            }
+            normal = m.MultiplyVector(normal).normalized;
+            if (finish != 3) Unwrap(finish == 4, normal, p, Pal.Chips(color) ? edge : 0);
             var t = new Vector2((color % Pal.Grid + 0.5f) / Pal.Grid, (color / Pal.Grid + 0.5f) / Pal.Grid);
             foreach (var q in p) { v.Add(m.MultiplyPoint3x4(q)); n.Add(normal); uv.Add(t); }
-            var list = tris[Pal.Finish(color)];
+            var list = tris[finish];
             for (int i = 1; i < p.Length - 1; i++) { list.Add(b); list.Add(b + i); list.Add(b + i + 1); }
             return this;
         }
+
+        /// <summary>Estende a textura ao comprido da face. Nas paredes fica sempre de pé, a contar do chão.</summary>
+        void Unwrap(bool wall, Vector3 normal, Vector3[] p, float worn)
+        {
+            Vector3 along = default;
+            for (int i = 0; i < p.Length; i++)
+            {
+                Vector3 e = m.MultiplyVector(p[(i + 1) % p.Length] - p[i]);
+                if (e.sqrMagnitude > along.sqrMagnitude * 1.01f) along = e;
+            }
+            // Cada face começa noutro sítio da textura, para não se repetirem.
+            Vector2 from = new Vector2(Any(1), Any(2)) * 8;
+            if (wall && Mathf.Abs(normal.y) < 0.5f) { along = Vector3.Cross(Vector3.up, normal); from = Vector2.zero; }
+            along = along.normalized;
+            Vector3 side = Vector3.Cross(normal, along);
+            foreach (var q in p)
+            {
+                Vector3 w = m.MultiplyPoint3x4(q);
+                place.Add(new Vector3(Vector3.Dot(w, along) + from.x, Vector3.Dot(w, side) + from.y));
+                look.Add(new Color(worn, 0, 0));
+            }
+        }
+
+        /// <summary>Número de 0 a 1 ao acaso, sempre igual para o mesmo sítio do modelo.</summary>
+        float Any(int k) => Mathf.Repeat(Mathf.Sin((v.Count + k * 7.3f) * 12.9898f) * 43758.547f, 1);
 
         /// <summary>Face virada para longe de <paramref name="inside"/>, seja qual for a ordem dos pontos.</summary>
         void Out(int color, Vector3 inside, params Vector3[] p)
@@ -125,6 +175,7 @@ namespace Factory
 
         public Kit Box(Vector3 c, Vector3 s, int color, float bevel = 0)
         {
+            if (Pal.Finish(color) == 3) SawPlank(c, s);
             Vector3 h = s * 0.5f;
             float b = Mathf.Min(bevel, Mathf.Min(h.x, Mathf.Min(h.y, h.z)) * 0.9f);
             for (int a = 0; a < 3; a++)
@@ -143,6 +194,7 @@ namespace Factory
                     }
                     Out(color, c, p);
                     if (b <= 0) continue;
+                    edge = 1;
                     // Aresta entre a face "a" e a face "a1".
                     for (int s1 = -1; s1 <= 1; s1 += 2)
                     {
@@ -158,8 +210,10 @@ namespace Factory
                         }
                         Out(color, c, e);
                     }
+                    edge = 0;
                 }
             }
+            edge = 1;
             if (b > 0)
                 for (int i = 0; i < 8; i++)
                 {
@@ -169,6 +223,36 @@ namespace Factory
                         c + Vector3.Scale(g, new Vector3(h.x - b, h.y, h.z - b)),
                         c + Vector3.Scale(g, new Vector3(h.x - b, h.y - b, h.z)));
                 }
+            edge = 0;
+            return this;
+        }
+
+        /// <summary>Escolhe um bocado de tronco para esta tábua: veio no comprido, face larga virada para os anéis.</summary>
+        void SawPlank(Vector3 c, Vector3 s)
+        {
+            int z = s.x >= s.y && s.x >= s.z ? 0 : s.y >= s.z ? 1 : 2, x = (z + 1) % 3, y = (z + 2) % 3;
+            if (s[x] > s[y]) (x, y) = (y, x);
+            plank = Matrix4x4.zero;
+            plank[0, x] = plank[1, y] = plank[2, z] = 1 / PartItem.Scale;
+            plank[3, 3] = 1;
+            plank.SetColumn(3, plank * new Vector4(-c.x, -c.y, -c.z, 0) + new Vector4(0.5f + Any(1), Any(2) - 0.5f, Any(3) * 60, 1));
+            shade = (Any(4) - 0.5f) * 0.22f;
+        }
+
+        /// <summary>Tampo feito de várias tábuas encostadas ao longo do lado maior.</summary>
+        public Kit Planks(Vector3 c, Vector3 s, int count, int color, float bevel = 0)
+        {
+            const float gap = 0.012f;
+            int across = s.x < s.z ? 0 : 2;
+            float w = s[across] / count;
+            var one = s;
+            one[across] = w - gap;
+            for (int i = 0; i < count; i++)
+            {
+                var p = c;
+                p[across] += (i - (count - 1) * 0.5f) * w;
+                Box(p, one, color, bevel);
+            }
             return this;
         }
 
@@ -225,13 +309,15 @@ namespace Factory
             mesh.SetVertices(v);
             mesh.SetNormals(n);
             mesh.SetUVs(0, uv);
+            mesh.SetUVs(1, place);
+            mesh.SetColors(look);
             var ms = new List<Material>();
             var used = new List<List<int>>();
-            for (int i = 0; i < 3; i++)
+            for (int i = 0; i < tris.Length; i++)
             {
                 if (tris[i].Count == 0) continue;
                 used.Add(tris[i]);
-                ms.Add(i == 0 ? Mats.Matte : i == 1 ? Mats.Metal : Mats.Glow);
+                ms.Add(Mats.ForFinish(i));
             }
             mesh.subMeshCount = used.Count;
             for (int i = 0; i < used.Count; i++) mesh.SetTriangles(used[i], i);

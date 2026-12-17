@@ -24,8 +24,14 @@ namespace Factory
         RawKind raw;
         /// <summary>Forno de onde vem a peça de teste, quando é de vidro.</summary>
         MachineBlueprint glassFrom;
-        /// <summary>Passos guardados ao trocar entre braço robô e forno, para nada se perder.</summary>
-        List<ToolStep> otherKind;
+        /// <summary>Passos guardados ao trocar de tipo de máquina, para nada se perder.</summary>
+        readonly Dictionary<MachineKind, List<ToolStep>> otherKinds = new Dictionary<MachineKind, List<ToolStep>>();
+        JointResult joint;
+        /// <summary>Peças de exemplo, só para se ver o movimento de uma montagem.</summary>
+        PartShape first, second;
+        Assembly joiner;
+        Vector3 joinHandle;
+        const float Apart = 0.22f;
         bool isNew;
 
         // Vista 3D
@@ -33,6 +39,7 @@ namespace Factory
         string bodyKey, toolKey;
         bool exitView;
         ToolVisual tool;
+        ToolStep shownStep;
         RobotArm arm;
         PartItem main, offcut;
         readonly Transform guide;
@@ -40,11 +47,11 @@ namespace Factory
         readonly List<PartShape> temp = new List<PartShape>();
         readonly List<(PartShape input, StepResult result)> chain = new List<(PartShape, StepResult)>();
         MachineCore test;
-        float testDelay;
+        float testDelay, secondDelay;
 
         // Interface
         VisualElement ui, stepList, props, handles, moveHandle, aimHandle, swatches, rawRow;
-        VisualElement drawing, kindRow, robotPanel, matRow;
+        VisualElement drawing, kindRow, robotPanel, joinPanel, matRow;
         TextField nameField;
         Label stats, match, warning;
         Button testButton, deleteButton;
@@ -72,7 +79,11 @@ namespace Factory
             }
             k.Arrow(new Vector3(0, 0.0f, -1), 0, 0.6f, Pal.Green);
             k.Arrow(new Vector3(0, 0.0f, 1), 0, 0.6f, Pal.Orange);
-            k.Build("Base", stage);
+            // Quase limpo: com manchas, o chão azul parecia nublado por trás das máquinas.
+            var clean = new Material(Mats.Matte);
+            clean.SetFloat("_Dirt", 0.04f);
+            clean.SetFloat("_Uneven", 0.05f);
+            k.Build("Base", stage).GetComponent<MeshRenderer>().sharedMaterial = clean;
         }
 
         // ---------- Abrir e fechar ----------
@@ -85,10 +96,13 @@ namespace Factory
             stage.gameObject.SetActive(true);
             raw = game.orders.Current.raw;
             glassFrom = null;
-            otherKind = null;
+            otherKinds.Clear();
+            var order = game.orders.Current;
+            // Uma encomenda de peças juntas começa pela montagem. Quem ainda não tem as peças troca para o braço robô.
+            if (isNew && order.join != null) Draft.steps.Add(NewJoint());
             // Uma encomenda de vidro começa pelo forno; para a furar ou cortar usa-se o vidro de um forno já feito.
             if (isNew && raw == RawKind.Sand) Draft.steps.Add(NewMold());
-            if (!Draft.IsFurnace && raw == RawKind.Sand) { raw = RawForm.Cubo; glassFrom = game.library.items.Find(b => b.IsFurnace); }
+            if (Draft.Kind == MachineKind.Braço && raw == RawKind.Sand) { raw = RawForm.Cubo; glassFrom = game.library.items.Find(b => b.IsFurnace); }
             Selected = Draft.steps.Count > 0 ? 0 : -1;
             ui.style.display = DisplayStyle.Flex;
             nameField.SetValueWithoutNotify(Draft.name);
@@ -101,6 +115,7 @@ namespace Factory
         {
             StopTest();
             IsOpen = false;
+            bodyKey = null;
             ui.style.display = DisplayStyle.None;
             stage.gameObject.SetActive(false);
         }
@@ -118,15 +133,64 @@ namespace Factory
 
         static ToolStep NewMold() => new ToolStep { type = ToolType.Molde, profile = TurnProfile.Cilindro };
 
-        void SetKind(bool furnace)
+        ToolStep NewJoint()
         {
-            if (Draft.IsFurnace == furnace) return;
-            var keep = Draft.steps;
-            Draft.steps = otherKind ?? (furnace ? new List<ToolStep> { NewMold() } : new List<ToolStep>());
-            otherKind = keep;
+            var parts = game.orders.Current.parts;
+            return new ToolStep { type = ToolType.Junta, fixing = parts != null && parts[0].Has(Substance.Ferro) && parts[1].Has(Substance.Ferro) ? Fixing.Solda : Fixing.Cola };
+        }
+
+        void SetKind(MachineKind kind)
+        {
+            if (Draft.Kind == kind) return;
+            otherKinds[Draft.Kind] = Draft.steps;
+            Draft.steps = otherKinds.TryGetValue(kind, out var kept) ? kept : new List<ToolStep>();
+            if (Draft.steps.Count == 0 && kind != MachineKind.Braço) Draft.steps.Add(kind == MachineKind.Forno ? NewMold() : NewJoint());
             Selected = Draft.steps.Count - 1;
-            if (!furnace && raw == RawKind.Sand) raw = RawForm.Cubo;
+            if (kind != MachineKind.Forno && raw == RawKind.Sand) raw = RawForm.Cubo;
             Changed(true);
+        }
+
+        // ---------- Peças de exemplo da montagem ----------
+
+        // A máquina só sabe o movimento. Estas peças mudam com ele, para se ver sempre o que o braço faz.
+        static readonly Dictionary<(JointFace, Fixing), PartShape> seconds = new Dictionary<(JointFace, Fixing), PartShape>();
+        const float PinWide = 0.16f, PinLong = 0.25f;
+
+        static Substance SampleOf(ToolStep s) => s.fixing == Fixing.Solda ? Substance.Ferro : Substance.Madeira;
+
+        static PartShape SampleFirst(ToolStep s)
+        {
+            const int paint = FaceTag.FirstPaint + 4;
+            bool top = s.face == JointFace.Topo;
+            float Room(float shift) => Mathf.Clamp(2 * Mathf.Abs(shift) + 0.4f, 0.6f, 1.45f);
+            float x = Room(s.shiftA), y = top ? 0.4f : Mathf.Max(0.6f, s.shiftB + 0.4f), z = top ? Room(s.shiftB) : 0.4f;
+            var polys = Solid.Box(x, y, z, paint);
+            if (s.fixing == Fixing.Encaixe)
+            {
+                Vector3 n = Joint.Normal(s.face), at = top ? new Vector3(s.shiftA, 0, s.shiftB) : new Vector3(s.shiftA, s.shiftB + 0.15f - y * 0.5f, 0);
+                polys = Solid.SubtractConvex(polys, Solid.Cylinder(new V3d(at - n * 0.5f), new V3d(at + n * 0.5f), PinWide * 0.5f + 0.01f, 16, paint), paint);
+            }
+            return new PartShape(polys, out _, SampleOf(s));
+        }
+
+        static PartShape SampleSecond(ToolStep s)
+        {
+            if (!seconds.TryGetValue((s.face, s.fixing), out var shape))
+            {
+                const int paint = FaceTag.FirstPaint + 1;
+                bool top = s.face == JointFace.Topo;
+                var m = SampleOf(s);
+                var parts = new List<SolidPart> { new SolidPart(top ? Solid.Box(0.3, 0.3, 0.45, paint) : Solid.Box(0.4, 0.3, 0.25, paint), m) };
+                if (s.fixing == Fixing.Encaixe)
+                {
+                    Vector3 n = Joint.Normal(s.face) * -1;
+                    float half = top ? 0.15f : 0.125f;
+                    parts.Add(new SolidPart(Solid.Cylinder(new V3d(n * half), new V3d(n * (half + PinLong)), PinWide * 0.5f, 24, paint), m));
+                }
+                seconds[(s.face, s.fixing)] = shape = new PartShape(parts, out _);
+            }
+            // De lado, o pino só aponta para o furo depois de a peça rodar.
+            return s.fixing == Fixing.Encaixe && s.face != JointFace.Topo ? Processor.Turned(shape, -s.turn) : shape;
         }
 
         /// <summary>O que entra na máquina durante o desenho e o teste.</summary>
@@ -184,9 +248,19 @@ namespace Factory
             foreach (var s in temp) s.ReleaseMesh();
             temp.Clear();
             chain.Clear();
-            var shape = TestPiece();
+            joint = null;
+            if (Draft.IsAssembler)
+            {
+                first = SampleFirst(Draft.steps[0]);
+                second = SampleSecond(Draft.steps[0]);
+                joint = Joint.Make(first, second, Draft.steps[0]);
+                temp.Add(first);
+                temp.Add(joint.main);
+            }
+            var shape = Draft.IsAssembler ? joint.main : TestPiece();
             foreach (var s in Draft.steps)
             {
+                if (joint != null) break;
                 var r = Processor.Apply(shape, s);
                 if (!r.missed) { temp.Add(r.main); if (r.offcut != null) temp.Add(r.offcut); }
                 chain.Add((shape, r));
@@ -200,12 +274,17 @@ namespace Factory
         void ShowBody()
         {
             if (Draft.IsFurnace != exitView) game.rig.FaceWorkshopExit(exitView = Draft.IsFurnace);
-            string key = Draft.color + "|" + Draft.UsesSecondOutlet + "|" + Draft.IsFurnace;
+            string key = Draft.color + "|" + Draft.UsesSecondOutlet + "|" + Draft.Kind + (Draft.IsAssembler ? "|" + Draft.steps[0].fixing : "");
             if (key == bodyKey && body) return;
             bodyKey = key;
-            if (body) Kit.DestroyTree(body);
+            ClearBody();
             body = MachineModel.Body(Draft, stage);
-            arm = Draft.IsFurnace ? null : new RobotArm(Draft.color, body.transform);
+            arm = RobotArm.For(Draft, body.transform);
+            if (Draft.IsAssembler)
+            {
+                joiner = new Assembly(Draft.steps[0], body.transform, arm);
+                new Kit().Arrow(new Vector3(-1, 0, -1), 0, 0.6f, Pal.Green).Arrow(new Vector3(-2, 0, 0), 90, 0.6f, Pal.Green).Build("Entradas", body.transform);
+            }
             if (!Draft.IsFurnace) return;
             // Mesas para mostrar a areia que entra e o vidro que sai.
             var k = new Kit();
@@ -217,26 +296,71 @@ namespace Factory
             k.Build("Mesas", body.transform);
         }
 
+        void ClearBody()
+        {
+            joiner?.Destroy();
+            joiner = null;
+            if (body) Kit.DestroyTree(body);
+            body = null;
+        }
+
+        /// <summary>As duas peças a juntar, afastadas, com a mancha de contacto a verde ou a vermelho.</summary>
+        void ShowJoint()
+        {
+            if (tool != null) { Kit.DestroyTree(tool.root); tool = null; }
+            ShowGuide(null);
+            var step = Draft.steps[0];
+            if (main == null) main = new PartItem(first, stage);
+            if (offcut == null) offcut = new PartItem(second, stage);
+            main.t.gameObject.SetActive(true);
+            offcut.t.gameObject.SetActive(true);
+            main.SetShape(first);
+            offcut.SetShape(joint.second);
+            main.t.localPosition = ToolVisual.Center(main.Shape);
+            main.t.localRotation = Quaternion.identity;
+            joiner.Preview(main, offcut, joint, Apart);
+            joinHandle = offcut.t.localPosition;
+            if (joint.patches.Count == 0) return;
+            var k = new Kit();
+            foreach (var p in joint.patches)
+            {
+                // Vê-se dos dois lados, um pouco acima da superfície.
+                Vector3 n = Vector3.Cross(p[1] - p[0], p[2] - p[0]).normalized * 0.006f;
+                k.Face(Pal.Green, Array.ConvertAll(p, v => v + n));
+                var back = Array.ConvertAll(p, v => v - n);
+                Array.Reverse(back);
+                k.Face(Pal.Green, back);
+            }
+            guideShape = Kit.Show("Contacto", guide, k.ToMesh("Contacto", out _), Mats.Ghost(joint.Ok ? new Color(0.3f, 0.95f, 0.45f, 0.75f) : new Color(1, 0.25f, 0.2f, 0.75f)));
+            guideShape.GetComponent<MeshRenderer>().shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            guideShape.transform.localPosition = joiner.BaseAt;
+            guideShape.transform.localScale = Vector3.one * S;
+        }
+
         void ShowStep()
         {
+            if (Draft.IsAssembler) { ShowJoint(); return; }
             bool any = Selected >= 0 && Selected < Draft.steps.Count;
             var step = any ? Draft.steps[Selected] : null;
             string key = any ? $"{step.type}|{step.diameter}|{step.color}|{Selected}" : "";
-            if (key != toolKey || (tool == null) == any)
+            if (key != toolKey || step != shownStep || (tool == null) == any)
             {
+                shownStep = step;
                 if (tool != null) Kit.DestroyTree(tool.root);
                 tool = any ? new ToolVisual(step, stage) : null;
                 toolKey = key;
             }
             if (main == null) main = new PartItem(TestPiece(), stage);
             main.t.gameObject.SetActive(true);
+            main.t.localRotation = Quaternion.identity;
+            if (offcut != null) offcut.t.localRotation = Quaternion.identity;
             ShowGuide(step);
             if (!any)
             {
                 main.SetShape(TestPiece());
                 main.t.localPosition = ToolVisual.Center(main.Shape);
                 if (offcut != null) offcut.t.gameObject.SetActive(false);
-                arm.Reach(RobotArm.RestAt, Vector3.up);
+                arm.Reach(arm.restAt, Vector3.up);
                 return;
             }
             var (input, r) = chain[Selected];
@@ -288,6 +412,7 @@ namespace Factory
             }
             guideShape.GetComponent<MeshRenderer>().shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             var input = chain[Selected].input;
+            guideShape.transform.localScale = Vector3.one;
             guideShape.transform.localPosition = ToolVisual.Center(input) + Processor.ToolPoint(input, s) * S;
             guideShape.transform.localRotation = Quaternion.FromToRotation(Vector3.up, s.Direction);
         }
@@ -297,6 +422,8 @@ namespace Factory
             stats.text = string.Format(System.Globalization.CultureInfo.GetCultureInfo("pt-PT"), "Custa {0} €, demora {1:0.0} s por peça e usa {2} de {3} ferramentas.", Draft.Cost, Draft.CycleTime(TestPiece().substance), Draft.steps.Count, MachineBlueprint.MaxSteps);
             if (Draft.IsFurnace) stats.text = string.Format(System.Globalization.CultureInfo.GetCultureInfo("pt-PT"), "Custa {0} € e demora {1:0.0} s por peça. Entra uma caixa de areia, sai uma peça de vidro.", Draft.Cost, Draft.CycleTime(Substance.Areia));
             var o = game.orders.Current;
+            if (joint != null) { ShowJointStats(o); return; }
+            if (ShowPartStats(o, final)) { ShowMissed(); return; }
             // Outro material nunca serve, por mais parecida que a forma seja.
             bool material = o.MaterialOk(final);
             float best = Draft.steps.Count == 0 || !material ? 0 : final.Similarity(o.target);
@@ -313,7 +440,40 @@ namespace Factory
             }
             match.text = !material ? $"A encomenda é de {o.target.substance.ToString().ToLower()}" : $"Igual à encomenda: {Mathf.FloorToInt(best * 100)}%" + (ok ? " (serve)" : best >= Order.MinSimilarity && !colour ? " (falta a cor)" : "");
             match.EnableInClassList("good", ok);
+            ShowMissed();
+        }
 
+        /// <summary>O movimento serve para qualquer par. Se a encomenda for de peças juntas, diz-se também se dá para ela.</summary>
+        void ShowJointStats(Order o)
+        {
+            stats.text = string.Format(System.Globalization.CultureInfo.GetCultureInfo("pt-PT"), "Custa {0} € e demora cerca de {1:0} s por peça.", Draft.Cost, Draft.CycleTime(Substance.Madeira));
+            warning.text = joint.Ok ? "" : "Com as peças de exemplo, " + joint.problem;
+            match.text = joint.Ok ? "Pronta para qualquer par que encaixe" : "Assim as peças de exemplo não se juntam";
+            match.EnableInClassList("good", joint.Ok);
+            if (o.parts == null) return;
+            var r = Joint.Make(o.parts[0], o.parts[1], Draft.steps[0]);
+            if (r.Ok && o.Accepts(r.main))
+            {
+                match.text = "Serve para a encomenda";
+                match.EnableInClassList("good", true);
+                warning.text = "";
+            }
+            else stats.text += r.Ok ? " A encomenda atual pede as peças noutra posição." : " Para a encomenda atual não serve: " + r.problem;
+        }
+
+        /// <summary>Numa encomenda para montar, o braço robô faz uma das peças: compara com a mais parecida.</summary>
+        bool ShowPartStats(Order o, PartShape final)
+        {
+            if (o.parts == null) return false;
+            int near = final.Similarity(o.parts[0]) >= final.Similarity(o.parts[1]) ? 0 : 1;
+            bool ok = Draft.steps.Count > 0 && o.PartOk(near, final);
+            match.text = $"Igual a {o.partNames[near].ToLower()}: {Mathf.FloorToInt(final.Similarity(o.parts[near]) * 100)}%" + (ok ? " (serve para juntar)" : "");
+            match.EnableInClassList("good", ok);
+            return true;
+        }
+
+        void ShowMissed()
+        {
             var missed = new List<string>();
             for (int i = 0; i < chain.Count; i++) if (chain[i].result.missed) missed.Add((i + 1).ToString());
             warning.text = missed.Count == 0 ? "" : (missed.Count == 1 ? "O passo " : "Os passos ") + string.Join(", ", missed) + (missed.Count == 1 ? " não altera a peça." : " não alteram a peça.");
@@ -332,14 +492,14 @@ namespace Factory
         public void StartTest()
         {
             if (Draft.steps.Count == 0) { game.hud.Toast("Junta primeiro uma ferramenta.", true); return; }
-            if (body) { Kit.DestroyTree(body); body = null; }
+            ClearBody();
             if (tool != null) { Kit.DestroyTree(tool.root); tool = null; }
             if (guideShape) { Kit.DestroyTree(guideShape); guideShape = null; }
             main.t.gameObject.SetActive(false);
             if (offcut != null) offcut.t.gameObject.SetActive(false);
             handles.style.display = DisplayStyle.None;
             test = new MachineCore(Draft.Clone(false), stage, this);
-            testDelay = 0;
+            testDelay = secondDelay = 0;
             testButton.text = "Parar teste";
         }
 
@@ -362,8 +522,14 @@ namespace Factory
                 testDelay -= Time.deltaTime;
                 if (test.HasRoom && testDelay <= 0)
                 {
-                    test.Receive(new PartItem(TestPiece(), stage));
+                    test.Receive(new PartItem(Draft.IsAssembler ? first : TestPiece(), stage));
                     testDelay = 0.5f;
+                }
+                secondDelay -= Time.deltaTime;
+                if (test.HasRoomSecond && secondDelay <= 0)
+                {
+                    test.ReceiveSecond(new PartItem(second, stage), 0);
+                    secondDelay = 0.5f;
                 }
             }
             var mouse = Mouse.current;
@@ -375,10 +541,11 @@ namespace Factory
         // ---------- Pegas sobre a vista 3D ----------
 
         bool HasHandles => !Testing && Selected >= 0 && Selected < Draft.steps.Count
-                           && (Draft.steps[Selected].type == ToolType.Lamina || Draft.steps[Selected].type == ToolType.Broca);
+                           && (Draft.steps[Selected].type == ToolType.Lamina || Draft.steps[Selected].type == ToolType.Broca || Draft.steps[Selected].type == ToolType.Junta);
 
         Vector3 StepPoint()
         {
+            if (Draft.IsAssembler) return Stage + joinHandle;
             var input = chain[Selected].input;
             return Stage + ToolVisual.Center(input) + Processor.ToolPoint(input, Draft.steps[Selected]) * S;
         }
@@ -392,6 +559,8 @@ namespace Factory
             if (!on) return;
             Vector3 p = StepPoint();
             PutAt(moveHandle, p);
+            aimHandle.style.display = Draft.IsAssembler ? DisplayStyle.None : DisplayStyle.Flex;
+            if (Draft.IsAssembler) return;
             PutAt(aimHandle, p + Draft.steps[Selected].Direction * AimLength);
         }
 
@@ -409,8 +578,26 @@ namespace Factory
             return game.rig.cam.ViewportPointToRay(new Vector3(panelPos.x / size.x, 1 - panelPos.y / size.y, 0));
         }
 
+        /// <summary>Desliza a peça 2 ao longo da face onde vai encostar.</summary>
+        void DragJoint(Vector2 panelPos, bool fine)
+        {
+            var s = Draft.steps[0];
+            var ray = PanelRay(panelPos);
+            if (!new Plane(Joint.Normal(s.face), StepPoint()).Raycast(ray, out float d)) return;
+            Vector3 p = (ray.GetPoint(d) - Stage - joiner.BaseAt) / S;
+            float step = fine ? 0.01f : 0.05f;
+            s.shiftA = Snap(Mathf.Clamp(p.x, -MaxShift, MaxShift), step);
+            s.shiftB = s.face == JointFace.Topo ? Snap(Mathf.Clamp(p.z, -MaxShift, MaxShift), step)
+                : Snap(Mathf.Clamp(p.y + (first.size.y - joint.second.size.y) * 0.5f, 0, 1), step);
+            Changed(false);
+            SyncProps();
+        }
+
+        const float MaxShift = 0.6f;
+
         void DragMove(Vector2 panelPos, bool fine)
         {
+            if (Draft.IsAssembler) { DragJoint(panelPos, fine); return; }
             var s = Draft.steps[Selected];
             var input = chain[Selected].input;
             var ray = PanelRay(panelPos);
@@ -486,6 +673,8 @@ namespace Factory
             scroll.AddToClassList("steps");
             stepList = scroll.contentContainer;
             robotPanel.Add(scroll);
+            joinPanel = Ui.Box("join-panel");
+            left.Add(joinPanel);
             ui.Add(left);
 
             drawing = Ui.Box("panel", "ws-drawing");
@@ -549,20 +738,24 @@ namespace Factory
             }
 
             kindRow.Clear();
-            foreach (bool furnace in new[] { false, true })
+            foreach (var (kind, label, id) in new[] { (MachineKind.Braço, "Braço robô", "robot"), (MachineKind.Forno, "Forno", "furnace"), (MachineKind.Montagem, "Juntar peças", "join") })
             {
-                bool f = furnace;
-                var b = Ui.Button(f ? "Forno de vidro" : "Braço robô", () => SetKind(f), "small");
-                b.name = f ? "kind-furnace" : "kind-robot";
-                b.EnableInClassList("on", Draft.IsFurnace == f);
+                var k = kind;
+                var b = Ui.Button(label, () => SetKind(k), "small");
+                b.name = "kind-" + id;
+                b.EnableInClassList("on", Draft.Kind == k);
                 kindRow.Add(b);
             }
-            robotPanel.style.display = Draft.IsFurnace ? DisplayStyle.None : DisplayStyle.Flex;
+            robotPanel.style.display = Draft.Kind == MachineKind.Braço ? DisplayStyle.Flex : DisplayStyle.None;
+            joinPanel.style.display = Draft.IsAssembler ? DisplayStyle.Flex : DisplayStyle.None;
+            joinPanel.Clear();
+            if (Draft.IsAssembler) BuildJoin();
 
             rawRow.Clear();
             matRow.Clear();
-            matRow.style.display = Draft.IsFurnace ? DisplayStyle.None : DisplayStyle.Flex;
-            if (Draft.IsFurnace) rawRow.Add(Ui.Text("Entra areia, sai vidro", "muted"));
+            matRow.style.display = Draft.Kind == MachineKind.Braço ? DisplayStyle.Flex : DisplayStyle.None;
+            if (Draft.IsAssembler) rawRow.Add(Ui.Text("Entram duas peças quaisquer, sai uma", "muted"));
+            else if (Draft.IsFurnace) rawRow.Add(Ui.Text("Entra areia, sai vidro", "muted"));
             else BuildTestPieces();
 
             stepList.Clear();
@@ -585,6 +778,24 @@ namespace Factory
                 stepList.Add(row);
             }
             BuildProps();
+        }
+
+        void BuildJoin()
+        {
+            var s = Draft.steps[0];
+            joinPanel.Add(Ui.Text("Fixar com", "section"));
+            joinPanel.Add(Choice(Enum.GetNames(typeof(Fixing)), () => (int)s.fixing, i => s.fixing = (Fixing)i));
+            joinPanel.Add(Ui.Text(s.fixing switch
+            {
+                Fixing.Cola => "Serve para madeira e vidro. É a que demora mais.",
+                Fixing.Pregos => "Só madeira com madeira. É rápida.",
+                Fixing.Solda => "Só ferro com ferro, com as faces encostadas.",
+                _ => "Para qualquer material: uma peça entra num furo da outra."
+            }, "muted", "wrap"));
+            joinPanel.Add(Ui.Text("Serve para qualquer peça", "section"));
+            joinPanel.Add(Ui.Text("As peças da imagem são só um exemplo. Aqui dizes o movimento, e na fábrica o braço repete-o com as peças que chegarem.", "muted", "wrap"));
+            joinPanel.Add(Ui.Text("A peça 1 (branca) fica na mesa do tapete. A peça 2 (azul) entra pelo lado do braço.", "muted", "wrap"));
+            joinPanel.Add(Ui.Text("Se encaixarem, saem juntas. Se não, a peça 2 vai para a sucata e o jogo diz porquê.", "muted", "wrap"));
         }
 
         /// <summary>Forma e material da peça de teste. O vidro vem dos fornos que o jogador já desenhou.</summary>
@@ -631,6 +842,7 @@ namespace Factory
             ToolType.Torno => "Torno: " + s.profile.ToString().ToLower(),
             ToolType.Prensa => $"Prensa {s.amount * 100:0}%",
             ToolType.Molde => "Forno: " + s.profile.ToString().ToLower(),
+            ToolType.Junta => "Juntar: " + s.fixing.ToString().ToLower(),
             ToolType.Rotador => $"Rodar {s.angle:0}° {"XYZ"[s.axis]}",
             _ => "Tinta: " + FaceTag.PaintNames[s.color].ToLower()
         };
@@ -649,7 +861,7 @@ namespace Factory
             props.style.display = any ? DisplayStyle.Flex : DisplayStyle.None;
             if (!any) return;
             var s = Draft.steps[Selected];
-            props.Add(Ui.Text(s.type == ToolType.Molde ? "Forma do vidro" : $"{Selected + 1}. {Tools.Name(s.type)}", "title"));
+            props.Add(Ui.Text(s.type == ToolType.Molde ? "Forma do vidro" : s.type == ToolType.Junta ? "Movimento da peça 2" : $"{Selected + 1}. {Tools.Name(s.type)}", "title"));
 
             switch (s.type)
             {
@@ -676,6 +888,20 @@ namespace Factory
                     Slide("Direção", 0, 360, 1, "°", () => s.yaw, v => s.yaw = v);
                     Position(s);
                     break;
+                case ToolType.Junta:
+                    props.Add(Ui.Text("Chega", "section"));
+                    Choice(new[] { "Por cima", "À frente", "Atrás" }, () => (int)s.face, i =>
+                    {
+                        if ((JointFace)i == s.face) return;
+                        s.face = (JointFace)i;
+                        s.shiftA = s.shiftB = s.depth = 0;
+                    });
+                    Slide("Para o lado", -60, 60, 1, " cm", () => s.shiftA * 100, v => s.shiftA = v / 100);
+                    if (s.face == JointFace.Topo) Slide("Para o fundo", -60, 60, 1, " cm", () => s.shiftB * 100, v => s.shiftB = v / 100);
+                    else Slide("Altura", 0, 100, 1, " cm", () => s.shiftB * 100, v => s.shiftB = v / 100);
+                    Slide("Rodar", -180, 180, 5, "°", () => s.turn, v => s.turn = v);
+                    Slide("Avança", 0, 100, 1, " cm", () => s.depth * 100, v => s.depth = v / 100, () => s.depth > 0 ? $"até {s.depth * 100:0} cm" : "até parar");
+                    break;
                 case ToolType.Molde:
                     TurnProfile[] molds = { TurnProfile.Bloco, TurnProfile.Cilindro, TurnProfile.Cone, TurnProfile.Esfera, TurnProfile.Desenho };
                     Choice(Array.ConvertAll(molds, p => p.ToString()), () => Array.IndexOf(molds, s.profile), i => s.profile = molds[i]);
@@ -691,7 +917,7 @@ namespace Factory
                     props.Add(Ui.Text("Forma", "section"));
                     Choice(new[] { "Cone", "Esfera", "Cilindro", "Desenho" }, () => (int)s.profile, i => s.profile = (TurnProfile)i);
                     if (s.profile == TurnProfile.Desenho) BuildDrawing(s);
-                    else Slide("Grossura", 10, 100, 1, "%", () => s.amount * 100, v => s.amount = v / 100);
+                    else Slide("Grossura", 10, 100, 1, "%", () => s.amount * 100, v => s.amount = v / 100, () => $"{s.amount * 100:0}% ({TurnedWidth(s):0} cm)");
                     if (s.profile == TurnProfile.Cone) Slide("Largura do topo", 0, 100, 1, "%", () => s.tip * 100, v => s.tip = v / 100);
                     props.Add(Ui.Text("Eixo", "section"));
                     Choice(new[] { "X", "Y", "Z" }, () => s.axis, i => s.axis = i);
@@ -724,14 +950,14 @@ namespace Factory
                     Choice(new[] { "Todas", "Topo", "Lados" }, () => s.faces, i => s.faces = i);
                     break;
             }
-            if (s.type == ToolType.Lamina || s.type == ToolType.Broca)
+            if (s.type == ToolType.Lamina || s.type == ToolType.Broca || s.type == ToolType.Junta)
                 props.Add(Ui.Text("Também podes arrastar os pontos na vista 3D. Shift dá passos mais finos.", "muted", "wrap"));
         }
 
         /// <summary>Painel à parte, para o quadro poder ser grande.</summary>
         void BuildDrawing(ToolStep s)
         {
-            var guide = ProfileCanvas.Outline(game.orders.Current.target);
+            var guide = game.orders.Current.parts == null ? ProfileCanvas.Outline(game.orders.Current.target) : null;
             drawing.style.display = DisplayStyle.Flex;
             drawing.Add(Ui.Text("Perfil", "title"));
             drawing.Add(new ProfileCanvas(s, guide, () => Changed(false)));
@@ -779,7 +1005,16 @@ namespace Factory
             return row;
         }
 
-        void Slide(string label, float min, float max, float step, string unit, Func<float> get, Action<float> set)
+        /// <summary>Diâmetro com que a peça de teste fica, para se acertar com um furo.</summary>
+        float TurnedWidth(ToolStep s)
+        {
+            int i = Draft.steps.IndexOf(s);
+            if (i < 0 || i >= chain.Count) return 0;
+            return 200 * Processor.TurnRadius(chain[i].input, s, s.profile == TurnProfile.Esfera ? 0 : -1, out _);
+        }
+
+        /// <param name="say">Texto do valor, quando não é só o número com a unidade.</param>
+        void Slide(string label, float min, float max, float step, string unit, Func<float> get, Action<float> set, Func<string> say = null)
         {
             var box = Ui.Box("slide");
             var head = Ui.Box("row", "between");
@@ -791,7 +1026,7 @@ namespace Factory
             void Read()
             {
                 slider.SetValueWithoutNotify(get());
-                value.text = get().ToString("0") + unit;
+                value.text = say != null ? say() : get().ToString("0") + unit;
             }
             Read();
             sync.Add(Read);

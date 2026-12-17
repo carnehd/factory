@@ -79,6 +79,8 @@ namespace Factory
             float a = RowAt(last.y), b = RowAt(p.y);
             for (int i = 0; i < Rows; i++)
                 if ((i - a) * (i - b) <= 0 && Mathf.Abs(b - a) > 1e-4f) Set(i, RadiusOf(Mathf.Lerp(last.x, p.x, (i - a) / (b - a))), fine);
+                // O traço pode parar um pouco antes da linha seguinte, sobretudo nas pontas.
+                else if ((i - b) * (b - a) > 0 && Mathf.Abs(i - b) < 0.2f) Set(i, RadiusOf(p.x), fine);
             last = p;
             Apply();
         }

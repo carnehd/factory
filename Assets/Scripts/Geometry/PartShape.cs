@@ -24,6 +24,68 @@ namespace Factory
         public override string ToString() => substance == Substance.Areia ? "Caixa de areia" : form + " de " + substance.ToString().ToLower();
     }
 
+    /// <summary>Um sólido fechado de um só material. Uma peça montada tem vários, encostados uns aos outros.</summary>
+    public sealed class SolidPart
+    {
+        public readonly List<Poly> polys;
+        public readonly Substance substance;
+        /// <summary>Da peça para o tronco (ou bloco de ferro) de onde saiu: veio em Z, medula em XY = 0. Só conta para o aspeto.</summary>
+        public readonly Matrix4x4 trunk;
+
+        public SolidPart(List<Poly> polys, Substance substance) : this(polys, substance, substance == Substance.Madeira ? RawTrunk(polys) : Matrix4x4.identity) { }
+
+        public SolidPart(List<Poly> polys, Substance substance, Matrix4x4 trunk)
+        {
+            this.polys = polys;
+            this.substance = substance;
+            this.trunk = trunk;
+        }
+
+        /// <summary>A mesma parte noutro sítio, com o veio atrás.</summary>
+        public SolidPart Moved(V3d d) => new SolidPart(Solid.Map(polys, v => v + d), substance, trunk * Matrix4x4.Translate(-d.ToVector3()));
+
+        /// <summary>Os redondos têm a medula quase ao centro, de pé; os quadrados são serrados ao lado dela, deitados.</summary>
+        static Matrix4x4 RawTrunk(List<Poly> source) =>
+            source.Exists(p => p.smooth && p.tag != FaceTag.Cut)
+                ? Matrix4x4.TRS(new Vector3(0.13f, 0.06f, 0.62f), Quaternion.Euler(90, 0, 0), Vector3.one)
+                : Matrix4x4.Translate(new Vector3(0.74f, 0.2f, 0.9f));
+
+        /// <summary>Se a peça só foi rodada ou prensada, devolve o caminho de volta; senão não mexeu.</summary>
+        public static Matrix4x4 Undo(List<Poly> was, List<Poly> now)
+        {
+            if (was.Count != now.Count) return Matrix4x4.identity;
+            var a = new List<Vector3>();
+            var b = new List<Vector3>();
+            for (int i = 0; i < was.Count; i++)
+            {
+                if (was[i].v.Length != now[i].v.Length) return Matrix4x4.identity;
+                foreach (var q in was[i].v) a.Add(q.ToVector3());
+                foreach (var q in now[i].v) b.Add(q.ToVector3());
+            }
+            // Quatro vértices bem afastados chegam para saber a transformação; os outros confirmam-na.
+            int Widest(System.Func<Vector3, float> f)
+            {
+                int best = 0;
+                for (int i = 1; i < b.Count; i++) if (f(b[i] - b[0]) > f(b[best] - b[0])) best = i;
+                return best;
+            }
+            int x = Widest(d => d.sqrMagnitude);
+            Vector3 dx = b[x] - b[0];
+            int y = Widest(d => Vector3.Cross(dx, d).sqrMagnitude);
+            Vector3 n = Vector3.Cross(dx, b[y] - b[0]);
+            int z = Widest(d => Mathf.Abs(Vector3.Dot(n, d)));
+            Matrix4x4 Frame(List<Vector3> l)
+            {
+                Vector4 o = l[0];
+                o.w = 1;
+                return new Matrix4x4(l[x] - l[0], l[y] - l[0], l[z] - l[0], o);
+            }
+            var r = Frame(a) * Frame(b).inverse;
+            for (int i = 0; i < a.Count; i++) if ((r.MultiplyPoint3x4(b[i]) - a[i]).sqrMagnitude > 1e-6f) return Matrix4x4.identity;
+            return r;
+        }
+    }
+
     /// <summary>De que é feita cada face de uma peça.</summary>
     public static class FaceTag
     {
@@ -46,9 +108,12 @@ namespace Factory
     /// </summary>
     public sealed class PartShape
     {
+        public readonly List<SolidPart> bodies;
+        /// <summary>As faces de todas as partes.</summary>
         public readonly List<Poly> polys;
         public readonly Vector3 size;
         public readonly float volume;
+        /// <summary>O material mais duro que a peça leva: é o que manda no tempo de trabalho.</summary>
         public readonly Substance substance;
 
         Mesh mesh;
@@ -56,14 +121,36 @@ namespace Factory
         readonly Dictionary<int, byte[]> occupancy = new Dictionary<int, byte[]>();
 
         public PartShape(List<Poly> source, out Vector3 center, Substance substance = Substance.Madeira)
+            : this(new List<SolidPart> { new SolidPart(source, substance) }, out center) { }
+
+        public PartShape(List<SolidPart> source, out Vector3 center)
         {
-            this.substance = substance;
-            Solid.Bounds(source, out var min, out var max);
+            Solid.Bounds(Faces(source), out var min, out var max);
             V3d c = (min + max) * 0.5;
             center = c.ToVector3();
-            polys = c.Length < 1e-9 ? source : Solid.Map(source, v => v - c);
+            bodies = c.Length < 1e-9 ? source : source.ConvertAll(b => b.Moved(-c));
+            polys = Faces(bodies);
             size = (max - min).ToVector3();
-            volume = (float)Solid.Volume(polys);
+            foreach (var b in bodies) volume += (float)Solid.Volume(b.polys);
+            substance = Has(Substance.Ferro) ? Substance.Ferro : bodies[0].substance;
+        }
+
+        static List<Poly> Faces(List<SolidPart> parts)
+        {
+            if (parts.Count == 1) return parts[0].polys;
+            var all = new List<Poly>();
+            foreach (var b in parts) all.AddRange(b.polys);
+            return all;
+        }
+
+        public bool Has(Substance s) => bodies.Exists(b => b.substance == s);
+
+        /// <summary>Parte do volume que é deste material, de 0 a 1.</summary>
+        public float Share(Substance s)
+        {
+            double v = 0;
+            foreach (var b in bodies) if (b.substance == s) v += Solid.Volume(b.polys);
+            return (float)(v / volume);
         }
 
         public static PartShape Raw(RawKind kind)
@@ -102,36 +189,74 @@ namespace Factory
         // ---------- Modelo 3D ----------
 
         public Mesh Mesh { get { if (mesh == null) BuildMesh(); return mesh; } }
-        /// <summary>Etiqueta de face de cada submesh, pela mesma ordem.</summary>
+        /// <summary>Face e material de cada submesh, pela mesma ordem: ver <see cref="SubmeshKey"/>.</summary>
         public int[] SubmeshTags { get { if (mesh == null) BuildMesh(); return submeshTags; } }
+
+        /// <summary>Junta num só número a etiqueta da face e o material da parte.</summary>
+        public static int SubmeshKey(int tag, Substance s) => tag + 1000 * (int)s;
 
         void BuildMesh()
         {
             var verts = new List<Vector3>();
             var normals = new List<Vector3>();
-            var uvs = new List<Vector2>();
+            var places = new List<Vector3>();
+            var looks = new List<Color>();
+            var facing = new List<Vector4>();
             var tris = new SortedDictionary<int, List<int>>();
-            var corners = SmoothCorners();
-            foreach (var p in polys)
+            bool allWood = bodies.TrueForAll(b => b.substance == Substance.Madeira);
+            foreach (var body in bodies)
             {
-                if (!tris.TryGetValue(p.tag, out var t)) tris[p.tag] = t = new List<int>();
-                int b = verts.Count;
-                Vector3 n = p.plane.n.ToVector3();
-                float ax = Mathf.Abs(n.x), ay = Mathf.Abs(n.y), az = Mathf.Abs(n.z);
-                foreach (var q in p.v)
+                var faces = body.polys;
+                var made = body.substance;
+                var corners = SmoothCorners(faces);
+                Matrix4x4 block = body.trunk, toBlock = block.inverse.transpose;
+                float wall = made == Substance.Vidro ? Wall(faces) : 0;
+                var depths = new Dictionary<(long, long, long), float>();
+                for (int f = 0; f < faces.Count; f++)
                 {
-                    Vector3 v = q.ToVector3();
-                    verts.Add(v);
-                    normals.Add(p.smooth ? SmoothNormal(corners[Cell(q)], n) : n);
-                    uvs.Add(ay >= ax && ay >= az ? new Vector2(v.x, v.z) : ax >= az ? new Vector2(v.z, v.y) : new Vector2(v.x, v.y));
+                    // No vidro o interior vem no fim da lista e tem de ser desenhado antes do exterior.
+                    var p = faces[made == Substance.Vidro ? faces.Count - 1 - f : f];
+                    int key = SubmeshKey(p.tag, made);
+                    if (!tris.TryGetValue(key, out var t)) tris[key] = t = new List<int>();
+                    int first = verts.Count;
+                    Vector3 n = p.plane.n.ToVector3();
+                    // O caixote da areia é feito de tábuas de seis faces, cada uma com o seu veio.
+                    if (made == Substance.Areia && f % 6 == 0)
+                    {
+                        block = p.tag == FaceTag.Raw ? Board(faces, f) : body.trunk;
+                        toBlock = block.inverse.transpose;
+                    }
+                    float deep = wall;
+                    if (made == Substance.Vidro && !p.smooth)
+                    {
+                        // Uma medida por plano: os bocados da mesma face ficam com o mesmo tom.
+                        var plane = Cell(p.plane.n * (p.plane.d + 10));
+                        if (!depths.TryGetValue(plane, out deep)) depths[plane] = deep = Depth(faces, p);
+                    }
+                    foreach (var q in p.v)
+                    {
+                        Vector3 v = q.ToVector3();
+                        verts.Add(v);
+                        Vector3 at = p.smooth ? SmoothNormal(corners[Cell(q)], n) : n;
+                        normals.Add(at);
+                        places.Add(block.MultiplyPoint3x4(v));
+                        Vector4 side = toBlock.MultiplyVector(at).normalized;
+                        // Vermelho: quanto a face corta o veio. 1 é um topo, com os anéis à vista.
+                        looks.Add(new Color(Mathf.Abs(side.z), 0, 0));
+                        // Ferro, vidro e areia: para onde a face está virada no bloco e a espessura do vidro.
+                        side.w = deep;
+                        if (!allWood) facing.Add(side);
+                    }
+                    for (int i = 1; i < p.v.Length - 1; i++) { t.Add(first); t.Add(first + i); t.Add(first + i + 1); }
                 }
-                for (int i = 1; i < p.v.Length - 1; i++) { t.Add(b); t.Add(b + i); t.Add(b + i + 1); }
             }
             mesh = new Mesh { name = "Peça" };
             if (verts.Count > 65000) mesh.indexFormat = UnityEngine.Rendering.IndexFormat.UInt32;
             mesh.SetVertices(verts);
             mesh.SetNormals(normals);
-            mesh.SetUVs(0, uvs);
+            mesh.SetUVs(1, places);
+            mesh.SetColors(looks);
+            if (facing.Count > 0) mesh.SetUVs(2, facing);
             mesh.subMeshCount = tris.Count;
             submeshTags = new int[tris.Count];
             int k = 0;
@@ -143,11 +268,60 @@ namespace Factory
             mesh.RecalculateBounds();
         }
 
+        /// <summary>Veio ao longo do lado maior da tábua que começa nesta face.</summary>
+        static Matrix4x4 Board(List<Poly> polys, int first)
+        {
+            Vector3 along = default, flat = default;
+            float widest = 0;
+            for (int f = first; f < first + 6 && f < polys.Count; f++)
+            {
+                Vector3 a = (polys[f].v[1] - polys[f].v[0]).ToVector3(), b = (polys[f].v[2] - polys[f].v[1]).ToVector3();
+                float area = Vector3.Cross(a, b).magnitude;
+                if (area <= widest * 1.01f) continue;
+                widest = area;
+                flat = polys[f].plane.n.ToVector3();
+                along = a.sqrMagnitude > b.sqrMagnitude ? a : b;
+            }
+            return Matrix4x4.TRS(new Vector3(0.5f + first * 0.03f, 0.3f - first * 0.04f, first * 1.7f), Quaternion.Inverse(Quaternion.LookRotation(along, flat)), Vector3.one);
+        }
+
+        /// <summary>Espessura média do vidro: pouca numa jarra, muita num bloco.</summary>
+        static float Wall(List<Poly> polys)
+        {
+            double area = 0;
+            foreach (var p in polys)
+                for (int i = 1; i < p.v.Length - 1; i++) area += V3d.Cross(p.v[i] - p.v[0], p.v[i + 1] - p.v[0]).Length * 0.5;
+            return (float)(2 * Solid.Volume(polys) / System.Math.Max(area, 1e-6));
+        }
+
+        /// <summary>Vidro que há atrás de uma face plana, a direito. No bordo de um copo é a parede toda, por isso é mais verde.</summary>
+        float Depth(List<Poly> polys, Poly face)
+        {
+            V3d o = default, dir = -face.plane.n;
+            foreach (var q in face.v) o += q * (1.0 / face.v.Length);
+            double best = size.magnitude;
+            foreach (var p in polys)
+            {
+                // Contas por extenso: isto corre milhares de vezes enquanto se desenha o molde.
+                V3d n = p.plane.n;
+                double speed = n.x * dir.x + n.y * dir.y + n.z * dir.z;
+                if (speed < 1e-6) continue;
+                double t = (p.plane.d - n.x * o.x - n.y * o.y - n.z * o.z) / speed;
+                if (t < 1e-5 || t >= best) continue;
+                V3d hit = o + dir * t;
+                bool inside = true;
+                for (int i = 0; i < p.v.Length && inside; i++)
+                    inside = V3d.Dot(V3d.Cross(p.v[(i + 1) % p.v.Length] - p.v[i], hit - p.v[i]), p.plane.n) > -1e-9;
+                if (inside) best = t;
+            }
+            return (float)best;
+        }
+
         static (long, long, long) Cell(V3d p) =>
             ((long)System.Math.Round(p.x * 1e4), (long)System.Math.Round(p.y * 1e4), (long)System.Math.Round(p.z * 1e4));
 
         /// <summary>Faces curvas que se encontram em cada vértice, com o ângulo que lá ocupam.</summary>
-        Dictionary<(long, long, long), List<(Vector3 n, float angle)>> SmoothCorners()
+        static Dictionary<(long, long, long), List<(Vector3 n, float angle)>> SmoothCorners(List<Poly> polys)
         {
             var corners = new Dictionary<(long, long, long), List<(Vector3, float)>>();
             foreach (var p in polys)
@@ -184,14 +358,29 @@ namespace Factory
 
         float LongestSide => Mathf.Max(size.x, Mathf.Max(size.y, size.z));
 
+        List<Solid.Bsp> bsps;
+
+        /// <summary>Diz se um ponto está dentro, fora ou em cima da superfície de alguma das partes.</summary>
+        public byte Locate(V3d p)
+        {
+            bsps ??= bodies.ConvertAll(b => Solid.Bsp.Build(b.polys));
+            byte r = Solid.Bsp.Outside;
+            foreach (var b in bsps)
+            {
+                byte l = b.Locate(p);
+                if (l == Solid.Bsp.Inside) return l;
+                if (l == Solid.Bsp.Surface) r = l;
+            }
+            return r;
+        }
+
         /// <summary>Amostra a peça numa grelha que vai de -alcance a +alcance, em meios milésimos.</summary>
         byte[] Occupancy(int key)
         {
             if (occupancy.TryGetValue(key, out var grid)) return grid;
             if (occupancy.Count > 16) occupancy.Clear();
             occupancy[key] = grid = new byte[N * N * N];
-            var bsp = Solid.Bsp.Build(polys);
-            if (bsp == null) return grid;
+            if (polys.Count == 0) return grid;
             float range = key / 2000f, h = 2 * range / N;
             Vector3 e = size * 0.5f;
             for (int x = 0, i = 0; x < N; x++)
@@ -200,7 +389,7 @@ namespace Factory
                     {
                         var p = new Vector3((x + 0.5f) * h - range, (y + 0.5f) * h - range, (z + 0.5f) * h - range);
                         if (Mathf.Abs(p.x) <= e.x && Mathf.Abs(p.y) <= e.y && Mathf.Abs(p.z) <= e.z)
-                            grid[i] = bsp.Locate(new V3d(p));
+                            grid[i] = Locate(new V3d(p));
                     }
             return grid;
         }

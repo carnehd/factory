@@ -116,6 +116,83 @@ namespace Factory.Tests
             yield return new ExitPlayMode();
         }
 
+        /// <summary>Corpo num ramo, nariz noutro, e a montagem a juntar os dois.</summary>
+        static Machine RocketLine(ToolStep join)
+        {
+            var g = Game.I;
+            g.SetRaw(RawForm.Varão);
+            var body = new MachineBlueprint { name = "Corpo", steps = { new ToolStep { type = ToolType.Lamina, pos = new Vector3(0.5f, 0.8f, 0.5f) }, new ToolStep { type = ToolType.Tinta, color = 4 } } };
+            var nose = new MachineBlueprint { name = "Nariz", steps = { new ToolStep { type = ToolType.Lamina, pos = new Vector3(0.5f, 0.35f, 0.5f) },
+                new ToolStep { type = ToolType.Torno, profile = TurnProfile.Cone }, new ToolStep { type = ToolType.Tinta, color = 0 } } };
+            g.PlaceMachine(body, C(8, 7), 1);
+            g.PlaceMachine(nose, C(8, 10), 1);
+            g.PlaceBelts(Line(Dock.Out, C(7, 7)));
+            g.PlaceBelts(Line(C(9, 7), C(11, 7)));
+            var m = g.PlaceMachine(new MachineBlueprint { name = "Juntar", steps = { join } }, C(12, 7), 1);
+            g.PlaceBelts(Line(C(4, 7), C(4, 10)));
+            g.PlaceBelts(Line(C(4, 10), C(7, 10)));
+            g.PlaceBelts(Line(C(9, 10), C(12, 10)));
+            g.PlaceBelts(Line(C(12, 10), C(12, 9)));
+            g.PlaceBelts(Line(C(13, 7), Delivery.In));
+            return m;
+        }
+
+        [UnityTest]
+        public IEnumerator TwoBranchesMeetInTheJoiningMachine([Values(Fixing.Cola, Fixing.Pregos)] Fixing fixing)
+        {
+            EditorSceneManager.OpenScene("Assets/Scenes/Factory.unity");
+            yield return new EnterPlayMode();
+            yield return null;
+            var g = Game.I;
+            while (g.orders.Current.title != "Foguetão: corpo e nariz") g.orders.Skip();
+            Assert.IsNotNull(RocketLine(new ToolStep { type = ToolType.Junta, fixing = fixing }));
+            g.simSpeed = 4;
+            float end = Time.realtimeSinceStartup + 60;
+            while (g.Delivered < 2 && Time.realtimeSinceStartup < end) yield return null;
+            Assert.GreaterOrEqual(g.Delivered, 2);
+            Assert.AreEqual(0, g.Wrong);
+            yield return new ExitPlayMode();
+        }
+
+        /// <summary>O caso do jogador: um pino fino e um cilindro furado, com a máquina acabada de criar.</summary>
+        [UnityTest]
+        public IEnumerator AThinPegDropsIntoAWideHole()
+        {
+            EditorSceneManager.OpenScene("Assets/Scenes/Factory.unity");
+            yield return new EnterPlayMode();
+            yield return null;
+            var g = Game.I;
+            var m = RocketLine(new ToolStep { type = ToolType.Junta, fixing = Fixing.Encaixe });
+            g.SetRaw(RawForm.Cubo);
+            ToolStep Round(float thick) => new ToolStep { type = ToolType.Torno, profile = TurnProfile.Cilindro, amount = thick };
+            ((Machine)g.grid[C(8, 7)]).Refit(new MachineBlueprint { name = "Tubo", steps = { Round(1), new ToolStep { type = ToolType.Broca } } });
+            ((Machine)g.grid[C(8, 10)]).Refit(new MachineBlueprint { name = "Pino", steps = { Round(0.22f) } });
+            g.simSpeed = 4;
+            float end = Time.realtimeSinceStartup + 60;
+            while (m.Core.Processed < 2 && Time.realtimeSinceStartup < end) yield return null;
+            Assert.GreaterOrEqual(m.Core.Processed, 2);
+            Assert.IsNull(m.Core.Problem);
+            yield return new ExitPlayMode();
+        }
+
+        [UnityTest]
+        public IEnumerator PartsThatDoNotFitAreNeverJoined()
+        {
+            EditorSceneManager.OpenScene("Assets/Scenes/Factory.unity");
+            yield return new EnterPlayMode();
+            yield return null;
+            var g = Game.I;
+            while (g.orders.Current.title != "Foguetão: corpo e nariz") g.orders.Skip();
+            var m = RocketLine(new ToolStep { type = ToolType.Junta, shiftA = 0.6f });
+            g.simSpeed = 4;
+            float end = Time.realtimeSinceStartup + 60;
+            while (g.Wrong < 2 && Time.realtimeSinceStartup < end) yield return null;
+            Assert.AreEqual(0, g.Delivered);
+            Assert.GreaterOrEqual(g.Wrong, 2, "o corpo devia seguir sozinho");
+            StringAssert.Contains("não se tocam", m.Core.Problem);
+            yield return new ExitPlayMode();
+        }
+
         [UnityTest]
         public IEnumerator RocketBodiesReachTheShelf()
         {

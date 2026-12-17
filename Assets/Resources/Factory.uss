@@ -90,14 +90,19 @@
 
 .bottom { position: absolute; left: 0; right: 0; bottom: 18px; align-items: center; }
 .hint { background-color: rgba(30, 35, 42, 0.82); border-radius: 5px; padding: 6px 14px; margin-bottom: 8px; font-size: 14px; }
-.bar { position: relative; flex-direction: row; align-items: stretch; padding: 10px; max-width: 1180px; }
+.bar { position: relative; flex-direction: row; align-items: stretch; padding: 10px; max-width: 1500px; }
 .card { align-items: stretch; justify-content: center; padding: 9px 14px; margin-right: 8px; min-width: 128px; -unity-text-align: middle-left; }
 .card.machine { min-width: 168px; }
 .card-name { font-size: 15px; -unity-font-style: bold; }
 .card-sub { font-size: 13px; -unity-font-style: normal; }
 .card .between { margin-top: 5px; }
 .bar > .card.primary { margin-right: 0; }
-.machines { flex-shrink: 1; }
+.machines { flex-shrink: 1; margin-right: 8px; }
+.machines .unity-scroller--horizontal { height: 9px; border-width: 0; margin-top: 4px; }
+.machines .unity-scroller__low-button, .machines .unity-scroller__high-button { display: none; }
+.machines .unity-scroller__slider { margin: 0; height: 9px; min-height: 9px; }
+.machines .unity-base-slider__tracker { background-color: var(--line); border-width: 0; border-radius: 4px; }
+.machines .unity-base-slider__dragger { background-color: var(--muted); border-width: 0; border-radius: 4px; }
 .machines .unity-scroll-view__content-container { flex-direction: row; }
 .chip { width: 12px; height: 12px; border-radius: 3px; margin-right: 8px; }
 .divider { width: 1px; background-color: var(--line); margin: 4px 12px 4px 4px; }
@@ -128,6 +133,9 @@
 .tool-cost { color: var(--accent); font-size: 13px; }
 .kind { margin-top: 8px; }
 .robot-panel { flex-grow: 1; flex-shrink: 1; min-height: 0; }
+.piece { align-items: center; background-color: var(--raised); border-radius: 5px; padding: 5px; }
+.piece-name { flex-grow: 1; font-size: 14px; -unity-text-align: middle-center; }
+.join-panel > .muted { margin-top: 8px; }
 .materials { margin-top: 6px; flex-wrap: wrap; }
 .steps { flex-grow: 1; flex-shrink: 1; }
 .step { background-color: rgba(57, 66, 77, 0.6); border-radius: 5px; padding: 7px 8px; margin-bottom: 4px; border-left-width: 3px; border-left-color: rgba(0, 0, 0, 0); }

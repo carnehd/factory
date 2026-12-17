@@ -8,34 +8,46 @@ namespace Factory
     /// </summary>
     public sealed class RobotArm
     {
-        /// <summary>O pé ocupa a célula ao lado do tapete.</summary>
-        static readonly Vector3 foot = new Vector3(-1.05f, 0.28f, 0);
-        static readonly Vector3 shoulder = foot + Vector3.up * 0.42f;
+        /// <summary>Normalmente o pé ocupa a célula ao lado do tapete.</summary>
+        static readonly Vector3 beside = new Vector3(-1.05f, 0.28f, 0);
+        /// <summary>Para juntar peças fica na faixa entre as duas mesas, para chegar às duas.</summary>
+        static readonly Vector3 between = new Vector3(-0.5f, 0.28f, 0.32f);
+        public readonly Vector3 foot;
+        readonly Vector3 shoulder;
         /// <summary>Sítio do pulso quando não há nada para fazer: por cima da borda do tapete.</summary>
-        public static readonly Vector3 RestAt = new Vector3(-0.5f, 1.7f, 0);
+        public readonly Vector3 restAt;
         /// <summary>De onde o braço chega melhor à peça: de cima, do lado do pé e da entrada.</summary>
         public static readonly Vector3 Side = new Vector3(-0.35f, 1, -0.35f);
 
         const float Link = 0.95f, Flange = 0.13f;
 
         readonly Transform turret, upper, fore, wrist;
-        Vector3 at = RestAt, dir = Vector3.up, fromAt, fromDir;
+        Vector3 at, dir = Vector3.up, fromAt, fromDir;
 
-        public RobotArm(int machineColor, Transform parent)
+        public static RobotArm For(MachineBlueprint bp, Transform parent) => bp.IsFurnace ? null : new RobotArm(bp.color, parent, bp.IsAssembler);
+
+        RobotArm(int machineColor, Transform parent, bool twoTables)
         {
+            foot = twoTables ? between : beside;
+            shoulder = foot + Vector3.up * 0.42f;
+            at = restAt = twoTables ? new Vector3(-0.5f, 1.75f, -0.1f) : new Vector3(-0.5f, 1.7f, 0);
+            // Entre as mesas há menos espaço: a base é mais estreita.
+            float w = twoTables ? 0.72f : 1;
             int c = Pal.MachineColors[Mathf.Clamp(machineColor, 0, Pal.MachineColors.Length - 1)];
             var root = new GameObject("Braço robô").transform;
             root.SetParent(parent, false);
 
-            new Kit().Cyl(foot, 0.27f, 0.25f, 0.07f, 16, Pal.SteelDark)
-                .Cyl(foot + Vector3.up * 0.07f, 0.21f, 0.21f, 0.05f, 16, Pal.Charcoal).Build("Pé", root);
+            new Kit().Cyl(foot, 0.27f * w, 0.25f * w, 0.07f, 16, Pal.SteelDark)
+                .Cyl(foot + Vector3.up * 0.07f, 0.21f * w, 0.21f * w, 0.05f, 16, Pal.Charcoal).Build("Pé", root);
 
-            var k = new Kit().Cyl(new Vector3(0, -0.3f, 0), 0.23f, 0.2f, 0.12f, 16, c);
+            var k = new Kit().Cyl(new Vector3(0, -0.3f, 0), 0.23f * w, 0.2f * w, 0.12f, 16, c);
             foreach (int s in new[] { -1, 1 }) k.Box(new Vector3(s * 0.17f, -0.07f, 0), new Vector3(0.055f, 0.34f, 0.24f), c, 0.02f);
             k.Rod(new Vector3(-0.22f, 0, 0), new Vector3(0.22f, 0, 0), 0.1f, 12, Pal.Charcoal);
             k.Box(new Vector3(0, -0.1f, -0.15f), new Vector3(0.22f, 0.17f, 0.12f), Pal.SteelDark, 0.025f);
             turret = k.Build("Torre", root).transform;
             turret.localPosition = shoulder;
+            // Tudo lá dentro roda à volta do X, por isso estreitar não deforma nada.
+            turret.localScale = new Vector3(Mathf.Lerp(1, w, 0.6f), 1, 1);
 
             // Duas chapas, para o antebraço poder dobrar-se pelo meio.
             k = new Kit();
@@ -80,7 +92,7 @@ namespace Factory
             dir = outward;
             Vector3 w = mount + outward * Flange;
             // Por baixo da mesa o braço não chega: fica à espera.
-            if (mount.y < BeltPath.Top) { w = RestAt; outward = Vector3.up; }
+            if (mount.y < BeltPath.Top) { w = restAt; outward = Vector3.up; }
             Vector3 d = w - shoulder;
             float flat = new Vector2(d.x, d.z).magnitude, len = d.magnitude;
             // Para lá do alcance o braço estica um pouco, em vez de largar a ponta.

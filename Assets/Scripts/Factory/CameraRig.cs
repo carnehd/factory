@@ -41,6 +41,13 @@ namespace Factory
             if (GraphicsSettings.currentRenderPipeline is UniversalRenderPipelineAsset rp) rp.shadowDistance = 60 * k;
         }
 
+        /// <summary>Aproxima a vista da fábrica de um sítio.</summary>
+        public void LookAt(Vector3 point, float dist)
+        {
+            factory.pivot = point;
+            factory.dist = dist;
+        }
+
         public void Switch(bool toWorkshop)
         {
             inWorkshop = toWorkshop;

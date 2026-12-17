@@ -23,7 +23,7 @@ namespace Factory
                 foreach (int side in new[] { -1, 1 })
                     for (int z = -1; z <= 1; z++)
                         k.Box(new Vector3(x + side * 0.36f, y / 2, z * 1.7f), new Vector3(0.08f, y, 0.08f), Pal.Teal, 0.015f);
-                k.Box(new Vector3(x, y - 0.04f, 0), new Vector3(0.82f, 0.08f, 3.6f), Pal.WoodMid, 0.015f);
+                k.Planks(new Vector3(x, y - 0.04f, 0), new Vector3(0.82f, 0.08f, 3.6f), 4, Pal.WoodMid, 0.01f);
                 k.Box(new Vector3(x, y + 0.04f, 0), new Vector3(0.8f, 0.1f, 0.06f), Pal.Teal, 0.015f);
             }
             k.Build("Estrutura", root);

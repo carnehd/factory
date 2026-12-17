@@ -230,7 +230,7 @@ namespace Factory
             if (step.type == ToolType.Molde) { Burn(0); return; }
             if (step.type == ToolType.Tinta) extra.gameObject.SetActive(false);
             var rot = Quaternion.FromToRotation(mountDir, Vector3.up);
-            Place(arm, RobotArm.RestAt - rot * mount, rot, k);
+            Place(arm, arm.restAt - rot * mount, rot, k);
         }
 
         void Place(RobotArm arm, Vector3 pos, Quaternion rot, float k)

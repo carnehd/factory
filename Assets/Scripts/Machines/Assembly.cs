@@ -1,0 +1,473 @@
+using System;
+using System.Collections.Generic;
+using UnityEngine;
+
+namespace Factory
+{
+    /// <summary>
+    /// Trabalho de juntar duas peças: o braço vai buscar a peça 2 à mesa do lado, encosta-a à peça 1
+    /// e fixa-a. As posições são no espaço da máquina, com a peça 1 em x = 0 e a peça 2 em x = -1.
+    /// </summary>
+    public sealed class Assembly
+    {
+        const float S = PartItem.Scale;
+        // Duração de cada movimento, em segundos.
+        const float Travel = 0.35f, Down = 0.22f, Close = 0.12f, Lift = 0.28f, Swing = 0.6f, Align = 0.3f, Insert = 0.45f, Open = 0.12f, Up = 0.22f;
+        const float Spread = 0.9f, PerNail = 0.26f, Weld = 1.5f, Refuse = 0.5f;
+        /// <summary>Distância a que a peça 2 pára antes de encostar devagar.</summary>
+        const float Gap = 0.07f;
+        const int Gripper = 0, Fixer = 1;
+
+        public static readonly Vector3 Station = new Vector3(-1, BeltPath.Top, 0);
+
+        static float Press(Fixing f) => f == Fixing.Cola ? 0.9f : f == Fixing.Encaixe ? 0.35f : 0.15f;
+
+        public static float Duration(Fixing f) => Travel + Down + Close + Lift + Swing + Align + Insert + Press(f) + Open + Up + f switch
+        {
+            Fixing.Cola => Travel + Spread, Fixing.Pregos => Travel + Joint.Nails.Length * PerNail + Up, Fixing.Solda => Travel + Weld + Up, _ => 0
+        };
+
+        sealed class Move
+        {
+            public int tool;
+            public float time;
+            /// <summary>Primeiro movimento de uma ponta: parte de onde o braço estava.</summary>
+            public bool travel;
+            public Func<float, Pose> at;
+            public Action<float> act;
+        }
+
+        readonly ToolStep step;
+        readonly Transform root;
+        readonly RobotArm arm;
+        readonly GameObject[] tools = new GameObject[2];
+        readonly float[] length = { 0.13f, 0 };
+        readonly Transform[] fingers = new Transform[2];
+        readonly Transform palm;
+        GameObject flame;
+        readonly List<Transform> beads = new List<Transform>();
+        Mesh hot, cold;
+        Material[] hotMats, coldMats;
+        readonly Clamp[] clamps;
+
+        readonly List<Move> moves = new List<Move>();
+        int index;
+        float clock, sparkClock;
+        PartItem main, held;
+        JointResult joint;
+        Vector3 baseFrom, baseAt, final, before;
+        bool holding;
+
+        /// <summary>A peça 2 já saiu da mesa: pode chegar a seguinte.</summary>
+        public bool Lifted { get; private set; }
+        /// <summary>As peças não encaixam e o braço vai deitar a peça 2 fora.</summary>
+        public bool Refusing { get; private set; }
+
+        public Assembly(ToolStep step, Transform parent, RobotArm arm)
+        {
+            this.step = step;
+            this.arm = arm;
+            root = new GameObject("Montagem").transform;
+            root.SetParent(parent, false);
+            tools[Gripper] = new GameObject("Garra");
+            tools[Gripper].transform.SetParent(root, false);
+            palm = new Kit().Box(new Vector3(0, 0.03f, 0), new Vector3(1, 0.06f, Grip.Wide * S), Pal.SteelDark).Build("Palma", tools[Gripper].transform).transform;
+            new Kit().Cyl(new Vector3(0, 0.05f, 0), 0.085f, 0.085f, 0.08f, 12, Pal.Orange).Build("Cubo da garra", tools[Gripper].transform);
+            const float f = Grip.Finger * S, w = Grip.Thick * S;
+            for (int i = 0; i < 2; i++)
+            {
+                int side = i == 0 ? -1 : 1;
+                fingers[i] = new Kit().Box(new Vector3(side * (w * 0.5f + 0.004f), -f * 0.5f + 0.02f, 0), new Vector3(w, f + 0.04f, Grip.Wide * S), Pal.Steel, 0.008f)
+                    .Box(new Vector3(side * 0.006f, -f + Grip.Pad * S * 0.5f, 0), new Vector3(0.012f, Grip.Pad * S, Grip.Wide * S * 0.95f), Pal.Rubber).Build("Dedo", tools[Gripper].transform).transform;
+            }
+            if (step.fixing != Fixing.Encaixe) BuildFixer();
+            clamps = new[] { new Clamp(root, -1), new Clamp(root, 1), new Clamp(root, -1), new Clamp(root, 1) };
+            Fingers(default, 0.1f, 0);
+            Reset();
+        }
+
+        void BuildFixer()
+        {
+            var t = tools[Fixer] = new GameObject(step.fixing.ToString());
+            t.transform.SetParent(root, false);
+            switch (step.fixing)
+            {
+                case Fixing.Cola:
+                    new Kit().Cyl(Vector3.zero, 0.006f, 0.024f, 0.1f, 10, Pal.Orange).Cyl(new Vector3(0, 0.1f, 0), 0.048f, 0.048f, 0.17f, 12, Pal.Cream)
+                        .Cyl(new Vector3(0, 0.27f, 0), 0.055f, 0.055f, 0.04f, 12, Pal.SteelDark).Build("Pistola de cola", t.transform);
+                    length[Fixer] = 0.31f;
+                    cold = new Kit().Cyl(new Vector3(0, -0.004f, 0), 0.02f, 0.008f, 0.014f, 8, Pal.Cream).ToMesh("Cola", out coldMats);
+                    break;
+                case Fixing.Pregos:
+                    new Kit().Cyl(Vector3.zero, 0.016f, 0.02f, 0.08f, 10, Pal.SteelLight).Box(new Vector3(0, 0.15f, 0), new Vector3(0.1f, 0.16f, 0.13f), Pal.Orange, 0.02f)
+                        .Box(new Vector3(0.085f, 0.11f, 0), new Vector3(0.11f, 0.045f, 0.035f), Pal.SteelDark, 0.006f).Build("Pistola de pregos", t.transform);
+                    length[Fixer] = 0.23f;
+                    cold = new Kit().Cyl(Vector3.zero, 0.017f, 0.017f, 0.012f, 8, Pal.SteelLight).ToMesh("Prego", out coldMats);
+                    break;
+                default:
+                    new Kit().Cyl(new Vector3(0, 0.02f, 0), 0.012f, 0.022f, 0.1f, 10, Pal.SteelLight).Cyl(new Vector3(0, 0.12f, 0), 0.032f, 0.032f, 0.12f, 12, Pal.SteelDark)
+                        .Cyl(new Vector3(0, 0.24f, 0), 0.05f, 0.05f, 0.05f, 12, Pal.Orange).Build("Maçarico", t.transform);
+                    length[Fixer] = 0.29f;
+                    flame = new Kit().Cyl(new Vector3(0, -0.012f, 0), 0.004f, 0.014f, 0.034f, 8, Pal.GlowBlue).Build("Arco", t.transform);
+                    cold = new Kit().Box(Vector3.zero, new Vector3(0.03f, 0.026f, 0.03f), Pal.SteelDark, 0.006f).ToMesh("Solda", out coldMats);
+                    hot = new Kit().Box(Vector3.zero, new Vector3(0.032f, 0.028f, 0.032f), Pal.GlowWarm, 0.006f).ToMesh("Solda quente", out hotMats);
+                    break;
+            }
+            int count = step.fixing == Fixing.Pregos ? Joint.Nails.Length : Joint.SeamPoints + 1;
+            for (int i = 0; i < count; i++) beads.Add(Kit.Show("Marca", root, cold, coldMats).transform);
+        }
+
+        public void Destroy()
+        {
+            // As marcas partilham a mesma malha: a árvore da máquina só apaga as outras.
+            if (hot) UnityEngine.Object.Destroy(hot);
+        }
+
+        // ---------- Pontas e apertos ----------
+
+        void ShowTool(int which)
+        {
+            for (int i = 0; i < 2; i++) if (tools[i] && tools[i].activeSelf != (i == which)) tools[i].SetActive(i == which);
+        }
+
+        int Shown => tools[Fixer] && tools[Fixer].activeSelf ? Fixer : Gripper;
+        int First => step.fixing == Fixing.Cola ? Fixer : Gripper;
+
+        void Place(int which, Pose p, float k)
+        {
+            ShowTool(which);
+            Vector3 mount = Vector3.up * length[which];
+            arm.Blend(mount, Vector3.up, k, ref p.position, ref p.rotation);
+            tools[which].transform.localPosition = p.position;
+            tools[which].transform.localRotation = p.rotation;
+            arm.Reach(p.position + p.rotation * mount, p.rotation * Vector3.up);
+        }
+
+        /// <summary>Recolhe o braço. Com k = 1 já leva a ponta com que vai começar a seguir.</summary>
+        public void Rest(float k)
+        {
+            if (flame) flame.SetActive(false);
+            int which = k >= 1 ? First : Shown;
+            Place(which, new Pose(arm.restAt - Vector3.up * length[which], Quaternion.identity), k);
+        }
+
+        void Fingers(Grip g, float open, float slide)
+        {
+            fingers[0].localPosition = new Vector3(-g.left * S - open, slide, 0);
+            fingers[1].localPosition = new Vector3(g.right * S + open, slide, 0);
+            float a = fingers[0].localPosition.x - 0.05f, b = fingers[1].localPosition.x + 0.05f;
+            palm.localPosition = new Vector3((a + b) * 0.5f, 0, 0);
+            palm.localScale = new Vector3(b - a, 1, 1);
+        }
+
+        /// <summary>Um aperto da mesa: sobe ao lado da peça e encosta-lhe uma borracha.</summary>
+        sealed class Clamp
+        {
+            readonly Transform post, bar, pad;
+            readonly int side;
+            readonly float edge;
+            float x, y, z;
+            bool used;
+
+            public Clamp(Transform parent, int side)
+            {
+                this.side = side;
+                edge = side < 0 ? -0.37f : 0.42f;
+                post = new Kit().Cyl(Vector3.zero, 0.014f, 0.014f, 1, 8, Pal.SteelLight).Build("Haste", parent).transform;
+                bar = new Kit().Box(Vector3.zero, new Vector3(1, 0.022f, 0.022f), Pal.Steel).Build("Barra", parent).transform;
+                pad = new Kit().Box(new Vector3(side * 0.018f, 0, 0), new Vector3(0.012f, 0.085f, 0.075f), Pal.Orange, 0.004f)
+                    .Box(new Vector3(side * 0.006f, 0, 0), new Vector3(0.012f, 0.08f, 0.07f), Pal.Rubber).Build("Borracha", parent).transform;
+            }
+
+            public void Aim(float x, float y, float z, bool used)
+            {
+                this.used = used;
+                if (used) { this.x = x; this.y = y; this.z = z; }
+                Set(0);
+            }
+
+            public void Set(float k)
+            {
+                if (!used) k = 0;
+                float py = Mathf.Lerp(BeltPath.Top - 0.06f, y, Mathf.SmoothStep(0, 1, k * 2)), px = Mathf.Lerp(edge, x, Mathf.SmoothStep(0, 1, k * 2 - 1));
+                post.localPosition = new Vector3(edge, 0.24f, z);
+                post.localScale = new Vector3(1, py - 0.24f, 1);
+                bar.localPosition = new Vector3((edge + px) * 0.5f, py, z);
+                bar.localScale = new Vector3(Mathf.Max(0.01f, Mathf.Abs(edge - px)), 1, 1);
+                pad.localPosition = new Vector3(px, py, z);
+            }
+        }
+
+        /// <param name="above">Abaixo desta altura a peça está metida na outra.</param>
+        void AimPair(int i, PartShape s, Vector3 at, float z, float above = -1)
+        {
+            float y = Mathf.Max(Mathf.Max(-0.35f * s.size.y * 0.5f, 0.05f / S - s.size.y * 0.5f), above);
+            for (int k = 0; k < 2; k++)
+            {
+                int side = k == 0 ? -1 : 1;
+                // Do lado esquerdo, mais à frente, está o pé do braço.
+                float zz = side < 0 ? Mathf.Min(at.z + z, 0.06f) : at.z + z, local = (zz - at.z) / S;
+                bool fits = y < s.size.y * 0.5f - 0.03f && (Mathf.Abs(local) < s.size.z * 0.5f - 0.04f || Mathf.Abs(zz - at.z) < 0.07f);
+                clamps[i + k].Aim(at.x + Joint.ClampAt(s, y, local, side) * S, at.y + y * S, zz, fits);
+            }
+        }
+
+        // ---------- Sequência ----------
+
+        static float Ease(float u) => Mathf.SmoothStep(0, 1, u);
+        static readonly Quaternion front = Quaternion.Euler(0, -90, 0);
+
+        void Add(int tool, float time, Func<float, Pose> at, Action<float> act = null, bool travel = false) =>
+            moves.Add(new Move { tool = tool, time = time, at = at, act = act, travel = travel });
+
+        /// <summary>Calcula onde ficam as peças. Devolve o sítio da peça 2 antes de encostar.</summary>
+        void Layout(PartItem main, JointResult j, bool centred)
+        {
+            this.main = main;
+            joint = j;
+            baseFrom = main.t.localPosition;
+            // A peça 1 pára um pouco antes ou depois, para o conjunto ficar a meio da máquina.
+            baseAt = ToolVisual.Center(main.Shape) + (centred ? new Vector3(-j.mainCenter.x, 0, -j.mainCenter.z) * S : Vector3.zero);
+            final = baseAt + j.at * S;
+            before = final + Joint.Normal(step.face) * (j.depth * S + Gap);
+            bool two = step.fixing == Fixing.Pregos || step.fixing == Fixing.Solda;
+            AimPair(0, main.Shape, baseAt, two && step.face == JointFace.Topo ? -0.05f : 0);
+            AimPair(2, j.second, final, step.face == JointFace.Topo ? 0.05f : 0, step.face == JointFace.Topo ? j.depth - j.second.size.y * 0.5f + 0.06f : -1);
+        }
+
+        public void Begin(PartItem main, PartItem second, JointResult j)
+        {
+            Layout(main, j, j.Ok);
+            held = second;
+            holding = Lifted = Refusing = false;
+            moves.Clear();
+            index = 0;
+            clock = 0;
+            arm.Mark();
+
+            var g = j.grip;
+            float turn = Mathf.DeltaAngle(0, step.turn), half = second.Shape.size.y * 0.5f * S;
+            Quaternion end = g.front ? front : Quaternion.identity;
+            Vector3 up = Vector3.up, start = Station + up * half;
+            // Passa por cima da peça 1, dos apertos e do comando.
+            float high = Mathf.Max(Mathf.Max(main.Shape.size.y * S + 0.08f, 0.38f) + BeltPath.Top + half, before.y);
+            Vector3 over = new Vector3(before.x, high, before.z), lifted = new Vector3(start.x, high, start.z);
+            Pose Hold(Vector3 piece, float k)
+            {
+                var spin = Quaternion.Euler(0, turn * (k - 1), 0);
+                return new Pose(piece + up * (g.palm * S) + spin * g.from * S, spin * end);
+            }
+
+            if (j.Ok && step.fixing == Fixing.Cola)
+            {
+                Add(Fixer, Travel, _ => Glue(0), Settle, true);
+                Add(Fixer, Spread, u => Glue(u), u => Beads(u, false));
+                Add(Gripper, Travel, _ => Hold(start + up * 0.12f, 0), _ => Fingers(g, 0.04f, 0), true);
+            }
+            else Add(Gripper, Travel, _ => Hold(start + up * 0.12f, 0), u => { Fingers(g, 0.04f, 0); Settle(u); }, true);
+            Add(Gripper, Down, u => Hold(start + up * (0.12f * (1 - Ease(u))), 0));
+            Add(Gripper, Close, _ => Hold(start, 0), u => { Fingers(g, 0.04f * (1 - u), 0); if (u >= 1) holding = true; });
+            Add(Gripper, Lift, u => Hold(Vector3.Lerp(start, lifted, Ease(u)), 0), u => { if (u >= 1) Lifted = true; });
+            // Roda à volta do pé, como um braço a sério, e vira a peça pelo caminho.
+            Add(Gripper, Swing, u => Hold(Arc(lifted, over, Ease(u)), Ease(u)));
+            Add(Gripper, Align, u => Hold(Vector3.Lerp(over, before, Ease(u)), 1));
+            if (!j.Ok)
+            {
+                Add(Gripper, Refuse, u => Hold(before + Vector3.right * (Mathf.Sin(u * 25) * 0.008f), 1), u =>
+                {
+                    Refusing = true;
+                    if (u < 1) return;
+                    holding = false;
+                    Fx.Scrap(held, root.TransformVector(Vector3.back + Vector3.right * 0.4f));
+                    held = null;
+                });
+                Add(Gripper, Up, u => Hold(before + up * (0.2f * Ease(u)), 1), u => { Fingers(g, 0.04f * u, 0); Release(u); });
+                return;
+            }
+            // Quanto mais fundo entra, mais tempo leva.
+            Add(Gripper, Insert + j.depth * 0.7f, u => Hold(Vector3.Lerp(before, final, u), 1), u => { Fingers(g, 0, Slide(Vector3.Lerp(before, final, u))); Beads(u < 0.9f ? 1 : 0, false); });
+            bool fixes = step.fixing == Fixing.Pregos || step.fixing == Fixing.Solda;
+            Add(Gripper, Press(step.fixing), _ => Hold(final, 1), u => { if (fixes) Second(u); });
+            Add(Gripper, Open, _ => Hold(final, 1), u => { holding = false; Fingers(g, 0.04f * u, Slide(final)); });
+            Add(Gripper, Up, u => Hold(final + up * (0.2f * Ease(u)), 1), u => { if (!fixes) Release(u); });
+            if (step.fixing == Fixing.Pregos)
+            {
+                Add(Fixer, Travel, _ => Shoot(0, 0.06f), null, true);
+                for (int i = 0; i < Joint.Nails.Length; i++)
+                {
+                    int n = i;
+                    Add(Fixer, PerNail, u => Shoot(n, u < 0.55f ? Mathf.Lerp(0.06f, 0.004f, Ease(u / 0.55f)) : 0.004f + 0.03f * Mathf.Sin(Mathf.PI * Mathf.InverseLerp(0.55f, 1, u)), n == 0 ? 1 : Ease(u / 0.45f)),
+                        u => Nail(n, u >= 0.55f));
+                }
+                Add(Fixer, Up, u => Shoot(Joint.Nails.Length - 1, 0.004f + 0.15f * Ease(u)), Release);
+            }
+            else if (step.fixing == Fixing.Solda)
+            {
+                Add(Fixer, Travel, _ => Torch(0, 0.03f), null, true);
+                Add(Fixer, Weld, u => Torch(u, 0.012f), u => Beads(u, true));
+                Add(Fixer, Up, u => Torch(1, 0.012f + 0.15f * Ease(u)), u => { Beads(1 + u, true); Release(u); });
+            }
+        }
+
+        /// <summary>Avança o trabalho. Devolve true quando acaba.</summary>
+        public bool Advance(float dt)
+        {
+            clock += dt;
+            while (index < moves.Count)
+            {
+                var m = moves[index];
+                float u = Mathf.Min(1, clock / m.time);
+                m.act?.Invoke(u);
+                var pose = m.at(u);
+                Place(m.tool, pose, m.travel ? Ease(u) : 1);
+                if (holding && held != null)
+                {
+                    var spin = pose.rotation * Quaternion.Inverse(joint.grip.front ? front : Quaternion.identity);
+                    held.t.localPosition = pose.position - Vector3.up * (joint.grip.palm * S) - spin * joint.grip.from * S;
+                    held.t.localRotation = pose.rotation * Quaternion.Inverse(HeldAtStart);
+                }
+                if (clock < m.time) return false;
+                clock -= m.time;
+                index++;
+                if (index < moves.Count && moves[index].tool != m.tool) arm.Mark();
+            }
+            return true;
+        }
+
+        /// <summary>Rotação da garra quando agarrou a peça.</summary>
+        Quaternion HeldAtStart => Quaternion.Euler(0, -Mathf.DeltaAngle(0, step.turn), 0) * (joint.grip.front ? front : Quaternion.identity);
+
+        /// <summary>Esconde tudo o que só se vê durante o trabalho.</summary>
+        public void Reset()
+        {
+            foreach (var b in beads) b.gameObject.SetActive(false);
+            foreach (var c in clamps) c.Set(0);
+            if (flame) flame.SetActive(false);
+            main = held = null;
+            Refusing = false;
+        }
+
+        /// <summary>Vista da Oficina: as duas peças no sítio, com a segunda ainda afastada.</summary>
+        public void Preview(PartItem main, PartItem second, JointResult j, float apart)
+        {
+            Reset();
+            Layout(main, j, false);
+            Settle(1);
+            Vector3 at = final + Joint.Normal(step.face) * apart;
+            second.t.localPosition = at;
+            second.t.localRotation = Quaternion.identity;
+            Fingers(j.grip, 0, 0);
+            Place(Gripper, new Pose(at + Vector3.up * (j.grip.palm * S) + j.grip.from * S, j.grip.front ? front : Quaternion.identity), 1);
+        }
+
+        /// <summary>Centro da peça 1 na vista da Oficina.</summary>
+        public Vector3 BaseAt => baseAt;
+
+        // ---------- Movimentos ----------
+
+        Vector3 Arc(Vector3 a, Vector3 b, float k)
+        {
+            Vector2 o = new Vector2(arm.foot.x, arm.foot.z), p = new Vector2(a.x, a.z) - o, q = new Vector2(b.x, b.z) - o;
+            float from = Mathf.Atan2(p.y, p.x), to = Mathf.Atan2(q.y, q.x);
+            // Sempre pelo lado da entrada, longe da torre do braço.
+            while (to < from) to += 2 * Mathf.PI;
+            float ang = Mathf.Lerp(from, to, k), r = Mathf.Lerp(p.magnitude, q.magnitude, k);
+            return new Vector3(o.x + Mathf.Cos(ang) * r, Mathf.Lerp(a.y, b.y, k), o.y + Mathf.Sin(ang) * r);
+        }
+
+        void Settle(float u)
+        {
+            main.t.localPosition = Vector3.Lerp(baseFrom, baseAt, Ease(u * 1.6f));
+            clamps[0].Set(u);
+            clamps[1].Set(u);
+        }
+
+        void Second(float u)
+        {
+            clamps[2].Set(u);
+            clamps[3].Set(u);
+        }
+
+        void Release(float u)
+        {
+            clamps[0].Set(1 - u);
+            clamps[1].Set(1 - u);
+            if (step.fixing == Fixing.Pregos || step.fixing == Fixing.Solda) if (!Refusing) Second(1 - u);
+        }
+
+        /// <summary>Quando a peça entra fundo, os dedos ficam à porta e a palma empurra.</summary>
+        float Slide(Vector3 piece)
+        {
+            if (step.face != JointFace.Topo || joint.grip.slide <= 0) return 0;
+            float top = baseAt.y + main.Shape.size.y * 0.5f * S + 0.01f;
+            return Mathf.Max(0, top - (piece.y + joint.grip.tip * S));
+        }
+
+        Pose Glue(float u)
+        {
+            Vector3 p = Joint.Along(joint, step, u, out var d), n = Joint.Normal(step.face);
+            p = joint.middle + (p - joint.middle) * 0.8f;
+            // Num furo a cola fica na borda.
+            if (step.face == JointFace.Topo) p.y = Mathf.Max(p.y, main.Shape.size.y * 0.5f);
+            Vector3 outward = (n * 1.4f + Vector3.up + Vector3.ProjectOnPlane(d, n) * 0.5f).normalized;
+            return new Pose(baseAt + p * S + outward * 0.008f, Quaternion.FromToRotation(Vector3.up, outward));
+        }
+
+        Pose Torch(float u, float away)
+        {
+            Vector3 p = Joint.Along(joint, step, u, out var d);
+            return new Pose(baseAt + p * S + d * away, Quaternion.FromToRotation(Vector3.up, d));
+        }
+
+        Pose Shoot(int nail, float away, float k = 1)
+        {
+            var to = Torch(Joint.Nails[nail], away);
+            if (k >= 1 || nail == 0) return to;
+            var from = Torch(Joint.Nails[nail - 1], 0.06f);
+            // De um prego para o outro passa por fora e por cima, sem atravessar a peça.
+            return new Pose(Vector3.Lerp(from.position, to.position, k) + Vector3.up * (0.22f * Mathf.Sin(Mathf.PI * k)), Quaternion.Slerp(from.rotation, to.rotation, k));
+        }
+
+        void Nail(int n, bool on)
+        {
+            var b = beads[n];
+            if (!on || b.gameObject.activeSelf) return;
+            Vector3 p = Joint.Along(joint, step, Joint.Nails[n], out var d);
+            b.localPosition = baseAt + p * S;
+            b.localRotation = Quaternion.FromToRotation(Vector3.up, d);
+            b.gameObject.SetActive(true);
+        }
+
+        /// <summary>Cordão de cola ou de solda já feito até <paramref name="u"/>. O fim da solda ainda está quente.</summary>
+        void Beads(float u, bool weld)
+        {
+            if (step.fixing != (weld ? Fixing.Solda : Fixing.Cola)) return;
+            for (int i = 0; i < beads.Count; i++)
+            {
+                float at = i / (float)(beads.Count - 1);
+                bool on = u > 0 && at <= u;
+                if (beads[i].gameObject.activeSelf != on) beads[i].gameObject.SetActive(on);
+                if (!on) continue;
+                if (weld)
+                {
+                    beads[i].localPosition = baseAt + Joint.Along(joint, step, at, out var d) * S;
+                    beads[i].localRotation = Quaternion.FromToRotation(Vector3.up, d);
+                    bool glows = u - at < 0.3f;
+                    beads[i].GetComponent<MeshFilter>().sharedMesh = glows ? hot : cold;
+                    beads[i].GetComponent<MeshRenderer>().sharedMaterials = glows ? hotMats : coldMats;
+                }
+                else
+                {
+                    var p = Glue(at);
+                    beads[i].localPosition = p.position;
+                    beads[i].localRotation = p.rotation;
+                }
+            }
+            if (!weld) return;
+            flame.SetActive(u < 1);
+            if (u >= 1 || clock - sparkClock < 0.05f && clock >= sparkClock) return;
+            sparkClock = clock;
+            Fx.Sparks(root.TransformPoint(baseAt + Joint.Along(joint, step, u, out _) * S));
+        }
+    }
+}

@@ -38,6 +38,7 @@ namespace Factory
     {
         readonly Game game;
         readonly VisualElement root, factoryUi, bar, rawRow, speedRow, help, menu;
+        ScrollView barScroll;
         readonly Label money, count, hint, toast;
         readonly Label orderTitle, orderHint, orderCount, orderPrice, project;
         readonly VisualElement orderFill;
@@ -122,10 +123,10 @@ namespace Factory
             deleteButton.Add(Ui.Text("Devolve o dinheiro", "muted"));
             barPanel.Add(deleteButton);
             barPanel.Add(Ui.Box("divider"));
-            var scroll = new ScrollView(ScrollViewMode.Horizontal);
-            scroll.AddToClassList("machines");
-            bar = scroll.contentContainer;
-            barPanel.Add(scroll);
+            barScroll = new ScrollView(ScrollViewMode.Horizontal);
+            barScroll.AddToClassList("machines");
+            bar = barScroll.contentContainer;
+            barPanel.Add(barScroll);
             var draw = Ui.Button("", () => game.OpenWorkshop(null), "card", "primary");
             draw.name = "open-workshop";
             draw.Add(Ui.Text("Desenhar máquina", "card-name"));
@@ -273,7 +274,7 @@ namespace Factory
             toast.text = text;
             toast.EnableInClassList("bad", bad);
             toast.style.display = DisplayStyle.Flex;
-            toastLeft = 2.6f;
+            toastLeft = Mathf.Max(2.6f, text.Length * 0.06f);
         }
 
         void RefreshOrder()
@@ -354,6 +355,8 @@ namespace Factory
                 foot.Add(edit);
                 card.Add(foot);
                 bar.Add(card);
+                // A máquina escolhida, ou acabada de guardar, fica sempre à vista.
+                if (game.build.Placing == bp) barScroll.schedule.Execute(() => { if (card.panel != null) barScroll.ScrollTo(card); }).StartingIn(80);
             }
         }
 
@@ -367,6 +370,7 @@ namespace Factory
             hint.text = game.build.Mode switch
             {
                 BuildMode.Belt => "Arrasta para desenhar o tapete. Se começares em cima de outro, divide-o. Esc para sair.",
+                BuildMode.Machine when game.build.Placing.IsAssembler => "Clica para colocar. R roda. A peça 1 entra na célula da frente. A peça 2 entra na do braço, por trás ou pelo lado.",
                 BuildMode.Machine => "Clica para colocar. R roda. Verde é a entrada, laranja a saída. Esc para sair.",
                 BuildMode.Delete => "Clica numa máquina ou arrasta por cima dos tapetes. Esc para sair.",
                 _ => game.build.HoverText != "" ? game.build.HoverText : "WASD move a câmara, o botão direito roda-a, a roda do rato aproxima."

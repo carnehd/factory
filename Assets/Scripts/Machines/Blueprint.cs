@@ -6,7 +6,12 @@ using UnityEngine;
 namespace Factory
 {
     // Guardado como número nos desenhos do jogador: ferramentas novas entram sempre no fim.
-    public enum ToolType { Lamina, Broca, Prensa, Rotador, Tinta, Torno, Molde }
+    public enum ToolType { Lamina, Broca, Prensa, Rotador, Tinta, Torno, Molde, Junta }
+    /// <summary>Um braço robô com ferramentas, um forno ou uma montagem, que junta duas peças.</summary>
+    public enum MachineKind { Braço, Forno, Montagem }
+    public enum Fixing { Cola, Pregos, Solda, Encaixe }
+    /// <summary>Lado da peça 1 onde a peça 2 encosta. Aos lados estão o braço e a parede da máquina.</summary>
+    public enum JointFace { Topo, Frente, Trás }
     public enum TurnProfile { Cone, Esfera, Cilindro, Desenho, Bloco }
     public enum Offcut { Lixo, Saida1, Saida2 }
 
@@ -40,6 +45,16 @@ namespace Factory
         public Vector3 size = Vector3.one * 0.8f;
         /// <summary>Vidro só com paredes, aberto em cima se o topo for largo.</summary>
         public bool hollow;
+
+        // Montagem: o movimento que leva a peça 2 até à peça 1, sejam quais forem. As medidas são em unidades (1 = 100 cm).
+        public JointFace face;
+        public Fixing fixing;
+        /// <summary>Desvio da peça 2 ao longo da face. Por cima é para o lado e para o fundo; nos outros lados é para o lado e em altura.</summary>
+        public float shiftA, shiftB;
+        /// <summary>Quanto a peça 2 pode entrar pela peça 1 dentro. Com 0 avança até parar.</summary>
+        public float depth;
+        /// <summary>Rotação da peça 2 à volta da vertical, em graus.</summary>
+        public float turn;
 
         public const int ProfilePoints = 9;
         /// <summary>Abaixo disto o meio da peça partia-se. Só as pontas podem acabar em bico.</summary>
@@ -87,6 +102,7 @@ namespace Factory
 
         public string Key() => FormattableString.Invariant(
             $"{(int)type}|{pos.x:F3},{pos.y:F3},{pos.z:F3}|{tilt:F1}|{yaw:F1}|{diameter:F3}|{amount:F3}|{axis}|{angle:F1}|{color}|{faces}|{(int)profile}|{tip:F3}")
+            + (type == ToolType.Junta ? FormattableString.Invariant($"|{(int)face}|{(int)fixing}|{shiftA:F3},{shiftB:F3},{depth:F3}|{turn:F1}") : "")
             + (type == ToolType.Molde ? FormattableString.Invariant($"|{size.x:F3},{size.y:F3},{size.z:F3}|{hollow}") : "")
             + ((type is ToolType.Torno or ToolType.Molde) && profile == TurnProfile.Desenho ? (straight ? "|r" : "|c") + string.Join(",", Array.ConvertAll(Radii, r => Mathf.RoundToInt(r * 1000))) : "");
     }
@@ -108,8 +124,13 @@ namespace Factory
             return c;
         }
 
-        /// <summary>Um forno tem um só passo: o molde. As outras máquinas são um braço robô.</summary>
-        public bool IsFurnace => steps.Count > 0 && steps[0].type == ToolType.Molde;
+        /// <summary>O forno e a montagem têm um só passo, que é o que fazem.</summary>
+        public MachineKind Kind => steps.Count == 0 ? MachineKind.Braço : steps[0].type switch
+        {
+            ToolType.Molde => MachineKind.Forno, ToolType.Junta => MachineKind.Montagem, _ => MachineKind.Braço
+        };
+        public bool IsFurnace => Kind == MachineKind.Forno;
+        public bool IsAssembler => Kind == MachineKind.Montagem;
         public bool UsesSecondOutlet => steps.Exists(s => s.type == ToolType.Lamina && s.offcut == Offcut.Saida2);
 
         public int Cost
@@ -126,7 +147,7 @@ namespace Factory
         public float CycleTime(Substance m)
         {
             float t = 0.7f;
-            foreach (var s in steps) t += Tools.Duration(s.type, m) + (s.type == ToolType.Lamina && s.offcut != Offcut.Lixo ? 0.3f : 0);
+            foreach (var s in steps) t += Tools.Duration(s, m) + (s.type == ToolType.Lamina && s.offcut != Offcut.Lixo ? 0.3f : 0);
             return t;
         }
     }
@@ -144,6 +165,7 @@ namespace Factory
             ToolType.Prensa => "Prensa",
             ToolType.Rotador => "Rotador",
             ToolType.Molde => "Forno",
+            ToolType.Junta => "Montagem",
             _ => "Tinta"
         };
 
@@ -159,8 +181,10 @@ namespace Factory
 
         public static int Cost(ToolType t) => t switch
         {
-            ToolType.Lamina => 60, ToolType.Broca => 50, ToolType.Prensa => 80, ToolType.Torno => 90, ToolType.Rotador => 30, ToolType.Molde => 200, _ => 40
+            ToolType.Lamina => 60, ToolType.Broca => 50, ToolType.Prensa => 80, ToolType.Torno => 90, ToolType.Rotador => 30, ToolType.Molde => 200, ToolType.Junta => 180, _ => 40
         };
+
+        public static float Duration(ToolStep s, Substance m) => s.type == ToolType.Junta ? Assembly.Duration(s.fixing) : Duration(s.type, m);
 
         /// <summary>O ferro é duro: cortar, furar e tornear demora quase o dobro.</summary>
         public static float Duration(ToolType t, Substance m) => t switch
@@ -189,6 +213,7 @@ namespace Factory
                     items.AddRange(d.items);
                     // Quem já jogava antes do vidro recebe também o forno de exemplo.
                     if (d.version < 2 && items.Count > 0) items.Add(GlassPlate());
+                    if (d.version < 3 && items.Count > 0) items.Add(GlueOnTop());
                 }
                 catch (Exception e)
                 {
@@ -217,7 +242,7 @@ namespace Factory
 
         void Write()
         {
-            if (path != null) File.WriteAllText(path, JsonUtility.ToJson(new Data { version = 2, items = items }, true));
+            if (path != null) File.WriteAllText(path, JsonUtility.ToJson(new Data { version = 3, items = items }, true));
             Changed?.Invoke();
         }
 
@@ -234,7 +259,14 @@ namespace Factory
                 steps = { new ToolStep { type = ToolType.Broca } }
             };
             yield return GlassPlate();
+            yield return GlueOnTop();
         }
+
+        static MachineBlueprint GlueOnTop() => new MachineBlueprint
+        {
+            name = "Colar por cima", color = 5,
+            steps = { new ToolStep { type = ToolType.Junta } }
+        };
 
         static MachineBlueprint GlassPlate() => new MachineBlueprint
         {

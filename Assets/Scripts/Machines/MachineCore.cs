@@ -43,6 +43,14 @@ namespace Factory
         float resting = RestTime;
         int shown;
 
+        /// <summary>Só nas máquinas de juntar: o trabalho com as duas peças.</summary>
+        readonly Assembly assembly;
+        /// <summary>Peça 2 à espera na mesa do lado, e a que o braço já leva na mão.</summary>
+        PartItem second, carried;
+        Vector3 secondFrom, secondShift;
+        float secondT;
+        JointResult joint;
+
         PartItem main;
         PartShape before;
         StepResult result;
@@ -54,6 +62,10 @@ namespace Factory
         bool swapped, entering;
         public bool Blocked { get; private set; }
         public int Processed { get; private set; }
+        /// <summary>À espera da peça 2.</summary>
+        public bool Waiting { get; private set; }
+        /// <summary>Porque foi a última peça 2 para a sucata, ou null se tudo encaixa.</summary>
+        public string Problem { get; private set; }
 
         public MachineCore(MachineBlueprint bp, Transform parent, IMachineHost host)
         {
@@ -62,16 +74,18 @@ namespace Factory
             root = MachineModel.Body(bp, parent);
             int[] lampColors = { Pal.GlowGreen, Pal.GlowWarm, Pal.GlowRed };
             for (int i = 0; i < 3; i++)
-                lamps[i] = new Kit().Cyl(new Vector3(-1.38f, 0.8f, -0.36f), 0.06f, 0.045f, 0.1f, 8, lampColors[i]).Build("Luz", root.transform);
-            if (!bp.IsFurnace) arm = new RobotArm(bp.color, root.transform);
-            foreach (var s in bp.steps) tools.Add(new ToolVisual(s, root.transform));
+                lamps[i] = new Kit().Cyl(bp.IsAssembler ? new Vector3(-0.5f, 0.58f, -0.36f) : new Vector3(-1.38f, 0.8f, -0.36f), 0.06f, 0.045f, 0.1f, 8, lampColors[i]).Build("Luz", root.transform);
+            arm = RobotArm.For(bp, root.transform);
+            if (bp.IsAssembler) { assembly = new Assembly(bp.steps[0], root.transform, arm); assembly.Rest(1); }
+            else foreach (var s in bp.steps) tools.Add(new ToolVisual(s, root.transform));
             ShowTool(0);
             if (tools.Count > 0) tools[0].Rest(arm, 1);
             SetLamp(0);
         }
 
         public bool HasRoom => main == null && (slots[0].item == null || slots[0].reserved);
-        public bool Empty => main == null && slots[0].item == null && slots[1].item == null;
+        public bool HasRoomSecond => assembly != null && second == null;
+        public bool Empty => main == null && second == null && carried == null && slots[0].item == null && slots[1].item == null;
 
         void SetLamp(int on)
         {
@@ -87,8 +101,10 @@ namespace Factory
 
         void TickRest(float dt)
         {
-            if (resting >= RestTime || tools.Count == 0) return;
+            if (resting >= RestTime) return;
             resting += dt;
+            assembly?.Rest(resting >= RestTime ? 1 : Mathf.SmoothStep(0, 1, resting / RestTime) * 0.999f);
+            if (tools.Count == 0) return;
             tools[shown].Rest(arm, Mathf.SmoothStep(0, 1, resting / RestTime));
             if (resting < RestTime || shown == 0) return;
             // Já recolhido, troca para a ponta do primeiro passo.
@@ -108,9 +124,66 @@ namespace Factory
             step = 0;
         }
 
+        /// <param name="turns">0 se vem de trás, como a peça 1; 1 se vem do lado de fora.</param>
+        public void ReceiveSecond(PartItem item, int turns)
+        {
+            second = item;
+            item.t.SetParent(root.transform, true);
+            item.t.localScale = Vector3.one * S;
+            secondShift = root.transform.InverseTransformVector(item.offset);
+            item.offset = Vector3.zero;
+            // Vinda do lado, a peça anda noutra direção: no mundo fica igual.
+            if (turns != 0) item.SetShape(Processor.QuarterTurn(item.Shape, turns));
+            item.t.localRotation = Quaternion.identity;
+            secondFrom = (turns == 0 ? Vector3.back : Vector3.left) * Edge;
+            secondT = 0;
+            PlaceSecond();
+        }
+
+        bool SecondReady => second != null && secondT >= 1;
+
+        void PlaceSecond()
+        {
+            float far = 1 - secondT;
+            second.t.localPosition = ToolVisual.Center(second.Shape) + new Vector3(Assembly.Station.x, 0, 0) + secondFrom * far + secondShift * Mathf.SmoothStep(0, 1, far);
+        }
+
+        /// <summary>Juntar: espera pelas duas peças, verifica o encaixe e faz os movimentos do braço.</summary>
+        void TickJoin(float dt)
+        {
+            if (t == 0)
+            {
+                if (!SecondReady) { Waiting = true; return; }
+                joint = Joint.MakeCached(main.Shape, second.Shape, bp.steps[0]);
+                Problem = joint.problem;
+                assembly.Begin(main, second, joint);
+                t = 1;
+            }
+            bool done = assembly.Advance(dt);
+            if (assembly.Lifted && carried == null) { carried = second; second = null; }
+            Blocked |= assembly.Refusing;
+            if (!done) return;
+            if (assembly.Refusing) carried = null;
+            else
+            {
+                carried.Destroy();
+                carried = null;
+                main.SetShape(joint.main);
+                main.t.localPosition = ToolVisual.Center(joint.main);
+                if (bp.steps[0].fixing != Fixing.Encaixe) main.Mark(joint.Marks(bp.steps[0], out var mats), mats);
+            }
+            assembly.Reset();
+            BeginStep(1);
+        }
+
         public void Tick(float dt)
         {
-            Blocked = false;
+            Blocked = Waiting = false;
+            if (second != null && secondT < 1)
+            {
+                secondT = Mathf.Min(1, secondT + dt * Feed / Edge);
+                PlaceSecond();
+            }
             TickSlot(0, dt);
             TickSlot(1, dt);
             if (main != null)
@@ -126,7 +199,7 @@ namespace Factory
                 else TickStep(dt);
             }
             if (main == null || entering || step >= bp.steps.Count) TickRest(dt);
-            SetLamp(Blocked ? 2 : main != null ? 1 : 0);
+            SetLamp(Blocked ? 2 : main != null && !Waiting ? 1 : 0);
         }
 
         void BeginStep(int i)
@@ -138,6 +211,7 @@ namespace Factory
             before = main.Shape;
             arm?.Mark();
             if (i >= bp.steps.Count) { resting = 0; return; }
+            if (assembly != null) return;
             result = Processor.ApplyCached(before, bp.steps[i]);
             ShowTool(i);
             // Encaixa já a ponta no braço: o passo pode ter de esperar pela saída.
@@ -155,6 +229,7 @@ namespace Factory
                 return;
             }
 
+            if (assembly != null) { TickJoin(dt); return; }
             var s = bp.steps[step];
             // Um corte espera que a sobra anterior liberte a saída.
             if (t == 0 && s.type == ToolType.Lamina && !result.missed && s.offcut != Offcut.Lixo
@@ -252,6 +327,9 @@ namespace Factory
         public void Destroy()
         {
             main?.Destroy();
+            second?.Destroy();
+            carried?.Destroy();
+            assembly?.Destroy();
             foreach (var o in slots) o.item?.Destroy();
             if (root) Kit.DestroyTree(root);
         }
@@ -270,6 +348,7 @@ namespace Factory
             int c = Pal.MachineColors[Mathf.Clamp(bp.color, 0, Pal.MachineColors.Length - 1)];
             const float top = BeltPath.Top;
             if (bp.IsFurnace) return Furnace(bp, c, parent);
+            if (bp.IsAssembler) return TwoTables(bp, c, parent);
             var k = new Kit();
 
             // Base das duas células: à direita passa a peça, à esquerda fica o pé do braço.
@@ -299,6 +378,35 @@ namespace Factory
             k.Arrow(new Vector3(-0.66f, 0.285f, 0.32f), 0, 0.2f, Pal.Orange);
 
             return k.Build("Máquina " + bp.name, parent);
+        }
+
+        /// <summary>Montagem: uma mesa para cada peça e, na faixa entre as duas, o pé do braço e o comando.</summary>
+        static GameObject TwoTables(MachineBlueprint bp, int c, Transform parent)
+        {
+            const float top = BeltPath.Top;
+            var k = new Kit();
+            k.Box(new Vector3(-0.5f, 0.1f, 0), new Vector3(1.94f, 0.2f, 0.96f), Pal.Charcoal, 0.04f);
+            k.Box(new Vector3(-0.5f, 0.24f, 0), new Vector3(0.4f, 0.08f, 0.94f), c, 0.02f);
+            foreach (int x in new[] { 0, -1 })
+            {
+                k.Box(new Vector3(x, 0.27f, 0), new Vector3(0.54f, 0.18f, 0.96f), Pal.SteelDark, 0.02f);
+                k.Box(new Vector3(x, top - 0.04f, 0), new Vector3(0.6f, 0.08f, 0.6f), Pal.Steel, 0.02f);
+                foreach (int s in sides)
+                    for (int i = 0; i < 2; i++) k.Rod(new Vector3(x - 0.3f, top - 0.045f, s * (0.36f + i * 0.09f)), new Vector3(x + 0.3f, top - 0.045f, s * (0.36f + i * 0.09f)), 0.04f, 6, Pal.Steel);
+                k.Arrow(new Vector3(x, top + 0.002f, -0.18f), 0, 0.16f, Pal.Green);
+            }
+            k.Arrow(new Vector3(0, top + 0.002f, 0.18f), 0, 0.16f, Pal.Orange);
+            k.Box(new Vector3(0.45f, top - 0.08f, 0), new Vector3(0.07f, 0.28f, 0.96f), c, 0.02f);
+            k.Box(new Vector3(0.35f, 0.24f, 0), new Vector3(0.14f, 0.08f, 0.94f), c, 0.01f);
+            // A peça 2 também pode entrar pelo lado de fora. À frente tem um batente.
+            for (int i = 0; i < 2; i++) k.Rod(new Vector3(-1.36f - i * 0.09f, top - 0.045f, -0.3f), new Vector3(-1.36f - i * 0.09f, top - 0.045f, 0.3f), 0.04f, 6, Pal.Steel);
+            k.Box(new Vector3(-1.4f, 0.27f, 0), new Vector3(0.14f, 0.18f, 0.62f), Pal.SteelDark, 0.01f);
+            k.Arrow(new Vector3(-1.18f, top + 0.002f, 0), 90, 0.16f, Pal.Green);
+            k.Box(new Vector3(-1, top + 0.02f, 0.465f), new Vector3(0.72f, 0.14f, 0.05f), c, 0.015f);
+
+            k.Box(new Vector3(-0.5f, 0.42f, -0.36f), new Vector3(0.15f, 0.32f, 0.17f), Pal.Charcoal, 0.025f);
+            k.Box(new Vector3(-0.5f, 0.46f, -0.45f), new Vector3(0.11f, 0.11f, 0.02f), Pal.GlowBlue);
+            return k.Build("Montagem " + bp.name, parent);
         }
 
         /// <summary>Forno: um túnel de tijolo por cima do tapete e, na célula ao lado, o queimador.</summary>

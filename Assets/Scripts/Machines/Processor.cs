@@ -32,9 +32,11 @@ namespace Factory
         public static StepResult Apply(PartShape shape, ToolStep s)
         {
             if (s.type == ToolType.Molde) return Cast(shape, s);
+            // Juntar precisa de duas peças: quem trata disso é a classe Joint.
+            if (s.type == ToolType.Junta) return Missed(shape);
             // Uma caixa de areia só pode rodar como um prato, e o vidro partia-se na prensa.
-            if (shape.substance == Substance.Areia && !(s.type == ToolType.Rotador && s.axis == 1)) return Whole(shape, null, true);
-            if (shape.substance == Substance.Vidro && s.type == ToolType.Prensa) return Whole(shape, null, true);
+            if (shape.Has(Substance.Areia) && !(s.type == ToolType.Rotador && s.axis == 1)) return Missed(shape);
+            if (shape.Has(Substance.Vidro) && s.type == ToolType.Prensa) return Missed(shape);
             switch (s.type)
             {
                 case ToolType.Lamina: return Cut(shape, s);
@@ -44,37 +46,57 @@ namespace Factory
                 {
                     // O material não desaparece: o que perde em altura ganha em largura.
                     double k = Mathf.Clamp(s.amount, 0.4f, 1f), w = 1 / System.Math.Sqrt(k);
-                    return Whole(shape, Solid.Map(shape.polys, v => new V3d(v.x * w, v.y * k, v.z * w)), s.amount > 0.999f);
+                    if (s.amount > 0.999f) return Missed(shape);
+                    return Each(shape, b => Solid.Map(b, v => new V3d(v.x * w, v.y * k, v.z * w)), moves: true);
                 }
-                case ToolType.Rotador: return Whole(shape, Rotate(shape, s.axis, s.angle), Mathf.Approximately(s.angle, 0));
+                case ToolType.Rotador: return Mathf.Approximately(s.angle, 0) ? Missed(shape) : Each(shape, b => Rotate(b, s.axis, s.angle), moves: true);
                 default:
-                {
-                    var r = new List<Poly>(shape.polys.Count);
-                    foreach (var p in shape.polys)
-                    {
-                        bool hit = s.faces == 0 || (s.faces == 1 ? p.plane.n.y > 0.7 : System.Math.Abs(p.plane.n.y) <= 0.7);
-                        r.Add(hit ? new Poly(p.v, p.plane, FaceTag.FirstPaint + s.color, p.smooth) : p);
-                    }
-                    return Whole(shape, r, false);
-                }
+                    return Each(shape, b => b.ConvertAll(p =>
+                        s.faces == 0 || (s.faces == 1 ? p.plane.n.y > 0.7 : System.Math.Abs(p.plane.n.y) <= 0.7)
+                            ? new Poly(p.v, p.plane, FaceTag.FirstPaint + s.color, p.smooth) : p));
             }
         }
 
-        static StepResult Whole(PartShape shape, List<Poly> polys, bool missed)
+        static StepResult Missed(PartShape shape) => new StepResult { main = shape, missed = true };
+
+        /// <summary>
+        /// Faz o mesmo a cada parte da peça. Se ela não perder pelo menos <paramref name="minLoss"/> de volume,
+        /// a ferramenta passou ao lado. Com <paramref name="moves"/>, o veio roda ou aperta com a peça.
+        /// </summary>
+        static StepResult Each(PartShape shape, System.Func<List<Poly>, List<Poly>> work, float minLoss = float.NegativeInfinity, bool moves = false)
         {
-            if (missed) return new StepResult { main = shape, missed = true };
-            var main = new PartShape(polys, out var c, shape.substance);
+            var parts = new List<SolidPart>();
+            double v = 0;
+            foreach (var b in shape.bodies) v += Keep(parts, work(b.polys), b, moves);
+            if (v < MinVolume || shape.volume - v < minLoss) return Missed(shape);
+            var main = new PartShape(parts, out var c);
             return new StepResult { main = main, mainCenter = c };
+        }
+
+        /// <summary>Guarda um pedaço, se não for só pó. Devolve o volume.</summary>
+        static double Keep(List<SolidPart> parts, List<Poly> polys, SolidPart from, bool moved = false)
+        {
+            double v = polys.Count == 0 ? 0 : Solid.Volume(polys);
+            if (v < 1e-6) return 0;
+            parts.Add(new SolidPart(polys, from.substance, moved ? from.trunk * SolidPart.Undo(from.polys, polys) : from.trunk));
+            return v;
         }
 
         static StepResult Cut(PartShape shape, ToolStep s)
         {
-            Solid.Split(shape.polys, new PlaneD(new V3d(s.Direction), new V3d(ToolPoint(shape, s))), FaceTag.Cut, out var front, out var back);
-            if (front.Count == 0 || back.Count == 0 || Solid.Volume(front) < MinVolume || Solid.Volume(back) < MinVolume)
-                return new StepResult { main = shape, missed = true };
+            var plane = new PlaneD(new V3d(s.Direction), new V3d(ToolPoint(shape, s)));
+            List<SolidPart> front = new List<SolidPart>(), back = new List<SolidPart>();
+            double vf = 0, vb = 0;
+            foreach (var b in shape.bodies)
+            {
+                Solid.Split(b.polys, plane, FaceTag.Cut, out var pf, out var pb);
+                vf += Keep(front, pf, b);
+                vb += Keep(back, pb, b);
+            }
+            if (vf < MinVolume || vb < MinVolume) return Missed(shape);
             var r = new StepResult();
-            r.main = new PartShape(back, out r.mainCenter, shape.substance);
-            r.offcut = new PartShape(front, out r.offcutCenter, shape.substance);
+            r.main = new PartShape(back, out r.mainCenter);
+            r.offcut = new PartShape(front, out r.offcutCenter);
             return r;
         }
 
@@ -92,12 +114,9 @@ namespace Factory
         static StepResult Drill(PartShape shape, ToolStep s)
         {
             DrillSegment(shape, s, out var a, out var b);
-            var tool = Solid.Cylinder(new V3d(a), new V3d(b), s.diameter * 0.5f, 12, FaceTag.Cut);
-            var polys = Solid.SubtractConvex(shape.polys, tool, FaceTag.Cut);
-            double v = Solid.Volume(polys);
-            if (polys.Count == 0 || v < MinVolume || shape.volume - v < MinVolume * 0.2f)
-                return new StepResult { main = shape, missed = true };
-            return Whole(shape, polys, false);
+            // As 12 faces ficam à medida pedida: um pino com o mesmo diâmetro entra.
+            var tool = Solid.Cylinder(new V3d(a), new V3d(b), s.diameter * 0.5 / System.Math.Cos(System.Math.PI / 12), 12, FaceTag.Cut);
+            return Each(shape, p => Solid.SubtractConvex(p, tool, FaceTag.Cut), MinVolume * 0.2f);
         }
 
         /// <summary>Raio que o torno deixa a uma altura do eixo, de -1 (base) a 1 (topo).</summary>
@@ -132,10 +151,8 @@ namespace Factory
             var axis = new V3d(s.axis == 0 ? 1 : 0, s.axis == 1 ? 1 : 0, s.axis == 2 ? 1 : 0);
             var slices = new List<List<Poly>>();
             for (int i = 0; i < n; i++) slices.Add(Solid.Revolve(axis, new[] { rings[i], rings[i + 1] }, sides, FaceTag.Cut));
-            var polys = Solid.IntersectStack(shape.polys, slices, Solid.Revolve(axis, rings, sides, FaceTag.Cut));
-            double v = polys.Count == 0 ? 0 : Solid.Volume(polys);
-            if (v < MinVolume || shape.volume - v < MinVolume * 0.2f) return new StepResult { main = shape, missed = true };
-            return Whole(shape, polys, false);
+            var walls = Solid.Revolve(axis, rings, sides, FaceTag.Cut);
+            return Each(shape, p => Solid.IntersectStack(p, slices, walls), MinVolume * 0.2f);
         }
 
         // ---------- Forno ----------
@@ -157,7 +174,7 @@ namespace Factory
         /// <summary>A caixa de areia derrete e enche o molde desenhado pelo jogador.</summary>
         static StepResult Cast(PartShape shape, ToolStep s)
         {
-            if (shape.substance != Substance.Areia) return Whole(shape, null, true);
+            if (shape.substance != Substance.Areia) return Missed(shape);
             var main = new PartShape(Mold(s), out _, Substance.Vidro);
             return new StepResult { main = main, mainCenter = Vector3.up * (main.size.y - shape.size.y) * 0.5f };
         }
@@ -195,18 +212,22 @@ namespace Factory
             return hollow ? Solid.Cup(outer, Rings(GlassWall / h, GlassWall), sides, FaceTag.Raw) : Solid.Revolve(new V3d(0, 1, 0), outer, sides, FaceTag.Raw);
         }
 
-        static List<Poly> Rotate(PartShape shape, int axis, float degrees)
+        static List<Poly> Rotate(List<Poly> polys, int axis, float degrees)
         {
             double r = degrees * System.Math.PI / 180, c = System.Math.Cos(r), n = System.Math.Sin(r);
             // Ângulos retos exatos, para a peça não ficar com faces tortas por arredondamento.
             if (Mathf.Abs(Mathf.Repeat(degrees + 45, 90) - 45) < 0.01f) { c = System.Math.Round(c); n = System.Math.Round(n); }
-            return Solid.Map(shape.polys, v => axis switch
+            return Solid.Map(polys, v => axis switch
             {
                 0 => new V3d(v.x, v.y * c - v.z * n, v.y * n + v.z * c),
                 1 => new V3d(v.x * c + v.z * n, v.y, -v.x * n + v.z * c),
                 _ => new V3d(v.x * c - v.y * n, v.x * n + v.y * c, v.z)
             });
         }
+
+        /// <summary>A peça rodada como um prato.</summary>
+        public static PartShape Turned(PartShape shape, float degrees) => Mathf.Abs(degrees) < 0.01f ? shape
+            : ApplyCached(shape, new ToolStep { type = ToolType.Rotador, axis = 1, angle = degrees }).main;
 
         static readonly ToolStep[] quarter =
         {

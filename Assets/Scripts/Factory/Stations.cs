@@ -10,8 +10,9 @@ namespace Factory
         public readonly Vector2Int center;
         public readonly int rot;
         readonly int paid;
-        PartItem reservedBy;
+        PartItem reservedBy, reservedSecond;
         MachineCore core;
+        string told;
 
         public override int Refund => paid;
         public MachineCore Core => core;
@@ -41,6 +42,11 @@ namespace Factory
             core = new MachineCore(bp, go.transform, this);
         }
 
+        /// <summary>Célula do braço. Numa montagem é também a mesa da peça 2.</summary>
+        public Vector2Int Second => center + Dir.Cell(rot + 3);
+        /// <summary>A peça 2 entra por trás, ao lado da peça 1, ou pelo lado de fora.</summary>
+        bool IsSecondInput(Vector2Int cell, int dir) => bp.IsAssembler && cell == Second && (dir == rot || dir == ((rot + 1) & 3));
+
         /// <summary>Célula antes da entrada, onde o tapete deve acabar.</summary>
         public Vector2Int FeedCell => center - Dir.Cell(rot);
         int OutDir(int slot) => (rot + slot) & 3;
@@ -48,24 +54,43 @@ namespace Factory
         public bool EmitsTo(Vector2Int cell, int dir) =>
             (dir == OutDir(0) && cell == OutCell(0)) || (bp.UsesSecondOutlet && dir == OutDir(1) && cell == OutCell(1));
 
-        public override bool IsInput(Vector2Int cell, int dir) => dir == rot && cell == center;
-        public override bool CanEnter(Vector2Int cell, int dir) => IsInput(cell, dir) && reservedBy == null && core.HasRoom;
-        public override void Reserve(PartItem item) => reservedBy = item;
-        public override void Unreserve(PartItem item) { if (reservedBy == item) reservedBy = null; }
+        public override bool IsInput(Vector2Int cell, int dir) => (dir == rot && cell == center) || IsSecondInput(cell, dir);
+        public override bool CanEnter(Vector2Int cell, int dir) => IsInput(cell, dir)
+            && (cell == center ? reservedBy == null && core.HasRoom : reservedSecond == null && core.HasRoomSecond);
+        public override void Reserve(PartItem item, Vector2Int cell) { if (cell == center) reservedBy = item; else reservedSecond = item; }
+        public override void Unreserve(PartItem item)
+        {
+            if (reservedBy == item) reservedBy = null;
+            if (reservedSecond == item) reservedSecond = null;
+        }
         public override void Enter(PartItem item, Vector2Int cell, int dir, float overshoot)
         {
+            if (cell != center)
+            {
+                reservedSecond = null;
+                // O desenho pode ter mudado para outra máquina enquanto a peça vinha a caminho.
+                if (IsSecondInput(cell, dir)) core.ReceiveSecond(item, dir == rot ? 0 : 1); else item.Destroy();
+                return;
+            }
             reservedBy = null;
             core.Receive(item);
         }
 
-        public override void Tick(float dt) => core.Tick(dt);
+        public override void Tick(float dt)
+        {
+            core.Tick(dt);
+            // Diz a razão uma vez. Depois fica no texto de quem aponta para a máquina.
+            if (core.Problem == told) return;
+            told = core.Problem;
+            if (told != null) Game.I.hud.Toast("Não juntou: " + told, true);
+        }
 
         public bool TryReserveOut(int slot, PartItem item)
         {
             var c = OutCell(slot);
             var e = Game.I.grid[c];
             if (e == null || !e.CanEnter(c, OutDir(slot))) return false;
-            e.Reserve(item);
+            e.Reserve(item, c);
             return true;
         }
 
@@ -131,7 +156,7 @@ namespace Factory
         public bool EmitsTo(Vector2Int cell, int dir) => dir == 1 && cell == Out;
         public override bool IsInput(Vector2Int c, int d) => false;
         public override bool CanEnter(Vector2Int c, int d) => false;
-        public override void Reserve(PartItem i) { }
+        public override void Reserve(PartItem i, Vector2Int cell) { }
         public override void Unreserve(PartItem i) { }
         public override void Enter(PartItem item, Vector2Int c, int d, float o) => item.Destroy();
 
@@ -171,7 +196,7 @@ namespace Factory
                 stock.RemoveAt(stock.Count - 1);
                 leaveFrom = leaving.t.localPosition;
                 target = e;
-                e.Reserve(leaving);
+                e.Reserve(leaving, Out);
                 t = 0;
             }
             t += dt * 1.8f;
@@ -234,7 +259,7 @@ namespace Factory
 
         public override bool IsInput(Vector2Int c, int d) => d == 1 && c == In;
         public override bool CanEnter(Vector2Int c, int d) => IsInput(c, d);
-        public override void Reserve(PartItem i) { }
+        public override void Reserve(PartItem i, Vector2Int cell) { }
         public override void Unreserve(PartItem i) { }
 
         public override void Enter(PartItem item, Vector2Int c, int d, float o)

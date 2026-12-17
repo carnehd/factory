@@ -8,9 +8,23 @@ namespace Factory
     {
         sealed class Bit { public Transform t; public Vector3 v, spin; public float life, total, scale; }
         static readonly List<Bit> bits = new List<Bit>();
-        static Mesh chip;
+        static Mesh chip, spark;
 
         public static void Clear() => bits.Clear();
+
+        /// <summary>Faíscas da solda.</summary>
+        public static void Sparks(Vector3 at)
+        {
+            if (bits.Count > 250) return;
+            if (!spark) spark = new Kit().Box(Vector3.zero, new Vector3(1, 1, 2.5f), Pal.GlowWarm).ToMesh("Faísca", out _);
+            for (int i = 0; i < 3; i++)
+            {
+                var go = Kit.Show("Faísca", null, spark, Mats.Glow);
+                go.transform.position = at;
+                go.transform.rotation = Random.rotation;
+                Add(go.transform, new Vector3(Random.Range(-1.5f, 1.5f), Random.Range(0.3f, 1.8f), Random.Range(-1.5f, 1.5f)), Random.Range(0.012f, 0.024f), 0.4f);
+            }
+        }
 
         public static void Chips(Vector3 at, Material mat)
         {
