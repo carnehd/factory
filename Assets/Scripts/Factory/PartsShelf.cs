@@ -1,0 +1,54 @@
+using System.Collections.Generic;
+using UnityEngine;
+
+namespace Factory
+{
+    /// <summary>Estante onde ficam as peças certas de um projeto, à espera da montagem.</summary>
+    public sealed class PartsShelf
+    {
+        const int PerBay = 8;
+        readonly Transform root;
+        readonly Dictionary<string, List<PartShape>> stock = new Dictionary<string, List<PartShape>>();
+
+        public PartsShelf(Transform parent)
+        {
+            root = new GameObject("Estante de peças").transform;
+            root.SetParent(parent, false);
+            Place();
+            // Em degraus, para as peças de trás se verem por cima das da frente.
+            var k = new Kit();
+            for (int step = 0; step < 2; step++)
+            {
+                float x = StepX(step), y = StepY(step);
+                foreach (int side in new[] { -1, 1 })
+                    for (int z = -1; z <= 1; z++)
+                        k.Box(new Vector3(x + side * 0.36f, y / 2, z * 1.7f), new Vector3(0.08f, y, 0.08f), Pal.Teal, 0.015f);
+                k.Box(new Vector3(x, y - 0.04f, 0), new Vector3(0.82f, 0.08f, 3.6f), Pal.WoodMid, 0.015f);
+                k.Box(new Vector3(x, y + 0.04f, 0), new Vector3(0.8f, 0.1f, 0.06f), Pal.Teal, 0.015f);
+            }
+            k.Build("Estrutura", root);
+        }
+
+        /// <summary>Fica sempre logo a seguir à zona de construção.</summary>
+        public void Place() => root.localPosition = new Vector3(FactoryGrid.Width + 1, 0, 3.4f);
+
+        static float StepX(int step) => step == 0 ? -0.42f : 0.42f;
+        static float StepY(int step) => step == 0 ? 0.6f : 1.2f;
+
+        public int Count(string part) => stock.TryGetValue(part, out var l) ? l.Count : 0;
+
+        public void Add(Order o, PartShape shape)
+        {
+            if (!stock.TryGetValue(o.part, out var l)) stock[o.part] = l = new List<PartShape>();
+            l.Add(shape);
+            int n = l.Count - 1, bay = o.partIndex;
+            if (n >= PerBay) return;
+            // Duas zonas por degrau, cada uma com 2 x 4 lugares.
+            var item = new PartItem(shape, root);
+            item.t.localPosition = new Vector3(
+                StepX(bay / 2) + n / 4 * 0.38f - 0.19f,
+                StepY(bay / 2) + item.HalfHeight,
+                (bay % 2 == 0 ? -1.5f : 0.28f) + n % 4 * 0.4f);
+        }
+    }
+}

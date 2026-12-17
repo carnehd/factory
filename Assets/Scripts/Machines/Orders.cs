@@ -1,0 +1,175 @@
+using System;
+using System.Collections.Generic;
+using UnityEngine;
+
+namespace Factory
+{
+    public sealed class Order
+    {
+        public string title;
+        public string hint;
+        public RawKind raw;
+        public PartShape target;
+        /// <summary>-1 se a cor não interessa.</summary>
+        public int paint = -1;
+        public int quantity;
+        public int delivered;
+        public int price;
+        /// <summary>Objeto final a que esta peça pertence, ou null.</summary>
+        public string project;
+        public string part;
+        public int partIndex;
+        /// <summary>Quantas destas peças leva cada objeto.</summary>
+        public int perObject;
+
+        public const float MinSimilarity = 0.95f;
+        public const float MinPaint = 0.9f;
+
+        public bool PaintOk(PartShape s) => paint < 0 || s.TagShare(FaceTag.FirstPaint + paint) >= MinPaint;
+        public bool MaterialOk(PartShape s) => s.substance == target.substance;
+        public bool Accepts(PartShape s) => MaterialOk(s) && PaintOk(s) && s.Similarity(target) >= MinSimilarity;
+    }
+
+    /// <summary>
+    /// Encomendas. Cada alvo é feito com as mesmas ferramentas do jogador, por isso é sempre possível.
+    /// </summary>
+    public sealed class OrderBook
+    {
+        readonly System.Random rng;
+        readonly Queue<Order> queue = new Queue<Order>();
+        /// <summary>Peças do projeto em curso, pela ordem em que são pedidas.</summary>
+        public readonly List<Order> projectParts = new List<Order>();
+        int special;
+        public Order Current { get; private set; }
+        public event Action Changed;
+
+        public OrderBook(int seed) 
+        {
+            rng = new System.Random(seed);
+            Fill();
+            Next();
+        }
+
+        public bool ProjectReady => projectParts.TrueForAll(o => o.delivered >= o.quantity);
+
+        public void Deliver()
+        {
+            Current.delivered++;
+            if (Current.delivered >= Current.quantity) Next(); else Changed?.Invoke();
+        }
+
+        /// <summary>Uma peça de projeto saltada volta mais tarde: o objeto final precisa dela.</summary>
+        public void Skip()
+        {
+            if (Current.project != null) queue.Enqueue(Current);
+            Next();
+        }
+
+        void Next()
+        {
+            Current = queue.Count > 0 ? queue.Dequeue() : Random();
+            Changed?.Invoke();
+        }
+
+        void Fill()
+        {
+            queue.Enqueue(Make("Meio bloco", "Corta o cubo a meio, na horizontal.", RawForm.Cubo, 6, 30, Blade(0, 0, 0.5f)));
+            queue.Enqueue(Make("Vidro de janela", "Escolhe Areia e põe o Forno de placas na linha: Bloco com 100 de largura, 10 de altura e 100 de fundo.", RawKind.Sand, 6, 60,
+                Mold(TurnProfile.Bloco, 1, 0.1f, 1)));
+            queue.Enqueue(Make("Cunha de ferro", "Corta um cubo de ferro na diagonal, a 45°. O ferro demora mais a cortar.", Iron(RawForm.Cubo), 6, 70, Blade(45, 0, 0.5f)));
+            Rocket();
+            queue.Enqueue(Make("Rampa", "Corta o cubo na diagonal, a 45°.", RawForm.Cubo, 6, 45, Blade(45, 0, 0.5f)));
+            queue.Enqueue(Make("Copo", "No Forno: Cilindro oco, com 50 de diâmetro e 70 de altura.", RawKind.Sand, 6, 90, Mold(TurnProfile.Cilindro, 0.5f, 0.7f, 0.5f, true)));
+            queue.Enqueue(Make("Bloco furado", "Um furo de cima a baixo, mesmo ao centro.", RawForm.Cubo, 6, 45, Hole(0, 0, 0.4f)));
+            queue.Enqueue(Make("Rampa furada", "Primeiro a rampa, depois um furo na vertical.", RawForm.Cubo, 8, 80,
+                Blade(45, 0, 0.5f), Hole(0, 0, 0.3f)));
+            queue.Enqueue(Make("Anilha de ferro", "Corta um cilindro de ferro a 20% da altura. Depois um furo ao centro com 40 cm.", Iron(RawForm.Cilindro), 8, 110,
+                Blade(0, 0, 0.2f), Hole(0, 0, 0.4f)));
+            queue.Enqueue(Make("Bola vermelha", "Um cubo no Torno, em Esfera.", RawForm.Cubo, 6, 70, Turn(TurnProfile.Esfera), Paint(0)));
+            queue.Enqueue(Make("Peão de xadrez", "Um Varão no Torno, em Desenho. Segue a linha tracejada.", RawForm.Varão, 6, 100,
+                new ToolStep { type = ToolType.Torno, profile = TurnProfile.Desenho, radii = new[] { 1, 0.9f, 0.5f, 0.4f, 0.35f, 0.35f, 0.75f, 0.7f, 0 } }));
+            queue.Enqueue(Make("Telhado azul", "Duas lâminas inclinadas fazem o bico. Pinta no fim.", RawForm.Cubo, 8, 120,
+                Blade(45, 0, 0.75f, 0.75f), Blade(45, 180, 0.75f, 0.25f), Paint(1)));
+            queue.Enqueue(Make("Jarra", "No Forno: Desenho oco, com 70 de diâmetro e 100 de altura. Segue a linha tracejada.", RawKind.Sand, 6, 140, new ToolStep {
+                type = ToolType.Molde, profile = TurnProfile.Desenho, hollow = true, size = new Vector3(0.7f, 1, 0.7f), radii = new[] { 0.6f, 0.85f, 1, 0.95f, 0.75f, 0.5f, 0.4f, 0.45f, 0.6f } }));
+            queue.Enqueue(Make("Cruz de furos", "Três furos, um por cada eixo.", RawForm.Cubo, 8, 130,
+                Hole(0, 0, 0.4f), Hole(90, 0, 0.4f), Hole(90, 90, 0.4f)));
+        }
+
+        // ---------- Projetos ----------
+
+        public const int RocketCount = 2;
+
+        /// <summary>
+        /// Peças do foguetão, da mais fácil para a mais difícil. As medidas são percentagens inteiras,
+        /// para se acertarem à mão nos controlos da Oficina.
+        /// </summary>
+        void Rocket()
+        {
+            Part("Corpo", 1, 60, "Varão a 80% da altura.", RawForm.Varão, Blade(0, 0, 0.8f), Paint(4));
+            Part("Aleta", 4, 70, "Cubo: fundo a 90%, altura a 50%, lado a 40%. Depois diagonal, com a altura a 65%.", RawForm.Cubo,
+                Cut(90, 90, 0.5f, 0.5f, 0.9f), Blade(0, 0, 0.5f), Cut(90, 0, 0.4f, 0.5f, 0.5f), Blade(45, 0, 0.65f), Paint(0));
+            Part("Escotilha", 1, 70, "Barra: lado a 40%, altura a 40%, fundo a 90%. Furo de frente com 10 cm.", RawForm.Barra,
+                Cut(90, 0, 0.4f, 0.5f, 0.5f), Blade(0, 0, 0.4f), Cut(90, 90, 0.5f, 0.5f, 0.9f), Hole(90, 90, 0.1f), Paint(1));
+            Part("Nariz", 1, 90, "Varão a 35% da altura. Depois o Torno, em Cone.", RawForm.Varão,
+                Blade(0, 0, 0.35f), Turn(TurnProfile.Cone), Paint(0));
+        }
+
+        void Part(string name, int perObject, int price, string hint, RawForm raw, params ToolStep[] steps)
+        {
+            var o = Make("Foguetão: " + name.ToLower(), hint, raw, perObject * RocketCount, price, steps);
+            o.project = "Foguetão";
+            o.part = name;
+            o.perObject = perObject;
+            o.partIndex = projectParts.Count;
+            projectParts.Add(o);
+            queue.Enqueue(o);
+        }
+
+        static RawKind Iron(RawForm f) => new RawKind(f, Substance.Ferro);
+        static ToolStep Mold(TurnProfile p, float w, float h, float d, bool hollow = false) =>
+            new ToolStep { type = ToolType.Molde, profile = p, size = new Vector3(w, h, d), hollow = hollow };
+        static ToolStep Cut(float tilt, float yaw, float x, float y, float z) =>
+            new ToolStep { type = ToolType.Lamina, tilt = tilt, yaw = yaw, pos = new Vector3(x, y, z) };
+        static ToolStep Blade(float tilt, float yaw, float y, float x = 0.5f) =>
+            new ToolStep { type = ToolType.Lamina, tilt = tilt, yaw = yaw, pos = new Vector3(x, y, 0.5f) };
+        static ToolStep Hole(float tilt, float yaw, float d, float x = 0.5f, float z = 0.5f) =>
+            new ToolStep { type = ToolType.Broca, tilt = tilt, yaw = yaw, diameter = d, pos = new Vector3(x, 0.5f, z) };
+        static ToolStep Turn(TurnProfile p) => new ToolStep { type = ToolType.Torno, profile = p };
+        static ToolStep Paint(int c) => new ToolStep { type = ToolType.Tinta, color = c };
+
+        static Order Make(string title, string hint, RawKind raw, int quantity, int price, params ToolStep[] steps)
+        {
+            var s = PartShape.Raw(raw);
+            int paint = -1;
+            foreach (var st in steps)
+            {
+                s = Processor.Apply(s, st).main;
+                if (st.type == ToolType.Tinta) paint = st.color;
+            }
+            return new Order { title = title, hint = hint, raw = raw, target = s, paint = paint, quantity = quantity, price = price };
+        }
+
+        Order Random()
+        {
+            RawForm[] raws = { RawForm.Cubo, RawForm.Cilindro, RawForm.Barra };
+            for (int attempt = 0; ; attempt++)
+            {
+                var raw = new RawKind(raws[rng.Next(raws.Length)], rng.Next(3) == 0 ? Substance.Ferro : Substance.Madeira);
+                var steps = new List<ToolStep>();
+                int n = 2 + rng.Next(Mathf.Min(3, 1 + special / 4));
+                for (int i = 0; i < n; i++)
+                {
+                    if (rng.Next(2) == 0)
+                        steps.Add(Blade(new[] { 0, 30, 45, 90 }[rng.Next(4)], rng.Next(4) * 90, 0.4f + 0.1f * rng.Next(4), 0.4f + 0.1f * rng.Next(3)));
+                    else
+                        steps.Add(Hole(rng.Next(2) * 90, rng.Next(2) * 90, 0.25f + 0.05f * rng.Next(4), 0.3f + 0.1f * rng.Next(5), 0.3f + 0.1f * rng.Next(5)));
+                }
+                if (rng.Next(2) == 0) steps.Add(Paint(rng.Next(FaceTag.PaintNames.Length)));
+                var o = Make("Peça especial n.º " + (++special), "Parte de: " + raw + ". " + steps.Count + " passos chegam.",
+                    raw, 8 + rng.Next(5), (40 + 40 * steps.Count) * (raw.substance == Substance.Ferro ? 3 : 2) / 2, steps.ToArray());
+                if ((o.target.volume > 0.12f && o.target.Similarity(PartShape.Raw(raw)) < 0.9f) || attempt > 40) return o;
+            }
+        }
+    }
+}

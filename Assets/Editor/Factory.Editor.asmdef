@@ -1,0 +1,5 @@
+{
+  "name": "Factory.Editor",
+  "references": ["Factory.Game", "Unity.RenderPipelines.Core.Runtime", "Unity.RenderPipelines.Universal.Runtime"],
+  "includePlatforms": ["Editor"]
+}
