@@ -445,6 +445,37 @@ namespace Factory
             }
         }
 
+        // ---------- Guardar e repor ----------
+
+        /// <summary>Cargas pousadas, da que chegou primeiro para a última.</summary>
+        public List<(int bay, RawLoad load)> Landings()
+        {
+            var l = new List<(int bay, RawLoad load)>();
+            for (int i = 0; i < Bays; i++) if (places[i].load != null) l.Add((i, places[i].load));
+            l.Sort((a, b) => places[a.bay].order.CompareTo(places[b.bay].order));
+            return l;
+        }
+
+        /// <summary>Camiões por chegar. O que está a ser descarregado conta só com o que ainda traz.</summary>
+        public List<List<(RawKind kind, int count)>> Trucks()
+        {
+            var l = new List<List<(RawKind kind, int count)>>();
+            if (onTruck.Count > 0) l.Add(new List<(RawKind kind, int count)>(onTruck));
+            l.AddRange(trucks);
+            return l;
+        }
+
+        /// <summary>Põe logo uma carga num lugar. Devolve false se ele não estiver livre.</summary>
+        public bool Land(int bay, RawKind kind, int count)
+        {
+            if (bay < 0 || bay >= Bays || places[bay].load != null || places[bay].taken) return false;
+            var l = new RawLoad(kind, count, stage);
+            l.t.localPosition = BayAt(bay);
+            places[bay].load = l;
+            places[bay].order = ++Arrived;
+            return true;
+        }
+
         // ---------- Levantar cargas ----------
 
         /// <summary>Uma empilhadora, do lado dos lugares da frente, consegue chegar a esta carga?</summary>

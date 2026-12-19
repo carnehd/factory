@@ -220,6 +220,10 @@
 .menu > .unity-button { margin-bottom: 7px; }
 .menu > .muted { margin-bottom: 8px; }
 .size-row { margin-bottom: 6px; }
+.size-row > .unity-label { margin-right: 10px; }
+.save-row { margin-bottom: 6px; }
+.save-row > .unity-button { margin-right: 8px; }
+.new-ask > .save-row { margin-top: 8px; }
 .unity-button.toggle { width: 110px; }
 .size-row .unity-integer-field { width: 84px; margin: 0; }
 .size-row .unity-base-text-field__input { background-color: var(--inner); color: var(--text); border-width: 2px; border-color: var(--track); border-radius: 10px; padding: 5px 10px; font-size: 17px; -unity-text-align: middle-right; }

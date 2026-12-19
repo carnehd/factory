@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using System.IO;
 using UnityEngine;
 using UnityEngine.InputSystem;
+using UnityEngine.SceneManagement;
 using UnityEngine.UIElements;
 
 namespace Factory
@@ -43,6 +44,15 @@ namespace Factory
 
         /// <summary>Os testes usam outra pasta, para não mexer nas máquinas guardadas do jogador.</summary>
         public static string saveFolder;
+
+        /// <summary>Os ensaios não guardam a fábrica, para começarem sempre do mesmo. Só o ensaio de guardar liga isto.</summary>
+        public static bool saveInTests;
+        /// <summary>Segundos entre cada vez que se guarda sozinha.</summary>
+        public static float SaveEvery = 30;
+        SaveFile file;
+        float nextSave;
+        /// <summary>Só se guarda depois de tudo montado, e nunca depois de pedir uma fábrica nova.</summary>
+        bool saves;
 
         /// <summary>Factory.exe -tapetes: abre só o mostruário de tapetes, sem montar a fábrica.</summary>
         public static bool BeltsOnly { get; private set; }
@@ -97,8 +107,6 @@ namespace Factory
             }
             Fx.Clear();
             world = new GameObject("Fábrica").transform;
-            FactoryGrid.SetSize(FactoryGrid.MinWidth, FactoryGrid.MinHeight);
-            FactoryGrid.SetLevels(1);
             Floors.Clear();
             grid = new FactoryGrid();
             belts = new BeltSystem(grid);
@@ -108,7 +116,13 @@ namespace Factory
             string tests = UnityEditor.SessionState.GetString("Factory.saveFolder", "");
             if (tests != "") saveFolder = tests;
 #endif
-            library = new BlueprintLibrary(Path.Combine(saveFolder ?? Application.persistentDataPath, "maquinas.json"));
+            string folder = saveFolder ?? Application.persistentDataPath;
+            if (saveFolder == null || saveInTests) file = new SaveFile(folder);
+            var saved = file?.Read();
+            // O edifício monta-se já com o tamanho que a fábrica tinha.
+            FactoryGrid.SetSize(saved?.width ?? FactoryGrid.MinWidth, saved?.height ?? FactoryGrid.MinHeight);
+            FactoryGrid.SetLevels(saved?.levels ?? 1);
+            library = new BlueprintLibrary(Path.Combine(folder, "maquinas.json"));
             orders = new OrderBook(System.Environment.TickCount);
 
             Hangar.Build(world);
@@ -128,10 +142,89 @@ namespace Factory
             workshop.BuildUi(root);
             showroom = new Showroom(this);
             showroom.BuildUi(root);
+            Resume(saved);
         }
 
+        // ---------- Guardar ----------
 
-        void OnDestroy() { if (I == this) I = null; }
+        void Resume(FactoryData saved)
+        {
+            string say = file?.Trouble ?? file?.Refusal;
+            if (saved != null)
+            {
+                int lost = saved.Into(this);
+                Money = saved.money;
+                Delivered = saved.delivered;
+                Wrong = saved.wrong;
+                Floors.Build(world, grid);
+                floors.Fit();
+                RefreshBelts();
+                ShowLevel(saved.level);
+                hud.RefreshRaw();
+                hud.ShowHelp(false);
+                if (lost > 0)
+                {
+                    file.KeepOriginal();
+                    say ??= $"{(lost == 1 ? "Uma coisa da fábrica guardada não deu" : lost + " coisas da fábrica guardada não deram")} para repor. Ficou uma cópia do ficheiro.";
+                }
+            }
+            if (say != null) hud.Toast(say, true);
+            nextSave = Time.unscaledTime + SaveEvery;
+            saves = file != null;
+        }
+
+        /// <summary>Guarda já. Com wait só volta depois de estar no disco.</summary>
+        public void Save(bool wait = false)
+        {
+            if (!saves) return;
+            nextSave = Time.unscaledTime + SaveEvery;
+            file.Write(FactoryData.From(this), wait);
+        }
+
+        void TickSave()
+        {
+            if (!saves) return;
+            bool fine = file.Failed == null;
+            file.Settle();
+            if (fine && file.Failed != null) hud.Toast("Não consegui guardar a fábrica. Volto a tentar daqui a pouco.", true);
+            if (Time.unscaledTime >= nextSave) Save();
+        }
+
+        /// <summary>O que o Menu diz sobre a fábrica guardada.</summary>
+        public string SaveStatus
+        {
+            get
+            {
+                if (file == null) return "Neste modo a fábrica não se guarda.";
+                if (file.Refusal != null) return file.Refusal;
+                if (file.Failed != null) return "Não consegui guardar. Volto a tentar daqui a pouco.";
+                if (file.SavedAt < 0) return "Guarda-se sozinha, e também quando sais.";
+                int s = Mathf.Max(0, Mathf.FloorToInt(Time.unscaledTime - file.SavedAt));
+                return $"Guarda-se sozinha. Última vez: {(s < 5 ? "agora mesmo" : s < 60 ? $"há {s} s" : $"há {s / 60} min")}.";
+            }
+        }
+
+        /// <summary>Começa do zero. As máquinas desenhadas ficam, e a fábrica antiga também, num ficheiro à parte.</summary>
+        public void NewFactory()
+        {
+            if (file != null)
+            {
+                Save(true);
+                if (file.Failed != null || !file.Retire()) { hud.Toast(file.Refusal ?? "Não consegui pôr de lado a fábrica atual. Não mudei nada.", true); return; }
+                saves = false;
+                file.Dispose();
+            }
+            SceneManager.LoadScene(SceneManager.GetActiveScene().buildIndex);
+        }
+
+        void OnApplicationFocus(bool on) { if (!on) Save(); }
+        void OnApplicationQuit() => Save(true);
+
+        void OnDestroy()
+        {
+            file?.Dispose();
+            if (I == this) I = null;
+        }
 
         static void Lighting()
         {
@@ -193,6 +286,7 @@ namespace Factory
             else build.Tick(pointerFree, keysFree);
             floors.Reflect(rig.cam, ViewLevel, Reflections && !workshop.IsOpen && !showroom.IsOpen);
             Simulate(Time.deltaTime);
+            TickSave();
             hud.Tick();
         }
 
@@ -309,7 +403,7 @@ namespace Factory
             if (e is Machine m)
             {
                 RemoveEntity(m);
-                moved = Put(new Machine(m.bp, c, rot, world, m));
+                moved = Put(new Machine(m.bp, c, rot, world, m.Refund, m.Made));
             }
             else if (e is Shelf s)
             {

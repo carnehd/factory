@@ -46,6 +46,14 @@ namespace Factory
             Show(level);
         }
 
+        /// <summary>O chão de uma fábrica guardada, em filas de células.</summary>
+        public void Restore(List<FactoryData.FloorData> runs)
+        {
+            foreach (var r in runs)
+                for (int i = 0; i < r.length && i < FactoryGrid.MaxSize * 2; i++)
+                    if (r.finish > 0 && r.finish < FloorFinish.All.Length) laid[r.cell + new Vector2Int(i, 0)] = r.finish;
+        }
+
         /// <summary>Velocidade das empilhadoras neste sítio do rés do chão. Lá fora é sempre a normal.</summary>
         public float Drive(Vector3 p)
         {

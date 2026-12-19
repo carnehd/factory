@@ -155,7 +155,7 @@ namespace Factory
         void BuildOrders()
         {
             var book = game.orders;
-            var body = Frame("Pedidos", "Agora", "Feitos  " + book.done.Count);
+            var body = Frame("Pedidos", "Agora", "Feitos  " + (book.done.Count + book.Older));
             if (tab == 1) { BuildDone(body); return; }
             var o = book.Current;
             bool project = o.project != null;

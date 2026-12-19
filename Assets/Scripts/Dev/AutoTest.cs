@@ -654,6 +654,9 @@ namespace Factory
             yield return ClickUi("mode-floor");
             yield return Wait(0.3f);
             yield return ClickUi("floor-1");
+            // Parada, para a linha não ganhar dinheiro a meio das contas.
+            g.simSpeed = 0;
+            yield return Wait(0.1f);
             int purse = g.Money;
             yield return MoveTo(ScreenOf(C(11, 9)));
             yield return Press(true);
@@ -671,9 +674,6 @@ namespace Factory
             yield return DragCells(C(14, 11), C(11, 9));
             yield return ClickUi("floor-3");
             due = 12 * Balance.Floors[3].price;
-            // A linha continua a ganhar dinheiro enquanto se confirma.
-            g.simSpeed = 0;
-            yield return Wait(0.2f);
             purse = g.Money;
             yield return ClickUi("floor-pay");
             Check(g.Money == purse - due && g.floors[C(11, 9)] == 3 && g.floors[C(14, 11)] == 3 && g.floors[C(15, 11)] == 0, "mudar de chão mantém a zona, e pagar aplica-o");
@@ -685,6 +685,15 @@ namespace Factory
             yield return Wait(0.2f);
             Shot("menu_reflexos");
             yield return Wait(0.2f);
+            Check(Root.Q("menu-new-yes").resolvedStyle.display != DisplayStyle.None && Root.Q("menu-new-yes").worldBound.height < 1, "começar do zero não está logo à vista");
+            yield return ClickUi("menu-new");
+            yield return Wait(0.1f);
+            Check(Root.Q("menu-new-yes").worldBound.height > 10 && Root.Q("menu-save").worldBound.height < 1, "começar uma fábrica nova pede confirmação");
+            Shot("menu_nova");
+            yield return Wait(0.2f);
+            yield return ClickUi("menu-new-no");
+            yield return Wait(0.1f);
+            Check(Game.I == g && g.grid.entities.Count > 2 && Root.Q("menu-save").worldBound.height > 10, "cancelar deixa tudo como estava");
             yield return ClickUi("menu-reflections");
             yield return Wait(0.1f);
             Check(!g.Reflections && !g.floors.Reflecting, "o Menu desliga os reflexos");

@@ -21,6 +21,9 @@ namespace Factory
         public int partIndex;
         /// <summary>Quantas destas peças leva cada objeto.</summary>
         public int perObject;
+        /// <summary>Número de uma peça especial, inventada pelo jogo, e os passos que a fazem. 0 nos pedidos fixos.</summary>
+        public int special;
+        public List<ToolStep> steps;
 
         /// <summary>Peças de uma encomenda para montar, e como se juntam. Null nas outras.</summary>
         public PartShape[] parts;
@@ -64,6 +67,10 @@ namespace Factory
         public IEnumerable<Order> Upcoming => queue;
         /// <summary>Pedidos já cumpridos, do mais antigo para o mais recente.</summary>
         public readonly List<Order> done = new List<Order>();
+        /// <summary>Pedidos feitos há tanto tempo que já não se guardam um a um.</summary>
+        public int Older { get; private set; }
+        /// <summary>Os pedidos fixos, pelo nome.</summary>
+        readonly Dictionary<string, Order> known = new Dictionary<string, Order>();
         public Order Current { get; private set; }
         public event Action Changed;
 
@@ -71,6 +78,7 @@ namespace Factory
         {
             rng = new System.Random(seed);
             Fill();
+            foreach (var o in queue) known[o.title] = o;
             Next();
         }
 
@@ -95,6 +103,55 @@ namespace Factory
         {
             Current = queue.Count > 0 ? queue.Dequeue() : Random();
             Changed?.Invoke();
+        }
+
+        // ---------- Guardar e repor ----------
+
+        /// <summary>Peças especiais já feitas que ficam na lista entre sessões.</summary>
+        const int KeepSpecial = 20;
+
+        static FactoryData.OrderData Pack(Order o) => new FactoryData.OrderData
+        {
+            title = o.title, delivered = o.delivered, special = o.special, quantity = o.quantity, price = o.price,
+            form = (int)o.raw.form, substance = (int)o.raw.substance, steps = o.special > 0 ? o.steps : null
+        };
+
+        public void Save(FactoryData d)
+        {
+            d.order = Pack(Current);
+            foreach (var o in queue) d.orders.Add(Pack(o));
+            int drop = Mathf.Max(0, done.FindAll(o => o.special > 0).Count - KeepSpecial);
+            d.olderDone = Older + drop;
+            foreach (var o in done)
+                if (o.special > 0 && drop > 0) drop--; else d.done.Add(Pack(o));
+            d.known.AddRange(known.Keys);
+            d.special = special;
+        }
+
+        public void Load(FactoryData d)
+        {
+            Order Unpack(FactoryData.OrderData p)
+            {
+                if (p == null || string.IsNullOrEmpty(p.title)) return null;
+                Order o;
+                if (p.special > 0) o = Special(p.special, new RawKind((RawForm)p.form, (Substance)p.substance), p.steps, p.quantity, p.price);
+                else if (!known.TryGetValue(p.title, out o)) return null;
+                o.delivered = Mathf.Clamp(p.delivered, 0, o.quantity);
+                return o;
+            }
+            // Primeiro lê tudo. Se alguma coisa falhar, a fila fica como numa fábrica nova.
+            var now = Unpack(d.order);
+            var next = d.orders.ConvertAll(Unpack);
+            var old = d.done.ConvertAll(Unpack);
+            foreach (var o in known) if (!d.known.Contains(o.Key)) next.Add(o.Value);
+            queue.Clear();
+            done.Clear();
+            foreach (var o in next) if (o != null) queue.Enqueue(o);
+            foreach (var o in old) if (o != null) done.Add(o);
+            special = d.special;
+            Older = d.olderDone;
+            Current = now;
+            if (now == null || now.delivered >= now.quantity) Next(); else Changed?.Invoke();
         }
 
         void Fill()
@@ -193,6 +250,14 @@ namespace Factory
             target = Joint.Make(a.target, b.target, join).main
         };
 
+        static Order Special(int number, RawKind raw, List<ToolStep> steps, int quantity, int price)
+        {
+            var o = Make("Peça especial n.º " + number, "Parte de: " + raw + ". " + steps.Count + " passos chegam.", raw, quantity, price, steps.ToArray());
+            o.special = number;
+            o.steps = steps;
+            return o;
+        }
+
         Order Random()
         {
             RawForm[] raws = { RawForm.Cubo, RawForm.Cilindro, RawForm.Barra };
@@ -209,8 +274,7 @@ namespace Factory
                         steps.Add(Hole(rng.Next(2) * 90, rng.Next(2) * 90, 0.25f + 0.05f * rng.Next(4), 0.3f + 0.1f * rng.Next(5), 0.3f + 0.1f * rng.Next(5)));
                 }
                 if (rng.Next(2) == 0) steps.Add(Paint(rng.Next(FaceTag.PaintNames.Length)));
-                var o = Make("Peça especial n.º " + (++special), "Parte de: " + raw + ". " + steps.Count + " passos chegam.",
-                    raw, 8 + rng.Next(5), (40 + 40 * steps.Count) * (raw.substance == Substance.Ferro ? 3 : 2) / 2, steps.ToArray());
+                var o = Special(++special, raw, steps, 8 + rng.Next(5), (40 + 40 * steps.Count) * (raw.substance == Substance.Ferro ? 3 : 2) / 2);
                 if ((o.target.volume > 0.12f && o.target.Similarity(PartShape.Raw(raw)) < 0.9f) || attempt > 40) return o;
             }
         }

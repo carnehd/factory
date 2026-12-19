@@ -20,14 +20,15 @@ namespace Factory
         int before;
         public int Made => before + core.Processed;
 
-        /// <param name="old">Quando só muda de sítio: a máquina de onde vêm o preço pago e a conta das peças.</param>
-        public Machine(MachineBlueprint bp, Vector2Int center, int rot, Transform parent, Machine old = null)
+        /// <param name="cost">O que custou, quando muda de sítio ou vem de uma fábrica guardada.</param>
+        /// <param name="made">Peças que já tinha feito.</param>
+        public Machine(MachineBlueprint bp, Vector2Int center, int rot, Transform parent, int? cost = null, int made = 0)
         {
             this.bp = bp;
             this.center = center;
             this.rot = rot & 3;
-            paid = old != null ? old.paid : bp.Cost;
-            before = old != null ? old.Made : 0;
+            paid = cost ?? bp.Cost;
+            before = made;
             cells.AddRange(Footprint(center, rot));
             go = new GameObject("Máquina");
             go.transform.SetParent(parent, false);
@@ -188,6 +189,16 @@ namespace Factory
             }
             stock.Clear();
             return back;
+        }
+
+        /// <summary>O que cá está, contando com a peça que vai a sair.</summary>
+        public Dictionary<RawKind, int> Stock()
+        {
+            var all = new Dictionary<RawKind, int>();
+            void Count(PartItem p) { if (kinds.TryGetValue(p.Shape, out var k)) all[k] = (all.TryGetValue(k, out int n) ? n : 0) + 1; }
+            foreach (var p in stock) Count(p);
+            if (leaving != null) Count(leaving);
+            return all;
         }
 
         void Arrange()

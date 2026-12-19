@@ -10,7 +10,7 @@ namespace Factory.Dev
     /// Faz andar o tempo depressa com tapetes, cantos, encomendas, estantes, empilhadoras, níveis e elevadores,
     /// escreve no registo o que falhou e fecha. Com -parte nome faz só uma parte, para correrem várias ao mesmo tempo.
     /// </summary>
-    public sealed class GameCheck : MonoBehaviour
+    public sealed partial class GameCheck : MonoBehaviour
     {
         const float Step = 0.02f;
 
@@ -25,10 +25,11 @@ namespace Factory.Dev
             part = at >= 0 && at + 1 < args.Length ? args[at + 1] : null;
             Game.saveFolder = System.IO.Path.Combine(Application.temporaryCachePath, "ensaio" + part);
             System.IO.Directory.CreateDirectory(Game.saveFolder);
+            PrepareSaving();
             DontDestroyOnLoad(new GameObject("Ensaio do jogo").AddComponent<GameCheck>().gameObject);
         }
 
-        /// <summary>chao, estantes, tapetes1, tapetes2, acaso ou o nome de um elevador. Null faz tudo.</summary>
+        /// <summary>guardar, reabrir (só quando pedidas), chao, estantes, tapetes1, tapetes2, acaso ou o nome de um elevador. Null faz tudo.</summary>
         static string part;
         static bool Does(string name) => part == null || part == name;
 
@@ -105,6 +106,15 @@ namespace Factory.Dev
             yield return null;
             yield return null;
             G.simSpeed = 0;
+            if (part == "guardar") yield return Saving();
+            else if (part == "reabrir") Reopen();
+            else yield return Rest();
+            Debug.Log($"[Jogo] Ensaio: {(bad == 0 && checks > 0 ? "passou" : "FALHOU")}, {checks} verificações, {bad} problemas");
+            Application.Quit();
+        }
+
+        IEnumerator Rest()
+        {
             // A parte ao acaso também começa pela linha de exemplo, para ter dinheiro para máquinas.
             if (Does("chao")) yield return Ground();
             if (Does("estantes") || part == "acaso") yield return Example();
@@ -112,8 +122,6 @@ namespace Factory.Dev
             yield return Belts();
             yield return Lifts();
             if (Does("acaso")) yield return Everything();
-            Debug.Log($"[Jogo] Ensaio: {(bad == 0 && checks > 0 ? "passou" : "FALHOU")}, {checks} verificações, {bad} problemas");
-            Application.Quit();
         }
 
         // ---------- Ensaios ----------

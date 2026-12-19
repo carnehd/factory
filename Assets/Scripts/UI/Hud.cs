@@ -187,30 +187,52 @@ namespace Factory
             head.Add(Ui.Text("Menu", "title"));
             head.Add(Ui.IconButton("x", null, () => ShowMenu(false), 17, "square"));
             menu.Add(head);
-            menu.Add(Ui.Text("Tamanho do armazém", "section"));
-            width = SizeField(menu, "Largura", "size-width");
-            length = SizeField(menu, "Comprimento", "size-length");
-            menu.Add(Ui.Text("Em células. Uma máquina ocupa 2 por 1.", "muted", "wrap"));
+            menu.Add(Ui.Text("Fábrica", "section"));
+            menu.Add(saveText = Ui.Text("", "muted", "wrap"));
+            menu.Add(saveRow = Ui.Box("row", "save-row"));
+            var saveNow = Ui.Button("Guardar agora", () => { game.Save(true); saveText.text = game.SaveStatus; }, "small");
+            saveNow.name = "menu-save";
+            saveRow.Add(saveNow);
+            var fresh = Ui.Button("Começar uma nova", () => AskNew(true), "small");
+            fresh.name = "menu-new";
+            saveRow.Add(fresh);
+            menu.Add(newAsk = Ui.Box("new-ask"));
+            newAsk.Add(Ui.Text("Começar uma fábrica nova? Ficas sem o que está montado, sem o dinheiro e sem os pedidos feitos. As máquinas que desenhaste continuam na lista.", "wrap"));
+            var answers = Ui.Box("row", "save-row");
+            var keep = Ui.Button("Cancelar", () => AskNew(false), "small");
+            keep.name = "menu-new-no";
+            answers.Add(keep);
+            var sure = Ui.Button("Começar do zero", game.NewFactory, "small", "red");
+            sure.name = "menu-new-yes";
+            answers.Add(sure);
+            newAsk.Add(answers);
+            menu.Add(menuRest = Ui.Box("menu"));
+            menuRest.Add(Ui.Text("Tamanho do armazém", "section"));
+            var sizes = Ui.Box("row", "between");
+            width = SizeField(sizes, "Largura", "size-width");
+            length = SizeField(sizes, "Comprimento", "size-length");
+            menuRest.Add(sizes);
+            menuRest.Add(Ui.Text("Em células. Uma máquina ocupa 2 por 1.", "muted", "wrap"));
             var apply = Ui.Button("Mudar o tamanho", ApplySize, "primary");
             apply.name = "size-apply";
-            menu.Add(apply);
-            menu.Add(Ui.Text("Imagem", "section"));
+            menuRest.Add(apply);
+            menuRest.Add(Ui.Text("Imagem", "section"));
             var mirrorRow = Ui.Box("row", "between", "size-row");
             mirrorRow.Add(Ui.Text("Reflexos no chão"));
             reflections = Ui.Button("", () => { game.Reflections = !game.Reflections; ShowReflections(); }, "small", "toggle");
             reflections.name = "menu-reflections";
             mirrorRow.Add(reflections);
-            menu.Add(mirrorRow);
-            menu.Add(Ui.Text("Desliga-os se o jogo ficar lento.", "muted", "wrap"));
+            menuRest.Add(mirrorRow);
+            menuRest.Add(Ui.Text("Desliga-os se o jogo ficar lento.", "muted", "wrap"));
             ShowReflections();
-            menu.Add(Ui.Text("Câmara e teclas", "section"));
-            menu.Add(Ui.Text("WASD move a câmara, o botão direito roda-a e a roda do rato aproxima. Page Up e Page Down mudam de nível. R roda o que tens na mão e Esc larga-o.", "muted", "wrap"));
-            menu.Add(Ui.Text("Mais", "section"));
-            menu.Add(Ui.Button("Como montar a primeira linha", () => { ShowMenu(false); ShowHelp(true); }));
+            menuRest.Add(Ui.Text("Câmara e teclas", "section"));
+            menuRest.Add(Ui.Text("WASD move a câmara, o botão direito roda-a e a roda do rato aproxima. Page Up e Page Down mudam de nível. R roda o que tens na mão e Esc larga-o.", "muted", "wrap"));
+            menuRest.Add(Ui.Text("Mais", "section"));
+            menuRest.Add(Ui.Button("Como montar a primeira linha", () => { ShowMenu(false); ShowHelp(true); }));
             var belts = Ui.Button("Ver variantes de tapete", game.OpenShowroom);
             belts.name = "menu-belts";
-            menu.Add(belts);
-            menu.Add(Ui.Button("Sair do jogo", () => Application.Quit()));
+            menuRest.Add(belts);
+            menuRest.Add(Ui.Button("Sair do jogo", () => Application.Quit()));
             factoryUi.Add(menu);
 
             toast = Ui.Text("", "toast");
@@ -253,6 +275,15 @@ namespace Factory
             RefreshOptions();
         }
 
+        readonly Label saveText;
+        readonly VisualElement saveRow, newAsk, menuRest;
+        /// <summary>Só se começa do zero depois de confirmar. A pergunta fica sozinha no menu.</summary>
+        void AskNew(bool on)
+        {
+            saveRow.style.display = menuRest.style.display = on ? DisplayStyle.None : DisplayStyle.Flex;
+            newAsk.style.display = on ? DisplayStyle.Flex : DisplayStyle.None;
+        }
+
         readonly Button reflections;
         void ShowReflections()
         {
@@ -271,6 +302,8 @@ namespace Factory
             menu.style.display = on ? DisplayStyle.Flex : DisplayStyle.None;
             if (Typing) Focused.Blur();
             if (!on) return;
+            AskNew(false);
+            saveText.text = game.SaveStatus;
             ShowSize();
             ShowHelp(false);
             Open(Window.None);
@@ -625,6 +658,7 @@ namespace Factory
             if (Time.unscaledTime < liveAt) return;
             liveAt = Time.unscaledTime + 0.25f;
             TickWindow();
+            if (MenuOpen) saveText.text = game.SaveStatus;
             foreach (var a in cardLive) a();
         }
     }

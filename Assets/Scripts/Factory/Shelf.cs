@@ -104,6 +104,13 @@ namespace Factory
             return n;
         }
 
+        /// <summary>Repõe as cargas de uma fábrica guardada, cada uma no seu lugar.</summary>
+        public void Fill(int[] counts)
+        {
+            for (int i = 0; i < Slots && i < counts.Length; i++)
+                if (counts[i] > 0) Put(i, new RawLoad(kind, Mathf.Min(counts[i], Warehouse.LoadSize), go.transform));
+        }
+
         public override void OnRemoved()
         {
             foreach (var l in loads) l?.Destroy();

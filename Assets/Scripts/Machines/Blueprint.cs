@@ -246,16 +246,17 @@ namespace Factory
             Changed?.Invoke();
         }
 
+        /// <summary>Os modelos têm sempre a mesma identidade, para uma fábrica guardada os voltar a encontrar.</summary>
         static IEnumerable<MachineBlueprint> Models()
         {
             yield return new MachineBlueprint
             {
-                name = "Corte ao meio", color = 0,
+                id = "modelo-corte", name = "Corte ao meio", color = 0,
                 steps = { new ToolStep { type = ToolType.Lamina, offcut = Offcut.Saida1 } }
             };
             yield return new MachineBlueprint
             {
-                name = "Furo central", color = 1,
+                id = "modelo-furo", name = "Furo central", color = 1,
                 steps = { new ToolStep { type = ToolType.Broca } }
             };
             yield return GlassPlate();
@@ -264,13 +265,13 @@ namespace Factory
 
         static MachineBlueprint GlueOnTop() => new MachineBlueprint
         {
-            name = "Colar por cima", color = 5,
+            id = "modelo-cola", name = "Colar por cima", color = 5,
             steps = { new ToolStep { type = ToolType.Junta } }
         };
 
         static MachineBlueprint GlassPlate() => new MachineBlueprint
         {
-            name = "Forno de placas", color = 4,
+            id = "modelo-forno", name = "Forno de placas", color = 4,
             steps = { new ToolStep { type = ToolType.Molde, profile = TurnProfile.Bloco, size = new Vector3(1, 0.1f, 1) } }
         };
     }
