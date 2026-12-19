@@ -1,0 +1,53 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!21 &2100000
+Material:
+  serializedVersion: 8
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: FloorPolished
+  m_Shader: {fileID: 4800000, guid: 26b659c197476dc4dabe53a843424a38, type: 3}
+  m_Parent: {fileID: 0}
+  m_ModifiedSerializedProperties: 0
+  m_ValidKeywords: []
+  m_InvalidKeywords: []
+  m_LightmapFlags: 4
+  m_EnableInstancingVariants: 1
+  m_DoubleSidedGI: 0
+  m_CustomRenderQueue: -1
+  stringTagMap: {}
+  disabledShaderPasses: []
+  m_LockedProperties: 
+  m_SavedProperties:
+    serializedVersion: 3
+    m_TexEnvs:
+    - _BaseMap:
+        m_Texture: {fileID: 2800000, guid: 01bf4cea755318f4c8211a0b3759fad8, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _Detail:
+        m_Texture: {fileID: 2800000, guid: f7d69e1d28bd0984886a627f5cdd7b77, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _Use:
+        m_Texture: {fileID: 2800000, guid: 2df4fd1918e1e0b4f80f2771a275f47b, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    m_Ints: []
+    m_Floats:
+    - _Metallic: 0
+    - _Mirror: 3
+    - _Relief: 1
+    - _Scuffs: 0.06
+    - _Smoothness: 0.84
+    - _Stains: 0.12
+    - _Tyres: 0.16
+    - _UseSize: 12.8
+    - _Vary: 0.28
+    m_Colors:
+    - _ScuffColor: {r: 0.66, g: 0.65, b: 0.63, a: 1}
+    - _StainColor: {r: 0.7, g: 0.69, b: 0.67, a: 1}
+  m_BuildTextureStacks: []
+  m_AllowLocking: 1

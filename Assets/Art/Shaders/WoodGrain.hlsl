@@ -32,7 +32,8 @@ float3 OtherPlank(float3 p, uint id)
 {
     float s = id % 1024;
     float3 o = float3(Hash(float3(s, 1, 3)) - 0.3, Hash(float3(s, 5, 2)) - 0.5, floor(Hash(float3(s, 8, 4)) * 40) * 1.4 + 0.5);
-    return p + (s > 0 ? o * float3(0.5, 0.9, 1) : 0);
+    // De 1024 para cima é um tronco inteiro: muda de sítio ao comprido, mas a medula continua ao centro.
+    return p + (s > 0 ? o * (id < 1024 ? float3(0.5, 0.9, 1) : float3(0, 0, 1)) : 0);
 }
 
 half3 PlankTone(uint id)

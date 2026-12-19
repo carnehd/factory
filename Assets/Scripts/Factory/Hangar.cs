@@ -3,27 +3,21 @@ using UnityEngine;
 
 namespace Factory
 {
-    /// <summary>O edifício: chão, paredes, prateleiras e adereços.</summary>
+    /// <summary>O edifício: chão, paredes, portão e adereços.</summary>
     public static class Hangar
     {
-        const float West = -10.5f, South = -3.5f;
+        const float West = -15f, South = -3.5f;
         static float East => FactoryGrid.Width + 2.5f;
         static float North => FactoryGrid.Height + 3.5f;
-        const float RackCenterX = -8.0f;
-
-        public static float RackZ(RawKind k) => k.substance == Substance.Areia ? -1.6f : k.form switch { RawForm.Cubo => 11.5f, RawForm.Cilindro => 7f, RawForm.Varão => 15.6f, _ => 2.5f };
-
         static GameObject building;
 
         public static void Build(Transform parent)
         {
-            foreach (RawForm f in System.Enum.GetValues(typeof(RawForm))) Rack(f, parent);
-            Rack(RawKind.Sand, parent);
             building = null;
             Resize(parent);
         }
 
-        /// <summary>Refaz chão, paredes e adereços à medida atual. As prateleiras ficam onde estão.</summary>
+        /// <summary>Refaz chão, paredes e adereços à medida atual. As estantes ficam onde estão.</summary>
         public static void Resize(Transform parent)
         {
             if (building) Kit.DestroyTree(building);
@@ -36,15 +30,22 @@ namespace Factory
 
         static void Floor(Transform parent)
         {
-            Kit.Show("Chão", parent, Concrete(), Mats.Floor);
+            Kit.Show("Chão", parent, Concrete(West, East, South, North), Mats.Floor);
+            // Lá fora, o chão do pátio de descarga.
+            const float yardWest = -22, yardEast = 6, yardSouth = -15.6f;
+            Kit.Show("Chão do pátio", parent, Concrete(yardWest, yardEast, yardSouth, South - 0.3f), Mats.Floor);
 
             var k = new Kit();
             float x0 = -0.5f, x1 = FactoryGrid.Width - 0.5f, z0 = -0.5f, z1 = FactoryGrid.Height - 0.5f;
             Line(k, x0, z0, x1, z0); Line(k, x1, z0, x1, z1); Line(k, x1, z1, x0, z1); Line(k, x0, z1, x0, z0);
+            // Zona das estantes, a azul.
+            float s0 = FactoryGrid.StoreWest - 0.5f, s1 = FactoryGrid.StoreEast + 0.5f, n0 = FactoryGrid.StoreSouth - 0.4f, n1 = FactoryGrid.StoreNorth + 0.5f;
+            Line(k, s0, n0, s1, n0, Pal.Blue); Line(k, s1, n0, s1, n1, Pal.Blue); Line(k, s1, n1, s0, n1, Pal.Blue); Line(k, s0, n1, s0, n0, Pal.Blue);
             // Faixa de perigo no corredor da empilhadora.
             for (int i = 0; i <= FactoryGrid.Height; i++)
                 k.Face(Pal.Yellow, new Vector3(-1.1f, 0.006f, i - 0.5f), new Vector3(-1.1f, 0.006f, i), new Vector3(-0.8f, 0.006f, i + 0.3f), new Vector3(-0.8f, 0.006f, i - 0.2f));
             k.Box(new Vector3((West + East) / 2, -0.26f, (South + North) / 2), new Vector3(East - West + 0.6f, 0.5f, North - South + 0.6f), Pal.ConcreteDark);
+            k.Box(new Vector3((yardWest + yardEast) / 2, -0.26f, (yardSouth + South - 0.3f) / 2), new Vector3(yardEast - yardWest, 0.5f, South - 0.3f - yardSouth), Pal.ConcreteDark);
             k.Build("Marcas", parent);
         }
 
@@ -52,7 +53,7 @@ namespace Factory
         /// A textura cobre 8 x 8 células, com as juntas nas linhas da grelha. Cada bloco leva-a virada
         /// de outra maneira, para as manchas não se repetirem de longe.
         /// </summary>
-        static Mesh Concrete()
+        static Mesh Concrete(float west, float east, float south, float north)
         {
             const int block = 8;
             var v = new List<Vector3>();
@@ -61,14 +62,14 @@ namespace Factory
             var tan = new List<Vector4>();
             var tr = new List<int>();
             var r = new System.Random(3);
-            for (int i = Mathf.FloorToInt((West + 0.5f) / block); i * block - 0.5f < East; i++)
-                for (int j = Mathf.FloorToInt((South + 0.5f) / block); j * block - 0.5f < North; j++)
+            for (int i = Mathf.FloorToInt((west + 0.5f) / block); i * block - 0.5f < east; i++)
+                for (int j = Mathf.FloorToInt((south + 0.5f) / block); j * block - 0.5f < north; j++)
                 {
                     float ox = i * block - 0.5f, oz = j * block - 0.5f;
                     int turn = r.Next(8), b = v.Count;
                     for (int k = 0; k < 4; k++)
                     {
-                        float x = Mathf.Clamp(ox + (k < 2 ? 0 : block), West, East), z = Mathf.Clamp(oz + (k is 1 or 2 ? block : 0), South, North);
+                        float x = Mathf.Clamp(ox + (k < 2 ? 0 : block), west, east), z = Mathf.Clamp(oz + (k is 1 or 2 ? block : 0), south, north);
                         v.Add(new Vector3(x, 0, z));
                         n.Add(Vector3.up);
                         uv.Add(Turned(new Vector2((x - ox) / block, (z - oz) / block), turn));
@@ -94,20 +95,39 @@ namespace Factory
             return (turn & 4) != 0 ? new Vector2(p.y, p.x) : p;
         }
 
-        static void Line(Kit k, float ax, float az, float bx, float bz)
+        static void Line(Kit k, float ax, float az, float bx, float bz, int color = Pal.Yellow)
         {
             const float w = 0.06f;
             float x0 = Mathf.Min(ax, bx) - w, x1 = Mathf.Max(ax, bx) + w, z0 = Mathf.Min(az, bz) - w, z1 = Mathf.Max(az, bz) + w;
-            k.Face(Pal.Yellow, new Vector3(x0, 0.008f, z0), new Vector3(x0, 0.008f, z1), new Vector3(x1, 0.008f, z1), new Vector3(x1, 0.008f, z0));
+            k.Face(color, new Vector3(x0, 0.008f, z0), new Vector3(x0, 0.008f, z1), new Vector3(x1, 0.008f, z1), new Vector3(x1, 0.008f, z0));
         }
 
         static void Walls(Transform parent)
         {
-            const float h = 4.6f;
+            float h = 4.6f + (FactoryGrid.Levels - 1) * Lift.LevelHeight;
             var k = new Kit();
+            Front(k);
             Wall(k, new Vector3(West, 0, North), Vector3.right, East - West, h, Vector3.back);
             Wall(k, new Vector3(West, 0, South), Vector3.forward, North - South, h, Vector3.right);
             k.Build("Paredes", parent);
+        }
+
+        /// <summary>Parede da frente cortada baixinha, para se ver lá para dentro, com o portão das empilhadoras.</summary>
+        static void Front(Kit k)
+        {
+            float g0 = Warehouse.GateWest - 0.5f, g1 = Warehouse.GateEast + 0.5f, z = South - 0.1f;
+            foreach (var (a, b) in new[] { (West, g0), (g1, East) })
+            {
+                k.Box(new Vector3((a + b) / 2, 0.22f, z), new Vector3(b - a, 0.44f, 0.2f), Pal.WallDark);
+                k.Box(new Vector3((a + b) / 2, 0.47f, z), new Vector3(b - a, 0.06f, 0.26f), Pal.Yellow);
+            }
+            foreach (float x in new[] { g0, g1 })
+            {
+                k.Box(new Vector3(x, 1.5f, z), new Vector3(0.2f, 3, 0.26f), Pal.Charcoal, 0.02f);
+                for (int i = 0; i < 4; i++) k.Box(new Vector3(x, 0.2f + i * 0.34f, z), new Vector3(0.21f, 0.16f, 0.27f), Pal.Yellow);
+            }
+            k.Box(new Vector3((g0 + g1) / 2, 3.1f, z), new Vector3(g1 - g0 + 0.3f, 0.3f, 0.3f), Pal.Charcoal, 0.02f);
+            k.Box(new Vector3((g0 + g1) / 2, 3.1f, z - 0.16f), new Vector3(1.2f, 0.1f, 0.03f), Pal.GlowGreen, 0.01f);
         }
 
         static void Wall(Kit k, Vector3 origin, Vector3 along, float length, float h, Vector3 inward)
@@ -123,99 +143,22 @@ namespace Factory
             int bays = Mathf.RoundToInt(length / 5.2f);
             for (int i = 0; i <= bays; i++)
                 k.Box(origin + along * (length * i / bays) + Vector3.up * h / 2 + inward * 0.12f, Size(0.28f, h, 0.28f), Pal.SteelDark, 0.03f);
-            for (int i = 0; i < bays; i++)
+            for (int i = 0; i < bays * FactoryGrid.Levels; i++)
             {
-                Vector3 c = origin + along * (length * (i + 0.5f) / bays) + Vector3.up * 3.15f + inward * 0.06f;
+                // Uma fila de janelas por cada nível.
+                float up = i / bays * Lift.LevelHeight, at = length * (i % bays + 0.5f) / bays;
+                Vector3 c = origin + along * at + Vector3.up * (3.15f + up) + inward * 0.06f;
                 k.Box(c, Size(2.6f, 1.3f, 0.12f), Pal.Charcoal, 0.03f);
                 for (int p = -1; p <= 1; p++)
                     for (int r = 0; r < 2; r++)
                         k.Box(c + along * (p * 0.82f) + Vector3.up * (r * 0.58f - 0.29f) + inward * 0.05f, Size(0.74f, 0.5f, 0.06f), Pal.Window);
-                // Candeeiro por cima de cada janela.
-                Vector3 l = origin + along * (length * (i + 0.5f) / bays) + Vector3.up * 4.15f + inward * 0.35f;
+                // Candeeiro por cima das janelas do último nível.
+                if (i < bays * (FactoryGrid.Levels - 1)) continue;
+                Vector3 l = origin + along * at + Vector3.up * (4.15f + up) + inward * 0.35f;
                 k.Box(l - inward * 0.15f, Size(0.08f, 0.08f, 0.5f), Pal.Charcoal);
                 k.Cyl(l + inward * 0.1f + Vector3.down * 0.12f, 0.2f, 0.08f, 0.16f, 10, Pal.Charcoal);
                 k.Cyl(l + inward * 0.1f + Vector3.down * 0.15f, 0.14f, 0.14f, 0.03f, 10, Pal.GlowWarm);
             }
-        }
-
-        static void Rack(RawKind kind, Transform parent)
-        {
-            var root = new GameObject("Prateleira " + kind).transform;
-            root.SetParent(parent, false);
-            root.localPosition = new Vector3(RackCenterX, 0, RackZ(kind));
-            RackFrame(root);
-            for (int l = 0; l < 3; l++)
-                for (int i = 0; i < 3; i++)
-                {
-                    // O lugar do meio, em baixo, é onde a empilhadora encosta.
-                    if (l == 0 && i == 1) continue;
-                    // O ferro fica em cima, na mesma prateleira que a madeira da mesma forma.
-                    var c = Crate(l == 2 && kind.substance == Substance.Madeira ? new RawKind(kind.form, Substance.Ferro) : kind, root);
-                    c.transform.localPosition = new Vector3(0, 0.64f + l * 1.15f, (i - 1) * 1.14f);
-                }
-        }
-
-        /// <summary>Estrutura de três prateleiras, sem nada em cima.</summary>
-        static void RackFrame(Transform root)
-        {
-            var k = new Kit();
-            foreach (int x in new[] { -1, 1 })
-                for (int z = -1; z <= 1; z++)
-                    k.Box(new Vector3(x * 0.55f, 1.75f, z * 1.75f), new Vector3(0.1f, 3.5f, 0.1f), Pal.Blue, 0.015f);
-            for (int z = -1; z <= 1; z++)
-                for (int i = 0; i < 3; i++)
-                    k.Rod(new Vector3(-0.55f, 0.2f + i * 1.1f, z * 1.75f), new Vector3(0.55f, 1.2f + i * 1.1f, z * 1.75f), 0.025f, 5, Pal.Blue);
-            for (int l = 0; l < 3; l++)
-            {
-                float y = 0.55f + l * 1.15f;
-                foreach (int x in new[] { -1, 1 }) k.Box(new Vector3(x * 0.55f, y, 0), new Vector3(0.08f, 0.13f, 3.5f), Pal.Orange, 0.015f);
-                k.Planks(new Vector3(0, y + 0.07f, 0), new Vector3(1.1f, 0.04f, 3.4f), 5, Pal.WoodMid);
-            }
-            k.Build("Estrutura", root);
-        }
-
-        static int planks;
-        static (Mesh mesh, Material[] mats) box;
-
-        /// <summary>Caixa aberta em cima de uma palete, com quatro formas raw lá dentro.</summary>
-        public static GameObject Crate(RawKind kind, Transform parent)
-        {
-            var form = kind.form;
-            if (!box.mesh)
-            {
-                var k = new Kit();
-                for (int i = -1; i <= 1; i++) k.Box(new Vector3(i * 0.34f, 0.04f, 0), new Vector3(0.1f, 0.08f, 0.86f), Pal.WoodDark);
-                k.Planks(new Vector3(0, 0.1f, 0), new Vector3(0.9f, 0.04f, 0.9f), 4, Pal.WoodMid);
-                foreach (int s in new[] { -1, 1 })
-                    for (int r = 0; r < 2; r++)
-                    {
-                        k.Box(new Vector3(s * 0.42f, 0.2f + r * 0.16f, 0), new Vector3(0.04f, 0.13f, 0.88f), Pal.WoodLight, 0.01f);
-                        k.Box(new Vector3(0, 0.2f + r * 0.16f, s * 0.42f), new Vector3(0.88f, 0.13f, 0.04f), Pal.WoodLight, 0.01f);
-                    }
-                foreach (int x in new[] { -1, 1 }) foreach (int z in new[] { -1, 1 })
-                    k.Box(new Vector3(x * 0.4f, 0.3f, z * 0.4f), new Vector3(0.07f, 0.4f, 0.07f), Pal.WoodDark, 0.01f);
-                box.mesh = k.ToMesh("Caixa", out box.mats);
-            }
-            var go = Kit.Show("Caixa " + kind, parent, box.mesh, box.mats);
-            var shape = PartShape.Raw(kind);
-            if (kind.substance == Substance.Areia)
-            {
-                var p = Kit.Show("Areia", go.transform, shape.Mesh, Mats.ForShape(shape)).transform;
-                p.localScale = Vector3.one * 0.82f;
-                p.localPosition = new Vector3(0, 0.37f, 0);
-                return go;
-            }
-            foreach (int x in new[] { -1, 1 })
-                foreach (int z in new[] { -1, 1 })
-                {
-                    var p = Kit.Show("Raw", go.transform, shape.Mesh, Mats.ForShape(shape)).transform;
-                    // Cada peça sai de outro sítio do tronco.
-                    p.GetComponent<MeshRenderer>().SetShaderUserValue((uint)(++planks % 1000 + 1));
-                    p.localScale = Vector3.one * 0.36f;
-                    p.localPosition = new Vector3(x * 0.19f, 0.34f, z * (form == RawForm.Barra ? 0.21f : 0.19f));
-                    if (form == RawForm.Barra) { p.localRotation = Quaternion.Euler(90, 0, 0); p.localScale = Vector3.one * 0.34f; }
-                }
-            return go;
         }
 
         static void Props(Transform parent)

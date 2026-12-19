@@ -14,15 +14,29 @@ namespace Factory
         View factory = new View { yaw = -10, pitch = 47 };
         float maxDist;
         View workshop;
+        View showroom = new View { yaw = -24, pitch = 36, dist = 30 };
+        Vector3 showCentre, showReach;
         View now;
-        bool inWorkshop;
+        /// <summary>0 = fábrica, 1 = Oficina, 2 = mostruário.</summary>
+        int place;
+        bool inWorkshop => place == 1;
+
+        ref View Current
+        {
+            get
+            {
+                if (place == 1) return ref workshop;
+                if (place == 2) return ref showroom;
+                return ref factory;
+            }
+        }
 
         public CameraRig(Camera cam, Vector3 workshopPivot)
         {
             this.cam = cam;
             cam.fieldOfView = 34;
             cam.nearClipPlane = 0.1f;
-            workshop = new View { pivot = workshopPivot, yaw = -34, pitch = 20, dist = 5.8f };
+            workshop = new View { pivot = workshopPivot, yaw = -34, pitch = 20, dist = 7 };
             FitFactory();
             now = factory;
             Apply();
@@ -32,13 +46,23 @@ namespace Factory
         public void FitFactory()
         {
             int w = FactoryGrid.Width, h = FactoryGrid.Height;
-            float k = Mathf.Max((w + 11) / (FactoryGrid.MinWidth + 11f), (h + 7) / (FactoryGrid.MinHeight + 7f));
-            factory.pivot = new Vector3(9.4f + (w - FactoryGrid.MinWidth) * 0.5f, 0, 5.8f + (h - FactoryGrid.MinHeight) * 0.45f);
-            factory.dist = 37 * k;
-            maxDist = 45 * k;
-            cam.farClipPlane = 120 * k;
+            float k = Mathf.Max((w + 20) / (FactoryGrid.MinWidth + 20f), (h + 19) / (FactoryGrid.MinHeight + 19f));
+            // Deixa a entrada e a entrega fora dos painéis dos lados.
+            factory.pivot = new Vector3(7.5f + (w - FactoryGrid.MinWidth) * 0.5f, factory.pivot.y, 2.4f + (h - FactoryGrid.MinHeight) * 0.45f);
+            factory.dist = 50 * k;
+            maxDist = 62 * k;
+            cam.farClipPlane = 150 * k;
             // As sombras têm de chegar ao chão visto de mais longe.
-            if (GraphicsSettings.currentRenderPipeline is UniversalRenderPipelineAsset rp) rp.shadowDistance = 60 * k;
+            if (GraphicsSettings.currentRenderPipeline is UniversalRenderPipelineAsset rp) rp.shadowDistance = 78 * k;
+        }
+
+        /// <summary>Sobe ou desce até um nível e esconde os que ficam por cima dele.</summary>
+        public void ShowLevel(int level)
+        {
+            factory.pivot.y = level * Lift.LevelHeight;
+            int mask = ~0;
+            for (int l = level + 1; l < Lift.MaxLevels; l++) mask &= ~(1 << FactoryGrid.Layer(l));
+            cam.cullingMask = mask;
         }
 
         /// <summary>Aproxima a vista da fábrica de um sítio.</summary>
@@ -48,10 +72,38 @@ namespace Factory
             factory.dist = dist;
         }
 
-        public void Switch(bool toWorkshop)
+        public void Switch(bool toWorkshop) => Go(toWorkshop ? 1 : 0);
+
+        void Go(int where)
         {
-            inWorkshop = toWorkshop;
-            now = toWorkshop ? workshop : factory;
+            place = where;
+            now = Current;
+            Apply();
+        }
+
+        /// <summary>Entra no mostruário, que ocupa reach para cada lado de centre.</summary>
+        public void EnterShowroom(Vector3 centre, Vector3 reach)
+        {
+            showCentre = centre;
+            showReach = reach;
+            Go(2);
+        }
+
+        /// <summary>No mostruário, vai devagar até um sítio.</summary>
+        public void ShowAt(Vector3 point, float dist)
+        {
+            showroom.pivot = point;
+            showroom.dist = dist;
+        }
+
+        /// <summary>No mostruário, acompanha um sítio que se mexe, sem mudar a distância.</summary>
+        public void Follow(Vector3 point) => showroom.pivot = point;
+
+        /// <summary>O mesmo, já com o ângulo, sem esperar pelo movimento.</summary>
+        public void ShowFrom(Vector3 point, float dist, float yaw, float pitch)
+        {
+            showroom = new View { pivot = point, dist = dist, yaw = yaw, pitch = pitch };
+            now = showroom;
             Apply();
         }
 
@@ -60,20 +112,20 @@ namespace Factory
 
         public void Orbit(Vector2 pixels)
         {
-            ref var v = ref (inWorkshop ? ref workshop : ref factory);
+            ref var v = ref Current;
             v.yaw += pixels.x * 0.25f;
-            v.pitch = Mathf.Clamp(v.pitch - pixels.y * 0.2f, inWorkshop ? -5 : 18, 85);
+            v.pitch = Mathf.Clamp(v.pitch - pixels.y * 0.2f, place == 1 ? -5 : place == 2 ? 4 : 18, 85);
         }
 
         public void Tick(bool pointerFree, bool keysFree)
         {
-            ref var v = ref (inWorkshop ? ref workshop : ref factory);
+            ref var v = ref Current;
             var mouse = Mouse.current;
             if (mouse != null && pointerFree)
             {
                 float wheel = mouse.scroll.ReadValue().y;
                 if (Mathf.Abs(wheel) > 0.01f)
-                    v.dist = Mathf.Clamp(v.dist * Mathf.Pow(0.88f, Mathf.Sign(wheel)), inWorkshop ? 3 : 7, inWorkshop ? 12 : maxDist);
+                    v.dist = Mathf.Clamp(v.dist * Mathf.Pow(0.88f, Mathf.Sign(wheel)), place == 1 ? 3 : place == 2 ? 1.6f : 7, place == 1 ? 12 : place == 2 ? 60 : maxDist);
                 if (mouse.rightButton.isPressed && !mouse.rightButton.wasPressedThisFrame) Orbit(mouse.delta.ReadValue());
             }
             var kb = Keyboard.current;
@@ -85,8 +137,16 @@ namespace Factory
                 if (kb.dKey.isPressed || kb.rightArrowKey.isPressed) m.x++;
                 if (kb.aKey.isPressed || kb.leftArrowKey.isPressed) m.x--;
                 v.pivot += Quaternion.Euler(0, v.yaw, 0) * m * (v.dist * 0.7f * Time.unscaledDeltaTime);
-                v.pivot.x = Mathf.Clamp(v.pivot.x, -8, FactoryGrid.Width + 2);
-                v.pivot.z = Mathf.Clamp(v.pivot.z, -2, FactoryGrid.Height + 2);
+                if (place == 2)
+                {
+                    v.pivot.x = Mathf.Clamp(v.pivot.x, showCentre.x - showReach.x, showCentre.x + showReach.x);
+                    v.pivot.z = Mathf.Clamp(v.pivot.z, showCentre.z - showReach.z, showCentre.z + showReach.z);
+                }
+                else
+                {
+                    v.pivot.x = Mathf.Clamp(v.pivot.x, -16, FactoryGrid.Width + 2);
+                    v.pivot.z = Mathf.Clamp(v.pivot.z, -13, FactoryGrid.Height + 2);
+                }
             }
             float k = 1 - Mathf.Exp(-14 * Time.unscaledDeltaTime);
             now.pivot = Vector3.Lerp(now.pivot, v.pivot, k);

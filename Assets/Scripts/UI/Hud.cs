@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.InputSystem;
 using UnityEngine.Rendering.Universal;
@@ -6,50 +7,27 @@ using UnityEngine.UIElements;
 
 namespace Factory
 {
-    /// <summary>Atalhos para criar interface por código.</summary>
-    public static class Ui
-    {
-        public static VisualElement Box(params string[] classes)
-        {
-            var e = new VisualElement();
-            foreach (var c in classes) e.AddToClassList(c);
-            // Só os painéis e as pegas apanham o rato; o resto deixa passar para o jogo.
-            if (Array.IndexOf(classes, "panel") < 0 && Array.IndexOf(classes, "handle") < 0 && Array.IndexOf(classes, "step") < 0) e.pickingMode = PickingMode.Ignore;
-            return e;
-        }
-
-        public static Label Text(string text, params string[] classes)
-        {
-            var l = new Label(text) { pickingMode = PickingMode.Ignore };
-            foreach (var c in classes) l.AddToClassList(c);
-            return l;
-        }
-
-        public static Button Button(string text, Action onClick, params string[] classes)
-        {
-            var b = new Button(onClick) { text = text, focusable = false };
-            foreach (var c in classes) b.AddToClassList(c);
-            return b;
-        }
-    }
-
-    /// <summary>Interface da fábrica: dinheiro, encomenda, matéria-prima e barra de construção.</summary>
-    public sealed class Hud
+    /// <summary>
+    /// Interface da fábrica. Sempre à vista: dinheiro, nível e velocidade em cima, menus à esquerda, construção em baixo
+    /// e o pedido atual à direita. As janelas estão em HudWindows e o cartão de cada objeto em HudCard.
+    /// </summary>
+    public sealed partial class Hud
     {
         readonly Game game;
-        readonly VisualElement root, factoryUi, bar, rawRow, speedRow, help, menu;
-        ScrollView barScroll;
-        readonly Label money, count, hint, toast;
-        readonly Label orderTitle, orderHint, orderCount, orderPrice, project;
-        readonly VisualElement orderFill;
-        readonly Button beltButton, deleteButton;
+        readonly VisualElement root, factoryUi, bar, speedRow, levelRow, options, help, menu, orderBar;
+        readonly Thumbs thumbs = new Thumbs();
+        readonly ScrollView barScroll;
+        readonly Label money, right, wrong, hint, toast, orderTitle, orderCount, orderPrice;
+        readonly Dictionary<BuildMode, Button> modeButtons = new Dictionary<BuildMode, Button>();
         readonly IntegerField width, length;
-        float toastLeft;
+        float toastLeft, liveAt;
 
-        // Encomenda em 3D
+        // Pedido em 3D
         readonly Camera orderCam;
         readonly MeshFilter orderMesh;
         readonly MeshRenderer orderRenderer;
+        /// <summary>O pedido atual a rodar. Também aparece na Oficina.</summary>
+        public RenderTexture OrderImage { get; }
 
         public Hud(Game game, VisualElement root)
         {
@@ -60,88 +38,129 @@ namespace Factory
 
             factoryUi = Ui.Box("layer");
             root.Add(factoryUi);
+            OrderImage = new RenderTexture(640, 420, 24) { antiAliasing = 4 };
 
-            var top = Ui.Box("panel", "money-card");
-            money = Ui.Text("", "money");
-            count = Ui.Text("", "muted");
-            top.Add(money);
-            top.Add(count);
-            speedRow = Ui.Box("row", "segment");
-            foreach (int s in new[] { 1, 2, 4 })
+            BuildCard();
+
+            // ---------- Em cima ----------
+            var purse = Ui.Box("panel", "pill", "money-pill");
+            var coin = new Icon("coin", 45);
+            coin.AddToClassList("gold");
+            purse.Add(coin);
+            purse.Add(money = Ui.Text("", "money"));
+            purse.Add(Ui.Box("line"));
+            Label Count(string name)
+            {
+                var box = Ui.Box("count");
+                box.Add(Ui.Text(name, "muted"));
+                var v = Ui.Text("", "count-value");
+                box.Add(v);
+                purse.Add(box);
+                return v;
+            }
+            right = Count("Certas");
+            wrong = Count("Erradas");
+            factoryUi.Add(purse);
+
+            var centre = Ui.Box("top-centre");
+            var clock = Ui.Box("panel", "pill", "clock-pill");
+            clock.Add(Ui.Text("Nível", "muted"));
+            clock.Add(levelRow = Ui.Box("row"));
+            clock.Add(Ui.Box("line"));
+            clock.Add(speedRow = Ui.Box("row"));
+            foreach (int s in new[] { 0, 1, 2, 4 })
             {
                 int v = s;
-                speedRow.Add(Ui.Button(s + "x", () => { game.simSpeed = v; RefreshSpeed(); }, "small"));
+                var b = s < 2 ? Ui.IconButton(s == 0 ? "pause" : "play", null, () => SetSpeed(v), 20, "square") : Ui.Button(s + "x", () => SetSpeed(v), "square");
+                b.name = "speed-" + s;
+                speedRow.Add(b);
             }
-            top.Add(speedRow);
-            var open = Ui.Button("Menu", () => ShowMenu(!MenuOpen), "small");
-            open.name = "menu-open";
-            top.Add(open);
-            factoryUi.Add(top);
+            centre.Add(clock);
+            factoryUi.Add(centre);
 
-            var rawCard = Ui.Box("panel", "raw-card");
-            rawCard.Add(Ui.Text("Matéria-prima", "section"));
-            rawRow = Ui.Box("column");
-            rawCard.Add(rawRow);
-            factoryUi.Add(rawCard);
+            var gear = Ui.IconButton("gear", null, () => ShowMenu(!MenuOpen), 32, "blue", "gear");
+            gear.name = "menu-open";
+            factoryUi.Add(gear);
 
-            var order = Ui.Box("panel", "order-card");
+            // ---------- À esquerda ----------
+            var rail = Ui.Box("panel", "rail");
+            foreach (var (w, name, icon, id) in new[] { (Window.Orders, "Pedidos", "list", "orders"), (Window.Material, "Material", "truck", "material"), (Window.Placed, "Máquinas", "arm", "machines") })
+            {
+                var ww = w;
+                var b = Ui.IconButton(icon, name, () => Open(opened == ww ? Window.None : ww), 35, "big");
+                b.name = "rail-" + id;
+                railButtons[w] = b;
+                rail.Add(b);
+            }
+            foreach (var (name, icon) in new[] { ("Melhorias", "up"), ("Contas", "bars") })
+            {
+                var b = Ui.IconButton(icon, name, () => { }, 30, "big");
+                b.Add(Ui.Text("em breve", "soon"));
+                b.SetEnabled(false);
+                rail.Add(b);
+            }
+            alert = Ui.Text("", "alert");
+            railButtons[Window.Placed].Add(alert);
+            materialAlert = Ui.Text("!", "alert");
+            railButtons[Window.Material].Add(materialAlert);
+            factoryUi.Add(rail);
+
+            // ---------- Pedido atual ----------
+            var order = Ui.Button("", () => Open(Window.Orders), "order-card");
+            order.name = "order-card";
             var preview = Ui.Box("order-preview");
-            var rt = new RenderTexture(500, 380, 24) { antiAliasing = 4 };
-            preview.style.backgroundImage = Background.FromRenderTexture(rt);
+            preview.style.backgroundImage = Background.FromRenderTexture(OrderImage);
             order.Add(preview);
-            orderTitle = Ui.Text("", "title");
-            orderHint = Ui.Text("", "muted", "wrap");
-            order.Add(orderTitle);
-            order.Add(orderHint);
+            order.Add(Ui.Text("Pedido atual", "muted"));
+            order.Add(orderTitle = Ui.Text("", "order-title"));
+            order.Add(orderBar = Ui.Box());
             var line = Ui.Box("row", "between");
-            orderCount = Ui.Text("", "value");
-            orderPrice = Ui.Text("", "price");
-            line.Add(orderCount);
-            line.Add(orderPrice);
+            line.Add(orderCount = Ui.Text("", "value"));
+            line.Add(orderPrice = Ui.Text("", "value"));
             order.Add(line);
-            var track = Ui.Box("track");
-            orderFill = Ui.Box("fill");
-            track.Add(orderFill);
-            order.Add(track);
-            project = Ui.Text("", "muted", "wrap", "project");
-            order.Add(project);
-            order.Add(Ui.Button("Outra encomenda", () => game.orders.Skip(), "small"));
-            root.Add(order);
+            factoryUi.Add(order);
 
+            window = Ui.Box("panel", "window");
+            factoryUi.Add(window);
+
+            // ---------- Em baixo ----------
             var bottom = Ui.Box("bottom");
-            hint = Ui.Text("", "hint");
-            bottom.Add(hint);
-            var barPanel = Ui.Box("panel", "bar");
-            beltButton = Ui.Button("", () => Toggle(BuildMode.Belt), "card");
-            beltButton.name = "mode-belt";
-            beltButton.Add(Ui.Text("Tapete", "card-name"));
-            beltButton.Add(Ui.Text(Belt.Price + " € por célula", "muted"));
-            barPanel.Add(beltButton);
-            deleteButton = Ui.Button("", () => Toggle(BuildMode.Delete), "card");
-            deleteButton.name = "mode-delete";
-            deleteButton.Add(Ui.Text("Apagar", "card-name"));
-            deleteButton.Add(Ui.Text("Devolve o dinheiro", "muted"));
-            barPanel.Add(deleteButton);
-            barPanel.Add(Ui.Box("divider"));
-            barScroll = new ScrollView(ScrollViewMode.Horizontal);
+            bottom.Add(options = Ui.Box("panel", "options"));
+            bottom.Add(hint = Ui.Text("", "hint"));
+            var dock = Ui.Box("panel", "dock");
+            addButton = Ui.IconButton("plus", "Adicionar\nmáquina", () => Open(opened == Window.Add ? Window.None : Window.Add), 35, "big", "primary", "add");
+            addButton.name = "add-machine";
+            dock.Add(addButton);
+            dock.Add(Ui.Box("line"));
+            barScroll = new ScrollView(ScrollViewMode.Horizontal) { verticalScrollerVisibility = ScrollerVisibility.Hidden };
             barScroll.AddToClassList("machines");
             bar = barScroll.contentContainer;
-            barPanel.Add(barScroll);
-            var draw = Ui.Button("", () => game.OpenWorkshop(null), "card", "primary");
-            draw.name = "open-workshop";
-            draw.Add(Ui.Text("Desenhar máquina", "card-name"));
-            draw.Add(Ui.Text("Abre a Oficina", "card-sub"));
-            barPanel.Add(draw);
-            bottom.Add(barPanel);
+            dock.Add(barScroll);
+            dock.Add(Ui.Box("line"));
+            dock.Add(Tile(BuildMode.Belt, "mode-belt", thumbs.Belt(ConveyorKind.Borracha), "Tapete", Ui.Euro(Belt.Price)));
+            dock.Add(Tile(BuildMode.Lift, "mode-lift", thumbs.Elevator(LiftKind.Garfos), "Elevador", "grátis"));
+            dock.Add(Tile(BuildMode.Shelf, "mode-shelf", thumbs.Rack(RawForm.Cubo), "Estante", "grátis"));
+            dock.Add(Ui.Box("line"));
+            foreach (var (mode, name, icon, colour, id) in new[] { (BuildMode.Move, "Mover", "move", "blue", "mode-move"), (BuildMode.Delete, "Apagar", "trash", "red", "mode-delete") })
+            {
+                var m = mode;
+                var b = Ui.IconButton(icon, name, () => Toggle(m), 32, "big", "hand", colour);
+                b.name = id;
+                modeButtons[m] = b;
+                dock.Add(b);
+            }
+            bottom.Add(dock);
             factoryUi.Add(bottom);
 
+            // ---------- Ajuda e menu ----------
             help = Ui.Box("panel", "help");
             help.Add(Ui.Text("Como montar a primeira linha", "title"));
             string[] steps =
             {
                 "Vê a peça pedida, à direita.",
-                "Abre a Oficina em \"Desenhar máquina\", junta uma Lâmina e acerta o corte.",
-                "Guarda e coloca a máquina no chão. A tecla R roda-a.",
+                "Em \"Adicionar máquina\" escolhe uma, ou desenha uma nova: junta uma Lâmina e acerta o corte.",
+                "Clica no chão para a colocar. A tecla R roda-a.",
+                "Em \"Material\" escolhe o que precisas, põe uma estante na zona azul, encomenda e carrega em \"Usar na linha\".",
                 "Com \"Tapete\", arrasta da entrada verde-azulada até à máquina, e da máquina até à entrega laranja."
             };
             for (int i = 0; i < steps.Length; i++)
@@ -163,29 +182,35 @@ namespace Factory
             factoryUi.Add(help);
 
             menu = Ui.Box("panel", "help", "menu");
-            menu.Add(Ui.Text("Menu", "title"));
+            var head = Ui.Box("row", "between");
+            head.Add(Ui.Text("Menu", "title"));
+            head.Add(Ui.IconButton("x", null, () => ShowMenu(false), 17, "square"));
+            menu.Add(head);
             menu.Add(Ui.Text("Tamanho do armazém", "section"));
             width = SizeField(menu, "Largura", "size-width");
             length = SizeField(menu, "Comprimento", "size-length");
             menu.Add(Ui.Text("Em células. Uma máquina ocupa 2 por 1.", "muted", "wrap"));
-            var buttons = Ui.Box("row", "actions");
-            buttons.Add(Ui.Button("Fechar", () => ShowMenu(false)));
-            buttons.Add(Ui.Box("grow"));
-            var apply = Ui.Button("Aplicar", ApplySize, "primary");
+            var apply = Ui.Button("Mudar o tamanho", ApplySize, "primary");
             apply.name = "size-apply";
-            buttons.Add(apply);
-            menu.Add(buttons);
+            menu.Add(apply);
+            menu.Add(Ui.Text("Câmara e teclas", "section"));
+            menu.Add(Ui.Text("WASD move a câmara, o botão direito roda-a e a roda do rato aproxima. Page Up e Page Down mudam de nível. R roda o que tens na mão e Esc larga-o.", "muted", "wrap"));
+            menu.Add(Ui.Text("Mais", "section"));
+            menu.Add(Ui.Button("Como montar a primeira linha", () => { ShowMenu(false); ShowHelp(true); }));
+            var belts = Ui.Button("Ver variantes de tapete", game.OpenShowroom);
+            belts.name = "menu-belts";
+            menu.Add(belts);
+            menu.Add(Ui.Button("Sair do jogo", () => Application.Quit()));
             factoryUi.Add(menu);
-            ShowMenu(false);
 
             toast = Ui.Text("", "toast");
             toast.style.display = DisplayStyle.None;
             root.Add(toast);
 
-            // Estúdio da miniatura da encomenda, longe de tudo.
-            var studio = new GameObject("Miniatura da encomenda").transform;
+            // Estúdio da miniatura do pedido, longe de tudo.
+            var studio = new GameObject("Miniatura do pedido").transform;
             studio.position = new Vector3(0, -300, 0);
-            var part = new GameObject("Encomenda");
+            var part = new GameObject("Pedido");
             part.transform.SetParent(studio, false);
             orderMesh = part.AddComponent<MeshFilter>();
             orderRenderer = part.AddComponent<MeshRenderer>();
@@ -193,20 +218,29 @@ namespace Factory
             orderCam.transform.SetParent(studio, false);
             orderCam.transform.localPosition = new Vector3(0, 1.9f, -3.2f);
             orderCam.transform.LookAt(studio.position);
-            orderCam.fieldOfView = 31;
+            orderCam.fieldOfView = 30;
             orderCam.farClipPlane = 10;
             orderCam.clearFlags = CameraClearFlags.SolidColor;
-            orderCam.backgroundColor = Pal.Get(Pal.Navy);
-            orderCam.targetTexture = rt;
-            orderCam.gameObject.AddComponent<UniversalAdditionalCameraData>().renderPostProcessing = true;
+            orderCam.backgroundColor = Thumbs.Sky;
+            orderCam.targetTexture = OrderImage;
+            orderCam.gameObject.AddComponent<UniversalAdditionalCameraData>();
 
             game.orders.Changed += RefreshOrder;
-            game.library.Changed += RefreshBar;
-            game.build.ModeChanged += RefreshBar;
+            game.library.Changed += () => { RefreshBar(); if (opened == Window.Add) Rebuild(); };
+            game.build.ModeChanged += () =>
+            {
+                // Com uma ferramenta na mão é preciso ver o chão.
+                if (game.build.Mode != BuildMode.Select) { Open(Window.None); ShowCard(null); ShowMenu(false); ShowHelp(false); }
+                RefreshBar();
+                RefreshOptions();
+            };
+            ShowMenu(false);
+            Open(Window.None);
             RefreshOrder();
             RefreshBar();
-            RefreshRaw();
             RefreshSpeed();
+            RefreshLevels();
+            RefreshOptions();
         }
 
         void Toggle(BuildMode m) => game.build.SetMode(game.build.Mode == m ? BuildMode.Select : m);
@@ -216,14 +250,30 @@ namespace Factory
         public void ShowMenu(bool on)
         {
             MenuOpen = on;
+            toast.EnableInClassList("by-menu", on);
             menu.style.display = on ? DisplayStyle.Flex : DisplayStyle.None;
             if (Typing) Focused.Blur();
             if (!on) return;
             ShowSize();
             ShowHelp(false);
+            Open(Window.None);
+            ShowCard(null);
             game.build.SetMode(BuildMode.Select);
         }
-        public void SetWorkshop(bool on) => factoryUi.style.display = on ? DisplayStyle.None : DisplayStyle.Flex;
+
+        /// <summary>Tecla Esc sem nada na mão: fecha o que está aberto ou, se não houver nada, abre o menu.</summary>
+        public void Back()
+        {
+            if (opened != Window.None) Open(Window.None);
+            else if (shown != null) ShowCard(null);
+            else ShowMenu(!MenuOpen);
+        }
+
+        public void SetWorkshop(bool on)
+        {
+            factoryUi.style.display = on ? DisplayStyle.None : DisplayStyle.Flex;
+            if (on) { Open(Window.None); ShowCard(null); }
+        }
 
         VisualElement Focused => root.panel?.focusController?.focusedElement as VisualElement;
 
@@ -281,102 +331,223 @@ namespace Factory
         {
             var o = game.orders.Current;
             orderTitle.text = o.title;
-            orderHint.text = o.hint + (o.target.substance != Substance.Madeira ? $" Material: {o.target.substance.ToString().ToLower()}." : "") + (o.paint >= 0 ? $" Cor: {FaceTag.PaintNames[o.paint].ToLower()}." : "");
             orderCount.text = $"{o.delivered} de {o.quantity}";
-            orderPrice.text = $"{o.price} € cada";
-            orderFill.style.width = Length.Percent(100f * o.delivered / o.quantity);
-            project.style.display = o.project != null ? DisplayStyle.Flex : DisplayStyle.None;
-            project.text = "Na estante: " + string.Join(", ", game.orders.projectParts.ConvertAll(x => $"{x.part.ToLower()} {x.delivered}/{x.quantity}")) + ".";
+            orderPrice.text = $"{Ui.Euro(o.price)} cada";
+            orderBar.Clear();
+            orderBar.Add(Ui.Segments(o.delivered, o.quantity));
             orderMesh.sharedMesh = o.target.Mesh;
             // As peças pequenas aparecem aumentadas, para se perceber a forma.
             var z = o.target.size;
-            orderMesh.transform.localScale = Vector3.one * Mathf.Clamp(0.95f / Mathf.Max(z.x, Mathf.Max(z.y, z.z)), 1, 2.4f);
+            orderMesh.transform.localScale = Vector3.one * Mathf.Clamp(1.05f / Mathf.Max(z.x, Mathf.Max(z.y, z.z)), 1, 2.6f);
             orderRenderer.sharedMaterials = Mats.ForShape(o.target);
+            if (opened == Window.Orders) Rebuild();
         }
 
-        RawForm lastForm;
+        // ---------- Nível e velocidade ----------
 
-        public void RefreshRaw()
-        {
-            rawRow.Clear();
-            var now = game.forklift.Wanted;
-            if (now.substance != Substance.Areia) lastForm = now.form;
-            var materials = Ui.Box("row", "segment", "tight");
-            foreach (var m in new[] { Substance.Madeira, Substance.Ferro, Substance.Areia })
-            {
-                var mm = m;
-                var b = Ui.Button(m.ToString(), () => game.SetRaw(mm == Substance.Areia ? RawKind.Sand : new RawKind(lastForm, mm)), "small");
-                b.name = "raw-" + m;
-                b.EnableInClassList("on", now.substance == m);
-                materials.Add(b);
-            }
-            rawRow.Add(materials);
-            if (now.substance == Substance.Areia)
-            {
-                rawRow.Add(Ui.Text("Chega em caixas. Com um forno na linha, sai vidro com a forma que desenhares.", "muted", "wrap"));
-                return;
-            }
-            foreach (RawForm f in Enum.GetValues(typeof(RawForm)))
-            {
-                var ff = f;
-                var b = Ui.Button(f.ToString(), () => game.SetRaw(new RawKind(ff, game.forklift.Wanted.substance)), "small");
-                b.name = "raw-" + f;
-                b.EnableInClassList("on", now.form == f);
-                rawRow.Add(b);
-            }
-        }
+        void SetSpeed(int v) { game.simSpeed = v; RefreshSpeed(); }
 
+        int speedShown;
         void RefreshSpeed()
         {
-            int[] v = { 1, 2, 4 };
-            for (int i = 0; i < 3; i++) speedRow[i].EnableInClassList("on", game.simSpeed == v[i]);
+            speedShown = game.simSpeed;
+            int[] v = { 0, 1, 2, 4 };
+            for (int i = 0; i < v.Length; i++) speedRow[i].EnableInClassList("blue", game.simSpeed == v[i]);
+        }
+
+        public void RefreshLevels()
+        {
+            levelRow.Clear();
+            for (int l = 0; l < FactoryGrid.Levels; l++)
+            {
+                int ll = l;
+                var b = Ui.Button((l + 1).ToString(), () => game.ShowLevel(ll), "square");
+                b.name = "level-" + (l + 1);
+                b.EnableInClassList("on", game.ViewLevel == l);
+                levelRow.Add(b);
+            }
+            if (FactoryGrid.Levels > 1)
+            {
+                var less = Ui.IconButton("minus", null, () => game.SetLevels(FactoryGrid.Levels - 1), 14, "square");
+                less.name = "level-less";
+                levelRow.Add(less);
+            }
+            if (FactoryGrid.Levels < Lift.MaxLevels)
+            {
+                var more = Ui.IconButton("plus", null, () => { if (game.SetLevels(FactoryGrid.Levels + 1)) game.ShowLevel(FactoryGrid.Levels - 1); }, 14, "square");
+                more.name = "level-more";
+                levelRow.Add(more);
+            }
+            if (shown is LiftStation) ShowCard(shown);
+        }
+
+        // ---------- Barra de construção ----------
+
+        public static string ToolIcon(ToolType t) => t switch
+        {
+            ToolType.Lamina => "saw", ToolType.Broca => "drill", ToolType.Prensa => "press", ToolType.Rotador => "rot",
+            ToolType.Tinta => "paint", ToolType.Torno => "lathe", ToolType.Molde => "mould", _ => "join"
+        };
+
+        static string IconOf(MachineBlueprint bp) => bp.steps.Count > 0 ? ToolIcon(bp.steps[0].type) : "arm";
+
+        /// <summary>Miniatura com o ícone da ferramenta no canto.</summary>
+        static VisualElement Pic(VisualElement thumb, string icon, params string[] classes)
+        {
+            var p = Ui.Box("pic");
+            foreach (var c in classes) p.AddToClassList(c);
+            p.Add(thumb);
+            if (icon == null) return p;
+            var b = Ui.Box("badge");
+            b.Add(new Icon(icon, 17));
+            p.Add(b);
+            return p;
+        }
+
+        static void FillTile(Button b, VisualElement pic, string name, string price)
+        {
+            b.Add(pic);
+            b.Add(Ui.Text(name, "card-name"));
+            b.Add(Ui.Text(price, "muted"));
+        }
+
+        Button Tile(BuildMode mode, string id, VisualElement thumb, string name, string price)
+        {
+            var b = Ui.Button("", () => Toggle(mode), "tile");
+            b.name = id;
+            FillTile(b, Pic(thumb, null), name, price);
+            modeButtons[mode] = b;
+            return b;
         }
 
         void RefreshBar()
         {
-            beltButton.EnableInClassList("on", game.build.Mode == BuildMode.Belt);
-            deleteButton.EnableInClassList("on", game.build.Mode == BuildMode.Delete);
+            foreach (var m in modeButtons) m.Value.EnableInClassList("on", game.build.Mode == m.Key);
             bar.Clear();
             foreach (var bp in game.library.items)
             {
                 var b = bp;
-                var card = Ui.Button("", () => game.build.SetMode(BuildMode.Machine, b), "card", "machine");
-                card.EnableInClassList("on", game.build.Placing == bp);
-                var head = Ui.Box("row");
-                var chip = Ui.Box("chip");
-                chip.style.backgroundColor = Pal.Get(Pal.MachineColors[Mathf.Clamp(bp.color, 0, Pal.MachineColors.Length - 1)]);
-                head.Add(chip);
-                head.Add(Ui.Text(bp.name, "card-name"));
-                card.Add(head);
-                var foot = Ui.Box("row", "between");
-                foot.Add(Ui.Text(bp.Cost + " €", "muted"));
-                var edit = Ui.Button("Editar", () => game.OpenWorkshop(b), "mini");
-                edit.RegisterCallback<ClickEvent>(e => e.StopPropagation());
-                foot.Add(edit);
-                card.Add(foot);
-                bar.Add(card);
+                var tile = Ui.Button("", () => { if (game.build.Placing == b) game.build.SetMode(BuildMode.Select); else game.build.SetMode(BuildMode.Machine, b); }, "tile", "machine");
+                tile.EnableInClassList("on", game.build.Placing == bp);
+                FillTile(tile, Pic(thumbs.Machine(bp), IconOf(bp)), bp.name, Ui.Euro(bp.Cost));
+                bar.Add(tile);
                 // A máquina escolhida, ou acabada de guardar, fica sempre à vista.
-                if (game.build.Placing == bp) barScroll.schedule.Execute(() => { if (card.panel != null) barScroll.ScrollTo(card); }).StartingIn(80);
+                if (game.build.Placing == bp) barScroll.schedule.Execute(() => { if (tile.panel != null) barScroll.ScrollTo(tile); }).StartingIn(80);
             }
+        }
+
+        /// <summary>Opções da ferramenta que se tem na mão, por cima da barra.</summary>
+        void RefreshOptions()
+        {
+            options.Clear();
+            var build = game.build;
+            bool show = build.Mode == BuildMode.Belt || build.Mode == BuildMode.Lift || build.Mode == BuildMode.Shelf;
+            options.style.display = show ? DisplayStyle.Flex : DisplayStyle.None;
+            if (!show) return;
+            void Choices(string label, string name, IReadOnlyList<string> texts, int now, Action<int> pick)
+            {
+                var row = Ui.Box("row", "option-row");
+                row.Add(Ui.Text(label, "option-name"));
+                for (int i = 0; i < texts.Count; i++)
+                {
+                    int ii = i;
+                    var b = Ui.Button(texts[i], () => { pick(ii); RefreshOptions(); }, "small");
+                    b.name = name + i;
+                    b.EnableInClassList("on", i == now);
+                    row.Add(b);
+                }
+                options.Add(row);
+            }
+            if (build.Mode == BuildMode.Belt)
+            {
+                Choices("Tipo", "belt-", Conveyor.Names, (int)build.Kind, i => build.Kind = (ConveyorKind)i);
+                var corners = new List<string> { "Curva" };
+                corners.AddRange(Factory.Corner.Names);
+                Choices("Cantos", "corner-", corners, (int)build.Corner, i => build.Corner = (CornerKind)i);
+                options.Add(Ui.Text(build.Corner == CornerKind.Curva ? Conveyor.About[(int)build.Kind] : Factory.Corner.About[(int)build.Corner - 1], "muted", "wrap"));
+                return;
+            }
+            if (build.Mode == BuildMode.Shelf)
+            {
+                Choices("Para", "shelf-material-", Array.ConvertAll(Warehouse.Materials, m => m.ToString()), Array.IndexOf(Warehouse.Materials, Picked.substance), i => PickMaterial(Warehouse.Materials[i]));
+                if (Picked.substance != Substance.Areia)
+                    Choices("Forma", "shelf-form-", Array.ConvertAll(Warehouse.Forms, f => RawLoad.FormName(f, Picked.substance)), Array.IndexOf(Warehouse.Forms, Picked.form), i => Pick(new RawKind(Warehouse.Forms[i], Picked.substance)));
+                return;
+            }
+            Choices("Tipo", "lift-", Lift.Names, (int)build.Lifting, i => build.Lifting = (LiftKind)i);
+            if (Lift.OneWay(build.Lifting)) Choices("Sentido", "liftway-", new[] { "A subir", "A descer" }, build.LiftDown ? 1 : 0, i => build.LiftDown = i == 1);
+            options.Add(Ui.Text(Lift.About[(int)build.Lifting], "muted", "wrap"));
+        }
+
+        // ---------- Valores que mudam sozinhos ----------
+
+        /// <summary>Textos e etiquetas da janela e do cartão que acompanham a fábrica sem refazer os botões.</summary>
+        readonly List<Action> windowLive = new List<Action>(), cardLive = new List<Action>();
+
+        static Label LiveText(List<Action> live, Func<string> text, params string[] classes)
+        {
+            var l = Ui.Text(text(), classes);
+            live.Add(() => { string now = text(); if (l.text != now) l.text = now; });
+            return l;
+        }
+
+        static VisualElement LiveFact(List<Action> live, string name, Func<string> value)
+        {
+            var r = Ui.Box("row", "between", "fact");
+            r.Add(Ui.Text(name, "muted"));
+            r.Add(LiveText(live, value, "value"));
+            return r;
+        }
+
+        /// <summary>Um bocado da interface que só é refeito quando a chave muda.</summary>
+        static VisualElement LiveBox(List<Action> live, Func<string> key, Func<VisualElement> make, params string[] classes)
+        {
+            var box = Ui.Box(classes);
+            string was = null;
+            void Update()
+            {
+                string now = key();
+                if (now == was) return;
+                was = now;
+                box.Clear();
+                box.Add(make());
+            }
+            Update();
+            live.Add(Update);
+            return box;
         }
 
         public void Tick()
         {
+            thumbs.Tick();
             if (Typing && Keyboard.current != null && Keyboard.current.escapeKey.wasPressedThisFrame) ShowMenu(false);
             // Clicar no chão larga o campo de texto, para as teclas voltarem a mexer a câmara.
             if (Typing && Mouse.current != null && Mouse.current.leftButton.wasPressedThisFrame && !PointerOverUi()) Focused.Blur();
-            money.text = game.Money.ToString("N0", System.Globalization.CultureInfo.GetCultureInfo("pt-PT")) + " €";
-            count.text = $"{game.Delivered} certas, {game.Wrong} erradas";
-            hint.text = game.build.Mode switch
+            money.text = Ui.Euro(game.Money);
+            right.text = game.Delivered.ToString();
+            wrong.text = game.Wrong.ToString();
+            string say = game.build.Mode switch
             {
-                BuildMode.Belt => "Arrasta para desenhar o tapete. Se começares em cima de outro, divide-o. Esc para sair.",
+                BuildMode.Belt => "Arrasta para desenhar o tapete. Clica num que já exista para lhe mudar o tipo. Esc para sair.",
+                BuildMode.Lift => "Clica para colocar. R roda. As setas mostram por onde as peças entram e saem em cada nível. Esc para sair.",
+                BuildMode.Shelf => game.build.HoverText != "" ? game.build.HoverText : "Clica dentro da zona azul, à esquerda. R roda. A frente precisa de espaço para a empilhadora. Esc para sair.",
+                BuildMode.Move when game.build.Moving != null => game.build.HoverText != "" ? game.build.HoverText : "Clica no sítio novo. R roda. Esc deixa tudo como estava.",
+                BuildMode.Move => game.build.HoverText != "" ? game.build.HoverText : "Clica na máquina, elevador ou estante que queres mudar de sítio. Esc para sair.",
                 BuildMode.Machine when game.build.Placing.IsAssembler => "Clica para colocar. R roda. A peça 1 entra na célula da frente. A peça 2 entra na do braço, por trás ou pelo lado.",
                 BuildMode.Machine => "Clica para colocar. R roda. Verde é a entrada, laranja a saída. Esc para sair.",
-                BuildMode.Delete => "Clica numa máquina ou arrasta por cima dos tapetes. Esc para sair.",
-                _ => game.build.HoverText != "" ? game.build.HoverText : "WASD move a câmara, o botão direito roda-a, a roda do rato aproxima."
+                BuildMode.Delete => "Clica numa máquina ou arrasta por cima dos tapetes. Devolve o dinheiro. Esc para sair.",
+                _ => opened == Window.None ? game.build.HoverText : ""
             };
+            hint.text = say;
+            hint.style.display = say != "" ? DisplayStyle.Flex : DisplayStyle.None;
+            if (speedShown != game.simSpeed) RefreshSpeed();
             orderMesh.transform.localRotation = Quaternion.Euler(0, Time.unscaledTime * 32, 0);
             if (toastLeft > 0 && (toastLeft -= Time.unscaledDeltaTime) <= 0) toast.style.display = DisplayStyle.None;
+            TickCard();
+            if (Time.unscaledTime < liveAt) return;
+            liveAt = Time.unscaledTime + 0.25f;
+            TickWindow();
+            foreach (var a in cardLive) a();
         }
     }
 }

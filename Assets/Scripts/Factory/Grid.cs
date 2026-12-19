@@ -34,8 +34,36 @@ namespace Factory
         public virtual void OnRemoved() { }
     }
 
+    /// <summary>
+    /// As células de todos os níveis cabem no mesmo mapa: o nível l fica deslocado l * Stride em y. Como cada nível
+    /// tem no máximo 100 células de comprimento, duas células vizinhas no mapa são sempre vizinhas no mesmo piso.
+    /// </summary>
     public sealed class FactoryGrid
     {
+        public const int Stride = 1000;
+        /// <summary>Pisos da fábrica, de 1 a Lift.MaxLevels.</summary>
+        public static int Levels { get; private set; } = 1;
+        public static void SetLevels(int n) => Levels = Mathf.Clamp(n, 1, Lift.MaxLevels);
+        public static int Level(Vector2Int c) => Mathf.FloorToInt((c.y + Stride / 2) / (float)Stride);
+        /// <summary>Posição da célula ao longo do comprimento, dentro do seu nível.</summary>
+        public static int Z(Vector2Int c) => c.y - Level(c) * Stride;
+        /// <summary>A mesma célula do rés do chão, mas neste nível.</summary>
+        public static Vector2Int On(int level, Vector2Int c) => new Vector2Int(c.x, c.y + level * Stride);
+
+        /// <summary>Cada piso de cima tem a sua camada, para a câmara o poder esconder.</summary>
+        public static int Layer(int level) => level == 0 ? 0 : 7 + level;
+        public static void Paint(GameObject go, int level)
+        {
+            int layer = Layer(level);
+            if (go.layer == layer && go.transform.childCount == 0) return;
+            foreach (var t in go.GetComponentsInChildren<Transform>(true)) t.gameObject.layer = layer;
+        }
+
+        /// <summary>Zona das estantes, à esquerda da zona de construção e só no rés do chão.</summary>
+        public const int StoreWest = -14, StoreEast = -2, StoreSouth = -3;
+        public static int StoreNorth => Height + 2;
+        public static bool InStore(Vector2Int c) => c.x >= StoreWest && c.x <= StoreEast && c.y >= StoreSouth && c.y <= StoreNorth;
+
         public const int MinWidth = 24, MinHeight = 14, MaxSize = 100;
         /// <summary>Tamanho da zona de construção, em células. Largura é X, comprimento é Z.</summary>
         public static int Width { get; private set; } = MinWidth;
@@ -50,8 +78,8 @@ namespace Factory
         public readonly Dictionary<Vector2Int, Entity> map = new Dictionary<Vector2Int, Entity>();
         public readonly List<Entity> entities = new List<Entity>();
 
-        public static bool Inside(Vector2Int c) => c.x >= 0 && c.y >= 0 && c.x < Width && c.y < Height;
-        public static Vector3 World(Vector2Int c) => new Vector3(c.x, 0, c.y);
+        public static bool Inside(Vector2Int c) => c.x >= 0 && c.x < Width && Level(c) >= 0 && Level(c) < Levels && Z(c) >= 0 && Z(c) < Height;
+        public static Vector3 World(Vector2Int c) => new Vector3(c.x, Level(c) * Lift.LevelHeight, Z(c));
         public Entity this[Vector2Int c] => map.TryGetValue(c, out var e) ? e : null;
         public bool Free(Vector2Int c) => Inside(c) && !map.ContainsKey(c);
 
@@ -81,6 +109,8 @@ namespace Factory
         public readonly Transform t;
         /// <summary>Desvio em relação ao meio do tapete, ao sair de uma máquina. Desaparece no tapete seguinte.</summary>
         public Vector3 offset;
+        /// <summary>Graus a que ficou virada ao sair de um canto que não a roda. O tapete seguinte endireita-a.</summary>
+        public float twist;
         readonly MeshFilter filter;
         readonly MeshRenderer renderer;
         static uint made;
@@ -90,12 +120,21 @@ namespace Factory
             var go = new GameObject("Peça");
             t = go.transform;
             t.SetParent(parent, false);
+            if (parent) go.layer = parent.gameObject.layer;
             t.localScale = Vector3.one * Scale;
             filter = go.AddComponent<MeshFilter>();
             renderer = go.AddComponent<MeshRenderer>();
             // Cada peça sai de outro sítio do tronco, para não haver duas iguais.
             renderer.SetShaderUserValue(++made % 1000 + 1);
             SetShape(shape);
+        }
+
+        /// <summary>Meia peça no sentido em que anda e de lado.</summary>
+        public void Halves(out float along, out float across)
+        {
+            bool side = Mathf.Abs(Mathf.Abs(twist) - 90) < 45;
+            along = (side ? Shape.size.x : Shape.size.z) * 0.5f * Scale;
+            across = (side ? Shape.size.z : Shape.size.x) * 0.5f * Scale;
         }
 
         public float HalfHeight => Shape.size.y * 0.5f * Scale;

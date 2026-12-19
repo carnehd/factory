@@ -49,7 +49,15 @@ namespace Factory
         public static Material IronCut => ironCut ? ironCut : ironCut = Load("IronCut");
         public static Material Glass => glass ? glass : glass = Load("Glass");
         public static Material Sand => sand ? sand : sand = Load("Sand");
+        static Material aluminium, aluminiumCut, bark;
+        public static Material Aluminium => aluminium ? aluminium : aluminium = Load("Aluminium");
+        public static Material AluminiumCut => aluminiumCut ? aluminiumCut : aluminiumCut = Load("AluminiumCut");
+        public static Material Bark => bark ? bark : bark = Load("Bark");
+        /// <summary>Material de uma amostra do mostruário de matérias-primas, pelo nome do ficheiro.</summary>
+        public static Material Sample(string name) => Load(name);
         public static Material Floor => floor ? floor : floor = Load("Floor");
+        /// <summary>Cópia em memória de um material, para a textura correr sem alterar o ficheiro nem as outras cópias.</summary>
+        public static Material Copy(string name) => new Material(Load(name));
         /// <summary>Cópia em memória, para o desenho correr sem alterar o ficheiro.</summary>
         public static Material Belt => belt ? belt : belt = new Material(Load("Belt"));
         static Material Paint => paint ? paint : paint = Load("Paint");
@@ -72,10 +80,12 @@ namespace Factory
         public static Material ForTag(int tag, Substance m)
         {
             if (tag == FaceTag.Sand) return Sand;
+            if (tag == FaceTag.Bark) return Bark;
             if (tag == FaceTag.Raw || tag == FaceTag.Cut)
                 return m switch
                 {
                     Substance.Ferro => tag == FaceTag.Raw ? Iron : IronCut,
+                    Substance.Alumínio => tag == FaceTag.Raw ? Aluminium : AluminiumCut,
                     Substance.Vidro => Glass,
                     _ => tag == FaceTag.Raw ? Wood : WoodCut
                 };
@@ -281,6 +291,52 @@ namespace Factory
             return this;
         }
 
+        /// <summary>
+        /// Peça torneada à volta do eixo X, com a volta lisa: rolos, rodas e veios. Cada ponto dá o sítio no eixo,
+        /// o raio e a cor do troço que começa nele. chips = a tinta salta nos chanfros.
+        /// </summary>
+        public Kit Lathe(int sides, bool chips, params (float x, float r, int color)[] p)
+        {
+            float wide = 0;
+            foreach (var q in p) wide = Mathf.Max(wide, q.r);
+            for (int s = 0; s + 1 < p.Length; s++)
+            {
+                float x0 = p[s].x, r0 = p[s].r, x1 = p[s + 1].x, r1 = p[s + 1].r;
+                var d = new Vector2(x1 - x0, r1 - r0);
+                if (d.sqrMagnitude < 1e-10f) continue;
+                d.Normalize();
+                int color = p[s].color, b = v.Count;
+                bool cap = Mathf.Abs(d.x) < 0.01f;
+                var t = new Vector2((color % Pal.Grid + 0.5f) / Pal.Grid, (color / Pal.Grid + 0.5f) / Pal.Grid);
+                var worn = new Color(chips && !cap && Mathf.Abs(d.y) > 0.01f && Pal.Chips(color) ? 1 : 0, 0, 0);
+                for (int i = 0; i <= sides; i++)
+                {
+                    float a = i * Mathf.PI * 2 / sides, c = Mathf.Cos(a), sn = Mathf.Sin(a);
+                    Vector3 normal = m.MultiplyVector(new Vector3(-d.y, d.x * c, d.x * sn)).normalized;
+                    for (int e = 0; e < 2; e++)
+                    {
+                        float x = e == 0 ? x0 : x1, r = e == 0 ? r0 : r1;
+                        v.Add(m.MultiplyPoint3x4(new Vector3(x, r * c, r * sn)));
+                        n.Add(normal);
+                        uv.Add(t);
+                        place.Add(cap ? new Vector3(x + r * c, r * sn) : new Vector3(x, a * wide));
+                        look.Add(worn);
+                    }
+                }
+                // A ordem dos triângulos depende de para que lado o troço avança.
+                Vector3 turn = Vector3.Cross(v[b + 1] - v[b], v[b + 3] - v[b]) + Vector3.Cross(v[b + 3] - v[b], v[b + 2] - v[b]);
+                bool flip = Vector3.Dot(turn, n[b] + n[b + 2]) < 0;
+                var list = tris[Pal.Finish(color)];
+                for (int i = 0; i < sides; i++)
+                {
+                    int q = b + i * 2, a0 = q, a1 = q + 1, b0 = q + 2, b1 = q + 3;
+                    if (flip) { list.Add(a0); list.Add(b1); list.Add(a1); list.Add(a0); list.Add(b0); list.Add(b1); }
+                    else { list.Add(a0); list.Add(a1); list.Add(b1); list.Add(a0); list.Add(b1); list.Add(b0); }
+                }
+            }
+            return this;
+        }
+
         /// <summary>Cilindro entre dois pontos.</summary>
         public Kit Rod(Vector3 a, Vector3 b, float r, int sides, int color)
         {
@@ -332,10 +388,14 @@ namespace Factory
             return Show(name, parent, mesh, mats);
         }
 
+        /// <summary>Malhas usadas por vários modelos ao mesmo tempo. Nunca se apagam com um deles.</summary>
+        static readonly HashSet<Mesh> shared = new HashSet<Mesh>();
+        public static void Share(Mesh mesh) { if (mesh) shared.Add(mesh); }
+
         /// <summary>Apaga um modelo e as malhas feitas só para ele.</summary>
         public static void DestroyTree(GameObject go)
         {
-            foreach (var f in go.GetComponentsInChildren<MeshFilter>(true)) if (f.sharedMesh) Object.Destroy(f.sharedMesh);
+            foreach (var f in go.GetComponentsInChildren<MeshFilter>(true)) if (f.sharedMesh && !shared.Contains(f.sharedMesh)) Object.Destroy(f.sharedMesh);
             Object.Destroy(go);
         }
 
@@ -343,6 +403,8 @@ namespace Factory
         {
             var go = new GameObject(name);
             go.transform.SetParent(parent, false);
+            // Fica na camada do nível onde está, para se esconder com ele.
+            if (parent) go.layer = parent.gameObject.layer;
             go.AddComponent<MeshFilter>().sharedMesh = mesh;
             go.AddComponent<MeshRenderer>().sharedMaterials = mats;
             return go;

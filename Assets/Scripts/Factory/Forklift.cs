@@ -3,92 +3,305 @@ using UnityEngine;
 
 namespace Factory
 {
-    /// <summary>Empilhadora: leva caixas de matéria-prima das prateleiras para a entrada da linha.</summary>
+    /// <summary>
+    /// Empilhadora. Há duas: a que recebe traz as cargas do pátio para a estante certa; a que abastece leva-as da
+    /// estante para a entrada da linha. Cada movimento é um passo de um guião que corre ao ritmo do jogo.
+    /// </summary>
     public sealed class Forklift
     {
-        const float AisleX = -4.2f, RackX = -5.75f, DockX = -2.15f, DockZ = 7;
-        const float Speed = 3.4f, TurnSpeed = 210;
+        const float Speed = 3.4f, TurnSpeed = 210, LiftSpeed = 1.3f;
+        /// <summary>Altura dos garfos acima do chão onde a carga está: a entrar debaixo dela, e já com ela levantada.</summary>
+        const float Low = 0.045f, Up = 0.14f, Travel = 0.18f;
+        /// <summary>Do meio da empilhadora à chapa dos garfos, onde a carga encosta.</summary>
+        const float Plate = 0.77f;
+        static readonly Vector3 DockStand = new Vector3(-3, 0, 7), Home = new Vector3(-8, 0, -2);
+        const float DockEdge = -0.55f;
 
         readonly Transform t, forks;
+        readonly Warehouse store;
         readonly Dock dock;
+        readonly bool receives;
         readonly IEnumerator<bool> brain;
-        GameObject crate;
-        RawKind carrying;
-        float dt, yaw;
+        public Forklift other;
+        RawLoad load;
+        float dt, yaw, waited, rude;
+        /// <summary>Parada porque a outra está no caminho.</summary>
+        bool blocked;
+        int dodges;
+        readonly List<Vector2Int> route = new List<Vector2Int>();
 
-        /// <summary>O que o jogador quer na linha.</summary>
-        public RawKind Wanted;
+        /// <summary>Material à espera lá fora sem estante onde caiba.</summary>
+        public RawKind? Homeless { get; private set; }
+        public RawLoad Load => load;
+        public Vector3 Position => t.localPosition;
+        /// <summary>Vezes em que não conseguiu chegar onde queria. Serve para o ensaio.</summary>
+        public int Lost { get; private set; }
+        public int Trips { get; private set; }
 
-        public Forklift(Transform parent, Dock dock)
+        public Forklift(Transform parent, Warehouse store, Dock dock, bool receives)
         {
+            this.store = store;
             this.dock = dock;
-            t = Model(parent, out forks);
-            t.localPosition = new Vector3(AisleX, 0, DockZ);
-            yaw = 270;
-            brain = Work().GetEnumerator();
+            this.receives = receives;
+            t = Model(parent, receives ? Pal.Orange : Pal.Yellow, out forks);
+            t.localPosition = receives ? Home : DockStand;
+            yaw = receives ? 180 : 270;
+            brain = (receives ? Receive() : Feed()).GetEnumerator();
         }
 
         public void Tick(float delta)
         {
             dt = delta;
+            rude -= dt;
             brain.MoveNext();
             t.localRotation = Quaternion.Euler(0, yaw, 0);
         }
 
-        IEnumerable<bool> Work()
+        static Vector2Int Cell(Vector3 p) => new Vector2Int(Mathf.RoundToInt(p.x), Mathf.RoundToInt(p.z));
+        /// <summary>Está nesta célula, ou ainda vai passar por ela?</summary>
+        public bool Uses(Vector2Int c) => route.Contains(c) || (Mathf.Abs(t.localPosition.x - c.x) < 1.1f && Mathf.Abs(t.localPosition.z - c.y) < 1.1f);
+
+        // ---------- Guiões ----------
+
+        /// <summary>Do pátio para as estantes.</summary>
+        IEnumerable<bool> Receive()
         {
             while (true)
             {
-                while (dock.Count > Dock.CrateSize / 2) yield return true;
-
-                var form = Wanted;
-                float rackZ = Hangar.RackZ(form);
-                foreach (var _ in DriveAlongAisle(rackZ)) yield return true;
-                foreach (var _ in Turn(270)) yield return true;
-                foreach (var _ in Lift(0.62f)) yield return true;
-                foreach (var _ in Drive(new Vector3(RackX, 0, rackZ))) yield return true;
-                crate = Hangar.Crate(form, forks);
-                crate.transform.localPosition = new Vector3(0, 0.05f, 1.25f);
-                carrying = form;
-                foreach (var _ in Lift(0.95f)) yield return true;
-                foreach (var _ in Drive(new Vector3(AisleX, 0, rackZ))) yield return true;
-                foreach (var _ in Lift(0.18f)) yield return true;
-
-                // Mudaram de ideias a meio: devolve a caixa e vai buscar a certa.
-                if (carrying != Wanted) { DropCrate(); continue; }
-
-                foreach (var _ in DriveAlongAisle(DockZ)) yield return true;
-                foreach (var _ in Turn(90)) yield return true;
-                foreach (var _ in Lift(0.5f)) yield return true;
-                foreach (var _ in Drive(new Vector3(DockX, 0, DockZ))) yield return true;
-                while (dock.Count > Dock.CrateSize) yield return true;
-                if (carrying == Wanted) dock.Unload(carrying);
-                DropCrate();
-                foreach (var _ in Drive(new Vector3(AisleX, 0, DockZ))) yield return true;
-                foreach (var _ in Lift(0.18f)) yield return true;
+                int bay = store.NextBay(out var homeless);
+                Homeless = homeless;
+                if (bay < 0)
+                {
+                    foreach (var _ in Rest(Home)) yield return true;
+                    yield return true;
+                    continue;
+                }
+                var yard = store.yard;
+                yard.Hold(bay, true);
+                Vector3 at = yard.BayWorld(bay), stand = new Vector3(at.x, 0, Warehouse.LaneSouth);
+                foreach (var _ in Go(stand)) yield return true;
+                foreach (var _ in PickUp(at, 180, () => yard.Take(bay))) yield return true;
+                yard.Hold(bay, false);
+                foreach (var _ in PutAway()) yield return true;
+                Trips++;
             }
         }
 
-        void DropCrate()
+        /// <summary>Das estantes para a entrada da linha.</summary>
+        IEnumerable<bool> Feed()
         {
-            if (crate) Object.Destroy(crate);
-            crate = null;
+            while (true)
+            {
+                var from = dock.Count <= Warehouse.LoadSize / 2 ? store.StockOf(store.Wanted, t.localPosition) : null;
+                if (from == null)
+                {
+                    foreach (var _ in Rest(DockStand)) yield return true;
+                    yield return true;
+                    continue;
+                }
+                int slot = from.Full();
+                from.Hold(slot, true);
+                Vector3 at = from.SlotWorld(slot);
+                foreach (var _ in Go(from.StandWorld(slot))) yield return true;
+                // A estante pode ter sido apagada pelo caminho.
+                if (from.removed) continue;
+                foreach (var _ in PickUp(at, from.Facing, () => from.removed ? null : from.Take(slot))) yield return true;
+                from.Hold(slot, false);
+                if (load == null) continue;
+
+                // Mudaram de ideias a meio: arruma a carga e vai buscar a certa.
+                if (load.kind != store.Wanted) { foreach (var _ in PutAway()) yield return true; continue; }
+                foreach (var _ in Go(DockStand)) yield return true;
+                foreach (var _ in Turn(90)) yield return true;
+                while (dock.Count > Warehouse.LoadSize && load.kind == store.Wanted) yield return true;
+                if (load.kind != store.Wanted) { foreach (var _ in PutAway()) yield return true; continue; }
+                foreach (var _ in Lift(0.5f)) yield return true;
+                foreach (var _ in Drive(new Vector3(DockEdge - Plate - load.Width, 0, DockStand.z))) yield return true;
+                // Escolheram outro material mesmo na hora de despejar.
+                if (load.kind == store.Wanted)
+                {
+                    dock.Unload(load.kind, load.count);
+                    load.Destroy();
+                    load = null;
+                    Trips++;
+                }
+                foreach (var _ in Drive(DockStand)) yield return true;
+                foreach (var _ in Lift(Travel)) yield return true;
+                foreach (var _ in PutAway()) yield return true;
+            }
         }
 
-        IEnumerable<bool> DriveAlongAisle(float z)
+        /// <summary>Guarda a carga que leva nos garfos. Sem lugar para ela, espera onde está.</summary>
+        IEnumerable<bool> PutAway()
         {
-            if (Mathf.Abs(t.localPosition.z - z) < 0.05f) yield break;
-            foreach (var _ in Turn(z > t.localPosition.z ? 0 : 180)) yield return true;
-            foreach (var _ in Drive(new Vector3(AisleX, 0, z))) yield return true;
+            while (load != null)
+            {
+                var to = store.RoomFor(load.kind, t.localPosition);
+                // Quem abastece não pode ficar à espera com uma carga que já ninguém quer.
+                if (to == null && !receives) { load.Destroy(); load = null; yield break; }
+                if (to == null)
+                {
+                    Homeless = load.kind;
+                    if (other.blocked) foreach (var _ in Dodge()) yield return true;
+                    yield return true;
+                    continue;
+                }
+                Homeless = null;
+                int slot = to.Empty();
+                to.Hold(slot, true);
+                Vector3 stand = to.StandWorld(slot), at = to.SlotWorld(slot);
+                foreach (var _ in Go(stand)) yield return true;
+                if (to.removed) continue;
+                foreach (var _ in Turn(to.Facing)) yield return true;
+                foreach (var _ in Lift(at.y + Up)) yield return true;
+                foreach (var _ in Drive(Reach(at, load))) yield return true;
+                foreach (var _ in Lift(at.y + Low)) yield return true;
+                if (!to.removed) { to.Put(slot, load); load = null; }
+                foreach (var _ in Drive(stand)) yield return true;
+                foreach (var _ in Lift(Travel)) yield return true;
+            }
         }
 
-        IEnumerable<bool> Drive(Vector3 to)
+        /// <summary>Vira-se para a carga, mete os garfos por baixo, levanta-a e recua.</summary>
+        IEnumerable<bool> PickUp(Vector3 at, float facing, System.Func<RawLoad> take)
+        {
+            Vector3 stand = t.localPosition;
+            foreach (var _ in Turn(facing)) yield return true;
+            foreach (var _ in Lift(at.y + Low)) yield return true;
+            // Pára com a chapa dos garfos encostada à carga, que pode ser mais ou menos funda.
+            foreach (var _ in Drive(Reach(at, null))) yield return true;
+            load = take();
+            if (load != null)
+            {
+                // Já é da empilhadora. Se a estante for apagada agora, a carga não pode ir com ela.
+                load.t.SetParent(t.parent, true);
+                foreach (var _ in Drive(Reach(at, load))) yield return true;
+                load.t.SetParent(forks, true);
+            }
+            foreach (var _ in Lift(at.y + Up)) yield return true;
+            foreach (var _ in Drive(stand)) yield return true;
+            foreach (var _ in Lift(Travel)) yield return true;
+        }
+
+        /// <summary>Onde a empilhadora pára para a carga ficar no sítio at.</summary>
+        Vector3 Reach(Vector3 at, RawLoad l)
+        {
+            var p = at - Quaternion.Euler(0, yaw, 0) * Vector3.forward * (Plate + (l != null ? l.Width / 2 : 0.66f));
+            p.y = 0;
+            return p;
+        }
+
+        // ---------- As duas no mesmo corredor ----------
+
+        /// <summary>Sem nada para fazer: sai da frente da outra, se ela precisar, e só depois volta ao seu lugar.</summary>
+        IEnumerable<bool> Rest(Vector3 home)
+        {
+            if (other.blocked) { foreach (var _ in Dodge()) yield return true; yield break; }
+            if ((t.localPosition - home).sqrMagnitude < 0.1f) yield break;
+            if ((other.t.localPosition - home).magnitude < 3.5f || other.route.Exists(c => (new Vector3(c.x, 0, c.y) - home).magnitude < 2.5f)) yield break;
+            foreach (var _ in Go(home)) yield return true;
+        }
+
+        /// <summary>Encosta num sítio fora do caminho da outra e espera que ela passe.</summary>
+        IEnumerable<bool> Dodge()
+        {
+            var path = store.Aside(Cell(t.localPosition), other.route, other.t.localPosition);
+            if (path == null)
+            {
+                // Não há para onde fugir. Uma delas tem de seguir.
+                for (float w = 0; w < 1; w += dt) yield return true;
+                yield break;
+            }
+            route.Clear();
+            route.AddRange(path);
+            foreach (var s in Stops(path, new Vector3(path[path.Count - 1].x, 0, path[path.Count - 1].y)))
+            {
+                foreach (var _ in Face(s)) yield return true;
+                foreach (var _ in Drive(s)) yield return true;
+            }
+            route.Clear();
+            for (float w = 0; w < 8 && (other.t.localPosition - t.localPosition).magnitude < 5 && (w < 1.5f || other.route.Count > 0); w += dt) yield return true;
+        }
+
+        // ---------- Movimentos ----------
+
+        /// <summary>Vai até um sítio pelo caminho livre. Se não houver caminho, espera que haja.</summary>
+        IEnumerable<bool> Go(Vector3 p)
+        {
+            List<Vector2Int> path;
+            while ((path = store.Route(Cell(t.localPosition), Cell(p))) == null)
+            {
+                Lost++;
+                for (float w = 0; w < 1; w += dt) yield return true;
+            }
+            route.Clear();
+            route.AddRange(path);
+            foreach (var s in Stops(path, p))
+            {
+                foreach (var _ in Face(s)) yield return true;
+                stuck = false;
+                foreach (var _ in Drive(s, true)) yield return true;
+                if (stuck)
+                {
+                    // A outra não sai da frente: desvia-se e procura outra vez o caminho.
+                    stuck = false;
+                    route.Clear();
+                    if (++dodges % 4 == 0) rude = 3;
+                    else foreach (var _ in Dodge()) yield return true;
+                    foreach (var _ in Go(p)) yield return true;
+                    yield break;
+                }
+                // O que já ficou para trás deixa de contar.
+                int gone = route.IndexOf(Cell(s));
+                if (gone > 0) route.RemoveRange(0, gone);
+            }
+            route.Clear();
+            dodges = 0;
+        }
+
+        bool stuck;
+
+        /// <summary>Só pára nas curvas, e acaba exatamente em p.</summary>
+        static List<Vector3> Stops(List<Vector2Int> path, Vector3 p)
+        {
+            var stops = new List<Vector3>();
+            for (int i = 1; i < path.Count - 1; i++)
+                if (path[i + 1] - path[i] != path[i] - path[i - 1]) stops.Add(new Vector3(path[i].x, 0, path[i].y));
+            stops.Add(p);
+            return stops;
+        }
+
+        IEnumerable<bool> Face(Vector3 s)
+        {
+            var d = s - t.localPosition;
+            // Um acerto de menos de uma célula faz-se sem rodar a empilhadora toda.
+            if (d.magnitude > 0.6f) foreach (var _ in Turn(Mathf.Atan2(d.x, d.z) * Mathf.Rad2Deg)) yield return true;
+        }
+
+        /// <summary>
+        /// A outra empilhadora está mesmo à frente? Espera um pouco por ela; a que recebe espera mais, para não se
+        /// desviarem as duas ao mesmo tempo.
+        /// </summary>
+        bool Wait(Vector3 to)
+        {
+            if (rude > 0) return false;
+            Vector3 gap = other.t.localPosition - t.localPosition, way = (to - t.localPosition).normalized;
+            if (gap.magnitude > 3.2f || Vector3.Dot(gap.normalized, way) < 0.4f) { waited = 0; return false; }
+            waited += dt;
+            if (waited > (receives ? 6 : 1.5f)) { waited = 0; stuck = true; }
+            return true;
+        }
+
+        IEnumerable<bool> Drive(Vector3 to, bool careful = false)
         {
             float v = 0;
             while (true)
             {
                 float left = Vector3.Distance(t.localPosition, to);
                 if (left < 0.01f) { t.localPosition = to; yield break; }
+                blocked = careful && left > 0.3f && Wait(to);
+                if (stuck) { blocked = false; yield break; }
+                if (blocked) { v = 0; yield return true; continue; }
                 v = Mathf.Min(v + 5 * dt, Speed, 0.4f + left * 3);
                 t.localPosition = Vector3.MoveTowards(t.localPosition, to, v * dt);
                 yield return true;
@@ -109,17 +322,17 @@ namespace Factory
         {
             while (Mathf.Abs(forks.localPosition.y - y) > 0.005f)
             {
-                forks.localPosition = new Vector3(0, Mathf.MoveTowards(forks.localPosition.y, y, 1.1f * dt), 0);
+                forks.localPosition = new Vector3(0, Mathf.MoveTowards(forks.localPosition.y, y, LiftSpeed * dt), 0);
                 yield return true;
             }
         }
 
-        static Transform Model(Transform parent, out Transform forks)
+        static Transform Model(Transform parent, int color, out Transform forks)
         {
             var k = new Kit();
-            k.Box(new Vector3(0, 0.42f, -0.12f), new Vector3(0.92f, 0.42f, 1.25f), Pal.Yellow, 0.07f);
+            k.Box(new Vector3(0, 0.42f, -0.12f), new Vector3(0.92f, 0.42f, 1.25f), color, 0.07f);
             k.Box(new Vector3(0, 0.52f, -0.78f), new Vector3(0.88f, 0.62f, 0.34f), Pal.Charcoal, 0.09f);
-            k.Box(new Vector3(0, 0.66f, 0.32f), new Vector3(0.84f, 0.3f, 0.3f), Pal.Yellow, 0.05f);
+            k.Box(new Vector3(0, 0.66f, 0.32f), new Vector3(0.84f, 0.3f, 0.3f), color, 0.05f);
             k.Box(new Vector3(0, 0.72f, -0.25f), new Vector3(0.46f, 0.14f, 0.42f), Pal.Rubber, 0.04f);
             k.Box(new Vector3(0, 0.98f, -0.46f), new Vector3(0.46f, 0.46f, 0.1f), Pal.Rubber, 0.04f);
             k.Rod(new Vector3(0, 0.74f, 0.26f), new Vector3(0, 1.06f, 0.1f), 0.025f, 6, Pal.SteelDark);

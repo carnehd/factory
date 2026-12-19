@@ -9,7 +9,7 @@ namespace Factory
     {
         const int Rows = ToolStep.ProfilePoints;
         const float Pad = 14;
-        static readonly Color wood = new Color(0.82f, 0.64f, 0.42f), glass = new Color(0.5f, 0.74f, 0.78f), line = new Color(1, 1, 1, 0.09f), dot = new Color(0.95f, 0.7f, 0.2f), guideColor = new Color(0.55f, 0.85f, 1f);
+        static readonly Color wood = new Color(0.82f, 0.64f, 0.42f), glass = new Color(0.5f, 0.74f, 0.78f), line = new Color(0.09f, 0.23f, 0.37f, 0.13f), dot = new Color(0.09f, 0.23f, 0.37f), guideColor = new Color(0.184f, 0.49f, 0.82f);
 
         readonly ToolStep step;
         readonly float[] guide;

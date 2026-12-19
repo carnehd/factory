@@ -3,8 +3,9 @@ using UnityEngine;
 
 namespace Factory
 {
-    public enum RawForm { Cubo, Cilindro, Barra, Varão }
-    public enum Substance { Madeira, Ferro, Vidro, Areia }
+    /// <summary>Rolo, Tábua e Chapa ainda só chegam na zona de testes das matérias-primas (Factory.exe -materiais).</summary>
+    public enum RawForm { Cubo, Cilindro, Barra, Varão, Rolo, Tábua, Chapa }
+    public enum Substance { Madeira, Ferro, Vidro, Areia, Alumínio }
 
     /// <summary>Matéria-prima: um material numa das formas em que chega à fábrica.</summary>
     public readonly struct RawKind : System.IEquatable<RawKind>
@@ -15,6 +16,8 @@ namespace Factory
 
         /// <summary>A areia só chega em caixas, e só o forno a aceita.</summary>
         public static readonly RawKind Sand = new RawKind(RawForm.Cubo, Substance.Areia);
+        /// <summary>As formas que a fábrica já encomenda. As outras só entram no jogo depois de aprovadas na zona de testes.</summary>
+        public static readonly RawForm[] Classic = { RawForm.Cubo, RawForm.Cilindro, RawForm.Barra, RawForm.Varão };
         public static implicit operator RawKind(RawForm f) => new RawKind(f, Substance.Madeira);
         public bool Equals(RawKind o) => form == o.form && substance == o.substance;
         public override bool Equals(object o) => o is RawKind k && Equals(k);
@@ -92,6 +95,8 @@ namespace Factory
         public const int Raw = 0;
         public const int Cut = 1;
         public const int FirstPaint = 2;
+        /// <summary>Casca de um tronco. Sai com o torno ou com a tinta; um corte deixa-a onde não tocou.</summary>
+        public const int Bark = 98;
         public const int Sand = 99;
 
         public static readonly string[] PaintNames = { "Vermelho", "Azul", "Amarelo", "Verde", "Branco", "Preto" };
@@ -162,12 +167,37 @@ namespace Factory
                     RawForm.Cilindro => Solid.Cylinder(new V3d(0, -0.5, 0), new V3d(0, 0.5, 0), 0.5, 32, FaceTag.Raw),
                     RawForm.Varão => Solid.Cylinder(new V3d(0, -0.6, 0), new V3d(0, 0.6, 0), 0.2, 32, FaceTag.Raw),
                     RawForm.Barra => Solid.Box(0.5, 0.5, 1.2, FaceTag.Raw),
+                    // Deitado, como chega: um tronco, um tarugo de ferro ou um bilete de alumínio.
+                    RawForm.Rolo => Solid.Cylinder(new V3d(0, 0, -0.6), new V3d(0, 0, 0.6), 0.3, 32, FaceTag.Raw),
+                    RawForm.Tábua => Solid.Box(0.5, 0.12, 1.2, FaceTag.Raw),
+                    RawForm.Chapa => Solid.Box(1, 0.08, 1.2, FaceTag.Raw),
                     _ => Solid.Box(1, 1, 1, FaceTag.Raw)
                 };
-                raws[kind] = s = new PartShape(p, out _, kind.substance);
+                raws[kind] = s = kind.form == RawForm.Rolo && kind.substance == Substance.Madeira ? Log(p) : new PartShape(p, out _, kind.substance);
             }
             return s;
         }
+
+        /// <summary>Tronco com casca à volta. O veio vai ao comprido e a medula fica quase ao centro, com anéis mais apertados.</summary>
+        static PartShape Log(List<Poly> round)
+        {
+            var barked = round.ConvertAll(q => q.smooth ? new Poly(q.v, q.plane, FaceTag.Bark, true) : q);
+            var trunk = Matrix4x4.TRS(LogAxis, Quaternion.identity, Vector3.one * LogRings);
+            return new PartShape(new List<SolidPart> { new SolidPart(barked, Substance.Madeira, trunk) }, out _);
+        }
+        static readonly Vector3 LogAxis = new Vector3(0.05f, 0.03f, 1.3f);
+        const float LogRings = 2.2f;
+
+        /// <summary>
+        /// Sítio na casca desenrolada: à volta do tronco em x e ao comprido em z. A volta toda dá duas repetições
+        /// certas da textura (o material tem 0.7 por unidade), por isso não se vê costura.
+        /// </summary>
+        static Vector3 OnBark(Vector3 block, Vector3 normal)
+        {
+            float face = Mathf.Atan2(normal.y, normal.x) * Mathf.Rad2Deg, at = Mathf.Atan2(block.y - LogAxis.y, block.x - LogAxis.x) * Mathf.Rad2Deg;
+            return new Vector3((face + Mathf.DeltaAngle(face, at)) / 180 / 0.7f, 0, block.z / LogRings);
+        }
+
         static readonly Dictionary<RawKind, PartShape> raws = new Dictionary<RawKind, PartShape>();
 
         /// <summary>Caixote de madeira aberto, cheio de areia quase até cima.</summary>
@@ -203,7 +233,8 @@ namespace Factory
             var looks = new List<Color>();
             var facing = new List<Vector4>();
             var tris = new SortedDictionary<int, List<int>>();
-            bool allWood = bodies.TrueForAll(b => b.substance == Substance.Madeira);
+            // A casca usa a mesma textura projetada do ferro, por isso também precisa de saber para onde está virada.
+            bool allWood = bodies.TrueForAll(b => b.substance == Substance.Madeira && !b.polys.Exists(q => q.tag == FaceTag.Bark));
             foreach (var body in bodies)
             {
                 var faces = body.polys;
@@ -239,8 +270,9 @@ namespace Factory
                         verts.Add(v);
                         Vector3 at = p.smooth ? SmoothNormal(corners[Cell(q)], n) : n;
                         normals.Add(at);
-                        places.Add(block.MultiplyPoint3x4(v));
-                        Vector4 side = toBlock.MultiplyVector(at).normalized;
+                        bool bark = p.tag == FaceTag.Bark;
+                        places.Add(bark ? OnBark(block.MultiplyPoint3x4(v), toBlock.MultiplyVector(n)) : block.MultiplyPoint3x4(v));
+                        Vector4 side = bark ? Vector3.up : toBlock.MultiplyVector(at).normalized;
                         // Vermelho: quanto a face corta o veio. 1 é um topo, com os anéis à vista.
                         looks.Add(new Color(Mathf.Abs(side.z), 0, 0));
                         // Ferro, vidro e areia: para onde a face está virada no bloco e a espessura do vidro.

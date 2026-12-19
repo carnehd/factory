@@ -16,13 +16,18 @@ namespace Factory
 
         public override int Refund => paid;
         public MachineCore Core => core;
+        /// <summary>Peças feitas antes de a máquina ser refeita ou mudada de sítio.</summary>
+        int before;
+        public int Made => before + core.Processed;
 
-        public Machine(MachineBlueprint bp, Vector2Int center, int rot, Transform parent)
+        /// <param name="old">Quando só muda de sítio: a máquina de onde vêm o preço pago e a conta das peças.</param>
+        public Machine(MachineBlueprint bp, Vector2Int center, int rot, Transform parent, Machine old = null)
         {
             this.bp = bp;
             this.center = center;
             this.rot = rot & 3;
-            paid = bp.Cost;
+            paid = old != null ? old.paid : bp.Cost;
+            before = old != null ? old.Made : 0;
             cells.AddRange(Footprint(center, rot));
             go = new GameObject("Máquina");
             go.transform.SetParent(parent, false);
@@ -37,6 +42,7 @@ namespace Factory
         public void Refit(MachineBlueprint updated)
         {
             ReleaseOutputs();
+            before = Made;
             core.Destroy();
             bp = updated;
             core = new MachineCore(bp, go.transform, this);
@@ -123,7 +129,6 @@ namespace Factory
     /// <summary>Início da linha: a empilhadora descarrega aqui e as peças raw seguem para o tapete.</summary>
     public sealed class Dock : Entity, IEmitter
     {
-        public const int CrateSize = 6;
         public static readonly Vector2Int Out = new Vector2Int(2, 7);
         readonly List<PartItem> stock = new List<PartItem>();
         PartItem leaving;
@@ -163,16 +168,26 @@ namespace Factory
         static readonly float[] rows = { 7f, 6.3f, 7.7f };
         static Vector3 Spot(int i) => new Vector3(0.85f - i / 3 * 0.8f, 0, rows[i % 3]);
 
-        public void Unload(RawKind form)
+        public void Unload(RawKind kind, int count)
         {
-            for (int i = 0; i < CrateSize; i++) stock.Add(new PartItem(PartShape.Raw(form), go.transform));
+            for (int i = 0; i < count; i++) stock.Add(new PartItem(PartShape.Raw(kind), go.transform));
+            kinds[PartShape.Raw(kind)] = kind;
             Arrange();
         }
 
-        public void ClearStock()
+        readonly Dictionary<PartShape, RawKind> kinds = new Dictionary<PartShape, RawKind>();
+
+        /// <summary>Tira as peças que ainda cá estão e diz quais eram, para voltarem às estantes.</summary>
+        public Dictionary<RawKind, int> ClearStock()
         {
-            foreach (var p in stock) p.Destroy();
+            var back = new Dictionary<RawKind, int>();
+            foreach (var p in stock)
+            {
+                if (kinds.TryGetValue(p.Shape, out var k)) back[k] = (back.TryGetValue(k, out int n) ? n : 0) + 1;
+                p.Destroy();
+            }
             stock.Clear();
+            return back;
         }
 
         void Arrange()

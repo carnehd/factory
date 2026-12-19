@@ -21,6 +21,7 @@ Shader "Factory/Surface"
         _Metallic("Metal", Range(0, 1)) = 0
         _Smoothness("Brilho", Range(0, 1)) = 0.3
         _Uneven("Brilho irregular", Range(0, 1)) = 0.3
+        _Cutout("Recorte pelo alfa da cor", Range(0, 1)) = 0
     }
 
     HLSLINCLUDE
@@ -41,6 +42,7 @@ Shader "Factory/Surface"
         half _Metallic;
         half _Smoothness;
         half _Uneven;
+        half _Cutout;
     CBUFFER_END
     ENDHLSL
 
@@ -111,7 +113,10 @@ Shader "Factory/Surface"
             half4 Frag(Varyings i) : SV_Target
             {
                 UNITY_SETUP_INSTANCE_ID(i);
-                half3 base = SAMPLE_TEXTURE2D(_BaseMap, sampler_BaseMap, i.uv.xy).rgb * _BaseColor.rgb;
+                half4 color = SAMPLE_TEXTURE2D(_BaseMap, sampler_BaseMap, i.uv.xy);
+                // Com recorte, o que a textura deixa transparente não se desenha: é a rede de arame.
+                clip(color.a - _Cutout);
+                half3 base = color.rgb * _BaseColor.rgb;
                 half4 near = SAMPLE_TEXTURE2D(_Detail, sampler_Detail, i.uv.zw);
                 // A mesma textura muito maior: é o que se vê com a câmara longe.
                 half4 far = SAMPLE_TEXTURE2D(_Detail, sampler_Detail, i.uv.zw * lerp(0.23, 1, _OwnUv) + 0.37 * (1 - _OwnUv));

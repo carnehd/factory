@@ -478,12 +478,14 @@ namespace Factory
                             if (Mathf.Abs(Vector3.Dot(w, n)) < 0.4f) { t.side += area; t.push += w * area; }
                         }
                     t.all += sum;
-                    if (pa.substance == Substance.Ferro && pb.substance == Substance.Ferro) t.iron += sum;
+                    if (pa.substance == pb.substance && Metal(pa.substance)) t.iron += sum;
                     if (pa.substance == Substance.Madeira && pb.substance == Substance.Madeira) t.wood += sum;
-                    if (pa.substance != Substance.Ferro && pb.substance != Substance.Ferro) t.glue += sum;
+                    if (!Metal(pa.substance) && !Metal(pb.substance)) t.glue += sum;
                 }
             return t;
         }
+
+        static bool Metal(Substance s) => s is Substance.Ferro or Substance.Alumínio;
 
         /// <summary>Parte da face <paramref name="b"/> que assenta na face <paramref name="a"/>.</summary>
         static Vector3[] Clip(Poly a, Poly b, V3d offset, out float area)

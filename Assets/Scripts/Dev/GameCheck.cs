@@ -1,0 +1,341 @@
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using UnityEngine;
+
+namespace Factory.Dev
+{
+    /// <summary>
+    /// Ensaio do jogo completo sem ninguém a ver: Factory.exe -batchmode -nographics -ensaio-jogo.
+    /// Faz andar o tempo depressa com tapetes, cantos, encomendas, estantes, empilhadoras, níveis e elevadores,
+    /// escreve no registo o que falhou e fecha. Com -parte nome faz só uma parte, para correrem várias ao mesmo tempo.
+    /// </summary>
+    public sealed class GameCheck : MonoBehaviour
+    {
+        const float Step = 0.02f;
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
+        static void Init()
+        {
+            if (Array.IndexOf(Environment.GetCommandLineArgs(), "-ensaio-jogo") < 0) return;
+            Application.runInBackground = true;
+            // Não mexe nas máquinas guardadas do jogador.
+            var args = Environment.GetCommandLineArgs();
+            int at = Array.IndexOf(args, "-parte");
+            part = at >= 0 && at + 1 < args.Length ? args[at + 1] : null;
+            Game.saveFolder = System.IO.Path.Combine(Application.temporaryCachePath, "ensaio" + part);
+            System.IO.Directory.CreateDirectory(Game.saveFolder);
+            DontDestroyOnLoad(new GameObject("Ensaio do jogo").AddComponent<GameCheck>().gameObject);
+        }
+
+        /// <summary>estantes, tapetes1, tapetes2, acaso ou o nome de um elevador. Null faz tudo.</summary>
+        static string part;
+        static bool Does(string name) => part == null || part == name;
+
+        int checks, bad;
+        static Game G => Game.I;
+        static Vector2Int C(int x, int z, int level = 0) => FactoryGrid.On(level, new Vector2Int(x, z));
+        static int Got => G.Delivered + G.Wrong;
+
+        void OnEnable() => Application.logMessageReceived += OnLog;
+        void OnDisable() => Application.logMessageReceived -= OnLog;
+        void OnLog(string m, string stack, LogType t) { if (t == LogType.Exception || t == LogType.Error || t == LogType.Assert) bad++; }
+
+        void Check(bool ok, string what)
+        {
+            checks++;
+            if (ok) Debug.Log("[Jogo] certo: " + what); else Debug.LogError("[Jogo] FALHA: " + what);
+        }
+
+        static Vector2Int[] Way(params Vector2Int[] corners)
+        {
+            var l = new List<Vector2Int> { corners[0] };
+            for (int i = 1; i < corners.Length; i++)
+                while (l[l.Count - 1] != corners[i])
+                {
+                    var a = l[l.Count - 1];
+                    var d = corners[i] - a;
+                    l.Add(a + (d.x != 0 ? new Vector2Int(Math.Sign(d.x), 0) : new Vector2Int(0, Math.Sign(d.y))));
+                }
+            return l.ToArray();
+        }
+
+        static void Clear()
+        {
+            foreach (var e in G.grid.entities.ToArray()) G.RemoveEntity(e);
+            G.build.Kind = default;
+            G.build.Corner = default;
+        }
+
+        // ---------- Andar o tempo e ver se alguma coisa salta ----------
+
+        readonly Dictionary<Transform, Vector3> last = new Dictionary<Transform, Vector3>();
+        int jumps;
+        string jump;
+
+        void Watch()
+        {
+            var world = G.world;
+            for (int i = 0; i < world.childCount; i++)
+            {
+                var t = world.GetChild(i);
+                if (t.name != "Peça") continue;
+                if (last.TryGetValue(t, out var p) && (t.position - p).magnitude > 0.3f && jumps++ == 0) jump = $"de {p} para {t.position}";
+                last[t] = t.position;
+            }
+        }
+
+        /// <summary>Anda o tempo até a condição ser verdade ou passarem estes segundos de jogo.</summary>
+        IEnumerator Run(float seconds, Func<bool> done = null, Action each = null)
+        {
+            int steps = Mathf.RoundToInt(seconds / Step);
+            for (int i = 0; i < steps && (done == null || !done()); i++)
+            {
+                G.simSpeed = 1;
+                G.Simulate(Step);
+                G.simSpeed = 0;
+                Watch();
+                each?.Invoke();
+                if (i % 1000 == 999) { last.Clear(); yield return null; }
+            }
+        }
+
+        IEnumerator Start()
+        {
+            yield return null;
+            yield return null;
+            G.simSpeed = 0;
+            // A parte ao acaso também começa pela linha de exemplo, para ter dinheiro para máquinas.
+            if (Does("estantes") || part == "acaso") yield return Example();
+            if (Does("estantes")) yield return Storage();
+            yield return Belts();
+            yield return Lifts();
+            if (Does("acaso")) yield return Everything();
+            Debug.Log($"[Jogo] Ensaio: {(bad == 0 && checks > 0 ? "passou" : "FALHOU")}, {checks} verificações, {bad} problemas");
+            Application.Quit();
+        }
+
+        // ---------- Ensaios ----------
+
+        /// <summary>A linha de exemplo, com a estante, o camião e as duas empilhadoras a sério.</summary>
+        IEnumerator Example()
+        {
+            G.BuildExample();
+            Check(G.warehouse.shelves.Count == 1 && G.warehouse.Stored(RawForm.Cubo) == Warehouse.LoadSize, "a linha de exemplo põe uma estante com uma carga");
+            float time = 0;
+            yield return Run(60, () => G.Delivered >= 1, () => time += Step);
+            Check(G.Delivered >= 1, $"a primeira peça chega ao fim {time:0} s depois");
+            // 6 cubos da estante e 12 do camião: cada um dá duas metades.
+            yield return Run(240, () => Got >= 36);
+            Check(Got == 36, $"as 18 peças da estante e do camião dão 36 metades ({Got})");
+            Check(G.warehouse.Outside(RawForm.Cubo) == 0 && G.warehouse.Stored(RawForm.Cubo) == 0, "não fica nada esquecido pelo caminho");
+            Clear();
+        }
+
+        float nearest;
+        int close, ticks;
+
+        void Drivers()
+        {
+            foreach (var f in new[] { G.warehouse.receiver, G.warehouse.feeder })
+            {
+                var p = f.Position;
+                var e = G.grid[new Vector2Int(Mathf.RoundToInt(p.x), Mathf.RoundToInt(p.z))];
+                if (e is Shelf) { nearest = -1; return; }
+            }
+            float d = (G.warehouse.receiver.Position - G.warehouse.feeder.Position).magnitude;
+            nearest = Mathf.Min(nearest, d);
+            ticks++;
+            if (d < 1.3f) close++;
+        }
+
+        /// <summary>Encomendas de todos os materiais, cada uma para a estante dela, e da estante para a linha.</summary>
+        IEnumerator Storage()
+        {
+            var w = G.warehouse;
+            var kinds = new List<RawKind> { RawKind.Sand };
+            foreach (var m in new[] { Substance.Madeira, Substance.Ferro, Substance.Alumínio })
+                foreach (var f in Warehouse.Forms) kinds.Add(new RawKind(f, m));
+            foreach (var k in kinds)
+            {
+                var l = new RawLoad(k, Warehouse.LoadSize, null);
+                if (l.Length > 1.5f || l.Height > 1.5f || l.Width > 1.45f || l.Placed != Warehouse.LoadSize) Check(false, $"a carga de {RawLoad.Name(k)} não cabe na estante: {l.Length:0.00} x {l.Height:0.00} x {l.Width:0.00}, {l.Placed} peças");
+                l.Destroy();
+            }
+            nearest = 99;
+            for (int from = 0; from < kinds.Count; from += 4)
+            {
+                var now = kinds.GetRange(from, Mathf.Min(4, kinds.Count - from));
+                // Encomenda antes de haver estantes: fica tudo lá fora à espera.
+                w.Wanted = kinds[(from + 8) % kinds.Count];
+                foreach (var k in now) w.Order(k, 12);
+                yield return Run(60, () => w.Homeless != null);
+                if (w.Homeless == null) Check(false, "o jogo devia avisar que falta uma estante");
+                foreach (var k in now)
+                {
+                    bool spot = w.FindSpot(out var at, out int rot);
+                    if (!spot) { Check(false, "não há sítio para quatro estantes"); continue; }
+                    w.Add(k, at, rot, G.world);
+                }
+                yield return Run(400, () => now.TrueForAll(k => w.Stored(k) == 12), Drivers);
+                Check(now.TrueForAll(k => w.Stored(k) == 12 && w.Outside(k) == 0), "cada encomenda vai para a estante certa: " + string.Join(", ", now.ConvertAll(k => $"{w.Stored(k)} {RawLoad.Name(k)}")));
+                // Mudar de material a meio: nada se perde.
+                foreach (var k in now)
+                {
+                    G.SetRaw(k);
+                    yield return Run(7, null, Drivers);
+                }
+                G.SetRaw(now[0]);
+                yield return Run(40, null, Drivers);
+                int total = 0;
+                foreach (var k in now) total += w.Stored(k) + (w.receiver.Load != null && w.receiver.Load.kind == k ? w.receiver.Load.count : 0) + (w.feeder.Load != null && w.feeder.Load.kind == k ? w.feeder.Load.count : 0);
+                Check(total + G.dock.Count == now.Count * 12, $"mudar de material não perde peças ({total} guardadas, {G.dock.Count} na entrada)");
+                Clear();
+                G.dock.ClearStock();
+                yield return Run(30);
+            }
+            Check(w.receiver.Lost == 0 && w.feeder.Lost == 0, $"as empilhadoras têm sempre caminho ({w.receiver.Lost}, {w.feeder.Lost})");
+            Check(nearest >= 0, "as empilhadoras nunca passam por dentro de uma estante");
+            Check(close < ticks / 500, $"as empilhadoras não se atravessam ({close * Step:0.0} s em {ticks * Step:0} s)");
+            Debug.Log($"[Jogo] distância mínima entre as empilhadoras: {nearest:0.0}; viagens: {w.receiver.Trips} e {w.feeder.Trips}");
+        }
+
+        /// <summary>Todas as variantes de tapete com todas as maneiras de virar, para os dois lados.</summary>
+        IEnumerator Belts()
+        {
+            G.orders.Skip();
+            foreach (var shape in new RawKind[] { RawForm.Cubo, RawForm.Varão, RawForm.Barra, RawForm.Chapa })
+            {
+                G.Supply(shape);
+                foreach (CornerKind corner in Enum.GetValues(typeof(CornerKind)))
+                    foreach (ConveyorKind kind in Enum.GetValues(typeof(ConveyorKind)))
+                    {
+                        // Com as outras formas chega uma variante: o canto é que muda.
+                        if (shape != RawForm.Cubo && kind != ConveyorKind.Rolos) continue;
+                        if (!Does(shape == RawForm.Cubo && (int)kind < 5 ? "tapetes1" : "tapetes2")) continue;
+                        G.build.Kind = kind;
+                        G.build.Corner = corner;
+                        var line = Way(Dock.Out, C(5, 7), C(5, 11), C(9, 11), C(9, 3), C(14, 3), C(14, 7), Delivery.In);
+                        G.PlaceBelts(line, true);
+                        jumps = 0;
+                        last.Clear();
+                        int before = Got;
+                        float time = 0;
+                        yield return Run(60);
+                        yield return Run(60, null, () => time += Step);
+                        int n = Got - before;
+                        // O canto mais lento leva uma peça de cada vez em pouco mais de 2 s.
+                        if (n < 25 || jumps > 0) Check(false, $"tapete {kind}, canto {corner}, {RawLoad.Name(shape)}: {n} peças em 2 min, {jumps} saltos {jump}");
+                        else { checks++; Debug.Log($"[Jogo] tapete {kind}, canto {corner}, {RawLoad.Name(shape)}: {n} peças em 2 min"); }
+                        foreach (var c in line) if (G.grid[c] is Belt b) G.RemoveEntity(b);
+                        Check0(G.belts.Count == 0, "ficaram peças soltas sem tapete");
+                        yield return null;
+                    }
+            }
+        }
+
+        void Check0(bool ok, string what) { if (!ok) Check(false, what); }
+
+        /// <summary>Sobe e volta a descer, com cada tipo de elevador e vários números de níveis.</summary>
+        IEnumerator Lifts()
+        {
+            foreach (LiftKind kind in Enum.GetValues(typeof(LiftKind)))
+                foreach (int levels in new[] { 2, 3, 5 })
+                {
+                    if (!Does(kind.ToString())) continue;
+                    Clear();
+                    G.ResizeWarehouse(40, 30);
+                    Check0(G.SetLevels(levels), "não deixou mudar o número de níveis");
+                    G.Supply(levels == 3 ? RawForm.Varão : RawForm.Cubo);
+                    // Sobe de um em um até ao topo, volta a entrar em cada nível, e desce noutro elevador.
+                    var up = G.PlaceLift(kind, false, C(8, 7), 1);
+                    var down = G.PlaceLift(kind, true, C(8, 17), 1);
+                    if (up == null || down == null) { Check(false, $"não coube o elevador {kind}"); continue; }
+                    int top = levels - 1;
+                    int ux = up.OutCell(0).x, dx = down.OutCell(0).x;
+                    G.PlaceBelts(Way(Dock.Out, C(7, 7)), true);
+                    for (int l = 0; l < top; l++)
+                    {
+                        up.SetRoute(l, l + 1);
+                        down.SetRoute(l + 1, l);
+                    }
+                    // Nos níveis do meio a saída dá a volta por trás e entra outra vez.
+                    for (int l = 1; l < top; l++)
+                    {
+                        G.PlaceBelts(Way(up.OutCell(l), C(ux + 1, 7, l), C(ux + 1, 2, l), C(5, 2, l), C(5, 7, l), C(7, 7, l)), true);
+                        G.PlaceBelts(Way(down.OutCell(l), C(dx + 1, 17, l), C(dx + 1, 24, l), C(5, 24, l), C(5, 17, l), C(7, 17, l)), true);
+                    }
+                    G.PlaceBelts(Way(up.OutCell(top), C(ux + 1, 7, top), C(ux + 1, 12, top), C(4, 12, top), C(4, 17, top), C(7, 17, top)), true);
+                    G.PlaceBelts(Way(down.OutCell(0), C(dx + 2, 17), C(dx + 2, 7), Delivery.In), true);
+                    jumps = 0;
+                    last.Clear();
+                    int before = Got;
+                    yield return Run(150 + levels * 60);
+                    int n = Got - before;
+                    Check(n >= 5 && jumps == 0, $"elevador {kind}, {levels} níveis: {n} peças sobem e descem, {jumps} saltos {jump}");
+                    Check0(up.Blocked < 0 && down.Blocked < 0, "há uma saída entupida");
+                    // Um nível a mais e a menos com tudo a andar.
+                    if (levels < 5)
+                    {
+                        Check0(G.SetLevels(levels + 1), "não deixou pôr outro nível");
+                        yield return Run(20);
+                        Check0(G.SetLevels(levels), "não deixou tirar o nível vazio");
+                        before = Got;
+                        jumps = 0;
+                        last.Clear();
+                        yield return Run(200);
+                        Check0(Got > before, $"a linha pára depois de mudar o número de níveis ({kind})");
+                    }
+                    Check0(!G.SetLevels(1), "deixou tirar níveis com coisas lá");
+                }
+            Clear();
+            Check(G.SetLevels(1), "sem nada nos pisos de cima, a fábrica volta a ter um nível");
+        }
+
+        /// <summary>Construir e apagar ao acaso, com tudo a andar.</summary>
+        IEnumerator Everything()
+        {
+            var r = new System.Random(11);
+            G.ResizeWarehouse(24, 14);
+            G.warehouse.Endless = false;
+            for (int i = 0; i < 3000; i++)
+            {
+                int level = r.Next(FactoryGrid.Levels);
+                Vector2Int a = C(r.Next(2, 22), r.Next(14), level), b = C(r.Next(2, 22), r.Next(14), level);
+                switch (r.Next(12))
+                {
+                    case 0: case 1: case 2:
+                        G.build.Kind = (ConveyorKind)r.Next(7);
+                        G.build.Corner = (CornerKind)r.Next(5);
+                        G.PlaceBelts(Way(a, b), true);
+                        break;
+                    case 3: if (G.library.items.Count > 0) G.PlaceMachine(G.library.items[r.Next(G.library.items.Count)], a, r.Next(4)); break;
+                    case 4: G.PlaceLift((LiftKind)r.Next(4), r.Next(2) == 0, C(a.x, FactoryGrid.Z(a)), r.Next(4)); break;
+                    case 5: case 6: case 7: if (G.grid[a] != null) G.RemoveEntity(G.grid[a]); break;
+                    case 8: G.SetLevels(r.Next(1, 6)); break;
+                    case 9: G.SetRaw(new RawKind((RawForm)r.Next(7), (Substance)r.Next(2))); break;
+                    case 10:
+                        if (G.warehouse.shelves.Count > 3 && r.Next(2) == 0) G.RemoveEntity(G.warehouse.shelves[r.Next(G.warehouse.shelves.Count)]);
+                        else G.PlaceShelf(G.warehouse.Wanted, new Vector2Int(r.Next(-14, -1), r.Next(-3, 16)), r.Next(4));
+                        break;
+                    default:
+                        if (G.warehouse.yard.Coming < 4) G.warehouse.Order(G.warehouse.Wanted, 6);
+                        if (r.Next(3) == 0) foreach (var e in G.grid.entities) if (e is LiftStation s) s.SetRoute(r.Next(FactoryGrid.Levels), r.Next(-1, FactoryGrid.Levels));
+                        break;
+                }
+                yield return Run(0.4f);
+                last.Clear();
+                if (i % 50 == 0) yield return null;
+                if (i % 600 == 599) Clear();
+            }
+            Clear();
+            yield return null;
+            Check(G.belts.Count == 0, "depois de construir e apagar ao acaso não ficam peças soltas");
+            int loose = 0;
+            for (int i = 0; i < G.world.childCount; i++) if (G.world.GetChild(i).name == "Peça") loose++;
+            Check(loose == 0, $"nem peças paradas no ar ({loose})");
+            Check(G.SetLevels(1), "e a fábrica volta a um nível");
+            Check(G.warehouse.receiver.Lost < 200 && G.warehouse.feeder.Lost < 200, $"as empilhadoras não ficam presas ({G.warehouse.receiver.Lost}, {G.warehouse.feeder.Lost})");
+        }
+    }
+}

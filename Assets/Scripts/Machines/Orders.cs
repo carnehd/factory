@@ -60,6 +60,10 @@ namespace Factory
         /// <summary>Peças do projeto em curso, pela ordem em que são pedidas.</summary>
         public readonly List<Order> projectParts = new List<Order>();
         int special;
+        /// <summary>Pedidos que vêm a seguir, por ordem.</summary>
+        public IEnumerable<Order> Upcoming => queue;
+        /// <summary>Pedidos já cumpridos, do mais antigo para o mais recente.</summary>
+        public readonly List<Order> done = new List<Order>();
         public Order Current { get; private set; }
         public event Action Changed;
 
@@ -75,7 +79,9 @@ namespace Factory
         public void Deliver()
         {
             Current.delivered++;
-            if (Current.delivered >= Current.quantity) Next(); else Changed?.Invoke();
+            if (Current.delivered < Current.quantity) { Changed?.Invoke(); return; }
+            done.Add(Current);
+            Next();
         }
 
         /// <summary>Uma peça de projeto saltada volta mais tarde: o objeto final precisa dela.</summary>

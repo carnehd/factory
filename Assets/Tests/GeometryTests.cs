@@ -130,7 +130,7 @@ namespace Factory.Tests
         public void LatheMakesRoundClosedShapes()
         {
             ToolStep Turn(TurnProfile p, int axis = 1) => new ToolStep { type = ToolType.Torno, profile = p, axis = axis };
-            foreach (RawForm raw in System.Enum.GetValues(typeof(RawForm)))
+            foreach (RawForm raw in RawKind.Classic)
                 for (int axis = 0; axis < 3; axis++)
                     foreach (TurnProfile p in System.Enum.GetValues(typeof(TurnProfile)))
                     {

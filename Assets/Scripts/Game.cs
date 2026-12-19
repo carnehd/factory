@@ -21,10 +21,14 @@ namespace Factory
         public CameraRig rig;
         public BuildController build;
         public Workshop workshop;
+        public Showroom showroom;
+        public LiftBench liftBench;
+        public MaterialsBench materialsBench;
+        public FloorsBench floorsBench;
         public Hud hud;
         public Dock dock;
         Delivery delivery;
-        public Forklift forklift;
+        public Warehouse warehouse;
         public PartsShelf shelf;
         public Transform world;
 
@@ -32,19 +36,76 @@ namespace Factory
         public int Delivered { get; private set; }
         public int Wrong { get; private set; }
         public int simSpeed = 1;
+        /// <summary>Nível que se está a ver e onde se constrói. 0 é o rés do chão.</summary>
+        public int ViewLevel { get; private set; }
         float lastWrongToast = -99;
 
         /// <summary>Os testes usam outra pasta, para não mexer nas máquinas guardadas do jogador.</summary>
         public static string saveFolder;
 
+        /// <summary>Factory.exe -tapetes: abre só o mostruário de tapetes, sem montar a fábrica.</summary>
+        public static bool BeltsOnly { get; private set; }
+        /// <summary>Factory.exe -elevador: abre só a zona de testes do elevador de peças.</summary>
+        public static bool LiftOnly { get; private set; }
+        /// <summary>Factory.exe -materiais: abre só a zona de testes das matérias-primas.</summary>
+        public static bool MaterialsOnly { get; private set; }
+        /// <summary>Factory.exe -chao: abre só a zona de testes dos chãos.</summary>
+        public static bool FloorsOnly { get; private set; }
+
         void Awake()
         {
             I = this;
+            Ui.UseFont(GetComponent<UIDocument>().rootVisualElement);
+            var args = System.Environment.GetCommandLineArgs();
+            FrameLimit.ForPlayer(args);
+            LiftOnly = System.Array.IndexOf(args, "-elevador") >= 0;
+            BeltsOnly = !LiftOnly && System.Array.IndexOf(args, "-tapetes") >= 0;
+            MaterialsOnly = !LiftOnly && !BeltsOnly && System.Array.IndexOf(args, "-materiais") >= 0;
+            FloorsOnly = !LiftOnly && !BeltsOnly && !MaterialsOnly && System.Array.IndexOf(args, "-chao") >= 0;
+            if (FloorsOnly)
+            {
+                Lighting();
+                floorsBench = FloorsBench.Start(this);
+                return;
+            }
+            if (MaterialsOnly)
+            {
+                Lighting();
+                materialsBench = MaterialsBench.Start(this);
+                return;
+            }
+            if (BeltsOnly || LiftOnly)
+            {
+                FactoryGrid.SetSize(FactoryGrid.MinWidth, FactoryGrid.MinHeight);
+                Lighting();
+                rig = new CameraRig(Camera.main, Vector3.zero);
+                var panel = GetComponent<UIDocument>().rootVisualElement;
+                panel.pickingMode = PickingMode.Ignore;
+                panel.AddToClassList("root");
+                if (LiftOnly)
+                {
+                    liftBench = new LiftBench(this);
+                    liftBench.BuildUi(panel);
+                    liftBench.Open();
+                    return;
+                }
+                showroom = new Showroom(this);
+                showroom.BuildUi(panel);
+                showroom.Open();
+                return;
+            }
             Fx.Clear();
             world = new GameObject("Fábrica").transform;
             FactoryGrid.SetSize(FactoryGrid.MinWidth, FactoryGrid.MinHeight);
+            FactoryGrid.SetLevels(1);
+            Floors.Clear();
             grid = new FactoryGrid();
             belts = new BeltSystem(grid);
+#if UNITY_EDITOR
+            // Os testes do editor usam uma pasta só deles, nunca as máquinas de quem joga.
+            string tests = UnityEditor.SessionState.GetString("Factory.saveFolder", "");
+            if (tests != "") saveFolder = tests;
+#endif
             library = new BlueprintLibrary(Path.Combine(saveFolder ?? Application.persistentDataPath, "maquinas.json"));
             orders = new OrderBook(System.Environment.TickCount);
 
@@ -52,17 +113,20 @@ namespace Factory
             dock = new Dock(world);
             grid.Add(dock);
             grid.Add(delivery = new Delivery(world));
-            forklift = new Forklift(world, dock);
+            warehouse = new Warehouse(world, grid, dock);
             shelf = new PartsShelf(world);
             Lighting();
 
-            rig = new CameraRig(Camera.main, Workshop.Stage + Vector3.up * 1.0f);
+            rig = new CameraRig(Camera.main, Workshop.Stage + Vector3.up * 0.45f);
             build = new BuildController(this);
             var root = GetComponent<UIDocument>().rootVisualElement;
             workshop = new Workshop(this);
             hud = new Hud(this, root);
             workshop.BuildUi(root);
+            showroom = new Showroom(this);
+            showroom.BuildUi(root);
         }
+
 
         void OnDestroy() { if (I == this) I = null; }
 
@@ -96,21 +160,44 @@ namespace Factory
 
         void Update()
         {
+            if (FloorsOnly)
+            {
+                floorsBench.Tick();
+                return;
+            }
+            if (MaterialsOnly)
+            {
+                materialsBench.Tick(Mathf.Min(Time.deltaTime, 0.05f));
+                return;
+            }
+            if (LiftOnly)
+            {
+                rig.Tick(!liftBench.PointerOverUi(), true);
+                liftBench.Tick(Mathf.Min(Time.deltaTime, 0.05f));
+                return;
+            }
+            if (BeltsOnly)
+            {
+                rig.Tick(!showroom.PointerOverUi(), true);
+                showroom.Tick(Mathf.Min(Time.deltaTime, 0.05f));
+                return;
+            }
             bool keysFree = !hud.Typing;
             bool pointerFree = !hud.PointerOverUi();
             rig.Tick(pointerFree, keysFree);
             if (workshop.IsOpen) workshop.Tick(pointerFree);
+            else if (showroom.IsOpen) showroom.Tick(Mathf.Min(Time.deltaTime, 0.05f));
             else build.Tick(pointerFree, keysFree);
             Simulate(Time.deltaTime);
             hud.Tick();
         }
 
-        void Simulate(float dt)
+        internal void Simulate(float dt)
         {
             dt = Mathf.Min(dt, 0.05f);
             for (int n = 0; n < simSpeed; n++)
             {
-                forklift.Tick(dt);
+                warehouse.Tick(dt);
                 for (int i = 0; i < grid.entities.Count; i++) grid.entities[i].Tick(dt);
                 belts.Tick(dt);
             }
@@ -152,9 +239,10 @@ namespace Factory
 
         public void SetRaw(RawKind f)
         {
-            if (forklift.Wanted == f) return;
-            forklift.Wanted = f;
-            dock.ClearStock();
+            if (warehouse.Wanted == f) return;
+            warehouse.Wanted = f;
+            // O que já estava na entrada volta para a estante.
+            foreach (var left in dock.ClearStock()) warehouse.Store(left.Key, left.Value);
             hud.RefreshRaw();
         }
 
@@ -171,7 +259,13 @@ namespace Factory
             if (!CanPlace(c, rot)) { hud.Toast("Aqui não cabe. São precisas 2 células livres: a do tapete e a do braço.", true); return null; }
             if (Money < bp.Cost) { hud.Toast($"Faltam {bp.Cost - Money} € para esta máquina.", true); return null; }
             Money -= bp.Cost;
-            var m = new Machine(bp, c, rot, world);
+            return Put(new Machine(bp, c, rot, world));
+        }
+
+        Machine Put(Machine m)
+        {
+            var (bp, c) = (m.bp, m.center);
+            FactoryGrid.Paint(m.go, FactoryGrid.Level(c));
             grid.Add(m);
             // Um tapete que já acabava em frente à entrada fica ligado.
             if (grid[m.FeedCell] is Belt b && b.outs == 0) b.outs = 1 << m.rot;
@@ -181,6 +275,52 @@ namespace Factory
             return m;
         }
 
+        /// <summary>Pode-se mudar para aqui? O lugar que a própria coisa ocupa conta como livre.</summary>
+        public bool CanMove(Entity e, Vector2Int c, int rot)
+        {
+            if (e is Shelf s) return warehouse.RefuseMove(s, c, rot) == null;
+            if (e is LiftStation l) return LiftFits(l.kind, c, rot, l);
+            foreach (var p in Machine.Footprint(c, rot)) if (!FactoryGrid.Inside(p) || (grid[p] != null && grid[p] != e)) return false;
+            return true;
+        }
+
+        /// <summary>Muda uma máquina, um elevador ou uma estante de sítio, sem custos. Devolve-a no sítio novo, ou null se não couber.</summary>
+        public Entity Move(Entity e, Vector2Int c, int rot)
+        {
+            if (!CanMove(e, c, rot))
+            {
+                hud.Toast(e is Shelf k ? warehouse.RefuseMove(k, c, rot) : e is LiftStation ? "Aqui não cabe. O elevador precisa do mesmo espaço livre em todos os níveis." : "Aqui não cabe. São precisas 2 células livres.", true);
+                return null;
+            }
+            int money = Money;
+            Entity moved = null;
+            if (e is Machine m)
+            {
+                RemoveEntity(m);
+                moved = Put(new Machine(m.bp, c, rot, world, m));
+            }
+            else if (e is Shelf s)
+            {
+                int had = s.Count;
+                RemoveEntity(s);
+                var t = warehouse.Add(s.kind, c, rot, world);
+                t.Add(had);
+                moved = t;
+            }
+            else if (e is LiftStation l)
+            {
+                var routes = new int[FactoryGrid.Levels];
+                for (int i = 0; i < routes.Length; i++) routes[i] = l.Route(i);
+                RemoveEntity(l);
+                var t = PlaceLift(l.kind, l.down, c, rot);
+                for (int i = 0; i < routes.Length; i++) t.SetRoute(i, routes[i]);
+                RefreshBelts();
+                moved = t;
+            }
+            Money = money;
+            return moved;
+        }
+
         /// <summary>
         /// Coloca tapetes ao longo do caminho. Começar em cima de um tapete acrescenta-lhe uma saída (divisor);
         /// acabar num tapete junta as duas linhas.
@@ -188,6 +328,9 @@ namespace Factory
         public void PlaceBelts(IReadOnlyList<Vector2Int> path, bool free = false)
         {
             bool poor = false;
+            // Um clique num tapete, ou passar-lhe por cima, muda-o para a variante escolhida.
+            for (int i = path.Count == 1 ? 0 : 1; i < Mathf.Max(1, path.Count - 1); i++)
+                if (grid[path[i]] is Belt old) { old.kind = build.Kind; old.corner = build.Corner; }
             for (int i = 0; i < path.Count; i++)
             {
                 if (grid.Free(path[i]))
@@ -197,7 +340,7 @@ namespace Factory
                         if (Money < Belt.Price) { poor = true; break; }
                         Money -= Belt.Price;
                     }
-                    grid.Add(new Belt(path[i], world) { free = free });
+                    grid.Add(new Belt(path[i], world) { free = free, kind = build.Kind, corner = build.Corner });
                 }
                 if (i == 0 || !(grid[path[i - 1]] is Belt from)) continue;
                 int d = Dir.From(path[i] - path[i - 1]);
@@ -223,6 +366,8 @@ namespace Factory
             if (!e.Removable) return;
             Money += e.Refund;
             grid.Remove(e);
+            if (e is Shelf s) warehouse.shelves.Remove(s);
+            if (e is LiftStation) Floors.Build(world, grid);
             foreach (var other in grid.entities)
                 if (other is Belt b)
                     for (int d = 0; d < 4; d++)
@@ -246,6 +391,103 @@ namespace Factory
             Straight(Dock.Out, new Vector2Int(8, 7));
             Straight(new Vector2Int(10, 7), Delivery.In);
             SetRaw(RawForm.Cubo);
+            // Uma estante já com uma carga, para a linha arrancar, e um camião a caminho com o resto.
+            if (warehouse.HasShelf(RawForm.Cubo) || !warehouse.FindSpot(out var at, out int rot)) return;
+            warehouse.Add(RawForm.Cubo, at, rot, world);
+            warehouse.Store(RawForm.Cubo, Warehouse.LoadSize);
+            warehouse.Order(RawForm.Cubo, 12);
+        }
+
+        /// <summary>Só para os ensaios: uma estante deste material que nunca se esvazia, e a linha a usá-lo.</summary>
+        public void Supply(RawKind kind)
+        {
+            foreach (var s in warehouse.shelves.ToArray()) if (s.kind != kind) RemoveEntity(s);
+            if (!warehouse.HasShelf(kind) && warehouse.FindSpot(out var at, out int rot)) warehouse.Add(kind, at, rot, world);
+            warehouse.Endless = true;
+            SetRaw(kind);
+        }
+
+        // ---------- Estantes ----------
+
+        public Shelf PlaceShelf(RawKind kind, Vector2Int c, int rot)
+        {
+            string no = warehouse.Refuse(c, rot);
+            if (no != null) { hud.Toast(no, true); return null; }
+            return warehouse.Add(kind, c, rot, world);
+        }
+
+        // ---------- Níveis e elevadores ----------
+
+        public void ShowLevel(int level)
+        {
+            level = Mathf.Clamp(level, 0, FactoryGrid.Levels - 1);
+            if (level != ViewLevel)
+            {
+                ViewLevel = level;
+                // Um tapete a meio não passa de um nível para o outro.
+                build.SetMode(build.Mode, build.Placing, build.Moving);
+            }
+            rig.ShowLevel(level);
+            hud.RefreshLevels();
+        }
+
+        /// <summary>Muda o número de níveis. Só tira os que estão vazios. Os elevadores são refeitos à medida.</summary>
+        public bool SetLevels(int n)
+        {
+            n = Mathf.Clamp(n, 1, Lift.MaxLevels);
+            if (n == FactoryGrid.Levels) return true;
+            var lifts = new List<LiftStation>();
+            foreach (var e in grid.entities)
+            {
+                if (e is LiftStation s) { lifts.Add(s); continue; }
+                if (!e.cells.Exists(c => FactoryGrid.Level(c) >= n)) continue;
+                hud.Toast("O último nível ainda tem coisas lá. Apaga-as primeiro.", true);
+                return false;
+            }
+            if (n == 1 && lifts.Count > 0) { hud.Toast("Apaga primeiro os elevadores.", true); return false; }
+            foreach (var s in lifts) foreach (var c in s.cells) grid.map.Remove(c);
+            FactoryGrid.SetLevels(n);
+            foreach (var s in lifts)
+            {
+                s.Resize();
+                foreach (var c in s.cells) grid.map[c] = s;
+            }
+            Hangar.Resize(world);
+            Floors.Build(world, grid);
+            RefreshBelts();
+            ShowLevel(ViewLevel);
+            return true;
+        }
+
+        public bool CanPlaceLift(LiftKind kind, Vector2Int c, int rot) => LiftFits(kind, c, rot, null);
+
+        bool LiftFits(LiftKind kind, Vector2Int c, int rot, Entity moving)
+        {
+            foreach (var p in LiftStation.Footprint(kind, new Vector2Int(c.x, FactoryGrid.Z(c)), rot))
+                for (int l = 0; l < FactoryGrid.Levels; l++)
+                {
+                    var at = FactoryGrid.On(l, p);
+                    if (!FactoryGrid.Inside(at) || (grid[at] != null && grid[at] != moving)) return false;
+                }
+            return true;
+        }
+
+        /// <summary>Põe um elevador a atravessar todos os níveis. Se a fábrica só tiver um, ganha logo o segundo.</summary>
+        public LiftStation PlaceLift(LiftKind kind, bool down, Vector2Int c, int rot)
+        {
+            if (!CanPlaceLift(kind, c, rot)) { hud.Toast("Aqui não cabe. O elevador precisa do mesmo espaço livre em todos os níveis.", true); return null; }
+            if (FactoryGrid.Levels < 2) { SetLevels(2); hud.Toast("A fábrica ganhou o segundo nível. Muda de nível em cima.", false); }
+            var s = new LiftStation(kind, down, new Vector2Int(c.x, FactoryGrid.Z(c)), rot, world);
+            grid.Add(s);
+            // Os tapetes que já acabavam em frente a uma entrada ficam ligados.
+            for (int l = 0; l < FactoryGrid.Levels; l++)
+            {
+                var feed = FactoryGrid.On(l, s.origin - Dir.Cell(s.rot));
+                if (grid[feed] is Belt b && b.outs == 0 && s.IsInput(feed + Dir.Cell(s.rot), s.rot)) b.outs = 1 << s.rot;
+            }
+            Floors.Build(world, grid);
+            RefreshBelts();
+            return s;
         }
 
         /// <summary>
@@ -262,8 +504,8 @@ namespace Factory
             int oldIn = Delivery.In.x, newIn = w - 2;
             var inTheWay = new List<Entity>();
             foreach (var e in grid.entities)
-                if (e != delivery && e.cells.Exists(c => c.x >= w || c.y >= h || (c.x >= newIn && c.y >= 6 && c.y <= 8))) inTheWay.Add(e);
-            if (inTheWay.Exists(e => e is Machine)) { hud.Toast("Há máquinas na zona que ia desaparecer. Apaga-as primeiro.", true); return false; }
+                if (e is Shelf ? e.cells.Exists(c => c.y > h + 2) : e != delivery && e.cells.Exists(c => c.x >= w || FactoryGrid.Z(c) >= h || (c.x >= newIn && c.y >= 6 && c.y <= 8))) inTheWay.Add(e);
+            if (inTheWay.Exists(e => !(e is Belt))) { hud.Toast("Há máquinas, elevadores ou estantes na zona que ia desaparecer. Apaga-os primeiro.", true); return false; }
 
             var feeder = new Vector2Int(Mathf.Min(oldIn, newIn) - 1, Delivery.In.y);
             bool linked = grid[feeder] is Belt b && b.HasOut(1);
@@ -277,6 +519,7 @@ namespace Factory
             }
             RefreshBelts();
             Hangar.Resize(world);
+            Floors.Build(world, grid);
             shelf.Place();
             rig.FitFactory();
             if (!clamped) hud.Toast($"Armazém com {w} de largura e {h} de comprimento.", false);
@@ -288,6 +531,24 @@ namespace Factory
             var p = new List<Vector2Int>();
             for (int x = a.x; x <= b.x; x++) p.Add(new Vector2Int(x, a.y));
             PlaceBelts(p, free);
+        }
+
+        // ---------- Mostruário de tapetes ----------
+
+        public void OpenShowroom()
+        {
+            build.SetMode(BuildMode.Select);
+            hud.ShowMenu(false);
+            hud.SetWorkshop(true);
+            showroom.Open();
+        }
+
+        public void CloseShowroom()
+        {
+            if (BeltsOnly) { Application.Quit(); return; }
+            showroom.Close();
+            rig.Switch(false);
+            hud.SetWorkshop(false);
         }
 
         // ---------- Oficina ----------
@@ -307,9 +568,10 @@ namespace Factory
             hud.SetWorkshop(false);
             if (saved == null) return;
             library.Save(saved);
-            foreach (var e in grid.entities) if (e is Machine m && m.bp.id == saved.id) m.Refit(saved);
+            foreach (var e in grid.entities) if (e is Machine m && m.bp.id == saved.id) { m.Refit(saved); FactoryGrid.Paint(m.go, FactoryGrid.Level(m.center)); }
             RefreshBelts();
-            build.SetMode(BuildMode.Machine, saved);
+            // Uma máquina que já está na fábrica fica logo alterada. Uma nova fica na mão, pronta a colocar.
+            if (!grid.entities.Exists(e => e is Machine m && m.bp.id == saved.id)) build.SetMode(BuildMode.Machine, saved);
         }
     }
 }

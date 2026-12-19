@@ -4,9 +4,9 @@ using UnityEngine.InputSystem;
 
 namespace Factory
 {
-    public enum BuildMode { Select, Belt, Machine, Delete }
+    public enum BuildMode { Select, Belt, Machine, Delete, Lift, Shelf, Move }
 
-    /// <summary>Construir na fábrica com o rato: desenhar tapetes, colocar máquinas e apagar.</summary>
+    /// <summary>Construir na fábrica com o rato: desenhar tapetes, colocar, mover e apagar.</summary>
     public sealed class BuildController
     {
         readonly Game game;
@@ -14,7 +14,7 @@ namespace Factory
         readonly List<Vector2Int> path = new List<Vector2Int>();
         readonly List<GameObject> marks = new List<GameObject>();
         readonly Transform ghostRoot;
-        GameObject machineGhost;
+        GameObject machineGhost, shelfGhost;
         MeshRenderer footprint;
         Mesh cellMesh, arrowMesh;
         bool dragging;
@@ -23,7 +23,16 @@ namespace Factory
 
         public BuildMode Mode { get; private set; }
         public MachineBlueprint Placing { get; private set; }
+        /// <summary>O que se tem na mão para mudar de sítio. Null em modo Move quer dizer que ainda se está a escolher.</summary>
+        public Entity Moving { get; private set; }
+        bool moveOnce;
         public int Rotation { get; private set; } = 1;
+        /// <summary>Variante dos tapetes que se vão desenhar, e como viram nos cantos.</summary>
+        public ConveyorKind Kind;
+        public CornerKind Corner;
+        /// <summary>Elevador que se vai colocar.</summary>
+        public LiftKind Lifting;
+        public bool LiftDown;
         public string HoverText { get; private set; } = "";
         public event System.Action ModeChanged;
 
@@ -36,24 +45,48 @@ namespace Factory
             arrowMesh = new Kit().Arrow(new Vector3(0, 0.08f, 0), 0, 0.6f, Pal.Cream).ToMesh("Seta", out _);
         }
 
-        public void SetMode(BuildMode m, MachineBlueprint bp = null)
+        public void Turn() => Rotation = (Rotation + 1) & 3;
+
+        /// <summary>Pega numa coisa para a mudar de sítio. Nada muda até se clicar no sítio novo.</summary>
+        /// <param name="once">Depois de a pousar, larga a ferramenta.</param>
+        public void StartMove(Entity e, bool once)
+        {
+            if (e is Machine m) Rotation = m.rot;
+            else if (e is Shelf s) Rotation = s.rot;
+            else if (e is LiftStation l) Rotation = l.rot;
+            moveOnce = once;
+            SetMode(BuildMode.Move, null, e);
+        }
+
+        public void SetMode(BuildMode m, MachineBlueprint bp = null, Entity moving = null)
         {
             Mode = m;
             Placing = m == BuildMode.Machine ? bp : null;
+            Moving = m == BuildMode.Move ? moving : null;
+            var body = Placing ?? (Moving as Machine)?.bp;
             dragging = false;
             path.Clear();
             ShowPath();
             if (machineGhost) Kit.DestroyTree(machineGhost);
             machineGhost = null;
-            if (Placing != null)
+            if (shelfGhost) Kit.DestroyTree(shelfGhost);
+            shelfGhost = null;
+            if (m == BuildMode.Shelf || Moving is Shelf)
             {
-                machineGhost = MachineModel.Body(Placing, ghostRoot);
-                RobotArm.For(Placing, machineGhost.transform);
+                shelfGhost = new GameObject("Estante a colocar");
+                shelfGhost.transform.SetParent(ghostRoot, false);
+                Shelf.Frame(shelfGhost.transform, Moving is Shelf old ? old.kind : game.hud.Picked);
+                shelfGhost.SetActive(false);
+            }
+            if (body != null)
+            {
+                machineGhost = MachineModel.Body(body, ghostRoot);
+                RobotArm.For(body, machineGhost.transform);
                 footprint = Kit.Show("Base", machineGhost.transform, new Kit().Box(new Vector3(-0.5f, 0.02f, 0), new Vector3(2, 0.04f, 1), Pal.Cream).ToMesh("Base", out _), Mats.Ghost(good)).GetComponent<MeshRenderer>();
                 // Setas nas células vizinhas: onde o tapete chega e de onde sai.
                 var arrows = new Kit().Arrow(new Vector3(0, BeltPath.Top + 0.06f, -1), 0, 0.6f, Pal.Green).Arrow(new Vector3(0, BeltPath.Top + 0.06f, 1), 0, 0.6f, Pal.Orange);
-                if (Placing.UsesSecondOutlet) arrows.Arrow(new Vector3(1, BeltPath.Top + 0.06f, 0), 90, 0.6f, Pal.Orange);
-                if (Placing.IsAssembler) arrows.Arrow(new Vector3(-1, BeltPath.Top + 0.06f, -1), 0, 0.6f, Pal.Green).Arrow(new Vector3(-2, BeltPath.Top + 0.06f, 0), 90, 0.6f, Pal.Green);
+                if (body.UsesSecondOutlet) arrows.Arrow(new Vector3(1, BeltPath.Top + 0.06f, 0), 90, 0.6f, Pal.Orange);
+                if (body.IsAssembler) arrows.Arrow(new Vector3(-1, BeltPath.Top + 0.06f, -1), 0, 0.6f, Pal.Green).Arrow(new Vector3(-2, BeltPath.Top + 0.06f, 0), 90, 0.6f, Pal.Green);
                 arrows.Build("Setas", machineGhost.transform);
                 machineGhost.SetActive(false);
             }
@@ -65,13 +98,17 @@ namespace Factory
             cell = default;
             if (Mouse.current == null) return false;
             var ray = game.rig.cam.ScreenPointToRay(Mouse.current.position.ReadValue());
-            float y = Mode == BuildMode.Select || Mode == BuildMode.Delete ? BeltPath.Top : 0;
+            int level = game.ViewLevel;
+            float y = level * Factory.Lift.LevelHeight + (Mode == BuildMode.Select || Mode == BuildMode.Delete || (Mode == BuildMode.Move && Moving == null) ? BeltPath.Top : 0);
             if (Mathf.Abs(ray.direction.y) < 1e-4f) return false;
             float d = (y - ray.origin.y) / ray.direction.y;
             if (d < 0) return false;
             Vector3 p = ray.GetPoint(d);
-            cell = new Vector2Int(Mathf.RoundToInt(p.x), Mathf.RoundToInt(p.z));
-            return FactoryGrid.Inside(cell);
+            var flat = new Vector2Int(Mathf.RoundToInt(p.x), Mathf.RoundToInt(p.z));
+            cell = FactoryGrid.On(level, flat);
+            // As estantes ficam fora da zona de construção, no rés do chão.
+            if (level == 0 && (Mode == BuildMode.Select || Mode == BuildMode.Delete || Mode == BuildMode.Shelf || (Mode == BuildMode.Move && (Moving == null || Moving is Shelf))) && FactoryGrid.InStore(flat)) return true;
+            return flat.y >= 0 && flat.y < FactoryGrid.Height && FactoryGrid.Inside(cell);
         }
 
         public void Tick(bool pointerFree, bool keysFree)
@@ -83,10 +120,12 @@ namespace Factory
             {
                 if (kb.escapeKey.wasPressedThisFrame)
                 {
-                    // Primeiro larga o que se está a fazer; sem nada na mão, abre ou fecha o menu.
-                    if (Mode != BuildMode.Select) SetMode(BuildMode.Select); else game.hud.ShowMenu(!game.hud.MenuOpen);
+                    // Primeiro larga o que se está a fazer; sem nada na mão, fecha o que estiver aberto ou abre o menu.
+                    if (Mode != BuildMode.Select) SetMode(BuildMode.Select); else game.hud.Back();
                 }
-                if (kb.rKey.wasPressedThisFrame) Rotation = (Rotation + 1) & 3;
+                if (kb.rKey.wasPressedThisFrame) Turn();
+                if (kb.pageUpKey.wasPressedThisFrame) game.ShowLevel(game.ViewLevel + 1);
+                if (kb.pageDownKey.wasPressedThisFrame) game.ShowLevel(game.ViewLevel - 1);
                 if (kb.digit1Key.wasPressedThisFrame) SetMode(BuildMode.Belt);
                 if (kb.xKey.wasPressedThisFrame || kb.deleteKey.wasPressedThisFrame) SetMode(BuildMode.Delete);
             }
@@ -97,6 +136,9 @@ namespace Factory
             {
                 case BuildMode.Belt: TickBelt(mouse, on, press, cell); break;
                 case BuildMode.Machine: TickMachine(on, press, cell); break;
+                case BuildMode.Lift: TickLift(on, press, cell); break;
+                case BuildMode.Shelf: TickShelf(on, press, cell); break;
+                case BuildMode.Move: TickMove(on, press, cell); break;
                 case BuildMode.Delete:
                 {
                     path.Clear();
@@ -116,9 +158,17 @@ namespace Factory
                             ? $"{m.bp.name}: saída bloqueada. Liga um tapete à seta laranja."
                             : m.Core.Problem != null ? $"{m.bp.name} não juntou: {m.Core.Problem}"
                             : m.Core.Waiting ? $"{m.bp.name}: à espera da peça 2, que entra pela célula do braço."
-                            : $"{m.bp.name}: {(m.Core.Processed == 1 ? "1 peça feita" : m.Core.Processed + " peças feitas")}. Clica para editar o desenho.";
-                        if (press) game.OpenWorkshop(m.bp);
+                            : $"{m.bp.name}: {(m.Made == 1 ? "1 peça feita" : m.Made + " peças feitas")}. Clica para a editar ou mover.";
                     }
+                    else if (on && grid[cell] is Shelf s)
+                    {
+                        HoverText = $"Estante de {RawLoad.Name(s.kind)}: {s.Count} de {Shelf.Capacity}.";
+                    }
+                    else if (on && grid[cell] is LiftStation l)
+                    {
+                        HoverText = l.Blocked >= 0 ? $"{l.Title}. Falta um tapete à saída do nível {l.Blocked + 1}." : $"{l.Title}. Clica para escolher para onde vão as peças de cada nível.";
+                    }
+                    if (press) game.hud.ShowCard(grid[cell] is Entity e2 && e2.Removable ? e2 : null);
                     break;
             }
         }
@@ -165,7 +215,23 @@ namespace Factory
 
         void ShowPath(bool deleting = false)
         {
-            while (marks.Count < path.Count)
+            tiles.Clear();
+            for (int i = 0; i < path.Count; i++)
+            {
+                var e = grid[path[i]];
+                bool ok = e == null || e is Belt || i == 0 || i == path.Count - 1;
+                int arrow = deleting || path.Count < 2 ? -1 : Dir.From(i + 1 < path.Count ? path[i + 1] - path[i] : path[i] - path[i - 1]);
+                tiles.Add((path[i], deleting || !ok ? bad : path1, arrow));
+            }
+            ShowTiles();
+        }
+
+        readonly List<(Vector2Int cell, Color color, int arrow)> tiles = new List<(Vector2Int, Color, int)>();
+
+        /// <summary>Pinta células no chão, algumas com uma seta. arrow é a direção, ou -1.</summary>
+        void ShowTiles()
+        {
+            while (marks.Count < tiles.Count)
             {
                 var go = Kit.Show("Marca", ghostRoot, cellMesh, Mats.Ghost(path1));
                 Kit.Show("Seta", go.transform, arrowMesh, Mats.Matte);
@@ -173,18 +239,105 @@ namespace Factory
             }
             for (int i = 0; i < marks.Count; i++)
             {
-                bool on = i < path.Count;
+                bool on = i < tiles.Count;
                 if (marks[i].activeSelf != on) marks[i].SetActive(on);
                 if (!on) continue;
-                var e = grid[path[i]];
-                bool ok = e == null || e is Belt || i == 0 || i == path.Count - 1;
-                marks[i].transform.position = FactoryGrid.World(path[i]) + Vector3.up * (e is Belt ? BeltPath.Top + 0.02f : 0);
-                marks[i].GetComponent<MeshRenderer>().sharedMaterial = Mats.Ghost(deleting || !ok ? bad : path1);
+                var (cell, color, dir) = tiles[i];
+                marks[i].transform.position = FactoryGrid.World(cell) + Vector3.up * (grid[cell] is Belt ? BeltPath.Top + 0.02f : 0);
+                marks[i].GetComponent<MeshRenderer>().sharedMaterial = Mats.Ghost(color);
                 var arrow = marks[i].transform.GetChild(0).gameObject;
-                bool showArrow = !deleting && path.Count > 1;
-                if (arrow.activeSelf != showArrow) arrow.SetActive(showArrow);
-                if (showArrow) arrow.transform.localRotation = Dir.Yaw(Dir.From(i + 1 < path.Count ? path[i + 1] - path[i] : path[i] - path[i - 1]));
+                if (arrow.activeSelf != dir >= 0) arrow.SetActive(dir >= 0);
+                if (dir >= 0) arrow.transform.localRotation = Dir.Yaw(dir);
             }
+        }
+
+        // ---------- Elevadores e estantes ----------
+
+        void TickLift(bool on, bool press, Vector2Int cell)
+        {
+            ShowLiftCells(on, cell, Lifting, on && game.CanPlaceLift(Lifting, cell, Rotation));
+            if (press) game.PlaceLift(Lifting, LiftDown, cell, Rotation);
+        }
+
+        void ShowLiftCells(bool on, Vector2Int cell, LiftKind kind, bool ok)
+        {
+            tiles.Clear();
+            if (on)
+            {
+                var c = ok ? good : bad;
+                // A primeira e a última célula são a entrada e a saída.
+                var all = LiftStation.Footprint(kind, cell, Rotation);
+                for (int i = 0; i < all.Count; i++) tiles.Add((all[i], c, i == 0 || i == all.Count - 1 ? Rotation : -1));
+            }
+            ShowTiles();
+        }
+
+        Vector2Int shelfCell = new Vector2Int(-99, 0);
+        int shelfRot;
+        string shelfNo;
+        float shelfAt;
+
+        void TickShelf(bool on, bool press, Vector2Int cell)
+        {
+            tiles.Clear();
+            shelfGhost.SetActive(on);
+            if (on)
+            {
+                // Ver se todas as estantes continuam com caminho custa tempo: só quando muda alguma coisa.
+                if (cell != shelfCell || Rotation != shelfRot || press || Time.unscaledTime > shelfAt)
+                {
+                    shelfCell = cell;
+                    shelfRot = Rotation;
+                    shelfAt = Time.unscaledTime + 0.5f;
+                    shelfNo = Moving is Shelf old ? game.warehouse.RefuseMove(old, cell, Rotation) : game.warehouse.Refuse(cell, Rotation);
+                }
+                HoverText = shelfNo ?? "";
+                foreach (var c in Shelf.Footprint(cell, Rotation)) tiles.Add((c, shelfNo == null ? good : bad, -1));
+                foreach (var c in Shelf.Aisle(cell, Rotation)) tiles.Add((c, path1, -1));
+                shelfGhost.transform.SetPositionAndRotation(FactoryGrid.World(cell) - Dir.World(Rotation) * 0.5f, Dir.Yaw(Rotation));
+            }
+            ShowTiles();
+            if (press && Mode == BuildMode.Shelf) game.PlaceShelf(game.hud.Picked, cell, Rotation);
+        }
+
+        // ---------- Mover ----------
+
+        void TickMove(bool on, bool press, Vector2Int cell)
+        {
+            if (Moving != null && Moving.removed) { SetMode(BuildMode.Select); return; }
+            if (Moving == null)
+            {
+                // Ainda a escolher: pinta o que se pode pegar.
+                tiles.Clear();
+                var e = on ? grid[cell] : null;
+                if (e is Machine || e is Shelf || e is LiftStation)
+                {
+                    foreach (var c in e.cells) if (FactoryGrid.Level(c) == game.ViewLevel) tiles.Add((c, good, -1));
+                    HoverText = "Clica para pegar. Depois clica no sítio novo.";
+                }
+                ShowTiles();
+                if (!press) return;
+                if (tiles.Count > 0) StartMove(e, false);
+                else if (e is Belt) game.hud.Toast("Os tapetes não se movem: apaga-os e desenha outra vez.", true);
+                return;
+            }
+            var held = Moving;
+            if (held is Shelf) TickShelf(on, press, cell);
+            else if (held is LiftStation l) ShowLiftCells(on, cell, l.kind, game.CanMove(l, cell, Rotation));
+            else
+            {
+                machineGhost.SetActive(on);
+                if (on)
+                {
+                    machineGhost.transform.SetPositionAndRotation(FactoryGrid.World(cell), Dir.Yaw(Rotation));
+                    footprint.sharedMaterial = Mats.Ghost(game.CanMove(held, cell, Rotation) ? good : bad);
+                }
+            }
+            if (!press) return;
+            var moved = game.Move(held, cell, Rotation);
+            if (moved == null) return;
+            if (moveOnce) { SetMode(BuildMode.Select); game.hud.ShowCard(moved); }
+            else SetMode(BuildMode.Move);
         }
 
         // ---------- Máquinas ----------

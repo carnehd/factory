@@ -1,0 +1,155 @@
+using System.Collections.Generic;
+using UnityEngine;
+
+namespace Factory
+{
+    /// <summary>
+    /// Estante para um só tipo de matéria-prima, posta pelo jogador na zona de armazém. Ocupa 3 x 2 células e leva
+    /// quatro cargas. À frente precisa de um corredor de 3 células para a empilhadora manobrar.
+    /// </summary>
+    public sealed class Shelf : Entity
+    {
+        public const int Slots = 4, Capacity = Slots * Warehouse.LoadSize;
+        const float SlotX = 0.75f;
+        static readonly float[] Decks = { 0.16f, 1.8f };
+
+        public readonly RawKind kind;
+        public readonly Vector2Int origin;
+        /// <summary>Para onde está virada a frente.</summary>
+        public readonly int rot;
+        readonly RawLoad[] loads = new RawLoad[Slots];
+        /// <summary>Uma empilhadora vem pôr ou tirar uma carga deste lugar.</summary>
+        readonly bool[] busy = new bool[Slots];
+
+        /// <param name="origin">Célula do meio da frente.</param>
+        public Shelf(RawKind kind, Vector2Int origin, int rot, Transform parent)
+        {
+            this.kind = kind;
+            this.origin = origin;
+            this.rot = rot & 3;
+            cells.AddRange(Footprint(origin, rot));
+            go = new GameObject("Estante de " + RawLoad.Name(kind));
+            go.transform.SetParent(parent, false);
+            go.transform.localPosition = FactoryGrid.World(origin) - Dir.World(rot) * 0.5f;
+            go.transform.localRotation = Dir.Yaw(rot);
+            Frame(go.transform, kind);
+        }
+
+        public static List<Vector2Int> Footprint(Vector2Int origin, int rot) => Block(origin, rot, -1, 0);
+        /// <summary>Corredor à frente, que tem de ficar livre.</summary>
+        public static List<Vector2Int> Aisle(Vector2Int origin, int rot) => Block(origin, rot, 1, 3);
+
+        static List<Vector2Int> Block(Vector2Int origin, int rot, int from, int to)
+        {
+            var l = new List<Vector2Int>();
+            for (int z = from; z <= to; z++) for (int x = -1; x <= 1; x++) l.Add(origin + Dir.Cell(rot) * z + Dir.Cell(rot + 1) * x);
+            return l;
+        }
+
+        /// <summary>Célula onde a empilhadora manobra, a meio da frente.</summary>
+        public static Vector2Int Stand(Vector2Int origin, int rot) => origin + Dir.Cell(rot) * 2;
+
+        // ---------- Cargas ----------
+
+        public int Count { get { int n = 0; foreach (var l in loads) if (l != null) n += l.count; return n; } }
+        public RawLoad LoadAt(int slot) => loads[slot];
+        public void Hold(int slot, bool on) => busy[slot] = on;
+
+        /// <summary>Lugar vazio, ou -1.</summary>
+        public int Empty() { for (int i = 0; i < Slots; i++) if (!busy[i] && loads[i] == null) return i; return -1; }
+        /// <summary>Carga pronta a levar, ou -1. As incompletas saem primeiro.</summary>
+        public int Full()
+        {
+            int best = -1;
+            for (int i = 0; i < Slots; i++) if (!busy[i] && loads[i] != null && (best < 0 || loads[i].count < loads[best].count)) best = i;
+            return best;
+        }
+
+        internal static Vector3 SlotAt(int i) => new Vector3((i % 2 * 2 - 1) * SlotX, Decks[i / 2], 0);
+        public Vector3 SlotWorld(int i) => go.transform.TransformPoint(SlotAt(i));
+        /// <summary>Sítio no corredor, em frente a um lugar.</summary>
+        public Vector3 StandWorld(int i) { var p = go.transform.TransformPoint(new Vector3(SlotAt(i).x, 0, 3)); p.y = 0; return p; }
+        public float Facing => ((rot + 2) & 3) * 90;
+
+        /// <summary>A empilhadora pousou uma carga.</summary>
+        public void Put(int slot, RawLoad load)
+        {
+            busy[slot] = false;
+            loads[slot] = load;
+            // Fica virada como vinha, para não dar um salto.
+            load.t.SetParent(go.transform, true);
+            load.t.localPosition = SlotAt(slot);
+        }
+
+        public RawLoad Take(int slot)
+        {
+            var l = loads[slot];
+            loads[slot] = null;
+            return l;
+        }
+
+        /// <summary>Guarda peças soltas, primeiro nas cargas incompletas. Devolve as que não couberam.</summary>
+        public int Add(int n)
+        {
+            for (int pass = 0; pass < 2; pass++)
+                for (int i = 0; i < Slots && n > 0; i++)
+                {
+                    if (busy[i] || (pass == 0) != (loads[i] != null)) continue;
+                    int had = loads[i]?.count ?? 0, add = Mathf.Min(n, Warehouse.LoadSize - had);
+                    if (add <= 0) continue;
+                    loads[i]?.Destroy();
+                    Put(i, new RawLoad(kind, had + add, go.transform));
+                    n -= add;
+                }
+            return n;
+        }
+
+        public override void OnRemoved()
+        {
+            foreach (var l in loads) l?.Destroy();
+            Kit.DestroyTree(go);
+        }
+
+        // Não liga a tapetes.
+        public override bool IsInput(Vector2Int c, int d) => false;
+        public override bool CanEnter(Vector2Int c, int d) => false;
+        public override void Reserve(PartItem i, Vector2Int c) { }
+        public override void Unreserve(PartItem i) { }
+        public override void Enter(PartItem i, Vector2Int c, int d, float o) => i.Destroy();
+
+        // ---------- Modelo ----------
+
+        /// <summary>Estrutura com dois andares e, no topo, uma amostra do que guarda. A frente é +z.</summary>
+        public static void Frame(Transform root, RawKind kind)
+        {
+            const float w = 1.46f, d = 0.6f, top = 3.1f;
+            var k = new Kit();
+            foreach (int x in new[] { -1, 0, 1 })
+            {
+                foreach (int z in new[] { -1, 1 })
+                {
+                    float h = z < 0 ? top : Decks[1];
+                    k.Box(new Vector3(x * w, h / 2, z * d), new Vector3(0.07f, h, 0.07f), Pal.Blue, 0.01f);
+                    k.Box(new Vector3(x * w, 0.01f, z * d), new Vector3(0.14f, 0.02f, 0.14f), Pal.SteelDark);
+                }
+                for (int i = 0; i < 2; i++) k.Rod(new Vector3(x * w, 0.2f + i * 0.75f, (i * 2 - 1) * d), new Vector3(x * w, 0.95f + i * 0.75f, (1 - i * 2) * d), 0.018f, 6, Pal.Blue);
+            }
+            foreach (float y in Decks)
+            {
+                foreach (int z in new[] { -1, 1 }) k.Box(new Vector3(0, y - 0.08f, z * d), new Vector3(w * 2, 0.1f, 0.05f), Pal.Orange, 0.008f);
+                k.Planks(new Vector3(0, y - 0.015f, 0), new Vector3(w * 2 - 0.08f, 0.03f, d * 2), 6, Pal.WoodMid);
+            }
+            // Placa no topo, atrás, com a amostra à frente.
+            k.Box(new Vector3(0, top, -d), new Vector3(w * 2 + 0.07f, 0.07f, 0.07f), Pal.Blue, 0.01f);
+            k.Box(new Vector3(0, top + 0.06f, -d), new Vector3(0.6f, 0.05f, 0.5f), Pal.Yellow, 0.01f);
+            k.Build("Estrutura", root);
+            var s = PartShape.Raw(kind);
+            Kit.Share(s.Mesh);
+            float big = 0.42f / Mathf.Max(s.size.x, Mathf.Max(s.size.y, s.size.z));
+            var t = Kit.Show("Amostra", root, s.Mesh, Mats.ForShape(s)).transform;
+            t.localScale = Vector3.one * big;
+            t.localPosition = new Vector3(0, top + 0.085f + s.size.y * big / 2, -d);
+            t.localRotation = Quaternion.Euler(0, 35, 0);
+        }
+    }
+}

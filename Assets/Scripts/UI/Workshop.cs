@@ -51,10 +51,11 @@ namespace Factory
 
         // Interface
         VisualElement ui, stepList, props, handles, moveHandle, aimHandle, swatches, rawRow;
-        VisualElement drawing, kindRow, robotPanel, joinPanel, matRow;
+        VisualElement drawing, joinPanel, matRow, placedChip;
         TextField nameField;
-        Label stats, match, warning;
-        Button testButton, deleteButton;
+        Label price, rate, count, stats, match, warning, orderName;
+        Button testButton, deleteButton, saveButton;
+        readonly Dictionary<ToolType, Button> toolButtons = new Dictionary<ToolType, Button>();
 
         public Workshop(Game game)
         {
@@ -106,7 +107,9 @@ namespace Factory
             Selected = Draft.steps.Count > 0 ? 0 : -1;
             ui.style.display = DisplayStyle.Flex;
             nameField.SetValueWithoutNotify(Draft.name);
-            deleteButton.style.display = isNew ? DisplayStyle.None : DisplayStyle.Flex;
+            deleteButton.SetEnabled(!isNew);
+            orderName.text = "Pedido: " + order.title;
+            ShowPlaced();
             RebuildPanels();
             Refresh();
         }
@@ -419,8 +422,10 @@ namespace Factory
 
         void ShowStats(PartShape final)
         {
-            stats.text = string.Format(System.Globalization.CultureInfo.GetCultureInfo("pt-PT"), "Custa {0} €, demora {1:0.0} s por peça e usa {2} de {3} ferramentas.", Draft.Cost, Draft.CycleTime(TestPiece().substance), Draft.steps.Count, MachineBlueprint.MaxSteps);
-            if (Draft.IsFurnace) stats.text = string.Format(System.Globalization.CultureInfo.GetCultureInfo("pt-PT"), "Custa {0} € e demora {1:0.0} s por peça. Entra uma caixa de areia, sai uma peça de vidro.", Draft.Cost, Draft.CycleTime(Substance.Areia));
+            price.text = Ui.Euro(Draft.Cost);
+            rate.text = Draft.steps.Count == 0 ? "–" : Mathf.Max(1, Mathf.FloorToInt(60 / Draft.CycleTime(Draft.IsAssembler ? Substance.Madeira : TestPiece().substance))) + " por minuto";
+            count.text = $"{Draft.steps.Count} de {(Draft.Kind == MachineKind.Braço ? MachineBlueprint.MaxSteps : 1)}";
+            Say(stats, "");
             var o = game.orders.Current;
             if (joint != null) { ShowJointStats(o); return; }
             if (ShowPartStats(o, final)) { ShowMissed(); return; }
@@ -438,7 +443,7 @@ namespace Factory
                 colour = o.PaintOk(chain[i].result.offcut);
                 ok = o.Accepts(chain[i].result.offcut);
             }
-            match.text = !material ? $"A encomenda é de {o.target.substance.ToString().ToLower()}" : $"Igual à encomenda: {Mathf.FloorToInt(best * 100)}%" + (ok ? " (serve)" : best >= Order.MinSimilarity && !colour ? " (falta a cor)" : "");
+            match.text = Draft.steps.Count == 0 ? "Escolhe uma ferramenta" : !material ? $"A encomenda é de {o.target.substance.ToString().ToLower()}" : (ok ? "Serve: " : "") + $"{Mathf.FloorToInt(best * 100)}% igual" + (!ok && best >= Order.MinSimilarity && !colour ? ", falta a cor" : "");
             match.EnableInClassList("good", ok);
             ShowMissed();
         }
@@ -446,8 +451,7 @@ namespace Factory
         /// <summary>O movimento serve para qualquer par. Se a encomenda for de peças juntas, diz-se também se dá para ela.</summary>
         void ShowJointStats(Order o)
         {
-            stats.text = string.Format(System.Globalization.CultureInfo.GetCultureInfo("pt-PT"), "Custa {0} € e demora cerca de {1:0} s por peça.", Draft.Cost, Draft.CycleTime(Substance.Madeira));
-            warning.text = joint.Ok ? "" : "Com as peças de exemplo, " + joint.problem;
+            Say(warning, joint.Ok ? "" : "Com as peças de exemplo, " + joint.problem);
             match.text = joint.Ok ? "Pronta para qualquer par que encaixe" : "Assim as peças de exemplo não se juntam";
             match.EnableInClassList("good", joint.Ok);
             if (o.parts == null) return;
@@ -456,9 +460,9 @@ namespace Factory
             {
                 match.text = "Serve para a encomenda";
                 match.EnableInClassList("good", true);
-                warning.text = "";
+                Say(warning, "");
             }
-            else stats.text += r.Ok ? " A encomenda atual pede as peças noutra posição." : " Para a encomenda atual não serve: " + r.problem;
+            else Say(stats, r.Ok ? "O pedido atual quer as peças noutra posição." : "Para o pedido atual não serve: " + r.problem);
         }
 
         /// <summary>Numa encomenda para montar, o braço robô faz uma das peças: compara com a mais parecida.</summary>
@@ -476,9 +480,17 @@ namespace Factory
         {
             var missed = new List<string>();
             for (int i = 0; i < chain.Count; i++) if (chain[i].result.missed) missed.Add((i + 1).ToString());
-            warning.text = missed.Count == 0 ? "" : (missed.Count == 1 ? "O passo " : "Os passos ") + string.Join(", ", missed) + (missed.Count == 1 ? " não altera a peça." : " não alteram a peça.");
-            if (TestPiece().substance == Substance.Vidro && Draft.steps.Exists(s => s.type == ToolType.Prensa)) warning.text += " O vidro não se pode prensar: partia-se.";
-            if (Draft.IsFurnace && Draft.steps[0].hollow && !Processor.CanBeHollow(Draft.steps[0])) warning.text = "Para ficar oco, o vidro precisa de uma boca larga em cima.";
+            string text = missed.Count == 0 ? "" : (missed.Count == 1 ? "O passo " : "Os passos ") + string.Join(", ", missed) + (missed.Count == 1 ? " não altera a peça." : " não alteram a peça.");
+            if (TestPiece().substance == Substance.Vidro && Draft.steps.Exists(s => s.type == ToolType.Prensa)) text += " O vidro não se pode prensar: partia-se.";
+            if (Draft.IsFurnace && Draft.steps[0].hollow && !Processor.CanBeHollow(Draft.steps[0])) text = "Para ficar oco, o vidro precisa de uma boca larga em cima.";
+            Say(warning, text.Trim());
+        }
+
+        /// <summary>Um texto vazio não ocupa lugar.</summary>
+        static void Say(Label l, string text)
+        {
+            l.text = text;
+            l.style.display = text != "" ? DisplayStyle.Flex : DisplayStyle.None;
         }
 
         // ---------- Teste ----------
@@ -500,7 +512,7 @@ namespace Factory
             handles.style.display = DisplayStyle.None;
             test = new MachineCore(Draft.Clone(false), stage, this);
             testDelay = secondDelay = 0;
-            testButton.text = "Parar teste";
+            TestText("Parar");
         }
 
         void StopTest()
@@ -508,8 +520,10 @@ namespace Factory
             if (test == null) return;
             test.Destroy();
             test = null;
-            testButton.text = "Testar";
+            TestText("Testar");
         }
+
+        void TestText(string text) => testButton.Q<Label>(className: "icon-name").text = text;
 
         bool IMachineHost.TryReserveOut(int slot, PartItem item) => true;
         void IMachineHost.PushOut(int slot, PartItem item) => Fx.Scrap(item, slot == 0 ? Vector3.forward : Vector3.right);
@@ -645,70 +659,121 @@ namespace Factory
             handles.Add(aimHandle);
             ui.Add(handles);
 
-            var left = Ui.Box("panel", "ws-left");
-            left.Add(Ui.Text("Desenhar máquina", "title"));
+            // ---------- Em cima ----------
+            var head = Ui.Box("panel", "pill", "ws-name");
+            var exit = Ui.IconButton("x", null, () => game.CloseWorkshop(null), 19, "square");
+            exit.name = "ws-exit";
+            head.Add(exit);
             nameField = new TextField { maxLength = 28 };
             nameField.AddToClassList("name");
             nameField.RegisterValueChangedCallback(e => Draft.name = e.newValue);
-            left.Add(nameField);
-            swatches = Ui.Box("row", "swatches");
-            left.Add(swatches);
-            kindRow = Ui.Box("row", "segment", "kind");
-            left.Add(kindRow);
-            robotPanel = Ui.Box("robot-panel");
-            left.Add(robotPanel);
-            robotPanel.Add(Ui.Text("Juntar ferramenta", "section"));
-            foreach (var t in Tools.All)
+            head.Add(nameField);
+            var pen = new Icon("pen", 20);
+            pen.AddToClassList("soft");
+            head.Add(pen);
+            head.Add(placedChip = Ui.Box());
+            ui.Add(head);
+
+            var facts = Ui.Box("panel", "pill", "ws-facts");
+            Label Fact(string name)
             {
-                var tt = t;
-                var b = Ui.Button("", () => AddTool(tt), "tool");
-                b.name = "tool-" + t;
-                b.Add(Ui.Text(Tools.Name(t), "tool-name"));
-                b.Add(Ui.Text(Tools.Summary(t), "tool-hint"));
-                b.Add(Ui.Text(Tools.Cost(t) + " €", "tool-cost"));
-                robotPanel.Add(b);
+                var box = Ui.Box("count");
+                box.Add(Ui.Text(name, "muted"));
+                var v = Ui.Text("", "count-value");
+                box.Add(v);
+                facts.Add(box);
+                return v;
             }
-            robotPanel.Add(Ui.Text("Passos, por ordem", "section"));
+            price = Fact("Preço");
+            rate = Fact("Velocidade");
+            count = Fact("Ferramentas");
+            ui.Add(facts);
+
+            // ---------- À esquerda ----------
+            var left = Ui.Box("panel", "ws-left");
+            left.Add(Ui.Text("Passos, por ordem", "title"));
             var scroll = new ScrollView(ScrollViewMode.Vertical) { horizontalScrollerVisibility = ScrollerVisibility.Hidden };
             scroll.AddToClassList("steps");
             stepList = scroll.contentContainer;
-            robotPanel.Add(scroll);
+            left.Add(scroll);
             joinPanel = Ui.Box("join-panel");
             left.Add(joinPanel);
+            left.Add(Ui.Text("Cor da máquina", "section"));
+            swatches = Ui.Box("row", "swatches");
+            left.Add(swatches);
             ui.Add(left);
 
+            // ---------- À direita ----------
             drawing = Ui.Box("panel", "ws-drawing");
             ui.Add(drawing);
-            props = Ui.Box("panel", "ws-props");
+            var scrollProps = new ScrollView(ScrollViewMode.Vertical) { horizontalScrollerVisibility = ScrollerVisibility.Hidden };
+            scrollProps.AddToClassList("panel");
+            scrollProps.AddToClassList("ws-props");
+            props = scrollProps;
             ui.Add(props);
 
-            var bottom = Ui.Box("panel", "ws-bottom");
-            var line = Ui.Box("row", "between");
-            rawRow = Ui.Box("row");
-            line.Add(rawRow);
-            match = Ui.Text("", "match");
-            line.Add(match);
-            bottom.Add(line);
-            matRow = Ui.Box("row", "materials");
-            bottom.Add(matRow);
-            stats = Ui.Text("", "muted");
-            bottom.Add(stats);
-            warning = Ui.Text("", "warning");
-            bottom.Add(warning);
-            var actions = Ui.Box("row", "actions");
-            testButton = Ui.Button("Testar", ToggleTest);
+            // ---------- Pedido e peça de teste ----------
+            var strip = Ui.Box("panel", "ws-strip");
+            var picture = Ui.Box("ws-order");
+            picture.style.backgroundImage = Background.FromRenderTexture(game.hud.OrderImage);
+            strip.Add(picture);
+            var says = Ui.Box("ws-says");
+            says.Add(orderName = Ui.Text("", "muted"));
+            says.Add(match = Ui.Text("", "match", "wrap"));
+            says.Add(stats = Ui.Text("", "muted", "wrap"));
+            says.Add(warning = Ui.Text("", "warning", "wrap"));
+            strip.Add(says);
+            var pieces = Ui.Box("ws-pieces");
+            pieces.Add(rawRow = Ui.Box("row", "ws-choices"));
+            pieces.Add(matRow = Ui.Box("row", "ws-choices"));
+            strip.Add(pieces);
+            ui.Add(strip);
+
+            // ---------- Em baixo ----------
+            var bottom = Ui.Box("panel", "dock", "ws-dock");
+            foreach (var t in new[] { ToolType.Lamina, ToolType.Broca, ToolType.Prensa, ToolType.Rotador, ToolType.Tinta, ToolType.Torno, ToolType.Molde, ToolType.Junta })
+            {
+                var tt = t;
+                var b = Ui.IconButton(Hud.ToolIcon(t), t == ToolType.Molde ? "Molde" : t == ToolType.Junta ? "Junta" : Tools.Name(t), () => PickTool(tt), 42, "big", "tool");
+                b.name = t == ToolType.Molde ? "kind-furnace" : t == ToolType.Junta ? "kind-join" : "tool-" + t;
+                b.Add(Ui.Text(Ui.Euro(Tools.Cost(t)), "tool-cost"));
+                toolButtons[t] = b;
+                bottom.Add(b);
+            }
+            bottom.Add(Ui.Box("line"));
+            testButton = Ui.IconButton("play", "Testar", ToggleTest, 32, "big", "blue", "ws-test");
             testButton.name = "ws-test";
-            actions.Add(testButton);
-            deleteButton = Ui.Button("Apagar desenho", () => { game.library.Remove(Draft); game.CloseWorkshop(null); }, "danger");
-            actions.Add(deleteButton);
-            actions.Add(Ui.Box("grow"));
-            actions.Add(Ui.Button("Sair sem guardar", () => game.CloseWorkshop(null)));
-            actions.Add(Ui.Button("Guardar cópia", () => Save(true)));
-            var save = Ui.Button("Guardar e colocar", () => Save(false), "primary");
-            save.name = "ws-save";
-            actions.Add(save);
-            bottom.Add(actions);
+            bottom.Add(testButton);
+            var more = Ui.Box("ws-more");
+            more.Add(Ui.IconButton("copy", "Guardar cópia", () => Save(true), 17));
+            deleteButton = Ui.IconButton("trash", "Apagar", () => { game.library.Remove(Draft); game.CloseWorkshop(null); }, 17, "danger");
+            more.Add(deleteButton);
+            bottom.Add(more);
+            saveButton = Ui.Button("", () => Save(false), "primary", "ws-save");
+            saveButton.name = "ws-save";
+            saveButton.Add(Ui.Text("", "save-name"));
+            saveButton.Add(Ui.Text("", "save-hint"));
+            bottom.Add(saveButton);
             ui.Add(bottom);
+        }
+
+        /// <summary>Diz se a máquina já está na fábrica, porque aí guardar muda-a logo.</summary>
+        void ShowPlaced()
+        {
+            int n = isNew ? 0 : game.grid.entities.FindAll(e => e is Machine m && m.bp.id == Draft.id).Count;
+            placedChip.Clear();
+            placedChip.Add(n > 0 ? Ui.Chip("ok", "check", n == 1 ? "Na fábrica" : n + " na fábrica") : Ui.Chip("hm", isNew ? "plus" : "pen", isNew ? "Nova" : "Por colocar"));
+            saveButton.Q<Label>(className: "save-name").text = n > 0 ? "Guardar alterações" : "Guardar e colocar";
+            saveButton.Q<Label>(className: "save-hint").text = n == 0 ? "Fica na mão, pronta a pôr no chão" : n == 1 ? "Muda a máquina na fábrica" : $"Muda as {n} máquinas na fábrica";
+        }
+
+        /// <summary>O molde e a junta são máquinas à parte; as outras ferramentas vão para o braço.</summary>
+        void PickTool(ToolType t)
+        {
+            if (t == ToolType.Molde) { SetKind(MachineKind.Forno); return; }
+            if (t == ToolType.Junta) { SetKind(MachineKind.Montagem); return; }
+            SetKind(MachineKind.Braço);
+            AddTool(t);
         }
 
         VisualElement Handle(string cls, string label, Action<Vector2, bool> drag)
@@ -737,45 +802,49 @@ namespace Factory
                 swatches.Add(b);
             }
 
-            kindRow.Clear();
-            foreach (var (kind, label, id) in new[] { (MachineKind.Braço, "Braço robô", "robot"), (MachineKind.Forno, "Forno", "furnace"), (MachineKind.Montagem, "Juntar peças", "join") })
-            {
-                var k = kind;
-                var b = Ui.Button(label, () => SetKind(k), "small");
-                b.name = "kind-" + id;
-                b.EnableInClassList("on", Draft.Kind == k);
-                kindRow.Add(b);
-            }
-            robotPanel.style.display = Draft.Kind == MachineKind.Braço ? DisplayStyle.Flex : DisplayStyle.None;
+            var now = Selected >= 0 && Selected < Draft.steps.Count ? Draft.steps[Selected] : null;
+            foreach (var t in toolButtons) t.Value.EnableInClassList("on", now != null && now.type == t.Key);
             joinPanel.style.display = Draft.IsAssembler ? DisplayStyle.Flex : DisplayStyle.None;
             joinPanel.Clear();
             if (Draft.IsAssembler) BuildJoin();
 
             rawRow.Clear();
             matRow.Clear();
-            matRow.style.display = Draft.Kind == MachineKind.Braço ? DisplayStyle.Flex : DisplayStyle.None;
-            if (Draft.IsAssembler) rawRow.Add(Ui.Text("Entram duas peças quaisquer, sai uma", "muted"));
-            else if (Draft.IsFurnace) rawRow.Add(Ui.Text("Entra areia, sai vidro", "muted"));
-            else BuildTestPieces();
+            rawRow.parent.style.display = Draft.Kind == MachineKind.Braço ? DisplayStyle.Flex : DisplayStyle.None;
+            if (Draft.Kind == MachineKind.Braço) BuildTestPieces();
 
             stepList.Clear();
-            if (Draft.steps.Count == 0) stepList.Add(Ui.Text("Ainda sem ferramentas. Escolhe uma em cima: a Lâmina é um bom começo.", "muted", "wrap"));
+            if (Draft.steps.Count == 0) stepList.Add(Ui.Text("Ainda sem ferramentas. Escolhe uma em baixo: a Lâmina é um bom começo.", "muted", "wrap"));
             for (int i = 0; i < Draft.steps.Count; i++)
             {
                 int n = i;
+                var s = Draft.steps[i];
                 var row = Ui.Box("step", "row");
                 row.EnableInClassList("on", i == Selected);
                 row.RegisterCallback<ClickEvent>(_ => Select(n));
                 row.Add(Ui.Text($"{i + 1}", "step-n"));
-                row.Add(Ui.Text(Describe(Draft.steps[i]), "step-text"));
-                var up = Mini("Subir", () => MoveStep(n, -1));
-                up.SetEnabled(i > 0);
-                row.Add(up);
-                var down = Mini("Descer", () => MoveStep(n, 1));
-                down.SetEnabled(i < Draft.steps.Count - 1);
-                row.Add(down);
-                row.Add(Mini("Tirar", () => RemoveStep(n)));
+                var icon = Ui.Box("step-icon");
+                icon.Add(new Icon(Hud.ToolIcon(s.type), 22));
+                row.Add(icon);
+                var names = Ui.Box("grow");
+                names.Add(Ui.Text(Tools.Name(s.type), "step-name"));
+                names.Add(Ui.Text(Detail(s), "step-text"));
+                row.Add(names);
+                if (Draft.Kind == MachineKind.Braço)
+                {
+                    var order = Ui.Box("step-order");
+                    var up = Mini("up", () => MoveStep(n, -1));
+                    up.SetEnabled(i > 0);
+                    order.Add(up);
+                    var down = Mini("up", () => MoveStep(n, 1));
+                    down.AddToClassList("flip");
+                    down.SetEnabled(i < Draft.steps.Count - 1);
+                    order.Add(down);
+                    row.Add(order);
+                    row.Add(Mini("x", () => RemoveStep(n)));
+                }
                 stepList.Add(row);
+                if (n == Selected) row.schedule.Execute(() => { if (row.panel != null) row.GetFirstAncestorOfType<ScrollView>()?.ScrollTo(row); }).StartingIn(30);
             }
             BuildProps();
         }
@@ -784,25 +853,26 @@ namespace Factory
         {
             var s = Draft.steps[0];
             joinPanel.Add(Ui.Text("Fixar com", "section"));
-            joinPanel.Add(Choice(Enum.GetNames(typeof(Fixing)), () => (int)s.fixing, i => s.fixing = (Fixing)i));
+            var fix = Choice(Enum.GetNames(typeof(Fixing)), () => (int)s.fixing, i => s.fixing = (Fixing)i);
+            fix.RemoveFromClassList("tight");
+            fix.AddToClassList("pairs");
+            joinPanel.Add(fix);
             joinPanel.Add(Ui.Text(s.fixing switch
             {
                 Fixing.Cola => "Serve para madeira e vidro. É a que demora mais.",
                 Fixing.Pregos => "Só madeira com madeira. É rápida.",
-                Fixing.Solda => "Só ferro com ferro, com as faces encostadas.",
+                Fixing.Solda => "Ferro com ferro ou alumínio com alumínio, com as faces encostadas.",
                 _ => "Para qualquer material: uma peça entra num furo da outra."
             }, "muted", "wrap"));
             joinPanel.Add(Ui.Text("Serve para qualquer peça", "section"));
-            joinPanel.Add(Ui.Text("As peças da imagem são só um exemplo. Aqui dizes o movimento, e na fábrica o braço repete-o com as peças que chegarem.", "muted", "wrap"));
-            joinPanel.Add(Ui.Text("A peça 1 (branca) fica na mesa do tapete. A peça 2 (azul) entra pelo lado do braço.", "muted", "wrap"));
-            joinPanel.Add(Ui.Text("Se encaixarem, saem juntas. Se não, a peça 2 vai para a sucata e o jogo diz porquê.", "muted", "wrap"));
+            joinPanel.Add(Ui.Text("As peças da imagem são só um exemplo. A branca fica na mesa do tapete, a azul entra pelo lado do braço. Se não encaixarem, o jogo diz porquê.", "muted", "wrap"));
         }
 
         /// <summary>Forma e material da peça de teste. O vidro vem dos fornos que o jogador já desenhou.</summary>
         void BuildTestPieces()
         {
-            rawRow.Add(Ui.Text("Peça de teste", "muted"));
-            foreach (RawForm f in Enum.GetValues(typeof(RawForm)))
+            rawRow.Add(Ui.Text("Testar com", "muted"));
+            foreach (RawForm f in Warehouse.Forms)
             {
                 var ff = f;
                 var b = Ui.Button(f.ToString(), () => { raw = new RawKind(ff, raw.substance); glassFrom = null; Changed(true); }, "small");
@@ -810,7 +880,7 @@ namespace Factory
                 rawRow.Add(b);
             }
             matRow.Add(Ui.Text("Material", "muted"));
-            foreach (var m in new[] { Substance.Madeira, Substance.Ferro })
+            foreach (var m in new[] { Substance.Madeira, Substance.Ferro, Substance.Alumínio })
             {
                 var mm = m;
                 var b = Ui.Button(m.ToString(), () => { raw = new RawKind(raw.form, mm); glassFrom = null; Changed(true); }, "small");
@@ -828,14 +898,26 @@ namespace Factory
             }
         }
 
-        static Button Mini(string text, Action a)
+        static Button Mini(string icon, Action a)
         {
-            var b = Ui.Button(text, a, "mini");
+            var b = Ui.IconButton(icon, null, a, 12, "mini");
             b.RegisterCallback<ClickEvent>(e => e.StopPropagation());
             return b;
         }
 
-        static string Describe(ToolStep s) => s.type switch
+        /// <summary>O que o passo faz, para a lista da esquerda.</summary>
+        static string Detail(ToolStep s) => s.type switch
+        {
+            ToolType.Lamina => $"Corta a {s.tilt:0}°",
+            ToolType.Broca => $"Fura com {s.diameter * 100:0} cm",
+            ToolType.Torno or ToolType.Molde => s.profile == TurnProfile.Desenho ? "Forma desenhada" : s.profile.ToString(),
+            ToolType.Prensa => $"Baixa até {s.amount * 100:0}%",
+            ToolType.Junta => "Com " + s.fixing.ToString().ToLower(),
+            ToolType.Rotador => $"Roda {s.angle:0}° em {"XYZ"[s.axis]}",
+            _ => "Pinta de " + FaceTag.PaintNames[s.color].ToLower()
+        };
+
+        internal static string Describe(ToolStep s) => s.type switch
         {
             ToolType.Lamina => $"Lâmina {s.tilt:0}°",
             ToolType.Broca => $"Broca {s.diameter * 100:0} cm",
@@ -862,6 +944,7 @@ namespace Factory
             if (!any) return;
             var s = Draft.steps[Selected];
             props.Add(Ui.Text(s.type == ToolType.Molde ? "Forma do vidro" : s.type == ToolType.Junta ? "Movimento da peça 2" : $"{Selected + 1}. {Tools.Name(s.type)}", "title"));
+            if (s.type == ToolType.Molde) props.Add(Ui.Text("Entra areia, sai uma peça de vidro.", "muted", "wrap"));
 
             switch (s.type)
             {
@@ -877,7 +960,7 @@ namespace Factory
                         s.tilt = 180 - s.tilt;
                         s.yaw = Mathf.Repeat(s.yaw + 180, 360);
                         Changed(true);
-                    });
+                    }, "apart");
                     props.Add(flip);
                     break;
                 case ToolType.Broca:
@@ -1022,7 +1105,7 @@ namespace Factory
             var value = Ui.Text("", "value");
             head.Add(value);
             box.Add(head);
-            var slider = new Slider(min, max);
+            var slider = new Slider(min, max) { fill = true };
             void Read()
             {
                 slider.SetValueWithoutNotify(get());
@@ -1045,7 +1128,7 @@ namespace Factory
         void UpdateStepText()
         {
             for (int i = 0; i < Draft.steps.Count && i < stepList.childCount; i++)
-                if (stepList[i].Q<Label>(className: "step-text") is Label l) l.text = Describe(Draft.steps[i]);
+                if (stepList[i].Q<Label>(className: "step-text") is Label l) l.text = Detail(Draft.steps[i]);
         }
     }
 }

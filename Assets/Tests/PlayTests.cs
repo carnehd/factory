@@ -8,6 +8,23 @@ namespace Factory.Tests
 {
     public class PlayTests
     {
+        [SetUp]
+        public void OwnMachines()
+        {
+            if (Application.isPlaying) return;
+            string folder = System.IO.Path.GetFullPath("Temp/testes");
+            if (System.IO.Directory.Exists(folder)) System.IO.Directory.Delete(folder, true);
+            System.IO.Directory.CreateDirectory(folder);
+            UnityEditor.SessionState.SetString("Factory.saveFolder", folder);
+        }
+
+        [TearDown]
+        public void PlayerMachines()
+        {
+            UnityEditor.SessionState.EraseString("Factory.saveFolder");
+            Game.saveFolder = null;
+        }
+
         /// <summary>Entra em Play duas vezes seguidas, para apanhar restos guardados da primeira.</summary>
         [UnityTest]
         public IEnumerator ExampleLineEarnsMoneyInTheEditor([Values(1, 2)] int run)
@@ -41,6 +58,7 @@ namespace Factory.Tests
             yield return null;
             var g = Game.I;
             var bp = new MachineBlueprint { steps = { new ToolStep { type = ToolType.Lamina, offcut = Offcut.Saida2 } } };
+            g.Supply(RawForm.Cubo);
             var m = g.PlaceMachine(bp, C(9, 7), 1);
             g.PlaceBelts(Line(Dock.Out, C(8, 7)));
             g.PlaceBelts(Line(C(10, 7), Delivery.In));
@@ -83,7 +101,7 @@ namespace Factory.Tests
                         case 0: g.PlaceBelts(Line(a, C(rng.Next(2, 22), rng.Next(0, 14)))); break;
                         case 1: g.PlaceMachine(g.library.items[rng.Next(g.library.items.Count)], a, rng.Next(4)); break;
                         case 2: case 3: if (g.grid[a] != null) g.RemoveEntity(g.grid[a]); break;
-                        default: g.SetRaw(rng.Next(4) == 0 ? RawKind.Sand : new RawKind((RawForm)rng.Next(4), (Substance)rng.Next(2))); break;
+                        default: g.Supply(rng.Next(4) == 0 ? RawKind.Sand : new RawKind((RawForm)rng.Next(4), (Substance)rng.Next(2))); break;
                     }
                 }
                 if (i % 400 == 399) foreach (var e in g.grid.entities.ToArray()) g.RemoveEntity(e);
@@ -107,7 +125,7 @@ namespace Factory.Tests
             g.PlaceMachine(g.library.items.Find(b => b.IsFurnace), C(9, 7), 1);
             g.PlaceBelts(Line(Dock.Out, C(8, 7)));
             g.PlaceBelts(Line(C(10, 7), Delivery.In));
-            g.SetRaw(RawKind.Sand);
+            g.Supply(RawKind.Sand);
             g.simSpeed = 4;
             float end = Time.realtimeSinceStartup + 50;
             while (g.Delivered < 3 && Time.realtimeSinceStartup < end) yield return null;
@@ -120,7 +138,7 @@ namespace Factory.Tests
         static Machine RocketLine(ToolStep join)
         {
             var g = Game.I;
-            g.SetRaw(RawForm.Varão);
+            g.Supply(RawForm.Varão);
             var body = new MachineBlueprint { name = "Corpo", steps = { new ToolStep { type = ToolType.Lamina, pos = new Vector3(0.5f, 0.8f, 0.5f) }, new ToolStep { type = ToolType.Tinta, color = 4 } } };
             var nose = new MachineBlueprint { name = "Nariz", steps = { new ToolStep { type = ToolType.Lamina, pos = new Vector3(0.5f, 0.35f, 0.5f) },
                 new ToolStep { type = ToolType.Torno, profile = TurnProfile.Cone }, new ToolStep { type = ToolType.Tinta, color = 0 } } };
@@ -163,7 +181,7 @@ namespace Factory.Tests
             yield return null;
             var g = Game.I;
             var m = RocketLine(new ToolStep { type = ToolType.Junta, fixing = Fixing.Encaixe });
-            g.SetRaw(RawForm.Cubo);
+            g.Supply(RawForm.Cubo);
             ToolStep Round(float thick) => new ToolStep { type = ToolType.Torno, profile = TurnProfile.Cilindro, amount = thick };
             ((Machine)g.grid[C(8, 7)]).Refit(new MachineBlueprint { name = "Tubo", steps = { Round(1), new ToolStep { type = ToolType.Broca } } });
             ((Machine)g.grid[C(8, 10)]).Refit(new MachineBlueprint { name = "Pino", steps = { Round(0.22f) } });
@@ -206,7 +224,7 @@ namespace Factory.Tests
             g.PlaceMachine(bp, C(9, 7), 1);
             g.PlaceBelts(Line(Dock.Out, C(8, 7)));
             g.PlaceBelts(Line(C(10, 7), Delivery.In));
-            g.SetRaw(RawForm.Varão);
+            g.Supply(RawForm.Varão);
             g.simSpeed = 4;
             float end = Time.realtimeSinceStartup + 40;
             while (g.orders.Current.part == "Corpo" && Time.realtimeSinceStartup < end) yield return null;

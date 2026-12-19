@@ -80,6 +80,18 @@ namespace Factory.EditorTools
             Wood("WoodCut", new Color(0.92f, 0.75f, 0.52f), new Color(0.68f, 0.43f, 0.22f), 0.2f, 0.003f, 0, 0);
             Wood("Paint", new Color(0.80f, 0.59f, 0.36f), new Color(0.50f, 0.28f, 0.13f), 0.5f, 0.002f, 0, 1);
             Coat("Belt", belt, rubber, 1, 0.3f, 0).Set(relief: 0.9f, dirt: 0.08f, wear: 0, uneven: 0.4f, ownUv: 1);
+            // Variantes de tapete: lâminas de aço, elos de plástico e rede de arame, recortada pelo alfa.
+            var slat = Texture("BeltSlat", 256, 256, false, Slat);
+            var slatRelief = Detail("BeltSlatDetail", 256, 4, (u, v) => (SlatHeight(u, v), Cloud(u, v, 10, 4, 81), 0));
+            Coat("BeltSlat", slat, slatRelief, 1, 0.55f, 0.85f).Set(relief: 1, dirt: 0.12f, wear: 0, uneven: 0.7f, ownUv: 1);
+            var links = Texture("BeltModular", 256, 256, false, Modular);
+            var linksRelief = Detail("BeltModularDetail", 256, 4, (u, v) => (ModularHeight(u, v), Cloud(u, v, 10, 4, 83), 0));
+            Coat("BeltModular", links, linksRelief, 1, 0.42f, 0).Set(relief: 1, dirt: 0.06f, wear: 0, uneven: 0.3f, ownUv: 1);
+            var wire = Texture("BeltMesh", 512, 512, false, Wire);
+            var wireRelief = Detail("BeltMeshDetail", 512, 4, (u, v) => (WireHeight(u, v), Cloud(u, v, 10, 4, 85), 0));
+            var net = Coat("BeltMesh", wire, wireRelief, 1, 0.6f, 0.9f);
+            net.Set(relief: 1.2f, dirt: 0.05f, wear: 0, uneven: 0.5f, ownUv: 1);
+            net.SetFloat("_Cutout", 0.28f);
             // Cimento: o brilho vem no alfa da textura e um grão fino esconde a repetição ao perto.
             var concrete = Lit("Floor", floor, 1, 0);
             concrete.EnableKeyword("_SMOOTHNESS_TEXTURE_ALBEDO_CHANNEL_A");
@@ -105,6 +117,8 @@ namespace Factory.EditorTools
             var ghost = Lit("Ghost", null, 0, 0);
             Transparent(ghost, CullMode.Off);
             ghost.SetColor("_BaseColor", new Color(1, 1, 1, 0.4f));
+            RawMaterials();
+            FloorFinishes();
 
             // Interface
             const string tss = "Assets/UI/Factory.tss";
@@ -379,6 +393,117 @@ namespace Factory.EditorTools
             return b;
         }
 
+        // ---------- Variantes de tapete ----------
+
+        /// <summary>Corrente de cada lado das lâminas: 0 fora dela, 1 no elo, 2 no pino, -1 entre elos.</summary>
+        static int Chain(int x, int y)
+        {
+            int side = Mathf.Min(x, 255 - x);
+            if (side >= 15) return 0;
+            float lx = side - 7, ly = y % 32 - 15.5f;
+            return lx * lx + ly * ly < 10 ? 2 : Mathf.Abs(ly) > 13.5f ? -1 : 1;
+        }
+
+        static bool Rivet(int x, int at, float size)
+        {
+            foreach (int cx in new[] { 30, 225 })
+            {
+                float dx = x - cx, dy = at - 34;
+                if (dx * dx + dy * dy < size) return true;
+            }
+            return false;
+        }
+
+        /// <summary>Lâminas de aço escovado, quatro por célula, com a aresta da frente dobrada.</summary>
+        static Color Slat(int x, int y)
+        {
+            float u = (x + 0.5f) / 256f, v = (y + 0.5f) / 256f, tone;
+            int chain = Chain(x, y), at = y % 64;
+            if (chain != 0) tone = chain == 2 ? 0.6f : chain < 0 ? 0.07f : y / 32 % 2 == 0 ? 0.2f : 0.27f;
+            else
+            {
+                tone = 0.55f + (Cloud(u, v, 3, 3, 80, 40) - 0.5f) * 0.18f + (Lattice(y / 64, 0, 4, 1, 86) - 0.5f) * 0.07f;
+                // O meio fica polido pelas peças.
+                tone += Ramp(0.45f, 0.85f, Cloud(u, v, 6, 3, 87)) * 0.06f * (1 - Mathf.Pow(Mathf.Abs(u - 0.5f) * 2, 3));
+                if (at < 3) tone = 0.05f;
+                else if (at < 7) tone += 0.15f;
+                else if (at > 58) tone -= 0.11f;
+                if (Rivet(x, at, 22)) tone = Rivet(x, at, 9) ? 0.74f : 0.28f;
+            }
+            return new Color(tone * 0.97f, tone, tone * 1.04f, 1);
+        }
+
+        static float SlatHeight(float u, float v)
+        {
+            int x = (int)(u * 256), y = (int)(v * 256), at = y % 64, chain = Chain(x, y);
+            if (chain != 0) return chain == 2 ? 3 : chain < 0 ? -2 : 1;
+            float h = at < 3 ? -4 : at < 7 ? 2.5f : 1.5f - at / 64f;
+            return h + (Rivet(x, at, 16) ? 2 : 0) + Cloud(u, v, 3, 3, 80, 40) * 0.6f;
+        }
+
+        /// <summary>Onde estamos num elo de plástico: fila, sítio na fila e sítio ao largo do elo.</summary>
+        static (int row, int at, int across) Link(int x, int y) => (y / 32, y % 32, (x + y / 32 % 2 * 16) % 32);
+
+        /// <summary>Elos de plástico azul, oito filas por célula, presos por dobradiças de dentes.</summary>
+        static Color Modular(int x, int y)
+        {
+            float u = (x + 0.5f) / 256f, v = (y + 0.5f) / 256f;
+            var (row, at, across) = Link(x, y);
+            float tone = 1 + (Cloud(u, v, 64, 2, 90) - 0.5f) * 0.14f + (Lattice(row, (x + row % 2 * 16) / 32, 8, 8, 91) - 0.5f) * 0.1f;
+            bool tooth = x / 8 % 2 == 0;
+            if (at < 6) tone = !tooth && at >= 2 && at < 4 ? 0.3f : tone * (tooth ? 1.14f : 0.7f);
+            else if (at > 29) tone *= 0.78f;
+            else if (across < 2 || across > 29) tone *= 0.55f;
+            else if (across > 9 && across < 22 && at > 15 && at < 21) tone = 0.2f;
+            else if (across > 7 && across < 24 && at > 13 && at < 23) tone *= 1.16f;
+            if (x < 5 || x > 250) tone *= 0.7f;
+            return new Color(0.10f * tone, 0.33f * tone, 0.64f * tone, 1);
+        }
+
+        static float ModularHeight(float u, float v)
+        {
+            int x = (int)(u * 256), y = (int)(v * 256);
+            var (_, at, across) = Link(x, y);
+            float h = Cloud(u, v, 128, 1, 92) * 0.5f;
+            if (at < 6) return h + (x / 8 % 2 == 0 ? 2 : -2);
+            if (across < 2 || across > 29) return h - 2;
+            if (across > 9 && across < 22 && at > 15 && at < 21) return h - 3;
+            return h + (across > 7 && across < 24 && at > 13 && at < 23 ? 1 : 0);
+        }
+
+        const float WireHalf = 2.6f;
+
+        /// <summary>
+        /// Distância em píxeis ao arame mais próximo. Há um varão atravessado de 32 em 32 e, entre eles,
+        /// arames em diagonal que mudam de lado em cada fila.
+        /// </summary>
+        static float WireNear(int x, int y)
+        {
+            const int step = 32;
+            float at = y % step + 0.5f, lean = y / step % 2 == 0 ? 1 : -1;
+            float cross = Mathf.Abs(Mathf.Repeat(x + 0.5f + lean * at, step) - step * 0.5f) * 0.7071f;
+            return Mathf.Min(Mathf.Abs(at - 2.5f), cross);
+        }
+
+        /// <summary>Rede de arame: o alfa diz onde há arame, e o shader não desenha o resto.</summary>
+        static Color Wire(int x, int y)
+        {
+            float u = (x + 0.5f) / 512f, v = (y + 0.5f) / 512f, near = WireNear(x, y), tone = 0.3f;
+            bool edge = Mathf.Min(x, 511 - x) < 14, solid = edge || near < WireHalf;
+            // Cada arame é redondo: mais claro a meio.
+            if (solid) tone = 0.76f - Mathf.Pow(Mathf.Min(near, WireHalf) / WireHalf, 2) * 0.32f + (Cloud(u, v, 48, 2, 95) - 0.5f) * 0.1f;
+            if (edge) tone = (y / 16 % 2 == 0 ? 0.5f : 0.62f) - (y % 16 < 2 ? 0.3f : 0);
+            return new Color(tone * 0.98f, tone, tone * 1.03f, solid ? 1 : 0);
+        }
+
+        static float WireHeight(float u, float v)
+        {
+            int x = (int)(u * 512), y = (int)(v * 512);
+            if (Mathf.Min(x, 511 - x) < 14) return y % 16 < 2 ? 0 : 2;
+            float near = WireNear(x, y);
+            return near < WireHalf ? Mathf.Sqrt(WireHalf * WireHalf - near * near) : 0;
+        }
+
         /// <summary>A textura do chão cobre 8 x 8 células, com uma junta de 2 em 2.</summary>
         const int FloorSize = 1024, CellPixels = FloorSize / 8;
 
@@ -492,6 +617,449 @@ namespace Factory.EditorTools
             }
         }
 
+        // ---------- Matérias-primas novas e amostras ----------
+
+        /// <summary>
+        /// Células encostadas (pedras, placas de casca, grãos de couro): distância à fronteira, de 0 a cerca de 1,
+        /// altura arredondada com 1 no meio e um tom por célula. Fecha nas bordas.
+        /// </summary>
+        static (float edge, float dome, float tone) Cells(float u, float v, int period, int seed, float stretch = 1)
+        {
+            int periodV = Mathf.Max(1, Mathf.RoundToInt(period * stretch));
+            float x = u * period, y = v * periodV, first = 9, second = 9, tone = 0;
+            int ci = Mathf.FloorToInt(x), cj = Mathf.FloorToInt(y);
+            for (int j = cj - 1; j <= cj + 1; j++)
+                for (int i = ci - 1; i <= ci + 1; i++)
+                {
+                    float dx = i + Lattice(i, j, period, periodV, seed) - x, dy = j + Lattice(i, j, period, periodV, seed + 500) - y;
+                    float d = Mathf.Sqrt(dx * dx + dy * dy);
+                    if (d < first) { second = first; first = d; tone = Lattice(i, j, period, periodV, seed + 900); }
+                    else if (d < second) second = d;
+                }
+            return (second - first, Mathf.Sqrt(Mathf.Max(0, 1 - first * first * 1.3f)), tone);
+        }
+
+        /// <summary>
+        /// Alumínio e casca dos troncos, que já são faces de peças, e os materiais que por agora só existem como
+        /// amostra na zona de testes (Factory.exe -materiais). Todos usam o shader Factory/Piece.
+        /// </summary>
+        static void RawMaterials()
+        {
+            // Alumínio como sai da laminagem: riscas finas ao comprido e manchas baças de óxido.
+            var drawn = Scratches(512, 200, 7, 0.05f);
+            var mill = Detail("AluminiumDetail", 512, 5, (u, v) =>
+            {
+                float lines = Cloud(u, v, 2, 2, 101, 80), blotch = Cloud(u, v, 6, 4, 102);
+                float pit = Mathf.Max(0, Cloud(u, v, 150, 1, 103) - 0.8f) * 5;
+                return (lines * 1.5f + Cloud(u, v, 170, 1, 104) * 0.4f - At(drawn, u, v) * 0.6f - pit, lines * 0.4f + blotch * 0.6f, At(drawn, u, v));
+            });
+            Piece("Aluminium", mill, 1.2f, new Color(0.91f, 0.92f, 0.94f), new Color(0.74f, 0.76f, 0.79f), 0.68f, 0.96f)
+                .Look(relief: 0.6f, broad: 0.15f, uneven: 0.4f, new Color(0.86f, 0.87f, 0.88f), stain: 0.25f, new Color(0.93f, 0.94f, 0.96f), marks: 0.5f);
+            // Acabado de maquinar: quase espelho, com os sulcos finos da ferramenta.
+            var bright = Scratches(512, 110, 8, 0.03f);
+            var turned = Detail("AluminiumCutDetail", 512, 5, (u, v) =>
+            {
+                float groove = Cloud(u, v, 2, 1, 105, 140), pass = Cloud(u, v, 1, 3, 106, 8);
+                return (groove * 2.6f + Cloud(u, v, 220, 1, 107) * 0.3f, groove * 0.45f + pass * 0.3f + Cloud(u, v, 5, 3, 108) * 0.25f, At(bright, u, v));
+            });
+            Piece("AluminiumCut", turned, 1.3f, new Color(0.90f, 0.91f, 0.93f), new Color(0.74f, 0.76f, 0.80f), 0.74f, 0.95f)
+                .Look(relief: 0.7f, broad: 0.08f, uneven: 0.3f, new Color(0.62f, 0.63f, 0.65f), stain: 0.06f, new Color(0.97f, 0.97f, 0.98f), marks: 0.45f);
+
+            // Casca de pinheiro: placas compridas ao longo do tronco (v), separadas por fendas tortas, com escamas e fibras.
+            var bark = Detail("BarkDetail", 512, 3, (u, v) =>
+            {
+                float bend = (Cloud(u, v, 9, 3, 110) - 0.5f) * 0.11f, slide = (Cloud(u, v, 7, 3, 109) - 0.5f) * 0.16f;
+                var (edge, dome, tone) = Cells(u + bend, v + slide, 11, 111, 0.5f);
+                // Duas fendas por cima uma da outra: as fundas entre placas e as miúdas dentro delas.
+                float plate = Ramp(0, 0.42f, edge), crack = Ramp(0, 0.2f, Cells(u + slide, v + bend, 26, 113, 0.4f).edge);
+                float fibre = Cloud(v, u, 5, 3, 114, 14), flake = Cloud(u, v, 34, 3, 115);
+                return (plate * (6 + 5 * tone) + dome * 2 + crack * 1.6f * plate + fibre * 3 + flake * 2,
+                    plate * (0.24f + 0.26f * tone + 0.16f * crack + 0.24f * fibre + 0.22f * flake), Ramp(0.7f, 0.85f, Cloud(u, v, 6, 3, 112)) * plate * flake);
+            });
+            Piece("Bark", bark, 0.7f, new Color(0.47f, 0.39f, 0.32f), new Color(0.13f, 0.095f, 0.075f), 0.06f, 0)
+                .Look(relief: 1.5f, broad: 0.35f, uneven: 0.06f, new Color(0.36f, 0.25f, 0.18f), stain: 0.4f, new Color(0.56f, 0.58f, 0.50f), marks: 0.4f, glows: true);
+
+            // Cobre: chapa rosada com os nódulos da eletrólise e manchas escuras de oxidação.
+            var rub = Scratches(512, 120, 9, 1);
+            var cathode = Detail("CopperDetail", 512, 5, (u, v) =>
+            {
+                var (_, dome, tone) = Cells(u, v, 30, 113);
+                float tarnish = Cloud(u, v, 5, 5, 114);
+                return (dome * 1.2f + Cloud(u, v, 120, 2, 115) * 0.8f - At(rub, u, v) * 0.7f, tarnish * 0.7f + tone * 0.15f + Cloud(u, v, 40, 2, 116) * 0.15f, At(rub, u, v));
+            });
+            Piece("Copper", cathode, 1.2f, new Color(0.93f, 0.58f, 0.42f), new Color(0.68f, 0.36f, 0.24f), 0.6f, 0.95f)
+                .Look(relief: 0.8f, broad: 0.3f, uneven: 0.45f, new Color(0.33f, 0.19f, 0.15f), stain: 0.45f, new Color(1f, 0.74f, 0.58f), marks: 0.5f);
+
+            // Latão: varão estirado, com riscas direitas e um ou outro risco fundo.
+            var pulled = Scratches(512, 240, 10, 0.04f);
+            var bar = Detail("BrassDetail", 512, 5, (u, v) =>
+            {
+                float lines = Cloud(u, v, 2, 2, 117, 120);
+                return (lines * 1.8f + Cloud(u, v, 200, 1, 118) * 0.3f - At(pulled, u, v) * 0.8f, lines * 0.35f + Cloud(u, v, 5, 4, 119) * 0.65f, At(pulled, u, v));
+            });
+            Piece("Brass", bar, 1.3f, new Color(1.00f, 0.80f, 0.43f), new Color(0.88f, 0.64f, 0.30f), 0.76f, 0.95f)
+                .Look(relief: 0.5f, broad: 0.1f, uneven: 0.25f, new Color(0.62f, 0.42f, 0.18f), stain: 0.12f, new Color(1f, 0.92f, 0.62f), marks: 0.5f);
+
+            // Brita: pedras partidas de vários cinzentos, com pó nas juntas.
+            var stones = Detail("GravelDetail", 512, 2.5f, (u, v) =>
+            {
+                var (edge, dome, tone) = Cells(u, v, 16, 120);
+                float stone = Ramp(0, 0.22f, edge), face = Cloud(u, v, 70, 2, 121);
+                return (stone * (6 + 8 * tone) + dome * 5 + face * 2, stone * (0.25f + 0.6f * tone + 0.15f * face), 0);
+            });
+            Piece("Gravel", stones, 1.4f, new Color(0.76f, 0.74f, 0.70f), new Color(0.20f, 0.20f, 0.22f), 0.16f, 0)
+                .Look(relief: 1.7f, broad: 0.2f, uneven: 0.25f, new Color(0.60f, 0.55f, 0.46f), stain: 0.2f, Color.gray, marks: 0);
+
+            // Cimento em pó: cinzento fino, em montes moles, com alguns torrões.
+            var powder = Detail("CementDetail", 512, 4, (u, v) =>
+            {
+                var (_, dome, tone) = Cells(u, v, 22, 122);
+                float lump = tone > 0.8f ? dome * dome : 0, heap = Cloud(u, v, 5, 3, 123);
+                return (heap * 26 + lump * 3 + Cloud(u, v, 180, 1, 124) * 0.7f, heap * 0.5f + Cloud(u, v, 60, 3, 125) * 0.4f + lump * 0.1f, 0);
+            });
+            Piece("Cement", powder, 1.3f, new Color(0.72f, 0.72f, 0.70f), new Color(0.50f, 0.50f, 0.49f), 0.05f, 0)
+                .Look(relief: 1.2f, broad: 0.5f, uneven: 0.08f, new Color(0.40f, 0.40f, 0.41f), stain: 0.2f, Color.gray, marks: 0);
+
+            // Barro húmido: bloco cortado a fio, com os arrastos do corte e zonas mais molhadas.
+            var cut = Detail("ClayDetail", 512, 4, (u, v) =>
+            {
+                float drag = Cloud(u, v, 3, 2, 126, 50), lump = Cloud(u, v, 9, 3, 127);
+                float tear = Mathf.Max(0, Cloud(u, v, 60, 2, 128) - 0.7f) * 9;
+                return (drag * 2.4f + lump * 5 - tear, lump * 0.55f + drag * 0.25f + Cloud(u, v, 4, 3, 129) * 0.2f, 0);
+            });
+            Piece("Clay", cut, 1.2f, new Color(0.76f, 0.49f, 0.35f), new Color(0.54f, 0.31f, 0.21f), 0.4f, 0)
+                .Look(relief: 1, broad: 0.5f, uneven: 0.5f, new Color(0.40f, 0.22f, 0.15f), stain: 0.4f, Color.gray, marks: 0);
+
+            // Plástico em grânulos: lentilhas brilhantes, todas da mesma cor.
+            var pellets = Detail("PlasticDetail", 512, 2.5f, (u, v) =>
+            {
+                var (edge, dome, tone) = Cells(u, v, 26, 130);
+                float pellet = Ramp(0, 0.16f, edge);
+                return (pellet * 4 + dome * 9 + tone * 3, pellet * (0.45f + 0.55f * tone), dome > 0.93f && tone > 0.3f ? 1 : 0);
+            });
+            Piece("Plastic", pellets, 1.5f, new Color(0.36f, 0.66f, 0.96f), new Color(0.05f, 0.18f, 0.48f), 0.78f, 0)
+                .Look(relief: 1.5f, broad: 0, uneven: 0.2f, new Color(0.2f, 0.4f, 0.8f), stain: 0, new Color(0.85f, 0.93f, 1f), marks: 0.5f, glows: true);
+
+            // Borracha: folha preta com o desenho do tecido em que curou e pó de talco.
+            var sheet = Detail("RubberDetail", 512, 4, (u, v) =>
+            {
+                float cloth = Mathf.Sin(u * Mathf.PI * 2 * 72) * Mathf.Sin(v * Mathf.PI * 2 * 72);
+                return (cloth * 0.9f + Cloud(u, v, 30, 2, 132) * 1.5f, Cloud(u, v, 6, 4, 131) * 0.75f + Cloud(u, v, 90, 2, 133) * 0.25f, 0);
+            });
+            Piece("Rubber", sheet, 1.4f, new Color(0.15f, 0.15f, 0.16f), new Color(0.05f, 0.05f, 0.06f), 0.32f, 0)
+                .Look(relief: 0.9f, broad: 0.2f, uneven: 0.3f, new Color(0.40f, 0.40f, 0.38f), stain: 0.35f, Color.gray, marks: 0);
+
+            // Ganga: o fio azul passa por cima três vezes em cada quatro; o branco faz as riscas em diagonal.
+            const int threads = 48;
+            var twill = Detail("FabricDetail", 512, 2.5f, (u, v) =>
+            {
+                float x = u * threads, y = v * threads;
+                int i = Mathf.FloorToInt(x), j = Mathf.FloorToInt(y);
+                bool white = (i + j) % 4 == 0;
+                // Cada fio é redondo: mais alto a meio.
+                float round = Mathf.Sin(Mathf.PI * (white ? y - j : x - i));
+                float thread = Lattice(white ? 0 : i, white ? j : 0, threads, threads, 134);
+                return (round * (white ? 1.6f : 2.4f), 0.35f + thread * 0.35f + Cloud(u, v, 5, 3, 135) * 0.3f, white ? round : 0);
+            });
+            Piece("Fabric", twill, 1.4f, new Color(0.30f, 0.43f, 0.68f), new Color(0.10f, 0.17f, 0.35f), 0.04f, 0)
+                .Look(relief: 1.3f, broad: 0, uneven: 0.05f, new Color(0.2f, 0.3f, 0.5f), stain: 0, new Color(0.84f, 0.86f, 0.90f), marks: 0.8f, glows: true);
+
+            // Couro: grão miúdo, rugas largas e riscos mais claros do uso.
+            var scuffs = Scratches(512, 50, 11, 1);
+            var hide = Detail("LeatherDetail", 512, 3, (u, v) =>
+            {
+                var (edge, dome, tone) = Cells(u, v, 44, 136);
+                float pebble = Ramp(0, 0.3f, edge), fold = Cloud(u, v, 4, 3, 137);
+                return (pebble * 2.2f + dome * 1.2f + fold * 16, fold * 0.55f + tone * 0.2f + Cloud(u, v, 20, 3, 138) * 0.25f, At(scuffs, u, v));
+            });
+            Piece("Leather", hide, 1.5f, new Color(0.50f, 0.32f, 0.20f), new Color(0.36f, 0.215f, 0.13f), 0.56f, 0)
+                .Look(relief: 1.1f, broad: 0.4f, uneven: 0.25f, new Color(0.29f, 0.17f, 0.10f), stain: 0.2f, new Color(0.66f, 0.48f, 0.34f), marks: 0.25f, glows: true);
+
+            // Papel kraft: fibras compridas para todos os lados e manchas de pasta mais densa.
+            var fibres = Scratches(512, 700, 12, 1);
+            var kraft = Detail("PaperDetail", 512, 5, (u, v) =>
+                (Cloud(u, v, 110, 2, 139) * 0.9f + At(fibres, u, v) * 0.8f, Cloud(u, v, 36, 3, 140) * 0.55f + Cloud(u, v, 4, 3, 141) * 0.45f, At(fibres, u, v)));
+            Piece("Paper", kraft, 1.6f, new Color(0.82f, 0.67f, 0.47f), new Color(0.66f, 0.50f, 0.32f), 0.14f, 0)
+                .Look(relief: 0.7f, broad: 0.1f, uneven: 0.1f, new Color(0.55f, 0.40f, 0.25f), stain: 0.15f, new Color(0.90f, 0.79f, 0.62f), marks: 0.35f, glows: true);
+
+            // Mármore: branco nublado, com veios cinzentos que serpenteiam e se ramificam.
+            var veins = Detail("MarbleDetail", 512, 6, (u, v) =>
+            {
+                float bend = Cloud(u, v, 3, 3, 142) * 0.35f, bend2 = Cloud(u, v, 4, 3, 143) * 0.3f;
+                float thick = 1 - Mathf.Abs(Cloud(u + bend, v + bend2, 2, 3, 144) * 2 - 1), thin = 1 - Mathf.Abs(Cloud(u + bend2, v + bend, 5, 3, 145) * 2 - 1);
+                float vein = Mathf.Max(Ramp(0.9f, 0.99f, thick) * (0.4f + 0.6f * Cloud(u, v, 3, 2, 146)), Ramp(0.95f, 0.995f, thin) * 0.5f);
+                return (Cloud(u, v, 60, 2, 147) * 0.4f - vein * 0.5f, Cloud(u, v, 4, 4, 148) * (1 - 0.45f * Ramp(0.6f, 0.95f, thick)), vein);
+            });
+            Piece("Marble", veins, 0.9f, new Color(0.95f, 0.94f, 0.92f), new Color(0.78f, 0.79f, 0.82f), 0.82f, 0)
+                .Look(relief: 0.25f, broad: 0, uneven: 0.12f, new Color(0.84f, 0.76f, 0.62f), stain: 0.2f, new Color(0.36f, 0.38f, 0.43f), marks: 0.9f, glows: true);
+
+            // Granito: grãos de quartzo, feldspato rosado e mica preta, que brilha.
+            var speckle = Detail("GraniteDetail", 512, 6, (u, v) =>
+            {
+                var (edge, _, tone) = Cells(u, v, 38, 149);
+                float fine = Cells(u, v, 90, 150).tone;
+                bool mica = tone > 0.84f || fine > 0.93f;
+                return (Ramp(0, 0.2f, edge) * 0.8f + Cloud(u, v, 100, 1, 151) * 0.4f, mica ? 0.3f : tone * 0.8f + fine * 0.2f, mica ? 1 : 0);
+            });
+            Piece("Granite", speckle, 1.3f, new Color(0.84f, 0.76f, 0.72f), new Color(0.46f, 0.45f, 0.48f), 0.62f, 0)
+                .Look(relief: 0.3f, broad: 0, uneven: 0.25f, new Color(0.62f, 0.52f, 0.46f), stain: 0.15f, new Color(0.06f, 0.06f, 0.07f), marks: 0.95f);
+
+            // Carvão: pedaços pretos de faces lisas, que apanham a luz.
+            var lumps = Detail("CoalDetail", 512, 2.5f, (u, v) =>
+            {
+                var (edge, dome, tone) = Cells(u, v, 10, 152);
+                float lump = Ramp(0, 0.2f, edge), facet = Cloud(u, v, 26, 1, 153);
+                return (lump * (8 + 10 * tone) + dome * 6 + facet * 7, lump * (0.3f + 0.5f * tone + 0.2f * facet), Ramp(0.62f, 0.8f, facet) * lump);
+            });
+            Piece("Coal", lumps, 1.3f, new Color(0.17f, 0.17f, 0.19f), new Color(0.015f, 0.015f, 0.02f), 0.62f, 0)
+                .Look(relief: 1.7f, broad: 0.2f, uneven: 0.5f, new Color(0.1f, 0.1f, 0.1f), stain: 0, new Color(0.42f, 0.43f, 0.47f), marks: 0.5f);
+        }
+
+        /// <summary>Só as matérias-primas novas e o executável: não refaz a cena nem as outras texturas.</summary>
+        public static void RawMaterialsAndBuild()
+        {
+            foreach (var d in new[] { "Assets/Art/Textures", "Assets/Resources/Mats" }) Directory.CreateDirectory(d);
+            AssetDatabase.Refresh();
+            RawMaterials();
+            AssetDatabase.SaveAssets();
+            BuildWindows();
+        }
+        // ---------- Chãos ----------
+
+        /// <summary>
+        /// Textura de um chão e a do seu relevo. O desenho recebe a posição de 0 a 1 e devolve cor (com o brilho no
+        /// alfa), altura em píxeis e falhas. Usa todos os núcleos, por isso só pode chamar contas.
+        /// </summary>
+        static (Texture2D color, Texture2D detail) Ground(string name, int size, float flat, System.Func<float, float, (Color color, float height, float flaws)> draw)
+        {
+            var all = new (Color color, float height, float flaws)[size * size];
+            System.Threading.Tasks.Parallel.For(0, size, y =>
+            {
+                for (int x = 0; x < size; x++) all[y * size + x] = draw((x + 0.5f) / size, (y + 0.5f) / size);
+            });
+            float H(int x, int y) => all[(y + size) % size * size + (x + size) % size].height;
+            return (Texture(name, size, size, false, (x, y) => all[y * size + x].color),
+                Texture(name + "Detail", size, size, false, (x, y) =>
+                {
+                    var n = new Vector3(H(x - 1, y) - H(x + 1, y), H(x, y - 1) - H(x, y + 1), flat).normalized * 0.5f;
+                    return new Color(n.x + 0.5f, n.y + 0.5f, Mathf.Clamp01(all[y * size + x].flaws), 1);
+                }, linear: true));
+        }
+
+        static Material Ground(string name, (Texture2D color, Texture2D detail) look, Texture2D use, float relief, float smooth, float metallic, float mirror)
+        {
+            var m = Make(name, Own("Floor"));
+            m.SetTexture("_BaseMap", look.color);
+            m.SetTexture("_Detail", look.detail);
+            m.SetTexture("_Use", use);
+            m.SetFloat("_Relief", relief);
+            m.SetFloat("_Smoothness", smooth);
+            m.SetFloat("_Metallic", metallic);
+            m.SetFloat("_Mirror", mirror);
+            return m;
+        }
+
+        static void Used(this Material m, float vary, float tyres, float stains, Color stainColor, float scuffs, Color scuffColor)
+        {
+            m.SetFloat("_Vary", vary);
+            m.SetFloat("_Tyres", tyres);
+            m.SetFloat("_Stains", stains);
+            m.SetColor("_StainColor", stainColor);
+            m.SetFloat("_Scuffs", scuffs);
+            m.SetColor("_ScuffColor", scuffColor);
+        }
+
+        /// <summary>Marcas de pneus: pares de rastos que curvam, com o desenho do piso e mais fortes na curva.</summary>
+        static float[] Tyres(int size, float unit, int count)
+        {
+            var r = new System.Random(31);
+            var a = new float[size * size];
+            float R() => (float)r.NextDouble();
+            for (int k = 0; k < count; k++)
+            {
+                float x = R() * size, y = R() * size, dir = R() * Mathf.PI * 2, bend = (R() - 0.5f) * 1.3f / unit, length = unit * (2.5f + 4 * R()), strength = 0.35f + 0.5f * R();
+                float half = unit * 0.075f, gauge = unit * 0.8f;
+                for (float s = 0; s < length; s += 0.6f)
+                {
+                    dir += bend * 0.6f * Mathf.Sin(Mathf.PI * s / length);
+                    float cx = Mathf.Cos(dir), cy = Mathf.Sin(dir);
+                    x += cx * 0.6f;
+                    y += cy * 0.6f;
+                    float fade = Mathf.Sin(Mathf.PI * s / length);
+                    foreach (float side in new[] { -0.5f, 0.5f })
+                        for (float l = -half; l <= half; l += 0.6f)
+                        {
+                            float at = side * gauge + l, across = Mathf.Abs(l) / half;
+                            // Piso em espinha, quase apagado de tão arrastado.
+                            float tread = Mathf.Repeat((s + across * half) / (unit * 0.045f), 1) < 0.62f ? 1 : 0.55f;
+                            int px = Mathf.FloorToInt(x - cy * at), py = Mathf.FloorToInt(y + cx * at), i = (py % size + size) % size * size + (px % size + size) % size;
+                            a[i] = Mathf.Max(a[i], strength * fade * tread * (1 - across * across * across * 0.8f));
+                        }
+                }
+            }
+            return a;
+        }
+
+        /// <summary>Os seis chãos da zona de testes (Factory.exe -chao). Todos usam o shader Factory/Floor.</summary>
+        static void FloorFinishes()
+        {
+            // Uso, comum a todos: pneus, óleo, nuvens largas e riscos. Cobre 12,8 células.
+            const int big = 2048;
+            var tyres = Tyres(big, big / 12.8f, 9);
+            var drags = Scratches(big, 260, 32, 1);
+            var useMap = new Color[big * big];
+            System.Threading.Tasks.Parallel.For(0, big, y =>
+            {
+                for (int x = 0; x < big; x++)
+                {
+                    float u = (x + 0.5f) / big, v = (y + 0.5f) / big, rub = Cloud(u, v, 60, 3, 201);
+                    // Poças de bordo nítido, com salpicos à volta.
+                    float pool = Cloud(u, v, 9, 6, 202), drops = Cells(u, v, 70, 203).tone > 0.93f ? Ramp(0.82f, 0.95f, Cells(u, v, 70, 203).dome) : 0;
+                    float oil = Mathf.Max(Ramp(0.6f, 0.65f, pool) * (0.55f + 0.45f * Cloud(u, v, 30, 4, 204)), drops * Ramp(0.48f, 0.6f, pool) * 0.8f);
+                    useMap[y * big + x] = new Color(At(tyres, u, v) * Ramp(0.25f, 0.62f, rub), oil, Ramp(0.2f, 0.8f, Cloud(u, v, 5, 6, 205)), At(drags, u, v) * (0.4f + 0.6f * rub));
+                }
+            });
+            var use = Texture("FloorUse", big, big, false, (x, y) => useMap[y * big + x], linear: true);
+
+            // Betão gasto: 8 células, com juntas de 4 em 4. Superfície comida aqui e ali, com a areia e a brita à vista.
+            var breaks = Cracks(big, 6);
+            var worn = Ground("FloorWorn", big, 5, (u, v) =>
+            {
+                int x = (int)(u * big), y = (int)(v * big);
+                float wide = Cloud(u, v, 4, 6, 211) - 0.5f, mid = Cloud(u, v, 26, 5, 212) - 0.5f, grit = Cloud(u, v, 700, 1, 213) - 0.5f;
+                var (_, dome, tone) = Cells(u, v, 520, 214);
+                float eaten = Ramp(0.5f, 0.68f, Cloud(u, v, 7, 6, 215)), pit = tone > 0.988f ? Ramp(0.5f, 0.9f, dome) * 0.8f : 0;
+                float crack = 0;
+                for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) crack = Mathf.Max(crack, breaks[(y + j + big) % big * big + (x + i + big) % big] * (i == 0 && j == 0 ? 1 : 0.7f));
+                float k = 0.47f + wide * 0.22f + mid * 0.15f + grit * 0.07f + (Lattice(x / 1024 * 2 + y / 1024, 3, 99, 99, 216) - 0.5f) * 0.05f;
+                // Leitada clara que ainda não saiu.
+                k = Mathf.Lerp(k, k * 0.9f + (tone - 0.5f) * 0.13f * Ramp(0.45f, 0.85f, dome) + grit * 0.08f, eaten);
+                k *= 1 - pit * 0.35f;
+                float joint = ToLine(x, y, 1024), chip = Cloud(u, v, 90, 4, 217), jagged = 2.2f + Mathf.Max(0, chip - 0.56f) * 60;
+                float broken = 1 - Ramp(jagged, jagged + 2.5f, joint), dirt = Mathf.Exp(-joint / 26) * 0.16f;
+                k *= (1 - dirt) * (1 - 0.6f * crack);
+                if (broken > 0) k = Mathf.Lerp(k, joint < 2.2f ? 0.13f : 0.30f + (chip - 0.5f) * 0.2f, broken);
+                var c = new Color(k * 1.005f, k, k * 0.965f, Mathf.Clamp01(0.62f + wide * 0.5f - eaten * 0.25f - broken * 0.5f - pit * 0.3f));
+                return (c, Cloud(u, v, 110, 4, 218) * 3 + eaten * (Ramp(0.2f, 0.9f, dome) - 1) * 0.9f - pit * 2.5f - broken * (joint < 2.2f ? 7 : 4) - crack * 4, chip);
+            });
+            Ground("FloorWorn", worn, use, 1.1f, 0.5f, 0, 0)
+                .Used(0.45f, 0.75f, 1, new Color(0.50f, 0.49f, 0.47f), 0.18f, new Color(0.68f, 0.67f, 0.65f));
+
+            // Betão polido: a lixagem corta a brita ao meio e deixa-a à vista, em claros e escuros.
+            var polished = Ground("FloorPolished", big, 60, (u, v) =>
+            {
+                int x = (int)(u * big), y = (int)(v * big);
+                float wide = Cloud(u, v, 3, 6, 221) - 0.5f, mid = Cloud(u, v, 30, 5, 222) - 0.5f, fine = Cloud(u, v, 600, 1, 223) - 0.5f;
+                var stone = Cells(u + mid * 0.004f, v, 230, 224);
+                var sand = Cells(u, v, 520, 225);
+                float k = 0.50f + wide * 0.16f + mid * 0.10f + fine * 0.05f;
+                var c = new Color(k * 1.01f, k, k * 0.965f);
+                // Mais pedra à vista onde a máquina lixou mais fundo.
+                float depth = Ramp(0.35f, 0.75f, Cloud(u, v, 6, 4, 226));
+                if (stone.tone > 0.93f - depth * 0.14f)
+                {
+                    float in_ = Ramp(0.80f, 0.87f, stone.dome), pick = Lattice((int)(stone.tone * 9999), 1, 9999, 9, 227);
+                    var rock = pick > 0.6f ? new Color(0.72f, 0.69f, 0.63f) : pick > 0.3f ? new Color(0.34f, 0.335f, 0.33f) : new Color(0.56f, 0.49f, 0.41f);
+                    c = Color.Lerp(c, rock, in_ * 0.42f);
+                }
+                else if (sand.tone > 0.8f) c *= 1 + (sand.tone > 0.9f ? 0.12f : -0.12f) * Ramp(0.75f, 0.9f, sand.dome);
+                float joint = ToLine(x, y, 1024);
+                c = Color.Lerp(new Color(0.19f, 0.19f, 0.185f), c, Ramp(1.2f, 2.6f, joint));
+                c.a = (0.96f + wide * 0.1f + mid * 0.08f) * Mathf.Lerp(0.5f, 1, Ramp(1.2f, 2.6f, joint));
+                return (c, Cloud(u, v, 9, 3, 228) * 14 + fine * 0.5f - (joint < 2 ? 6 : 0), Cloud(u, v, 30, 4, 229));
+            });
+            Ground("FloorPolished", polished, use, 1, 0.84f, 0, 3)
+                .Used(0.28f, 0.16f, 0.12f, new Color(0.7f, 0.69f, 0.67f), 0.06f, new Color(0.66f, 0.65f, 0.63f));
+
+            // Resina: quase branca, porque a cor vem da zona pintada. Casca de laranja fina e ondas largas do rolo. 4 células.
+            var resin = Ground("FloorResin", 1024, 34, (u, v) =>
+            {
+                float cloud = Cloud(u, v, 4, 5, 231) - 0.5f, peel = Cloud(u, v, 120, 2, 232), speck = Cells(u, v, 90, 233).tone > 0.985f ? 0.06f : 0;
+                float k = 0.95f + cloud * 0.10f + (Cloud(u, v, 256, 1, 234) - 0.5f) * 0.02f - speck;
+                return (new Color(k, k, k, 0.97f + cloud * 0.08f), peel * 1.5f + Cloud(u, v, 14, 2, 235) * 7, Cloud(u, v, 40, 5, 236));
+            });
+            Ground("FloorResin", resin, use, 1, 0.89f, 0, 3.2f)
+                .Used(0.12f, 0.42f, 0.1f, new Color(0.72f, 0.71f, 0.68f), 0.2f, new Color(0.80f, 0.81f, 0.81f));
+
+            // Blocos de madeira ao alto: cada um é um corte de outro tronco, com os anéis, rachas e o óleo escuro nas juntas.
+            const int across = 16, rows = 32;
+            var blocks = Ground("FloorWood", big, 5, (u, v) =>
+            {
+                float y = v * rows, x = u * across + (Mathf.FloorToInt(y) % 2 == 0 ? 0 : 0.5f);
+                int i = Mathf.FloorToInt(x) % across, j = Mathf.FloorToInt(y);
+                float L(int s) => Lattice(i, j, across, rows, s);
+                // Em células: o bloco tem 0,25 por 0,125.
+                float lx = (Mathf.Repeat(x, 1) - 0.5f) * 0.25f, ly = (Mathf.Repeat(y, 1) - 0.5f) * 0.125f;
+                float rim = Mathf.Min(0.125f - Mathf.Abs(lx), 0.0625f - Mathf.Abs(ly)) + (Cloud(u, v, 220, 3, 241) - 0.5f) * 0.005f;
+                float away = 0.02f + 0.17f * L(242), turn = L(243) * Mathf.PI * 2;
+                float dx = lx - Mathf.Cos(turn) * away, dy = ly - Mathf.Sin(turn) * away, r = Mathf.Sqrt(dx * dx + dy * dy), angle = Mathf.Atan2(dy, dx);
+                float warp = (Cloud(u, v, 60, 3, 244) - 0.5f) * 0.012f, ring = Mathf.Repeat((r + warp) / Mathf.Lerp(0.0075f, 0.013f, L(245)), 1);
+                float late = ring < 0.85f ? ring * ring * ring * 1.5f : (1 - ring) / 0.15f * 0.92f;
+                // Rachas do miolo para fora.
+                float split = 0;
+                for (int s = 0; s < 2; s++)
+                {
+                    float off = Mathf.Abs(Mathf.DeltaAngle(angle * Mathf.Rad2Deg, (turn * Mathf.Rad2Deg + 180) + (L(246 + s) - 0.5f) * 70)) * Mathf.Deg2Rad * r;
+                    if (L(248 + s) > 0.55f) split = Mathf.Max(split, 1 - Ramp(0.0006f, 0.0022f, off + Mathf.Abs(warp) * 0.15f));
+                }
+                float tone = L(250), fibre = Cloud(u, v, 500, 1, 251) - 0.5f;
+                var c = Color.Lerp(new Color(0.62f, 0.43f, 0.26f), new Color(0.46f, 0.30f, 0.175f), tone);
+                c = Color.Lerp(c, new Color(0.27f, 0.155f, 0.085f), Mathf.Clamp01(late) * 0.72f);
+                c *= 1 + fibre * 0.18f + (Cloud(u, v, 12, 4, 252) - 0.5f) * 0.3f;
+                float gap = 1 - Ramp(0.0022f, 0.0052f, rim), edge = 1 - Ramp(0.004f, 0.02f, rim);
+                c *= (1 - edge * 0.28f) * (1 - split * 0.75f);
+                c = Color.Lerp(c, new Color(0.07f, 0.05f, 0.04f), gap);
+                c.a = Mathf.Clamp01(0.85f - late * 0.15f - gap * 0.6f - split * 0.4f + (tone - 0.5f) * 0.2f);
+                return (c, Ramp(0, 0.011f, rim) * 8 + late * 1.1f - split * 4 + fibre * 0.6f + L(253) * 1.5f, Cloud(u, v, 40, 4, 254));
+            });
+            Ground("FloorWood", blocks, use, 1, 0.6f, 0, 0.8f)
+                .Used(0.4f, 0.4f, 0.55f, new Color(0.45f, 0.42f, 0.40f), 0.12f, new Color(0.62f, 0.49f, 0.35f));
+
+            // Chapa de aço: lágrimas cruzadas de 1/8 de célula, chapas de 4 x 2 aparafusadas e o topo polido pelo uso.
+            const int lugs = 32;
+            var plate = Ground("FloorSteel", big, 4, (u, v) =>
+            {
+                // Em células, com a segunda fila de chapas desencontrada.
+                float px = u * 4, py = v * 4, sheetX = Mathf.Repeat(px + (py >= 2 ? 2 : 0), 4), sheetY = Mathf.Repeat(py, 2);
+                float seam = Mathf.Min(Mathf.Min(sheetX, 4 - sheetX), Mathf.Min(sheetY, 2 - sheetY));
+                int i = Mathf.FloorToInt(u * lugs), j = Mathf.FloorToInt(v * lugs);
+                float lx = (Mathf.Repeat(u * lugs, 1) - 0.5f) * 0.125f, ly = (Mathf.Repeat(v * lugs, 1) - 0.5f) * 0.125f;
+                bool lean = (i + j) % 2 == 0;
+                float a = (lean ? lx + ly : lx - ly) * 0.7071f, b = (lean ? lx - ly : lx + ly) * 0.7071f;
+                // Lente: dois arcos de círculo que se cruzam nas pontas.
+                float lens = 1 - Mathf.Sqrt(a * a / (0.050f * 0.050f) + Mathf.Abs(b) / 0.0135f), lug = seam > 0.045f ? Ramp(0, 0.34f, lens) : 0;
+                // Parafusos de cabeça embutida, junto às bordas.
+                float bx = Mathf.Abs(Mathf.Repeat(sheetX, 1) - 0.5f), by = Mathf.Min(sheetY, 2 - sheetY) - 0.11f, bolt = Mathf.Sqrt(bx * bx + by * by);
+                float head = 1 - Ramp(0.028f, 0.031f, bolt), ring = head * Ramp(0.021f, 0.026f, bolt), hex = head * (1 - Ramp(0.009f, 0.011f, bolt));
+                if (bolt < 0.034f) lug = 0;
+                float rolled = Cloud(u, v, 4, 4, 261, 24), grime = Cloud(u, v, 10, 6, 262), fine = Cloud(u, v, 420, 2, 263) - 0.5f;
+                float near = 1 - Ramp(0, 0.03f, Mathf.Abs(lens) * 0.06f);
+                float k = 0.52f + (rolled - 0.5f) * 0.14f + fine * 0.07f - Ramp(0.42f, 0.72f, grime) * 0.13f - near * (1 - lug) * 0.10f;
+                k = Mathf.Lerp(k, 0.80f + fine * 0.06f, lug);
+                if (head > 0) k = Mathf.Lerp(k, ring > 0.5f ? 0.14f : hex > 0.5f ? 0.10f : 0.66f, head);
+                float gap = 1 - Ramp(0.004f, 0.007f, seam);
+                k = Mathf.Lerp(k, 0.07f, gap);
+                var c = new Color(k * 0.985f, k, k * 1.02f);
+                // Ferrugem leve nas juntas e nos parafusos.
+                float rust = Ramp(0.5f, 0.75f, Cloud(u, v, 40, 4, 264)) * Mathf.Max(1 - Ramp(0.01f, 0.06f, seam), head * 0.6f) * 0.7f;
+                c = Color.Lerp(c, new Color(0.36f, 0.21f, 0.12f), rust);
+                c.a = Mathf.Clamp01(Mathf.Lerp(0.72f - Ramp(0.42f, 0.72f, grime) * 0.28f, 1, lug) - rust * 0.5f - gap * 0.6f);
+                return (c, lug * 8 + rolled * 1.5f + fine * 0.6f - gap * 8 - ring * 5 - hex * 4, grime);
+            });
+            Ground("FloorSteel", plate, use, 1, 0.74f, 0.85f, 0.7f)
+                .Used(0.3f, 0.35f, 0.5f, new Color(0.46f, 0.44f, 0.41f), 0.3f, new Color(0.78f, 0.79f, 0.80f));
+        }
+
+        /// <summary>Só os chãos da zona de testes e o executável.</summary>
+        public static void FloorsAndBuild()
+        {
+            foreach (var d in new[] { "Assets/Art/Textures", "Assets/Resources/Mats" }) Directory.CreateDirectory(d);
+            AssetDatabase.Refresh();
+            FloorFinishes();
+            AssetDatabase.SaveAssets();
+            BuildWindows();
+        }
+
         [MenuItem("Factory/Criar executável Windows")]
         public static void BuildWindows()
         {
@@ -508,6 +1076,14 @@ namespace Factory.EditorTools
                 locationPathName = (System.Environment.GetEnvironmentVariable("FACTORY_BUILD") ?? "Build") + "/Factory.exe",
                 target = BuildTarget.StandaloneWindows64
             });
+            if (report.summary.result == BuildResult.Succeeded)
+            {
+                string folder = Path.GetDirectoryName(report.summary.outputPath);
+                File.WriteAllText(Path.Combine(folder, "Ver tapetes.bat"), "@echo off\r\nstart \"\" \"%~dp0Factory.exe\" -tapetes\r\n");
+                File.WriteAllText(Path.Combine(folder, "Ver elevador.bat"), "@echo off\r\nstart \"\" \"%~dp0Factory.exe\" -elevador\r\n");
+                File.WriteAllText(Path.Combine(folder, "Ver materiais.bat"), "@echo off\r\nstart \"\" \"%~dp0Factory.exe\" -materiais\r\n");
+                File.WriteAllText(Path.Combine(folder, "Ver chao.bat"), "@echo off\r\nstart \"\" \"%~dp0Factory.exe\" -chao\r\n");
+            }
             Debug.Log("[Factory] Build: " + report.summary.result + " " + report.summary.totalErrors);
             if (Application.isBatchMode && report.summary.result != BuildResult.Succeeded) EditorApplication.Exit(1);
         }

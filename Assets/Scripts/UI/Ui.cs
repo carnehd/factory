@@ -1,0 +1,294 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using UnityEngine;
+using UnityEngine.TextCore.Text;
+using UnityEngine.UIElements;
+
+namespace Factory
+{
+    /// <summary>Atalhos para criar interface por código.</summary>
+    public static class Ui
+    {
+        static readonly CultureInfo pt = CultureInfo.GetCultureInfo("pt-PT");
+        static FontAsset font;
+
+        public static VisualElement Box(params string[] classes)
+        {
+            var e = new VisualElement();
+            foreach (var c in classes) e.AddToClassList(c);
+            // Só os painéis e as pegas apanham o rato; o resto deixa passar para o jogo.
+            if (Array.IndexOf(classes, "panel") < 0 && Array.IndexOf(classes, "handle") < 0 && Array.IndexOf(classes, "step") < 0) e.pickingMode = PickingMode.Ignore;
+            return e;
+        }
+
+        public static Label Text(string text, params string[] classes)
+        {
+            var l = new Label(text) { pickingMode = PickingMode.Ignore };
+            foreach (var c in classes) l.AddToClassList(c);
+            return l;
+        }
+
+        public static Button Button(string text, Action onClick, params string[] classes)
+        {
+            var b = new Button(onClick) { text = text, focusable = false };
+            foreach (var c in classes) b.AddToClassList(c);
+            return b;
+        }
+
+        /// <summary>Botão com um ícone e, se houver, o nome ao lado ou por baixo (classe "big").</summary>
+        public static Button IconButton(string icon, string text, Action onClick, float size, params string[] classes)
+        {
+            var b = Button("", onClick, classes);
+            b.AddToClassList("with-icon");
+            b.Add(new Icon(icon, size));
+            if (!string.IsNullOrEmpty(text)) b.Add(Text(text, "icon-name"));
+            return b;
+        }
+
+        /// <summary>Etiqueta de estado: "ok", "hm" (à espera) ou "no" (problema).</summary>
+        public static VisualElement Chip(string kind, string icon, string text)
+        {
+            var c = Box("chip", kind);
+            c.Add(new Icon(icon, 13));
+            c.Add(Text(text));
+            return c;
+        }
+
+        /// <summary>Linha "nome ... valor" dos cartões de pormenores.</summary>
+        public static VisualElement Fact(string name, string value)
+        {
+            var r = Box("row", "between", "fact");
+            r.Add(Text(name, "muted"));
+            r.Add(Text(value, "value"));
+            return r;
+        }
+
+        /// <summary>Progresso em segmentos, um por peça. Com muitas peças passa a uma barra seguida.</summary>
+        public static VisualElement Segments(int done, int total)
+        {
+            if (total > 14) return Bar(done / (float)total);
+            var r = Box("row", "segments");
+            for (int i = 0; i < total; i++)
+            {
+                var s = Box("seg");
+                s.EnableInClassList("done", i < done);
+                r.Add(s);
+            }
+            return r;
+        }
+
+        public static VisualElement Bar(float share)
+        {
+            var t = Box("track");
+            var f = Box("fill");
+            f.style.width = Length.Percent(100 * Mathf.Clamp01(share));
+            t.Add(f);
+            return t;
+        }
+
+        public static string Euro(int v) => v.ToString("N0", pt) + " €";
+
+        /// <summary>Letra do sistema, com meio-negrito e negrito a sério. Sem ela fica a do Unity.</summary>
+        public static void UseFont(VisualElement root)
+        {
+            if (!font)
+            {
+                try
+                {
+                    font = FontAsset.CreateFontAsset("Segoe UI", "Semibold", 64);
+                    var bold = FontAsset.CreateFontAsset("Segoe UI", "Bold", 64);
+                    if (font && bold)
+                    {
+                        var w = font.fontWeightTable;
+                        w[7].regularTypeface = bold;
+                    }
+                }
+                catch (Exception e) { Debug.LogWarning("Sem a letra do sistema: " + e.Message); }
+            }
+            if (font) root.style.unityFontDefinition = FontDefinition.FromSDFFont(font);
+        }
+    }
+
+    /// <summary>Ícone de um só traço, com a cor do texto à volta. Os furos têm a cor do fundo onde está pousado.</summary>
+    public sealed class Icon : VisualElement
+    {
+        // Partes separadas por |. Antes de : o modo: f cheio, h furo, s traço e t traço da cor do fundo, com a grossura. Quadro de 24 x 24.
+        static readonly Dictionary<string, string> art = new Dictionary<string, string>
+        {
+            ["coin"] = "f:M2.5 12a9.5 9.5 0 1 0 19 0a9.5 9.5 0 1 0 -19 0z|t1.8:M15.5 8.2a4.6 4.6 0 1 0 0 7.6M7 10.8h6M7 13.2h6",
+            ["play"] = "f:M6 4v16l13-8z",
+            ["fast"] = "f:M3 5v14l9-7zM12 5v14l9-7z",
+            ["pause"] = "f:M6 4h4v16H6zM14 4h4v16h-4z",
+            ["gear"] = "f:M10 2h4l.6 2.9 2 .9 2.5-1.6 2.8 2.8-1.6 2.5.8 2 2.9.5v4l-2.9.6-.8 2 1.6 2.4-2.8 2.8-2.5-1.6-2 .9L14 24h-4l-.6-2.9-2-.8-2.5 1.6-2.8-2.8 1.6-2.5-.8-2L0 14v-4l2.9-.6.8-2L2.1 5l2.8-2.8 2.5 1.6 2-.9z|h:M8.2 13a3.8 3.8 0 1 0 7.6 0a3.8 3.8 0 1 0 -7.6 0z",
+            ["trash"] = "f:M5 7h14l-1.3 14H6.3zM9 3h6l1 2h4v1.8H4V5h4z",
+            ["pen"] = "f:M4 16 15 5l4 4L8 20l-5 1zM16 4l2-2 4 4-2 2z",
+            ["truck"] = "f:M1 6h13v10H1zM15 9h4l4 4v3h-8zM3.4 18a2.6 2.6 0 1 0 5.2 0a2.6 2.6 0 1 0 -5.2 0zM15.4 18a2.6 2.6 0 1 0 5.2 0a2.6 2.6 0 1 0 -5.2 0z",
+            ["up"] = "f:M12 3l9 10h-5v8H8v-8H3z",
+            ["list"] = "f:M4 3h5a3 3 0 0 1 6 0h5v19H4z|t1.8:M7 9h10M7 13h10M7 17h6",
+            ["arm"] = "f:M3 18h13v4H3zM6.2 10a2.8 2.8 0 1 0 5.6 0a2.8 2.8 0 1 0 -5.6 0zM12.2 5a2.8 2.8 0 1 0 5.6 0a2.8 2.8 0 1 0 -5.6 0z|s3.2:M9 18V10l6-5 5 6v3",
+            ["bars"] = "f:M2 13h5.5v8H2zM9.3 8h5.5v13H9.3zM16.5 3H22v18h-5.5z",
+            ["plus"] = "f:M10 3h4v7h7v4h-7v7h-4v-7H3v-4h7z",
+            ["minus"] = "f:M3 10h18v4H3z",
+            ["x"] = "f:M5 2l7 7 7-7 3 3-7 7 7 7-3 3-7-7-7 7-3-3 7-7-7-7z",
+            ["wrench"] = "f:M21.5 7a6 6 0 0 1-8.2 5.8L6.5 20.5l-3.3-3.2 7.5-7A6 6 0 0 1 17.3 2.3L14 5.8l1 3.2 3.2 1z",
+            ["move"] = "f:M12 1l4 4h-2.5v5.5H19V8l4 4-4 4v-2.5h-5.5V19H16l-4 4-4-4h2.5v-5.5H5V16l-4-4 4-4v2.5h5.5V5H8z",
+            ["eye"] = "f:M12 4c6 0 10 6 11 8-1 2-5 8-11 8S2 14 1 12c1-2 5-8 11-8z|h:M8 12a4 4 0 1 0 8 0a4 4 0 1 0 -8 0z",
+            ["check"] = "f:M3 12l3-3 4 4 8-9 3 3-11 12z",
+            ["saw"] = "f:M12 1l2.3 3.5L18 3l.5 4 4 .8-1.6 3.7L23 14l-3.5 2 .3 4.2-4.1-.7L12 23l-2.7-3.5-4.1.7.3-4.2L2 14l2.1-2.5L2.5 7.8l4-.8L7 3l3.7 1.5z|h:M8.6 12a3.5 3.5 0 1 0 7 0a3.5 3.5 0 1 0 -7 0z",
+            ["drill"] = "f:M8 1h8v6H8zM9 8.5h6l-1 2.5 1 2-1.5 2.5.5 2L12 23l-2-5.5.5-2L9 13l1-2z",
+            ["press"] = "f:M4 2h16v4H4zM10 6h4v5h4v4H6v-4h4zM3 18h18v4H3z",
+            ["rot"] = "s3.2:M19 13a7.2 7.2 0 1 1-2.5-6|f:M21 2v8h-8z",
+            ["paint"] = "f:M12 1.5s7.5 8 7.5 13.3a7.5 7.5 0 0 1-15 0C4.5 9.5 12 1.5 12 1.5z",
+            ["lathe"] = "f:M12 1l8 17a8 3.8 0 0 1-16 0z",
+            ["mould"] = "f:M13 1s1 4 4 7 3 5 3 7a8 8 0 0 1-16 0c0-3 2-5 3-7 1 2 2 3 3 3 1-3 0-6 3-10z",
+            ["join"] = "f:M2 9h9v12H2zM13 9h9v12h-9zM7 3h10v4H7z",
+            ["box"] = "f:M2 6 12 1l10 5v12l-10 5-10-5z|t1.6:M2 6l10 5 10-5M12 11v12",
+            ["warn"] = "f:M12 2 23 21H1z|h:M11 9h2v6h-2zM11 16.5h2v2h-2z",
+            ["copy"] = "f:M2 2h13v4H6v11H2zM8 8h14v14H8z",
+            ["turn"] = "s3:M5 11a7.2 7.2 0 1 0 2.5-6|f:M3 2v8h8z",
+            ["back"] = "f:M11 3v6h11v6H11v6L1 12z"
+        };
+
+        sealed class Part { public char mode; public float width; public List<(List<Vector2> points, bool closed)> lines; }
+        static readonly Dictionary<string, List<Part>> parsed = new Dictionary<string, List<Part>>();
+
+        readonly List<Part> parts;
+
+        public Icon(string name, float size)
+        {
+            pickingMode = PickingMode.Ignore;
+            AddToClassList("icon");
+            style.width = style.height = size;
+            style.flexShrink = 0;
+            if (!parsed.TryGetValue(name, out parts))
+            {
+                parts = new List<Part>();
+                foreach (var p in art[name].Split('|'))
+                {
+                    int c = p.IndexOf(':');
+                    parts.Add(new Part { mode = p[0], width = c > 1 ? float.Parse(p.Substring(1, c - 1), CultureInfo.InvariantCulture) : 0, lines = SvgPath.Parse(p.Substring(c + 1)) });
+                }
+                parsed[name] = parts;
+            }
+            generateVisualContent += Draw;
+            // Os furos são pintados com a cor do fundo: quando ela muda, o desenho tem de mudar também.
+            schedule.Execute(() => { if (Behind() != drawnOn) MarkDirtyRepaint(); }).Every(60);
+        }
+
+        Color drawnOn;
+
+        Color Behind()
+        {
+            for (VisualElement e = parent; e != null; e = e.parent) if (e.resolvedStyle.backgroundColor.a > 0.3f) return e.resolvedStyle.backgroundColor;
+            return Color.white;
+        }
+
+        void Draw(MeshGenerationContext c)
+        {
+            var g = c.painter2D;
+            float k = contentRect.width / 24;
+            Color ink = resolvedStyle.color, hole = drawnOn = Behind();
+            g.lineJoin = LineJoin.Round;
+            foreach (var p in parts)
+            {
+                bool fill = p.mode == 'f' || p.mode == 'h';
+                g.BeginPath();
+                foreach (var (points, closed) in p.lines)
+                {
+                    for (int i = 0; i < points.Count; i++) if (i == 0) g.MoveTo(points[i] * k); else g.LineTo(points[i] * k);
+                    if (closed) g.ClosePath();
+                }
+                if (fill) { g.fillColor = p.mode == 'f' ? ink : hole; g.Fill(FillRule.NonZero); }
+                else { g.strokeColor = p.mode == 's' ? ink : hole; g.lineWidth = p.width * k; g.Stroke(); }
+            }
+        }
+    }
+
+    /// <summary>Lê caminhos SVG e devolve-os em linhas de pontos.</summary>
+    static class SvgPath
+    {
+        public static List<(List<Vector2>, bool)> Parse(string d)
+        {
+            var all = new List<(List<Vector2>, bool)>();
+            List<Vector2> now = null;
+            Vector2 at = default, start = default, ctrl = default;
+            int i = 0;
+            char cmd = 'M';
+            bool curved = false;
+            float Num()
+            {
+                while (i < d.Length && (d[i] == ' ' || d[i] == ',')) i++;
+                int from = i;
+                bool dot = false;
+                if (d[i] == '-' || d[i] == '+') i++;
+                while (i < d.Length && (char.IsDigit(d[i]) || (d[i] == '.' && !dot))) { dot |= d[i] == '.'; i++; }
+                return float.Parse(d.Substring(from, i - from), CultureInfo.InvariantCulture);
+            }
+            void To(Vector2 p) { if (now == null) { now = new List<Vector2> { at }; all.Add((now, false)); } now.Add(p); at = p; }
+            while (true)
+            {
+                while (i < d.Length && (d[i] == ' ' || d[i] == ',')) i++;
+                if (i >= d.Length) break;
+                if (char.IsLetter(d[i])) cmd = d[i++];
+                bool rel = char.IsLower(cmd);
+                Vector2 o = rel ? at : default;
+                switch (char.ToUpper(cmd))
+                {
+                    case 'M':
+                        at = start = o + new Vector2(Num(), Num());
+                        now = null;
+                        cmd = rel ? 'l' : 'L';
+                        break;
+                    case 'L': To(o + new Vector2(Num(), Num())); break;
+                    case 'H': To(new Vector2(o.x + Num(), at.y)); break;
+                    case 'V': To(new Vector2(at.x, o.y + Num())); break;
+                    case 'C':
+                    case 'S':
+                    {
+                        Vector2 a = at, b = char.ToUpper(cmd) == 'C' ? o + new Vector2(Num(), Num()) : curved ? 2 * at - ctrl : at;
+                        Vector2 c = o + new Vector2(Num(), Num()), e = o + new Vector2(Num(), Num());
+                        for (int s = 1; s <= 12; s++) { float t = s / 12f, u = 1 - t; To(u * u * u * a + 3 * u * u * t * b + 3 * u * t * t * c + t * t * t * e); }
+                        ctrl = c;
+                        curved = true;
+                        continue;
+                    }
+                    case 'A':
+                    {
+                        float rx = Num(), ry = Num();
+                        Num();
+                        bool large = Num() > 0.5f, sweep = Num() > 0.5f;
+                        Arc(at, o + new Vector2(Num(), Num()), rx, ry, large, sweep, To);
+                        break;
+                    }
+                    default:
+                        if (now != null) all[all.Count - 1] = (now, true);
+                        now = null;
+                        at = start;
+                        break;
+                }
+                curved = false;
+            }
+            return all;
+        }
+
+        static void Arc(Vector2 a, Vector2 b, float rx, float ry, bool large, bool sweep, Action<Vector2> to)
+        {
+            // Passa para um círculo de raio 1, acha o centro e volta atrás.
+            Vector2 s = new Vector2(1 / rx, 1 / ry), p = Vector2.Scale(a, s), q = Vector2.Scale(b, s), mid = (p + q) / 2, half = (q - p) / 2;
+            float d2 = half.sqrMagnitude, big = d2 > 1 ? Mathf.Sqrt(d2) : 1;
+            float h = Mathf.Sqrt(Mathf.Max(0, big * big - d2)) / Mathf.Sqrt(Mathf.Max(1e-9f, d2));
+            Vector2 side = new Vector2(-half.y, half.x) * h, c = large != sweep ? mid + side : mid - side;
+            // Com o eixo y para baixo, "sweep" anda no sentido dos ângulos que crescem.
+            float from = Mathf.Atan2(p.y - c.y, p.x - c.x), turn = Mathf.Atan2(q.y - c.y, q.x - c.x) - from;
+            if (sweep && turn < 0) turn += 2 * Mathf.PI;
+            if (!sweep && turn > 0) turn -= 2 * Mathf.PI;
+            int n = Mathf.Max(3, Mathf.CeilToInt(Mathf.Abs(turn) / 0.2f));
+            for (int i = 1; i <= n; i++)
+            {
+                float t = from + turn * i / n;
+                to(i == n ? b : new Vector2((c.x + Mathf.Cos(t) * big) * rx, (c.y + Mathf.Sin(t) * big) * ry));
+            }
+        }
+    }
+}

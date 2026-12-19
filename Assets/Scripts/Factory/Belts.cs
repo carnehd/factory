@@ -52,6 +52,34 @@ namespace Factory
             go = new GameObject("Tapete " + c.x + "," + c.y);
             go.transform.SetParent(parent, false);
             go.transform.localPosition = FactoryGrid.World(c);
+            go.layer = FactoryGrid.Layer(FactoryGrid.Level(c));
+        }
+
+        /// <summary>Variante do tapete e, quando ele vira, a maneira de virar.</summary>
+        public ConveyorKind kind;
+        public CornerKind corner;
+        /// <summary>Mecanismo do canto, ou null se a peça segue a tela.</summary>
+        public CornerDevice Device { get; private set; }
+        int deviceIn;
+        /// <summary>Peça que está mesmo em cima desta célula.</summary>
+        public PartItem inside;
+        readonly List<Spinner> spin = new List<Spinner>();
+
+        public CornerDevice DeviceFrom(int dir) => dir == deviceIn ? Device : null;
+
+        /// <summary>Roda os rolos e mexe o mecanismo do canto. p = onde vai a peça que está dentro, ou -1.</summary>
+        public void Animate(float dt, float move, float p)
+        {
+            foreach (var s in spin)
+            {
+                s.angle = Mathf.Repeat(s.angle + move * s.degrees, 360);
+                s.t.localRotation = s.rest * Quaternion.AngleAxis(s.angle, Vector3.right);
+            }
+            if (Device == null) return;
+            var item = inside ?? occupant;
+            float along = 0.3f, across = 0.3f;
+            if (item != null) item.Halves(out along, out across);
+            Device.Animate(dt, item != null, inside != null ? p : -1, along, across);
         }
 
         public bool HasOut(int d) => (outs & (1 << d)) != 0;
@@ -59,7 +87,8 @@ namespace Factory
 
         // Não aceita peças que venham de frente contra uma das suas saídas.
         public override bool IsInput(Vector2Int c, int dir) => !HasOut(Dir.Opposite(dir));
-        public override bool CanEnter(Vector2Int c, int dir) => occupant == null && IsInput(c, dir);
+        // Num canto com mecanismo só entra outra peça depois de ele voltar à posição de receber.
+        public override bool CanEnter(Vector2Int c, int dir) => occupant == null && IsInput(c, dir) && (Device == null || inside == null && Device.Ready);
         public override void Reserve(PartItem item, Vector2Int c) => occupant = item;
         public override void Unreserve(PartItem item) { if (occupant == item) occupant = null; }
         public override void Enter(PartItem item, Vector2Int c, int dir, float overshoot) => Game.I.belts.Ride(item, this, dir, overshoot);
@@ -72,14 +101,42 @@ namespace Factory
             {
                 var from = cell - Dir.Cell(d);
                 var e = grid[from];
-                if (e is Belt b && b.HasOut(d)) ins |= 1 << d;
+                if (e is Belt near && near.HasOut(d)) ins |= 1 << d;
                 else if (e is IEmitter m && m.EmitsTo(cell, d)) ins |= 1 << d;
             }
-            int key = ins | outs << 4;
+            int key = ins | outs << 4 | (int)kind << 8 | (int)corner << 12;
             if (key == builtKey) return;
             builtKey = key;
-            for (int i = go.transform.childCount - 1; i >= 0; i--) Object.Destroy(go.transform.GetChild(i).gameObject);
-            BeltModel.Create(ins, outs, go.transform);
+            for (int i = go.transform.childCount - 1; i >= 0; i--) Kit.DestroyTree(go.transform.GetChild(i).gameObject);
+            spin.Clear();
+            Device = null;
+            int a = Only(ins), b = Only(outs);
+            // Divisores e junções têm todos a mesma placa com setas.
+            if (a == -2 || b == -2 || (a >= 0 && b == Dir.Opposite(a))) { BeltModel.Create(ins, outs, go.transform); return; }
+            bool stop = b < 0 && a >= 0;
+            if (a < 0) a = b >= 0 ? b : 1;
+            if (b < 0) b = a;
+            var surface = BeltSystem.Surface(kind);
+            if (a != b && corner != CornerKind.Curva)
+            {
+                deviceIn = a;
+                Device = CornerDevice.Make(corner, a, b, go.transform, surface ? surface : Mats.Belt);
+            }
+            else if (kind == ConveyorKind.Atual) BeltModel.Create(ins, outs, go.transform);
+            else
+            {
+                Conveyor.Build(kind, a, b, go.transform, surface, spin);
+                if (stop) new Kit().At(Dir.World(b) * 0.46f + Vector3.up * (BeltPath.Top + 0.06f), Dir.Yaw(b)).Box(Vector3.zero, new Vector3(0.8f, 0.16f, 0.06f), Pal.Red, 0.02f).Build("Batente", go.transform);
+            }
+            FactoryGrid.Paint(go, FactoryGrid.Level(cell));
+        }
+
+        /// <summary>A única direção marcada, -1 se não há nenhuma, -2 se há várias.</summary>
+        static int Only(int mask)
+        {
+            if (mask == 0) return -1;
+            for (int d = 0; d < 4; d++) if (mask == 1 << d) return d;
+            return -2;
         }
     }
 
@@ -102,6 +159,17 @@ namespace Factory
         readonly FactoryGrid grid;
         readonly List<Rider> riders = new List<Rider>();
         float scroll;
+        static readonly Dictionary<string, Material> surfaces = new Dictionary<string, Material>();
+
+        /// <summary>Tela de uma variante, igual para todas as células, ou null se ela só tem rolos.</summary>
+        public static Material Surface(ConveyorKind k)
+        {
+            string name = Conveyor.SurfaceMaterial(k);
+            if (name == null) return null;
+            if (name == "Belt") return Mats.Belt;
+            if (!surfaces.TryGetValue(name, out var m) || !m) surfaces[name] = m = Mats.Copy(name);
+            return m;
+        }
 
         public BeltSystem(FactoryGrid g) { grid = g; }
         public int Count => riders.Count;
@@ -109,7 +177,8 @@ namespace Factory
         public void Ride(PartItem item, Belt belt, int dir, float t)
         {
             if (belt.removed) { item.Destroy(); return; }
-            belt.occupant = item;
+            belt.occupant = belt.inside = item;
+            FactoryGrid.Paint(item.t.gameObject, FactoryGrid.Level(belt.cell));
             var r = new Rider { item = item, belt = belt, inDir = dir, outDir = -1, t = Mathf.Min(t, 0.4f) };
             item.t.localScale = Vector3.one * PartItem.Scale;
             riders.Add(r);
@@ -132,32 +201,54 @@ namespace Factory
         {
             scroll = Mathf.Repeat(scroll + speed * dt, 1);
             Mats.Belt.SetTextureOffset("_BaseMap", new Vector2(0, -scroll));
+            foreach (var m in surfaces.Values) if (m) m.SetTextureOffset("_BaseMap", new Vector2(0, -scroll));
 
             for (int i = 0; i < riders.Count; i++)
             {
                 var r = riders[i];
-                r.t += speed * dt;
+                var dev = r.belt.DeviceFrom(r.inDir);
+                float wait = dev != null ? dev.Handoff : 0.5f;
+                r.t += dev != null ? dt / dev.Duration : speed * dt;
 
                 // O destino foi apagado a meio do caminho: volta a esperar no centro.
                 if (r.outDir >= 0 && r.next.removed)
                 {
-                    if (r.belt.occupant != null) { r.item.Destroy(); riders.RemoveAt(i--); continue; }
+                    if (r.belt.occupant != null) { Off(r); r.item.Destroy(); riders.RemoveAt(i--); continue; }
                     r.belt.occupant = r.item;
                     r.outDir = -1;
-                    r.t = 0.5f;
+                    r.t = wait;
                 }
 
-                if (r.outDir < 0 && r.t >= 0.5f && !ChooseExit(r)) r.t = 0.5f;
+                if (r.outDir < 0 && r.t >= wait && !ChooseExit(r)) r.t = wait;
 
                 if (r.outDir >= 0 && r.t >= 1)
                 {
                     riders.RemoveAt(i--);
                     r.item.offset = Vector3.zero;
+                    Off(r);
+                    r.item.twist = dev != null && r.next is Belt ? Leaving(r, dev) : 0;
                     r.next.Enter(r.item, r.belt.cell + Dir.Cell(r.outDir), r.outDir, r.t - 1);
                     continue;
                 }
                 Place(r);
             }
+
+            progress.Clear();
+            foreach (var r in riders) progress[r.belt] = r.t;
+            foreach (var e in grid.entities)
+                if (e is Belt b) b.Animate(dt, speed * dt, progress.TryGetValue(b, out float p) ? p : -1);
+        }
+
+        readonly Dictionary<Belt, float> progress = new Dictionary<Belt, float>();
+
+        static void Off(Rider r) { if (r.belt.inside == r.item) r.belt.inside = null; }
+
+        /// <summary>Quanto a peça fica virada em relação ao tapete por onde sai de um canto com mecanismo.</summary>
+        static float Leaving(Rider r, CornerDevice dev)
+        {
+            r.item.Halves(out float along, out float across);
+            dev.Pose(1, along, across, out _, out var turn);
+            return Mathf.DeltaAngle(r.outDir * 90, turn.eulerAngles.y + r.item.twist);
         }
 
         bool ChooseExit(Rider r)
@@ -181,10 +272,19 @@ namespace Factory
 
         static void Place(Rider r)
         {
+            var dev = r.belt.DeviceFrom(r.inDir);
+            if (dev != null)
+            {
+                r.item.Halves(out float along, out float across);
+                dev.Pose(Mathf.Min(r.t, 1), along, across, out var at, out var turn);
+                r.item.t.SetPositionAndRotation(FactoryGrid.World(r.belt.cell) + at + Vector3.up * (BeltPath.Top + r.item.HalfHeight), turn * Quaternion.Euler(0, r.item.twist, 0));
+                return;
+            }
             int single = r.belt.SingleOut;
             int o = r.outDir >= 0 ? r.outDir : single >= 0 && single != Dir.Opposite(r.inDir) ? single : r.inDir;
             BeltPath.Eval(r.inDir, o, r.t, single < 0, out var p, out var q);
             p += r.item.offset * (1 - Mathf.SmoothStep(0, 1, Mathf.InverseLerp(0.15f, 0.45f, r.t)));
+            if (r.item.twist != 0) q *= Quaternion.Euler(0, r.item.twist * (1 - Mathf.SmoothStep(0, 1, r.t / 0.9f)), 0);
             r.item.t.SetPositionAndRotation(FactoryGrid.World(r.belt.cell) + p + Vector3.up * (BeltPath.Top + r.item.HalfHeight), q);
         }
     }
@@ -256,6 +356,8 @@ namespace Factory
 
             var e = new Entry { surface = simple ? Surface(paths[0].a, paths[0].b) : null };
             e.frame = kit.ToMesh("Tapete", out e.mats);
+            Kit.Share(e.frame);
+            Kit.Share(e.surface);
             return e;
         }
 
