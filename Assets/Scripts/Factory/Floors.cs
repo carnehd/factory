@@ -6,7 +6,9 @@ namespace Factory
     /// <summary>Os pisos de cima: lajes com os buracos dos elevadores, pilares, vigas e guardas a toda a volta.</summary>
     public static class Floors
     {
-        const float Thick = 0.14f, Out = 0.24f;
+        const float Thick = 0.14f;
+        /// <summary>Quanto a laje sai para fora das células.</summary>
+        internal const float Out = 0.24f;
         static GameObject built;
 
         public static void Clear() => built = null;
@@ -17,13 +19,20 @@ namespace Factory
             if (built) Kit.DestroyTree(built);
             built = new GameObject("Pisos");
             built.transform.SetParent(parent, false);
-            var holes = new List<Rect>();
-            foreach (var e in grid.entities) if (e is LiftStation s) holes.Add(s.Hole);
+            var holes = Holes(grid);
             for (int l = 1; l < FactoryGrid.Levels; l++) Level(l, holes);
         }
 
+        /// <summary>Buracos dos elevadores, iguais em todas as lajes.</summary>
+        internal static List<Rect> Holes(FactoryGrid grid)
+        {
+            var holes = new List<Rect>();
+            foreach (var e in grid.entities) if (e is LiftStation s) holes.Add(s.Hole);
+            return holes;
+        }
+
         /// <summary>Corta os buracos da laje: cada um parte os retângulos em que toca em até quatro.</summary>
-        static List<Rect> Cut(Rect whole, List<Rect> holes)
+        internal static List<Rect> Cut(Rect whole, List<Rect> holes)
         {
             var now = new List<Rect> { whole };
             foreach (var h in holes)
@@ -50,32 +59,10 @@ namespace Factory
             root.transform.SetParent(built.transform, false);
             root.layer = FactoryGrid.Layer(l);
             float y = l * Lift.LevelHeight, x0 = -0.5f - Out, x1 = FactoryGrid.Width - 0.5f + Out, z0 = -0.5f - Out, z1 = FactoryGrid.Height - 0.5f + Out;
-            var v = new List<Vector3>();
-            var n = new List<Vector3>();
-            var uv = new List<Vector2>();
-            var tan = new List<Vector4>();
-            var tr = new List<int>();
             var k = new Kit();
+            // A face de cima é feita pelo FloorPlan, com o chão de cada célula.
             foreach (var r in Cut(Rect.MinMaxRect(x0, z0, x1, z1), holes))
-            {
                 k.Box(new Vector3(r.center.x, y - Thick / 2 - 0.003f, r.center.y), new Vector3(r.width, Thick - 0.006f, r.height), Pal.Concrete);
-                int b = v.Count;
-                foreach (var p in new[] { new Vector2(r.xMin, r.yMin), new Vector2(r.xMin, r.yMax), new Vector2(r.xMax, r.yMax), new Vector2(r.xMax, r.yMin) })
-                {
-                    v.Add(new Vector3(p.x, y, p.y));
-                    n.Add(Vector3.up);
-                    uv.Add((p + Vector2.one * 0.5f) / 8);
-                    tan.Add(new Vector4(1, 0, 0, -1));
-                }
-                tr.AddRange(new[] { b, b + 1, b + 2, b, b + 2, b + 3 });
-            }
-            var top = new Mesh { name = "Laje" };
-            top.SetVertices(v);
-            top.SetNormals(n);
-            top.SetUVs(0, uv);
-            top.SetTangents(tan);
-            top.SetTriangles(tr, 0);
-            Kit.Show("Chão", root.transform, top, Mats.Floor);
 
             // Contorno da zona de construção, como no rés do chão.
             Vector3 mid = new Vector3((x0 + x1) / 2, y, (z0 + z1) / 2);

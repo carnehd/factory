@@ -12,8 +12,6 @@ namespace Factory
     {
         public static readonly Vector3 Stage = new Vector3(0, 0, -1600);
         const float W = 24, D = 14;
-        /// <summary>Camada das luzes do teto, que só se veem no reflexo.</summary>
-        const int Ceiling = 30;
         /// <summary>Em vez de um só chão, os seis lado a lado.</summary>
         public const int Every = -1;
 
@@ -64,15 +62,14 @@ namespace Factory
             props = new GameObject("Pavilhão").transform;
             props.SetParent(stage, false);
             Walls();
-            Roof();
+            FloorMirror.Roof(props, new Rect(-W / 2, -D / 2, W, D), 7.6f);
             Machines();
             // Madeira e chapa a sério, tal como chegam nas encomendas.
             Load(new RawKind(RawForm.Tábua, Substance.Madeira), 24, new Vector3(8.6f, 0, 4.6f), 4);
             Load(new RawKind(RawForm.Chapa, Substance.Alumínio), 16, new Vector3(9.2f, 0, -4.9f), -8);
             Load(new RawKind(RawForm.Rolo, Substance.Madeira), 12, new Vector3(-8.8f, 0, -5.1f), 5);
 
-            game.rig.cam.cullingMask &= ~(1 << Ceiling);
-            mirror = new FloorMirror(game.rig.cam, Stage.y, 1 << Ceiling);
+            mirror = new FloorMirror(game.rig.cam, Stage.y);
         }
 
         void Load(RawKind kind, int count, Vector3 at, float yaw)
@@ -108,31 +105,6 @@ namespace Factory
                 }
             }
             k.Build("Paredes", props);
-        }
-
-        /// <summary>Claraboias e candeeiros. Não tapam a vista: só existem para o espelho do chão.</summary>
-        void Roof()
-        {
-            var sky = new Kit();
-            for (int i = -3; i <= 3; i++)
-                for (int j = -1; j <= 2; j++)
-                    for (int p = -1; p <= 1; p++) sky.Box(new Vector3(i * 4.8f + p * 0.62f, 7.6f, j * 6f - 1), new Vector3(0.54f, 0.04f, 2.6f), Pal.GlowWarm);
-            var lit = Mats.Copy("Glow");
-            lit.SetTexture("_BaseMap", null);
-            lit.SetTexture("_EmissionMap", null);
-            lit.SetColor("_BaseColor", Color.black);
-            lit.SetColor("_EmissionColor", new Color(0.92f, 0.97f, 1) * 2.4f);
-            var mesh = sky.ToMesh("Claraboias", out _);
-            var go = Kit.Show("Claraboias", props, mesh, lit);
-            var beams = new Kit();
-            for (int i = -3; i <= 3; i++) beams.Box(new Vector3(i * 4.8f + 2.4f, 7.2f, 1), new Vector3(0.22f, 0.35f, 26), Pal.SteelDark);
-            for (int j = -1; j <= 2; j++) beams.Box(new Vector3(0, 7.5f, j * 6f + 2), new Vector3(34, 0.2f, 0.16f), Pal.SteelDark);
-            var b = beams.Build("Vigas", props);
-            foreach (var g in new[] { go, b })
-            {
-                g.layer = Ceiling;
-                g.GetComponent<MeshRenderer>().shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-            }
         }
 
         void Machines()

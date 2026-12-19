@@ -4,7 +4,7 @@ using UnityEngine.InputSystem;
 
 namespace Factory
 {
-    public enum BuildMode { Select, Belt, Machine, Delete, Lift, Shelf, Move }
+    public enum BuildMode { Select, Belt, Machine, Delete, Lift, Shelf, Move, Floor }
 
     /// <summary>Construir na fábrica com o rato: desenhar tapetes, colocar, mover e apagar.</summary>
     public sealed class BuildController
@@ -33,6 +33,13 @@ namespace Factory
         /// <summary>Elevador que se vai colocar.</summary>
         public LiftKind Lifting;
         public bool LiftDown;
+        /// <summary>Chão que se vai aplicar, pelo número em FloorFinish.All.</summary>
+        public int Laying = 1;
+        /// <summary>Retângulo de chão escolhido, ou a ser arrastado. Só se paga ao confirmar.</summary>
+        public RectInt? Zone { get; private set; }
+        public bool ZoneReady => Zone != null && !dragging;
+        Vector2Int zoneFrom;
+        GameObject zoneMark;
         public string HoverText { get; private set; } = "";
         public event System.Action ModeChanged;
 
@@ -67,6 +74,8 @@ namespace Factory
             dragging = false;
             path.Clear();
             ShowPath();
+            Zone = null;
+            if (zoneMark) zoneMark.SetActive(false);
             if (machineGhost) Kit.DestroyTree(machineGhost);
             machineGhost = null;
             if (shelfGhost) Kit.DestroyTree(shelfGhost);
@@ -121,8 +130,10 @@ namespace Factory
                 if (kb.escapeKey.wasPressedThisFrame)
                 {
                     // Primeiro larga o que se está a fazer; sem nada na mão, fecha o que estiver aberto ou abre o menu.
-                    if (Mode != BuildMode.Select) SetMode(BuildMode.Select); else game.hud.Back();
+                    if (ZoneReady) DropZone();
+                    else if (Mode != BuildMode.Select) SetMode(BuildMode.Select); else game.hud.Back();
                 }
+                if (kb.enterKey.wasPressedThisFrame && ZoneReady) ConfirmZone();
                 if (kb.rKey.wasPressedThisFrame) Turn();
                 if (kb.pageUpKey.wasPressedThisFrame) game.ShowLevel(game.ViewLevel + 1);
                 if (kb.pageDownKey.wasPressedThisFrame) game.ShowLevel(game.ViewLevel - 1);
@@ -130,6 +141,7 @@ namespace Factory
                 if (kb.xKey.wasPressedThisFrame || kb.deleteKey.wasPressedThisFrame) SetMode(BuildMode.Delete);
             }
             if (mouse == null) return;
+            if (Mode == BuildMode.Floor) { TickFloor(mouse, pointerFree); return; }
             bool on = MouseCell(out var cell) && (pointerFree || dragging);
             bool press = mouse.leftButton.wasPressedThisFrame && pointerFree && on;
             switch (Mode)
@@ -298,6 +310,49 @@ namespace Factory
             }
             ShowTiles();
             if (press && Mode == BuildMode.Shelf) game.PlaceShelf(game.hud.Picked, cell, Rotation);
+        }
+
+        // ---------- Chão ----------
+
+        /// <summary>Arrasta-se um retângulo; ao largar fica marcado, à espera da confirmação no painel.</summary>
+        void TickFloor(Mouse mouse, bool pointerFree)
+        {
+            int level = game.ViewLevel;
+            var area = FloorPlan.Area(level);
+            var ray = game.rig.cam.ScreenPointToRay(mouse.position.ReadValue());
+            float d = (level * Factory.Lift.LevelHeight - ray.origin.y) / ray.direction.y;
+            bool on = Mathf.Abs(ray.direction.y) > 1e-4f && d > 0;
+            Vector3 p = on ? ray.GetPoint(d) : default;
+            var cell = new Vector2Int(Mathf.RoundToInt(p.x), Mathf.RoundToInt(p.z));
+            bool over = on && pointerFree && area.Contains(cell);
+            if (over && mouse.leftButton.wasPressedThisFrame)
+            {
+                dragging = true;
+                zoneFrom = cell;
+            }
+            if (dragging && on)
+            {
+                // Para lá da parede conta a última célula.
+                cell.Clamp(area.min, area.max - Vector2Int.one);
+                var min = Vector2Int.Min(zoneFrom, cell);
+                Zone = new RectInt(min, Vector2Int.Max(zoneFrom, cell) - min + Vector2Int.one);
+            }
+            if (dragging && !mouse.leftButton.isPressed) dragging = false;
+            var show = Zone ?? (over ? new RectInt(cell, Vector2Int.one) : (RectInt?)null);
+            if (!zoneMark) zoneMark = Kit.Show("Zona de chão", ghostRoot, new Kit().Box(new Vector3(0, 0.03f, 0), new Vector3(1, 0.04f, 1), Pal.Cream).ToMesh("Zona", out _), Mats.Ghost(path1));
+            zoneMark.SetActive(show != null);
+            if (show == null) return;
+            var r = show.Value;
+            zoneMark.transform.position = new Vector3(r.center.x - 0.5f, level * Factory.Lift.LevelHeight, r.center.y - 0.5f);
+            zoneMark.transform.localScale = new Vector3(r.width - 0.06f, 1, r.height - 0.06f);
+            zoneMark.GetComponent<MeshRenderer>().sharedMaterial = Mats.Ghost(Zone == null ? path1 : game.Money < game.floors.Price(level, r, Laying) ? bad : good);
+        }
+
+        public void DropZone() => Zone = null;
+
+        public void ConfirmZone()
+        {
+            if (ZoneReady && game.LayFloor(game.ViewLevel, Zone.Value, Laying)) Zone = null;
         }
 
         // ---------- Mover ----------

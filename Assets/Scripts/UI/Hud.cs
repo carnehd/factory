@@ -140,6 +140,7 @@ namespace Factory
             dock.Add(Tile(BuildMode.Belt, "mode-belt", thumbs.Belt(ConveyorKind.Borracha), "Tapete", Ui.Euro(Belt.Price)));
             dock.Add(Tile(BuildMode.Lift, "mode-lift", thumbs.Elevator(LiftKind.Garfos), "Elevador", "grátis"));
             dock.Add(Tile(BuildMode.Shelf, "mode-shelf", thumbs.Rack(RawForm.Cubo), "Estante", "grátis"));
+            dock.Add(Tile(BuildMode.Floor, "mode-floor", thumbs.Floor(1), "Chão", "por célula"));
             dock.Add(Ui.Box("line"));
             foreach (var (mode, name, icon, colour, id) in new[] { (BuildMode.Move, "Mover", "move", "blue", "mode-move"), (BuildMode.Delete, "Apagar", "trash", "red", "mode-delete") })
             {
@@ -193,6 +194,15 @@ namespace Factory
             var apply = Ui.Button("Mudar o tamanho", ApplySize, "primary");
             apply.name = "size-apply";
             menu.Add(apply);
+            menu.Add(Ui.Text("Imagem", "section"));
+            var mirrorRow = Ui.Box("row", "between", "size-row");
+            mirrorRow.Add(Ui.Text("Reflexos no chão"));
+            reflections = Ui.Button("", () => { game.Reflections = !game.Reflections; ShowReflections(); }, "small", "toggle");
+            reflections.name = "menu-reflections";
+            mirrorRow.Add(reflections);
+            menu.Add(mirrorRow);
+            menu.Add(Ui.Text("Desliga-os se o jogo ficar lento.", "muted", "wrap"));
+            ShowReflections();
             menu.Add(Ui.Text("Câmara e teclas", "section"));
             menu.Add(Ui.Text("WASD move a câmara, o botão direito roda-a e a roda do rato aproxima. Page Up e Page Down mudam de nível. R roda o que tens na mão e Esc larga-o.", "muted", "wrap"));
             menu.Add(Ui.Text("Mais", "section"));
@@ -241,6 +251,13 @@ namespace Factory
             RefreshSpeed();
             RefreshLevels();
             RefreshOptions();
+        }
+
+        readonly Button reflections;
+        void ShowReflections()
+        {
+            reflections.text = game.Reflections ? "Ligados" : "Desligados";
+            reflections.EnableInClassList("on", game.Reflections);
         }
 
         void Toggle(BuildMode m) => game.build.SetMode(game.build.Mode == m ? BuildMode.Select : m);
@@ -440,10 +457,12 @@ namespace Factory
         void RefreshOptions()
         {
             options.Clear();
+            floorCount = null;
             var build = game.build;
-            bool show = build.Mode == BuildMode.Belt || build.Mode == BuildMode.Lift || build.Mode == BuildMode.Shelf;
+            bool show = build.Mode == BuildMode.Floor || build.Mode == BuildMode.Belt || build.Mode == BuildMode.Lift || build.Mode == BuildMode.Shelf;
             options.style.display = show ? DisplayStyle.Flex : DisplayStyle.None;
             if (!show) return;
+            if (build.Mode == BuildMode.Floor) { FloorOptions(); return; }
             void Choices(string label, string name, IReadOnlyList<string> texts, int now, Action<int> pick)
             {
                 var row = Ui.Box("row", "option-row");
@@ -477,6 +496,63 @@ namespace Factory
             Choices("Tipo", "lift-", Lift.Names, (int)build.Lifting, i => build.Lifting = (LiftKind)i);
             if (Lift.OneWay(build.Lifting)) Choices("Sentido", "liftway-", new[] { "A subir", "A descer" }, build.LiftDown ? 1 : 0, i => build.LiftDown = i == 1);
             options.Add(Ui.Text(Lift.About[(int)build.Lifting], "muted", "wrap"));
+        }
+
+        Label floorCount;
+        Button floorPay, floorDrop;
+
+        /// <summary>Os chãos com o preço por célula, o que dá o escolhido e a conta do retângulo.</summary>
+        void FloorOptions()
+        {
+            var build = game.build;
+            var row = Ui.Box("row", "floor-row");
+            for (int i = 0; i < FloorFinish.All.Length; i++)
+            {
+                int ii = i, price = Balance.Floors[i].price;
+                var b = Ui.Button("", () => { build.Laying = ii; RefreshOptions(); }, "tile", "floor-tile");
+                b.name = "floor-" + i;
+                b.EnableInClassList("on", build.Laying == i);
+                FillTile(b, Pic(thumbs.Floor(i), null), FloorFinish.All[i].name, price == 0 ? "incluído" : Ui.Euro(price) + " por célula");
+                row.Add(b);
+            }
+            options.Add(row);
+            var rule = Balance.Floors[build.Laying];
+            var line = Ui.Box("row", "floor-line");
+            var about = Ui.Box("grow", "floor-about");
+            var gains = Ui.Box("row");
+            gains.Add(rule.Now != null ? Ui.Chip("ok", "check", rule.Now) : Ui.Text(rule.later == null ? "Sem vantagens." : "Por agora só muda o aspeto.", "value"));
+            if (rule.later != null) gains.Add(Ui.Text("Mais à frente no jogo: " + char.ToLower(rule.later[0]) + rule.later.Substring(1) + ".", "muted", "floor-later"));
+            about.Add(gains);
+            line.Add(about);
+            line.Add(floorCount = Ui.Text("", "value", "floor-count"));
+            line.Add(floorDrop = Ui.Button("Cancelar", build.DropZone, "white"));
+            floorDrop.name = "floor-cancel";
+            line.Add(floorPay = Ui.Button("", build.ConfirmZone, "primary", "floor-pay"));
+            floorPay.name = "floor-pay";
+            options.Add(line);
+            TickFloor();
+        }
+
+        /// <summary>A conta acompanha o retângulo enquanto se arrasta.</summary>
+        void TickFloor()
+        {
+            if (floorCount == null) return;
+            var build = game.build;
+            bool ready = build.ZoneReady;
+            floorDrop.style.visibility = floorPay.style.visibility = ready ? Visibility.Visible : Visibility.Hidden;
+            string say = "", pay = "Aplicar";
+            bool can = false;
+            if (build.Zone is RectInt r)
+            {
+                int n = game.floors.Changes(game.ViewLevel, r, build.Laying), price = n * Balance.Floors[build.Laying].price;
+                can = n > 0 && game.Money >= price;
+                say = n == 0 ? $"{r.width} × {r.height}: já tem este chão" : $"{r.width} × {r.height}: {(n == 1 ? "1 célula" : n + " células")}, {(price == 0 ? "sem custos" : Ui.Euro(price))}";
+                if (n > 0 && !can) say += $"\nFaltam {Ui.Euro(price - game.Money)}";
+                if (price > 0) pay = "Pagar " + Ui.Euro(price);
+            }
+            if (floorCount.text != say) floorCount.text = say;
+            if (floorPay.text != pay) floorPay.text = pay;
+            floorPay.SetEnabled(can);
         }
 
         // ---------- Valores que mudam sozinhos ----------
@@ -535,12 +611,14 @@ namespace Factory
                 BuildMode.Move => game.build.HoverText != "" ? game.build.HoverText : "Clica na máquina, elevador ou estante que queres mudar de sítio. Esc para sair.",
                 BuildMode.Machine when game.build.Placing.IsAssembler => "Clica para colocar. R roda. A peça 1 entra na célula da frente. A peça 2 entra na do braço, por trás ou pelo lado.",
                 BuildMode.Machine => "Clica para colocar. R roda. Verde é a entrada, laranja a saída. Esc para sair.",
+                BuildMode.Floor => game.build.ZoneReady ? "Confirma em \"Pagar\" ou com Enter. Arrasta outra vez para mudar a zona. Esc larga-a." : "Escolhe um chão e arrasta um retângulo. Podes pôr chão por baixo do que já está montado. Esc para sair.",
                 BuildMode.Delete => "Clica numa máquina ou arrasta por cima dos tapetes. Devolve o dinheiro. Esc para sair.",
                 _ => opened == Window.None ? game.build.HoverText : ""
             };
             hint.text = say;
             hint.style.display = say != "" ? DisplayStyle.Flex : DisplayStyle.None;
             if (speedShown != game.simSpeed) RefreshSpeed();
+            TickFloor();
             orderMesh.transform.localRotation = Quaternion.Euler(0, Time.unscaledTime * 32, 0);
             if (toastLeft > 0 && (toastLeft -= Time.unscaledDeltaTime) <= 0) toast.style.display = DisplayStyle.None;
             TickCard();

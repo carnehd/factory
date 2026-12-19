@@ -105,7 +105,7 @@ Shader "Factory/Piece"
             half4 Frag(Varyings i) : SV_Target
             {
                 UNITY_SETUP_INSTANCE_ID(i);
-                float3 n = normalize(i.normalWS);
+                float3 n = SafeNormalize(i.normalWS);
                 PieceSample d = SamplePiece(i.place, i.facing.xyz, _Scale, _Relief, _Broad);
 
                 half spots = d.near.b * 0.7 + d.far.b * 0.3;

@@ -138,7 +138,7 @@ Shader "Factory/Surface"
                 s.occlusion = 1 - dirt * 0.15;
 
                 // Eixos da textura tirados dos píxeis vizinhos, sem precisar de tangentes na malha.
-                float3 n = normalize(i.normalWS);
+                float3 n = SafeNormalize(i.normalWS);
                 float3 px = ddx(i.positionWS), py = ddy(i.positionWS);
                 float2 ux = ddx(i.uv.zw), uy = ddy(i.uv.zw);
                 float3 a = cross(py, n), b = cross(n, px);

@@ -50,7 +50,7 @@ half4 Frag(Varyings i, bool front : SV_IsFrontFace) : SV_Target
 {
     UNITY_SETUP_INSTANCE_ID(i);
     i.normalWS *= front ? 1 : -1;
-    float3 n = normalize(i.normalWS);
+    float3 n = SafeNormalize(i.normalWS);
     PieceSample d = SamplePiece(i.place, i.facing.xyz, _Scale, _Relief, _Relief);
     n = Bumped(n, d.slope, i.positionWS, i.place);
     float3 view = GetWorldSpaceNormalizeViewDir(i.positionWS);

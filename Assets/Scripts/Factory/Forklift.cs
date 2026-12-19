@@ -292,6 +292,9 @@ namespace Factory
             return true;
         }
 
+        /// <summary>O chão debaixo dela conta: num melhor arranca, anda, curva e trava mais depressa.</summary>
+        float Grip => Game.I.floors.Drive(t.localPosition);
+
         IEnumerable<bool> Drive(Vector3 to, bool careful = false)
         {
             float v = 0;
@@ -302,7 +305,8 @@ namespace Factory
                 blocked = careful && left > 0.3f && Wait(to);
                 if (stuck) { blocked = false; yield break; }
                 if (blocked) { v = 0; yield return true; continue; }
-                v = Mathf.Min(v + 5 * dt, Speed, 0.4f + left * 3);
+                float k = Grip;
+                v = Mathf.Min(v + 5 * k * k * dt, Speed * k, (0.4f + left * 3) * k);
                 t.localPosition = Vector3.MoveTowards(t.localPosition, to, v * dt);
                 yield return true;
             }
@@ -312,7 +316,7 @@ namespace Factory
         {
             while (Mathf.Abs(Mathf.DeltaAngle(yaw, to)) > 0.5f)
             {
-                yaw = Mathf.MoveTowardsAngle(yaw, to, TurnSpeed * dt);
+                yaw = Mathf.MoveTowardsAngle(yaw, to, TurnSpeed * Grip * dt);
                 yield return true;
             }
             yaw = to;

@@ -133,7 +133,7 @@ namespace Factory
 
         public Kit Face(int color, params Vector3[] p)
         {
-            var normal = Vector3.Cross(p[1] - p[0], p[2] - p[0]).normalized;
+            var normal = Unit(Vector3.Cross(p[1] - p[0], p[2] - p[0]));
             int b = v.Count;
             int finish = Pal.Finish(color);
             if (finish == 3)
@@ -142,13 +142,23 @@ namespace Factory
                 var c = new Color(Mathf.Abs(plank.MultiplyVector(normal).normalized.z), Mathf.Clamp01(tone + shade), 0.25f + tone * 0.6f);
                 foreach (var q in p) { place.Add(plank.MultiplyPoint3x4(q)); look.Add(c); }
             }
-            normal = m.MultiplyVector(normal).normalized;
+            normal = Unit(m.MultiplyVector(normal));
             if (finish != 3) Unwrap(finish == 4, normal, p, Pal.Chips(color) ? edge : 0);
             var t = new Vector2((color % Pal.Grid + 0.5f) / Pal.Grid, (color / Pal.Grid + 0.5f) / Pal.Grid);
             foreach (var q in p) { v.Add(m.MultiplyPoint3x4(q)); n.Add(normal); uv.Add(t); }
             var list = tris[finish];
             for (int i = 1; i < p.Length - 1; i++) { list.Add(b); list.Add(b + i); list.Add(b + i + 1); }
             return this;
+        }
+
+        /// <summary>
+        /// Vetor de tamanho 1. O do Unity dá zero nas faces de poucos milímetros, e uma face sem direção estraga a luz:
+        /// aparece um ponto preto com um clarão branco à volta.
+        /// </summary>
+        static Vector3 Unit(Vector3 a)
+        {
+            float size = Mathf.Max(Mathf.Abs(a.x), Mathf.Max(Mathf.Abs(a.y), Mathf.Abs(a.z)));
+            return size > 0 ? (a / size).normalized : Vector3.up;
         }
 
         /// <summary>Estende a textura ao comprido da face. Nas paredes fica sempre de pé, a contar do chão.</summary>
@@ -163,7 +173,7 @@ namespace Factory
             // Cada face começa noutro sítio da textura, para não se repetirem.
             Vector2 from = new Vector2(Any(1), Any(2)) * 8;
             if (wall && Mathf.Abs(normal.y) < 0.5f) { along = Vector3.Cross(Vector3.up, normal); from = Vector2.zero; }
-            along = along.normalized;
+            along = Unit(along);
             Vector3 side = Vector3.Cross(normal, along);
             foreach (var q in p)
             {
@@ -312,7 +322,7 @@ namespace Factory
                 for (int i = 0; i <= sides; i++)
                 {
                     float a = i * Mathf.PI * 2 / sides, c = Mathf.Cos(a), sn = Mathf.Sin(a);
-                    Vector3 normal = m.MultiplyVector(new Vector3(-d.y, d.x * c, d.x * sn)).normalized;
+                    Vector3 normal = Unit(m.MultiplyVector(new Vector3(-d.y, d.x * c, d.x * sn)));
                     for (int e = 0; e < 2; e++)
                     {
                         float x = e == 0 ? x0 : x1, r = e == 0 ? r0 : r1;

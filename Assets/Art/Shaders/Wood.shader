@@ -105,11 +105,11 @@ Shader "Factory/Wood"
                 paint = lerp(paint, wood * 0.8, w.pore * 0.22);
 
                 // Relevo a partir da altura (Mikkelsen), sem precisar de tangentes.
-                float3 n = normalize(i.normalWS);
+                float3 n = SafeNormalize(i.normalWS);
                 float3 dx = ddx(i.positionWS), dy = ddy(i.positionWS);
                 float3 r1 = cross(dy, n), r2 = cross(n, dx);
                 float det = dot(dx, r1), h = w.height * _Bump;
-                n = normalize(abs(det) * n - sign(det) * (ddx(h) * r1 + ddy(h) * r2));
+                n = SafeNormalize((abs(det) + 1e-12) * n - sign(det) * (ddx(h) * r1 + ddy(h) * r2));
 
                 Surface s;
                 s.albedo = lerp(wood * _BaseColor.rgb, paint, _Paint);

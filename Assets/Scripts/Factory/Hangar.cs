@@ -3,12 +3,12 @@ using UnityEngine;
 
 namespace Factory
 {
-    /// <summary>O edifício: chão, paredes, portão e adereços.</summary>
+    /// <summary>O edifício: pátio, paredes, portão e adereços. O chão de dentro é do FloorPlan.</summary>
     public static class Hangar
     {
-        const float West = -15f, South = -3.5f;
-        static float East => FactoryGrid.Width + 2.5f;
-        static float North => FactoryGrid.Height + 3.5f;
+        internal const float West = -15f, South = -3.5f;
+        internal static float East => FactoryGrid.Width + 2.5f;
+        internal static float North => FactoryGrid.Height + 3.5f;
         static GameObject building;
 
         public static void Build(Transform parent)
@@ -30,7 +30,6 @@ namespace Factory
 
         static void Floor(Transform parent)
         {
-            Kit.Show("Chão", parent, Concrete(West, East, South, North), Mats.Floor);
             // Lá fora, o chão do pátio de descarga.
             const float yardWest = -22, yardEast = 6, yardSouth = -15.6f;
             Kit.Show("Chão do pátio", parent, Concrete(yardWest, yardEast, yardSouth, South - 0.3f), Mats.Floor);
@@ -110,6 +109,7 @@ namespace Factory
             Wall(k, new Vector3(West, 0, North), Vector3.right, East - West, h, Vector3.back);
             Wall(k, new Vector3(West, 0, South), Vector3.forward, North - South, h, Vector3.right);
             k.Build("Paredes", parent);
+            FloorMirror.Roof(parent, Rect.MinMaxRect(West, South, East, North), h + 2.6f);
         }
 
         /// <summary>Parede da frente cortada baixinha, para se ver lá para dentro, com o portão das empilhadoras.</summary>

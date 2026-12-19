@@ -650,6 +650,50 @@ namespace Factory
             Check(FactoryGrid.Levels == 1 && g.ViewLevel == 0, "tirar o nível vazio volta ao rés do chão");
             yield return Wait(0.8f);
 
+            // 4c. Chão: escolher, arrastar, ver o preço e pagar
+            yield return ClickUi("mode-floor");
+            yield return Wait(0.3f);
+            yield return ClickUi("floor-1");
+            int purse = g.Money;
+            yield return MoveTo(ScreenOf(C(11, 9)));
+            yield return Press(true);
+            yield return MoveTo(ScreenOf(C(14, 11)), 12);
+            string live = Root.Query<Label>(className: "floor-count").First().text;
+            yield return Press(false);
+            yield return Wait(0.2f);
+            int due = 12 * Balance.Floors[1].price;
+            Check(live.Contains("12 células") && live.Contains(Ui.Euro(due)), $"o preço aparece enquanto se arrasta ({live})");
+            Check(g.Money == purse && g.floors[C(12, 10)] == 0 && g.build.ZoneReady, "nada se paga antes de confirmar");
+            Shot("chao_confirmar");
+            yield return Wait(0.2f);
+            yield return ClickUi("floor-cancel");
+            Check(g.build.Zone == null && g.Money == purse, "cancelar larga a zona");
+            yield return DragCells(C(14, 11), C(11, 9));
+            yield return ClickUi("floor-3");
+            due = 12 * Balance.Floors[3].price;
+            // A linha continua a ganhar dinheiro enquanto se confirma.
+            g.simSpeed = 0;
+            yield return Wait(0.2f);
+            purse = g.Money;
+            yield return ClickUi("floor-pay");
+            Check(g.Money == purse - due && g.floors[C(11, 9)] == 3 && g.floors[C(14, 11)] == 3 && g.floors[C(15, 11)] == 0, "mudar de chão mantém a zona, e pagar aplica-o");
+            yield return Wait(0.3f);
+            Check(g.floors.Reflecting, "o chão brilhante reflete");
+            Shot("chao_resina");
+            g.build.SetMode(BuildMode.Select);
+            yield return ClickUi("menu-open");
+            yield return Wait(0.2f);
+            Shot("menu_reflexos");
+            yield return Wait(0.2f);
+            yield return ClickUi("menu-reflections");
+            yield return Wait(0.1f);
+            Check(!g.Reflections && !g.floors.Reflecting, "o Menu desliga os reflexos");
+            yield return ClickUi("menu-reflections");
+            yield return Wait(0.1f);
+            Check(g.Reflections && g.floors.Reflecting, "e volta a ligá-los");
+            g.hud.ShowMenu(false);
+            g.simSpeed = 1;
+
             // 5. Editar uma máquina já colocada, com várias ferramentas
             yield return Windows();
             yield return Click(ScreenOf(new Vector2Int(9, 7), BeltPath.Top));

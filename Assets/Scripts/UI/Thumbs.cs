@@ -151,6 +151,8 @@ namespace Factory
             }
         }, -28, 34, 1.25f);
 
+        public VisualElement Floor(int finish) => Picture("f" + finish, "", t => FloorFinish.All[finish].Sample(t), 0, 70, 1.3f);
+
         public VisualElement Elevator(LiftKind kind) => Picture("e" + kind, "", t => Lift.Make(kind, 2, false, t, Vector3.zero, 1), -35, 18, 1);
 
         public VisualElement Rack(RawKind kind) => Picture("s" + kind, "", t =>

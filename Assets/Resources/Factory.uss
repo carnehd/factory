@@ -179,6 +179,16 @@
 .option-row { margin-bottom: 7px; flex-wrap: wrap; }
 .option-row > .unity-button { margin-right: 6px; }
 .option-name { width: 72px; font-size: 15px; -unity-font-style: bold; }
+.floor-row { margin-right: -4px; }
+.unity-button.floor-tile { width: 176px; padding-bottom: 4px; }
+.floor-tile .pic { width: 150px; height: 56px; }
+.floor-tile .card-name { margin-top: 3px; max-width: 168px; }
+.floor-line { margin-top: 4px; width: 1076px; min-height: 50px; }
+.floor-about { margin-right: 16px; flex-basis: 0; }
+.floor-later { margin-left: 10px; }
+.floor-count { margin-right: 12px; -unity-text-align: middle-right; }
+.floor-line > .unity-button { height: 46px; margin-left: 8px; }
+.unity-button.floor-pay { min-width: 130px; font-size: 18px; }
 
 .toast {
     position: absolute; top: 112px; left: 50%; translate: -50% 0; max-width: 900px; white-space: normal;
@@ -210,6 +220,7 @@
 .menu > .unity-button { margin-bottom: 7px; }
 .menu > .muted { margin-bottom: 8px; }
 .size-row { margin-bottom: 6px; }
+.unity-button.toggle { width: 110px; }
 .size-row .unity-integer-field { width: 84px; margin: 0; }
 .size-row .unity-base-text-field__input { background-color: var(--inner); color: var(--text); border-width: 2px; border-color: var(--track); border-radius: 10px; padding: 5px 10px; font-size: 17px; -unity-text-align: middle-right; }
 

@@ -28,7 +28,7 @@ namespace Factory.Dev
             DontDestroyOnLoad(new GameObject("Ensaio do jogo").AddComponent<GameCheck>().gameObject);
         }
 
-        /// <summary>estantes, tapetes1, tapetes2, acaso ou o nome de um elevador. Null faz tudo.</summary>
+        /// <summary>chao, estantes, tapetes1, tapetes2, acaso ou o nome de um elevador. Null faz tudo.</summary>
         static string part;
         static bool Does(string name) => part == null || part == name;
 
@@ -106,6 +106,7 @@ namespace Factory.Dev
             yield return null;
             G.simSpeed = 0;
             // A parte ao acaso também começa pela linha de exemplo, para ter dinheiro para máquinas.
+            if (Does("chao")) yield return Ground();
             if (Does("estantes") || part == "acaso") yield return Example();
             if (Does("estantes")) yield return Storage();
             yield return Belts();
@@ -116,6 +117,106 @@ namespace Factory.Dev
         }
 
         // ---------- Ensaios ----------
+
+        static void Earn(int money) { while (G.Money < money) G.Deliver(G.orders.Current.target); }
+
+        /// <summary>A área de chão à vista em cada nível, para apanhar buracos e sobreposições.</summary>
+        static float Covered(int level)
+        {
+            float area = 0;
+            var t = G.world.Find("Chão do nível " + (level + 1));
+            if (!t) return 0;
+            foreach (var f in t.GetComponentsInChildren<MeshFilter>())
+            {
+                if (f.name != "Base") continue;
+                var (v, tr) = (f.sharedMesh.vertices, f.sharedMesh.triangles);
+                for (int i = 0; i < tr.Length; i += 3) area += Vector3.Cross(v[tr[i + 1]] - v[tr[i]], v[tr[i + 2]] - v[tr[i]]).y / 2;
+            }
+            return area;
+        }
+
+        static float Whole(int level)
+        {
+            if (level == 0) return (FactoryGrid.Width + 17.5f) * (FactoryGrid.Height + 7);
+            float a = (FactoryGrid.Width + 0.48f) * (FactoryGrid.Height + 0.48f);
+            foreach (var h in Floors.Holes(G.grid)) a -= h.width * h.height;
+            return a;
+        }
+
+        /// <summary>Aplicar chão, pagar, e ver as empilhadoras andarem mais depressa.</summary>
+        IEnumerator Ground()
+        {
+            Check(G.floors.Laid.Count == 0 && Mathf.Abs(Covered(0) - Whole(0)) < 0.1f, $"a fábrica começa toda em betão gasto ({Covered(0):0.0} de {Whole(0):0.0})");
+            var zone = new RectInt(3, 2, 5, 4);
+            int money = G.Money, price = Balance.Floors[1].price;
+            Check(G.floors.Price(0, zone, 1) == 20 * price && G.Money == money, "o preço sabe-se antes de pagar");
+            Check(G.LayFloor(0, zone, 1) && G.Money == money - 20 * price, "aplicar chão desconta o preço");
+            yield return null;
+            Check(G.floors[C(3, 2)] == 1 && G.floors[C(7, 5)] == 1 && G.floors[C(8, 5)] == 0 && G.floors[C(3, 6)] == 0, "muda só as células do retângulo");
+            money = G.Money;
+            Check(!G.LayFloor(0, zone, 1) && G.Money == money, "o mesmo chão não se paga duas vezes");
+            Check(G.floors.Price(0, new RectInt(3, 2, 6, 4), 1) == 4 * price, "só se pagam as células que mudam");
+            Check(!G.LayFloor(0, FloorPlan.Area(0), 3) && G.Money == money && G.floors[C(3, 2)] == 1, "sem dinheiro não muda nada");
+
+            // Zonas ao acaso, umas por cima das outras, em dois níveis com um elevador.
+            G.ResizeWarehouse(30, 20);
+            G.SetLevels(3);
+            G.PlaceLift(LiftKind.Garfos, false, C(8, 12), 1);
+            var r = new System.Random(5);
+            for (int i = 0; i < 60; i++)
+            {
+                int l = r.Next(3);
+                var a = FloorPlan.Area(l);
+                var at = new Vector2Int(r.Next(a.xMin, a.xMax), r.Next(a.yMin, a.yMax));
+                Earn(3000);
+                G.LayFloor(l, new RectInt(at, new Vector2Int(r.Next(1, Mathf.Min(13, a.xMax - at.x + 1)), r.Next(1, Mathf.Min(13, a.yMax - at.y + 1)))), r.Next(6));
+                yield return null;
+                if (Mathf.Abs(Covered(l) - Whole(l)) > 0.1f) Check(false, $"nível {l + 1}: o chão tapa {Covered(l):0.0} em vez de {Whole(l):0.0}");
+            }
+            Check(true, "zonas ao acaso tapam sempre o chão todo, sem buracos nem sobreposições");
+            G.LayFloor(2, new RectInt(1, 1, 2, 2), G.floors[C(1, 1, 2)] == 5 ? 4 : 5);
+            Clear();
+            G.LayFloor(0, new RectInt(28, 18, 2, 2), G.floors[C(28, 18)] == 5 ? 4 : 5);
+            G.SetLevels(1);
+            G.ResizeWarehouse(24, 14);
+            yield return null;
+            Check(Mathf.Abs(Covered(0) - Whole(0)) < 0.1f && Covered(1) == 0, "encolher a fábrica refaz o chão à medida");
+            G.SetLevels(3);
+            G.ResizeWarehouse(30, 20);
+            Check(G.floors[C(1, 1, 2)] == 0 && G.floors[C(28, 18)] == 0, "o espaço novo vem com betão gasto");
+            G.SetLevels(1);
+            G.ResizeWarehouse(24, 14);
+
+            // A mesma encomenda em cada chão: mede a velocidade máxima e o tempo até à estante.
+            var w = G.warehouse;
+            var kind = w.Wanted;
+            w.Add(kind, new Vector2Int(-12, 10), 2, G.world);
+            float[] top = new float[3], time = new float[3];
+            int[] kinds = { 0, 1, 3 };
+            for (int k = 0; k < 3; k++)
+            {
+                Earn(20000);
+                G.LayFloor(0, FloorPlan.Area(0), 0);
+                if (k > 0) G.LayFloor(0, FloorPlan.Area(0), kinds[k]);
+                yield return Run(30);
+                w.Order(kind, Warehouse.LoadSize);
+                int trips = w.receiver.Trips;
+                var was = w.receiver.Position;
+                yield return Run(200, () => w.receiver.Load != null);
+                was = w.receiver.Position;
+                yield return Run(200, () => w.receiver.Trips > trips, () =>
+                {
+                    top[k] = Mathf.Max(top[k], (w.receiver.Position - was).magnitude / Step);
+                    was = w.receiver.Position;
+                    time[k] += Step;
+                });
+            }
+            Check(Mathf.Abs(top[1] / top[0] - Balance.Floors[1].drive) < 0.03f && Mathf.Abs(top[2] / top[0] - Balance.Floors[3].drive) < 0.03f,
+                $"a empilhadora anda mais depressa no chão melhor (betão gasto {top[0]:0.00}, polido {top[1]:0.00}, resina verde {top[2]:0.00} células por segundo)");
+            Check(time[1] < time[0] * 0.95f && time[2] < time[1] * 0.97f, $"e arruma a carga em menos tempo ({time[0]:0.0}, {time[1]:0.0} e {time[2]:0.0} s)");
+            Clear();
+            G.LayFloor(0, FloorPlan.Area(0), 0);
+        }
 
         /// <summary>A linha de exemplo, com a estante, o camião e as duas empilhadoras a sério.</summary>
         IEnumerator Example()
@@ -312,7 +413,7 @@ namespace Factory.Dev
                     case 3: if (G.library.items.Count > 0) G.PlaceMachine(G.library.items[r.Next(G.library.items.Count)], a, r.Next(4)); break;
                     case 4: G.PlaceLift((LiftKind)r.Next(4), r.Next(2) == 0, C(a.x, FactoryGrid.Z(a)), r.Next(4)); break;
                     case 5: case 6: case 7: if (G.grid[a] != null) G.RemoveEntity(G.grid[a]); break;
-                    case 8: G.SetLevels(r.Next(1, 6)); break;
+                    case 8: if (i % 2 == 0) G.SetLevels(r.Next(1, 6)); else G.LayFloor(level, new RectInt(a.x, FactoryGrid.Z(a), 2, 1), r.Next(6)); break;
                     case 9: G.SetRaw(new RawKind((RawForm)r.Next(7), (Substance)r.Next(2))); break;
                     case 10:
                         if (G.warehouse.shelves.Count > 3 && r.Next(2) == 0) G.RemoveEntity(G.warehouse.shelves[r.Next(G.warehouse.shelves.Count)]);

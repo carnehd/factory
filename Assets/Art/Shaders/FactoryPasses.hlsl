@@ -35,7 +35,9 @@ half4 Shade(Surface s, float3 n, float3 positionWS, float4 positionCS, half4 fog
     i.shadowMask = half4(1, 1, 1, 1);
 
     half4 c = UniversalFragmentPBR(i, d);
-    return half4(MixFog(c.rgb, i.fogCoord), 1);
+    // Um só píxel inválido, ou com o sol em cheio num metal, fazia um clarão no brilho e no reflexo do chão.
+    // max tem de vir primeiro: é ele que troca o inválido por preto. 12 já é branco no ecrã.
+    return half4(min(max(0, MixFog(c.rgb, i.fogCoord)), 12), 1);
 }
 
 half4 FogAndLight(float3 positionWS, float4 positionCS, float3 normalWS)
@@ -76,7 +78,7 @@ Varyings Vert(Attributes v)
 half4 Frag(Varyings i) : SV_Target
 {
     #if defined(FACTORY_DEPTH_NORMALS)
-    float3 n = normalize(i.normalWS);
+    float3 n = SafeNormalize(i.normalWS);
         #if defined(_GBUFFER_NORMALS_OCT)
         return half4(PackFloat2To888(saturate(PackNormalOctQuadEncode(n) * 0.5 + 0.5)), 0);
         #else

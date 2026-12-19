@@ -36,6 +36,7 @@ namespace Factory
             this.cam = cam;
             cam.fieldOfView = 34;
             cam.nearClipPlane = 0.1f;
+            cam.cullingMask = ~(1 << FloorMirror.Ceiling);
             workshop = new View { pivot = workshopPivot, yaw = -34, pitch = 20, dist = 7 };
             FitFactory();
             now = factory;
@@ -60,7 +61,7 @@ namespace Factory
         public void ShowLevel(int level)
         {
             factory.pivot.y = level * Lift.LevelHeight;
-            int mask = ~0;
+            int mask = ~(1 << FloorMirror.Ceiling);
             for (int l = level + 1; l < Lift.MaxLevels; l++) mask &= ~(1 << FactoryGrid.Layer(l));
             cam.cullingMask = mask;
         }

@@ -150,7 +150,7 @@ Shader "Factory/Floor"
                 s.occlusion = 1;
 
                 // Eixos da textura tirados dos píxeis vizinhos, para funcionar com os blocos virados.
-                float3 n = normalize(i.normalWS);
+                float3 n = SafeNormalize(i.normalWS);
                 float3 px = ddx(i.positionWS), py = ddy(i.positionWS);
                 float2 ux = ddx(i.uv.xy), uy = ddy(i.uv.xy);
                 float3 a = cross(py, n), b = cross(n, px);
@@ -161,14 +161,15 @@ Shader "Factory/Floor"
                 n = normalize(n + lean);
                 half4 c = Shade(s, n, i.positionWS, i.positionCS, i.fogAndLight);
 
-                if (_Mirror * _FloorMirrorSize.z > 0)
+                // O espelho só serve o chão à altura dele.
+                if (_Mirror * _FloorMirrorSize.z > 0 && abs(i.positionWS.y - _FloorMirrorSize.w) < 0.05)
                 {
                     float3 view = GetWorldSpaceNormalizeViewDir(i.positionWS);
                     half rough = 1 - s.smoothness;
                     half3 f0 = lerp(half3(0.04, 0.04, 0.04), s.albedo, s.metallic);
                     half3 fresnel = f0 + (max(half3(s.smoothness, s.smoothness, s.smoothness), f0) - f0) * Pow4(1 - saturate(dot(n, view)));
                     // Inclinação vista do ecrã: para os lados e para longe.
-                    float3 right = normalize(cross(float3(0, 1, 0), view));
+                    float3 right = SafeNormalize(cross(float3(0, 1, 0), view));
                     float2 bend = float2(dot(lean, right), dot(lean, cross(right, float3(0, 1, 0))));
                     half4 seen = Mirrored(GetNormalizedScreenSpaceUV(i.positionCS), bend, rough);
                     // Onde a câmara espelhada viu alguma coisa, troca o reflexo genérico pelo verdadeiro.

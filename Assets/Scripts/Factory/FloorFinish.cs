@@ -100,6 +100,84 @@ namespace Factory
             return go;
         }
 
+        /// <summary>
+        /// Faz as zonas da fábrica que têm este chão. As resinas levam faixas à volta, por dentro da zona, menos junto
+        /// às paredes.
+        /// </summary>
+        /// <param name="map">Chão de cada célula; interessa o que for igual a mine.</param>
+        /// <param name="origin">Canto da primeira célula.</param>
+        /// <param name="edge">Onde o chão acaba, um pouco para lá das últimas células.</param>
+        internal void LayZones(int[,] map, int mine, Vector2Int origin, Rect edge, List<Rect> holes, Transform parent)
+        {
+            int w = map.GetLength(0), h = map.GetLength(1);
+            var m = new Builder(block, turns);
+            Color color = painted == 2 ? Green : painted == 1 ? Grey : Color.white;
+            bool any = false;
+            // Junta as células em retângulos grandes: primeiro ao longo de x, depois de z.
+            var done = new bool[w, h];
+            for (int z = 0; z < h; z++)
+                for (int x = 0; x < w; x++)
+                {
+                    if (done[x, z] || map[x, z] != mine) continue;
+                    int x1 = x + 1, z1 = z + 1;
+                    while (x1 < w && !done[x1, z] && map[x1, z] == mine) x1++;
+                    bool Row(int at) { for (int i = x; i < x1; i++) if (done[i, at] || map[i, at] != mine) return false; return true; }
+                    while (z1 < h && Row(z1)) z1++;
+                    for (int i = x; i < x1; i++) for (int j = z; j < z1; j++) done[i, j] = true;
+                    var r = Rect.MinMaxRect(x == 0 ? edge.xMin : x + origin.x, z == 0 ? edge.yMin : z + origin.y, x1 == w ? edge.xMax : x1 + origin.x, z1 == h ? edge.yMax : z1 + origin.y);
+                    foreach (var p in Floors.Cut(r, holes)) m.Fill(p, color);
+                    any = true;
+                }
+            if (!any) return;
+            m.Show("Base", parent, Material);
+            if (painted == 0) return;
+
+            var l = new Builder(block, turns) { paint = true, y = 0.006f };
+            // Para lá das paredes conta como igual: aí não há faixa.
+            bool Same(int x, int z) => x < 0 || z < 0 || x >= w || z >= h || map[x, z] == mine;
+            void Around(float inset, Color c)
+            {
+                const float wide = 0.1f;
+                foreach (bool along in new[] { true, false })
+                    foreach (int side in new[] { -1, 1 })
+                    {
+                        // u anda ao longo da faixa e v é para onde ela está virada.
+                        int us = along ? w : h, vs = along ? h : w;
+                        bool At(int u, int v) => along ? Same(u, v) : Same(v, u);
+                        bool Edge(int u, int v) => u >= 0 && u < us && At(u, v) && !At(u, v + side);
+                        for (int v = 0; v < vs; v++)
+                            for (int u = 0; u < us; u++)
+                            {
+                                if (!Edge(u, v) || Edge(u - 1, v)) continue;
+                                int end = u;
+                                while (Edge(end + 1, v)) end++;
+                                // Num canto para fora a faixa encolhe; num canto para dentro estica até à outra.
+                                float a = At(u - 1, v) ? u - inset - wide : u + inset, b = At(end + 1, v) ? end + 1 + inset + wide : end + 1 - inset;
+                                float from = side < 0 ? v + inset : v + 1 - inset - wide;
+                                var r = along ? Rect.MinMaxRect(a + origin.x, from + origin.y, b + origin.x, from + wide + origin.y)
+                                    : Rect.MinMaxRect(from + origin.x, a + origin.y, from + wide + origin.x, b + origin.y);
+                                r = Rect.MinMaxRect(Mathf.Max(r.xMin, edge.xMin), Mathf.Max(r.yMin, edge.yMin), Mathf.Min(r.xMax, edge.xMax), Mathf.Min(r.yMax, edge.yMax));
+                                foreach (var p in Floors.Cut(r, holes)) l.Fill(p, c);
+                            }
+                    }
+            }
+            Around(0.1f, Yellow);
+            if (painted == 2) Around(0.26f, White);
+            if (!l.Empty) l.Show("Faixas", parent, Paint);
+        }
+
+        /// <summary>Um bocado para as miniaturas dos menus: se levar faixas, é o canto de uma zona pousado em betão gasto.</summary>
+        public void Sample(Transform parent)
+        {
+            const int w = 5, h = 3;
+            int me = System.Array.IndexOf(All, this);
+            var map = new int[w, h];
+            for (int x = 0; x < w; x++) for (int z = 0; z < h; z++) map[x, z] = painted > 0 && (x == w - 1 || z == 0) ? 0 : me;
+            var edge = new Rect(0.25f, 0.3f, w - 0.65f, h - 0.3f);
+            LayZones(map, me, Vector2Int.zero, edge, new List<Rect>(), parent);
+            if (painted > 0) All[0].LayZones(map, 0, Vector2Int.zero, edge, new List<Rect>(), parent);
+        }
+
         static Rect Band(float x0, float x1, float z, float w) => Rect.MinMaxRect(x0, z - w / 2, x1, z + w / 2);
 
         /// <summary>Junta retângulos numa malha, cortados pelos blocos da textura.</summary>
@@ -113,6 +191,8 @@ namespace Factory
             readonly List<Vector2> uv = new List<Vector2>();
             readonly List<Color> tint = new List<Color>();
             readonly List<int> tr = new List<int>();
+
+            public bool Empty => tr.Count == 0;
 
             public Builder(int block, bool turns) { this.block = block; this.turns = turns; }
 
@@ -146,6 +226,7 @@ namespace Factory
             public void Show(string name, Transform parent, Material mat)
             {
                 var m = new Mesh { name = name };
+                if (v.Count > 65000) m.indexFormat = IndexFormat.UInt32;
                 m.SetVertices(v);
                 m.SetNormals(n);
                 m.SetUVs(0, uv);
@@ -157,20 +238,23 @@ namespace Factory
     }
 
     /// <summary>
-    /// Câmara espelhada por baixo do chão, para os chãos polidos refletirem a fábrica. Só vê o que está acima do chão,
-    /// porque ele não tem face de baixo: por isso não pode haver nada tapado por ele.
+    /// Câmara espelhada por baixo do chão, para os chãos polidos refletirem a fábrica. Corta tudo o que está abaixo do
+    /// chão, para as lajes e os níveis de baixo não lhe taparem a vista.
     /// </summary>
     public sealed class FloorMirror
     {
         static readonly int map = Shader.PropertyToID("_FloorMirrorMap"), size = Shader.PropertyToID("_FloorMirrorSize");
+        /// <summary>Camada das claraboias e vigas, que só se veem no reflexo.</summary>
+        public const int Ceiling = 30;
+
         readonly Camera main, cam;
-        readonly float height;
+        /// <summary>Altura do chão que reflete. Os outros ficam com o reflexo genérico.</summary>
+        public float height;
         RenderTexture rt;
 
         public bool On { get; private set; }
 
-        /// <param name="only">Camadas que só aparecem no reflexo, como as luzes do teto.</param>
-        public FloorMirror(Camera main, float height, int only)
+        public FloorMirror(Camera main, float height)
         {
             this.main = main;
             this.height = height;
@@ -178,15 +262,60 @@ namespace Factory
             cam.depth = main.depth - 10;
             cam.clearFlags = CameraClearFlags.SolidColor;
             cam.backgroundColor = Color.clear;
-            cam.cullingMask = main.cullingMask | only;
+            cam.cullingMask = main.cullingMask | 1 << Ceiling;
             cam.allowMSAA = false;
             var data = cam.gameObject.AddComponent<UniversalAdditionalCameraData>();
             data.renderPostProcessing = false;
             data.requiresColorOption = CameraOverrideOption.Off;
             // Obrigavam a desenhar as sombras outra vez, e num reflexo desfocado mal se notam.
             data.renderShadows = false;
+            data.requiresDepthOption = CameraOverrideOption.Off;
+            RenderPipelineManager.beginCameraRendering += (_, c) => { if (c == cam) Extras(false); };
+            RenderPipelineManager.endCameraRendering += (_, c) => { if (c == cam) Extras(true); };
             Set(false);
         }
+
+        /// <summary>
+        /// A sombra dos cantos (SSAO) não entra no reflexo: mal se notava, pesava quase tanto como na imagem principal, e
+        /// com a vista cortada pelo chão saía errada.
+        /// </summary>
+        static void Extras(bool on)
+        {
+            if (!(GraphicsSettings.currentRenderPipeline is UniversalRenderPipelineAsset rp)) return;
+            foreach (var r in rp.rendererDataList)
+                if (r) foreach (var f in r.rendererFeatures) if (f) f.SetActive(on);
+        }
+
+        /// <summary>Claraboias e vigas por cima de uma área. Não tapam a vista: só existem para o espelho.</summary>
+        public static void Roof(Transform parent, Rect area, float y)
+        {
+            int nx = Mathf.CeilToInt(area.width / 4.8f) + 2, nz = Mathf.CeilToInt(area.height / 6) + 1;
+            float X(int i) => area.center.x + (i - (nx - 1) / 2f) * 4.8f;
+            float Z(int j) => area.center.y + 2 + (j - (nz - 1) / 2f) * 6;
+            Kit sky = new Kit(), beams = new Kit();
+            for (int i = 0; i < nx; i++)
+            {
+                for (int j = 0; j < nz; j++)
+                    for (int p = -1; p <= 1; p++) sky.Box(new Vector3(X(i) + p * 0.62f, y, Z(j)), new Vector3(0.54f, 0.04f, 2.6f), Pal.GlowWarm);
+                beams.Box(new Vector3(X(i) + 2.4f, y - 0.4f, area.center.y + 1), new Vector3(0.22f, 0.35f, nz * 6 + 2), Pal.SteelDark);
+            }
+            for (int j = 0; j < nz; j++) beams.Box(new Vector3(area.center.x, y - 0.1f, Z(j) + 3), new Vector3(nx * 4.8f + 0.4f, 0.2f, 0.16f), Pal.SteelDark);
+            if (!skylight)
+            {
+                skylight = Mats.Copy("Glow");
+                skylight.SetTexture("_BaseMap", null);
+                skylight.SetTexture("_EmissionMap", null);
+                skylight.SetColor("_BaseColor", Color.black);
+                skylight.SetColor("_EmissionColor", new Color(0.92f, 0.97f, 1) * 2.4f);
+            }
+            foreach (var g in new[] { Kit.Show("Claraboias", parent, sky.ToMesh("Claraboias", out _), skylight), beams.Build("Vigas", parent) })
+            {
+                g.layer = Ceiling;
+                g.GetComponent<MeshRenderer>().shadowCastingMode = ShadowCastingMode.Off;
+            }
+        }
+
+        static Material skylight;
 
         public void Set(bool on)
         {
@@ -210,7 +339,11 @@ namespace Factory
                 cam.targetTexture = rt;
             }
             Shader.SetGlobalTexture(map, rt);
-            Shader.SetGlobalVector(size, new Vector4(1f / w, 1f / h, 1, 0));
+            Shader.SetGlobalVector(size, new Vector4(1f / w, 1f / h, 1, height));
+            int mask = main.cullingMask | 1 << Ceiling;
+            // Os níveis por baixo deste não se podem refletir nele.
+            for (int l = Mathf.RoundToInt(height / Lift.LevelHeight) - 1; l > 0; l--) mask &= ~(1 << FactoryGrid.Layer(l));
+            cam.cullingMask = mask;
             Vector3 p = main.transform.position, f = main.transform.forward, u = main.transform.up;
             p.y = 2 * height - p.y;
             f.y = -f.y;
@@ -221,6 +354,11 @@ namespace Factory
             cam.aspect = main.aspect;
             cam.nearClipPlane = main.nearClipPlane;
             cam.farClipPlane = main.farClipPlane;
+            // O plano de corte da frente passa a ser o próprio chão.
+            cam.ResetProjectionMatrix();
+            var view = cam.worldToCameraMatrix;
+            Vector3 on = view.MultiplyPoint(new Vector3(0, height + 0.012f, 0)), up = view.MultiplyVector(Vector3.up).normalized;
+            cam.projectionMatrix = cam.CalculateObliqueMatrix(new Vector4(up.x, up.y, up.z, -Vector3.Dot(on, up)));
         }
     }
 }

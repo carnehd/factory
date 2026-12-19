@@ -16,6 +16,7 @@ namespace Factory
 
         public FactoryGrid grid;
         public BeltSystem belts;
+        public FloorPlan floors;
         public BlueprintLibrary library;
         public OrderBook orders;
         public CameraRig rig;
@@ -101,6 +102,7 @@ namespace Factory
             Floors.Clear();
             grid = new FactoryGrid();
             belts = new BeltSystem(grid);
+            floors = new FloorPlan(world, grid);
 #if UNITY_EDITOR
             // Os testes do editor usam uma pasta só deles, nunca as máquinas de quem joga.
             string tests = UnityEditor.SessionState.GetString("Factory.saveFolder", "");
@@ -110,6 +112,7 @@ namespace Factory
             orders = new OrderBook(System.Environment.TickCount);
 
             Hangar.Build(world);
+            floors.Fit();
             dock = new Dock(world);
             grid.Add(dock);
             grid.Add(delivery = new Delivery(world));
@@ -188,8 +191,17 @@ namespace Factory
             if (workshop.IsOpen) workshop.Tick(pointerFree);
             else if (showroom.IsOpen) showroom.Tick(Mathf.Min(Time.deltaTime, 0.05f));
             else build.Tick(pointerFree, keysFree);
+            floors.Reflect(rig.cam, ViewLevel, Reflections && !workshop.IsOpen && !showroom.IsOpen);
             Simulate(Time.deltaTime);
             hud.Tick();
+        }
+
+        bool? reflections;
+        /// <summary>Opção do Menu. Fica guardada, menos nos ensaios.</summary>
+        public bool Reflections
+        {
+            get => reflections ??= saveFolder != null || PlayerPrefs.GetInt("reflexos", 1) != 0;
+            set { reflections = value; if (saveFolder == null) { PlayerPrefs.SetInt("reflexos", value ? 1 : 0); PlayerPrefs.Save(); } }
         }
 
         internal void Simulate(float dt)
@@ -367,7 +379,7 @@ namespace Factory
             Money += e.Refund;
             grid.Remove(e);
             if (e is Shelf s) warehouse.shelves.Remove(s);
-            if (e is LiftStation) Floors.Build(world, grid);
+            if (e is LiftStation) { Floors.Build(world, grid); floors.Fit(); }
             foreach (var other in grid.entities)
                 if (other is Belt b)
                     for (int d = 0; d < 4; d++)
@@ -416,6 +428,20 @@ namespace Factory
             return warehouse.Add(kind, c, rot, world);
         }
 
+        // ---------- Chão ----------
+
+        /// <summary>Muda o chão de um retângulo de células deste nível. Pode ter coisas em cima. Não devolve o chão antigo.</summary>
+        public bool LayFloor(int level, RectInt r, int finish)
+        {
+            int n = floors.Changes(level, r, finish), price = floors.Price(level, r, finish);
+            if (n == 0) { hud.Toast("Esta zona já tem este chão.", true); return false; }
+            if (Money < price) { hud.Toast($"Faltam {price - Money} € para este chão.", true); return false; }
+            Money -= price;
+            floors.Lay(level, r, finish);
+            hud.Toast($"{FloorFinish.All[finish].name} em {(n == 1 ? "1 célula" : n + " células")}: {(price == 0 ? "sem custos" : "-" + Ui.Euro(price))}.", false);
+            return true;
+        }
+
         // ---------- Níveis e elevadores ----------
 
         public void ShowLevel(int level)
@@ -454,6 +480,7 @@ namespace Factory
             }
             Hangar.Resize(world);
             Floors.Build(world, grid);
+            floors.Fit();
             RefreshBelts();
             ShowLevel(ViewLevel);
             return true;
@@ -486,6 +513,7 @@ namespace Factory
                 if (grid[feed] is Belt b && b.outs == 0 && s.IsInput(feed + Dir.Cell(s.rot), s.rot)) b.outs = 1 << s.rot;
             }
             Floors.Build(world, grid);
+            floors.Fit();
             RefreshBelts();
             return s;
         }
@@ -520,6 +548,7 @@ namespace Factory
             RefreshBelts();
             Hangar.Resize(world);
             Floors.Build(world, grid);
+            floors.Fit();
             shelf.Place();
             rig.FitFactory();
             if (!clamped) hud.Toast($"Armazém com {w} de largura e {h} de comprimento.", false);
