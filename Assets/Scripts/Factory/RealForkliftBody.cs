@@ -160,7 +160,7 @@ namespace Factory
             Side(k, Plastic, -0.6f, 0.6f, 0.012f, (-0.92f, 0.44f, 0.01f), (-0.85f, 0.44f, 0.01f), (-0.85f, 0.94f, 0.02f), (-0.92f, 0.95f, 0.02f));
             SteeringWheel(k, new Vector3(-0.2f, 1.04f, -1.08f), new Vector3(-0.2f, 0.84f, -0.91f), 0.12f);
             Box(k, Plastic, new Vector3(-0.2f, 0.82f, -0.94f), new Vector3(0.2f, 0.12f, 0.12f), 0.03f, 0.015f);
-            Levers(k, new Vector3(0.12f, 0.98f, -0.93f), 3, 0.05f);
+            Levers(k, new Vector3(0.05f, 0.98f, -0.93f), 3, 0.05f);
             Strut(k, Dark, new Vector3(0.46f, 0.98f, -1.02f), spec.console + new Vector3(0.02f, -0.03f, 0.06f), 0.05f, 0.03f, X);
             Guard(k, s1, new Vector3(0.55f, 0.9f, -0.97f), new Vector3(0.52f, 2.12f, -0.97f), new Vector3(0.55f, 0.98f, -1.84f), new Vector3(0.52f, 2.12f, -1.8f), 6);
             foreach (int s in Sides) Headlight(k, new Vector3(s * 0.52f, 1.98f, -0.88f));
@@ -298,7 +298,7 @@ namespace Factory
             turners.Add(Wheel(t, new Vector3(0, 0.11f, -spec.axle), 0.11f, 0.1f, false));
             Cushion(k, Vinyl, new Vector3(0, 0.62f, -1.868f), X, Y, -Z, 0.5f, 0.3f, 0.04f, 0.05f, 0.03f);
             // Guiador com dois punhos, em vez de volante.
-            Vector3 at = new Vector3(-0.17f, 1.18f, -1.72f), foot = new Vector3(-0.17f, 0.98f, -1.62f);
+            Vector3 at = new Vector3(-0.17f, 1.23f, -1.64f), foot = new Vector3(-0.17f, 0.97f, -1.54f);
             wheelTilt = new Vector3(0, 0.87f, -0.5f).normalized;
             wheel = new Link("Guiador", t);
             wheel.t.localPosition = at;
@@ -310,7 +310,7 @@ namespace Factory
                 wheel.On(Yellow, new Vector3(s * 0.05f, 0.034f, -0.02f), X, Z, Y).Turn(20, (0, 0.016f), (0.006f, 0.015f), (0.008f, 0.011f), (0.008f, 0));
             }
             Vector3 stem = (at - foot).normalized;
-            k.On(Dark, foot, X, Vector3.Cross(stem, X), stem).Turn(20, (0, 0.03f), (0.2f, 0.024f), (0.2f, 0));
+            k.On(Dark, foot, X, Vector3.Cross(stem, X), stem).Turn(20, (0, 0.03f), (0.26f, 0.024f), (0.26f, 0));
             Strut(k, Dark, new Vector3(0.14f, 0.98f, -1.5f), spec.console + new Vector3(0, -0.03f, 0.06f), 0.06f, 0.03f, X);
             Head(k, new Vector3(-0.28f, 1.1f, -1.26f), 0.09f);
             Beacon(k, new Vector3(0.36f, 1.02f, -1.26f));

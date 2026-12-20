@@ -21,6 +21,8 @@ namespace Factory
         readonly Game game;
         readonly Vector3 stage;
         readonly System.Action<bool> quiet;
+        /// <summary>No jogo não há barra para escolher: entra-se numa empilhadora da fábrica, e ao sair acaba.</summary>
+        readonly bool inGame;
         public readonly ForkliftYard yard;
         readonly float fov, near;
         readonly AudioSource horn;
@@ -39,10 +41,12 @@ namespace Factory
         readonly List<Button> pick = new List<Button>();
         Label about, keys, hint;
         Button mode, mode2;
+        readonly List<VisualElement> mine = new List<VisualElement>();
 
         /// <param name="quiet">Esconde os outros painéis enquanto se conduz.</param>
-        public DriveBench(Game game, Transform stage, ForkliftYard yard, System.Action<bool> quiet)
+        public DriveBench(Game game, Transform stage, ForkliftYard yard, System.Action<bool> quiet, bool inGame = false)
         {
+            this.inGame = inGame;
             (this.game, this.stage, this.yard, this.quiet) = (game, stage.position, yard, quiet);
             (fov, near) = (game.rig.cam.fieldOfView, game.rig.cam.nearClipPlane);
             horn = new GameObject("Buzina").AddComponent<AudioSource>();
@@ -81,6 +85,7 @@ namespace Factory
                 p.style.translate = new Translate(Length.Percent(-50), 0);
                 (p.style.paddingLeft, p.style.paddingRight, p.style.paddingTop, p.style.paddingBottom) = (15, 15, 10, 12);
                 ui.Add(p);
+                mine.Add(p);
                 return p;
             }
             bar = Panel(700);
@@ -100,6 +105,7 @@ namespace Factory
             row.Add(mode = Ui.Button("", Swap, "small"));
             row.Add(Ui.Button("Todas sozinhas", AllAuto, "small"));
             bar.Add(row);
+            if (inGame) bar.style.display = DisplayStyle.None;
 
             // Em cima à esquerda, que é onde menos tapa: o ecrã do posto fica em baixo à direita.
             wheel = Panel(300);
@@ -114,6 +120,7 @@ namespace Factory
             hint = Ui.Text("", "sr-tag");
             hint.pickingMode = PickingMode.Ignore;
             ui.Add(hint);
+            mine.Add(hint);
             hint.style.display = wheel.style.display = DisplayStyle.None;
             Named();
         }
@@ -141,6 +148,9 @@ namespace Factory
             yard.t.gameObject.SetActive(on);
             bar.style.display = on ? DisplayStyle.Flex : DisplayStyle.None;
         }
+
+        /// <summary>Mostra ou esconde a barra de baixo.</summary>
+        public void Bar(bool on) => bar.style.display = on ? DisplayStyle.Flex : DisplayStyle.None;
 
         // ---------- Ver e entrar ----------
 
@@ -193,7 +203,7 @@ namespace Factory
             Truck.outside = false;
             (turn, tip, zoom, held) = (0, 0, 1, Key.Nenhum);
             var s = Truck.model.spec;
-            keys.text = $"W S: andar\nA D: virar\nR F: garfos{(s.extra == null ? "" : $"\nQ E: {char.ToLower(s.extra[0])}{s.extra.Substring(1)}")}\nEspaço: travar\nH: buzina   L: luzes\nM: automático\nC: vista de fora   B: olhar para trás\nBotão direito: olhar à volta\nO ecrã e os botões carregam-se com o rato.";
+            keys.text = $"W S: andar\nA D: virar\nR F: garfos{(s.extra == null ? "" : $"\nQ E: {char.ToLower(s.extra[0])}{s.extra.Substring(1)}")}\nEspaço: travar\nH: buzina, L: luzes\nM: automático\nC: vista de fora, B: olhar para trás\nBotão direito: olhar à volta\nO ecrã e os botões carregam-se com o rato.";
             wheel.style.display = DisplayStyle.Flex;
             bar.style.display = DisplayStyle.None;
             quiet(true);
@@ -210,6 +220,12 @@ namespace Factory
             horn.Stop();
             Seated = false;
             (game.rig.cam.fieldOfView, game.rig.cam.nearClipPlane) = (fov, near);
+            if (inGame)
+            {
+                foreach (var e in mine) e.RemoveFromHierarchy();
+                quiet(false);
+                return;
+            }
             hint.style.display = wheel.style.display = DisplayStyle.None;
             bar.style.display = DisplayStyle.Flex;
             quiet(false);

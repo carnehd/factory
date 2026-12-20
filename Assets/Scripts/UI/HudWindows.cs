@@ -83,6 +83,7 @@ namespace Factory
             var s = new System.Text.StringBuilder();
             foreach (var l in game.lines.all) s.Append(l.GetHashCode()).Append(' ');
             foreach (var z in game.zones.all) s.Append(z.id).Append(' ');
+            foreach (var f in game.warehouse.trucks) s.Append(f.type).Append(f.color).Append(' ');
             foreach (var e in game.grid.entities) if (e.Removable || e is Dock) s.Append(e.GetHashCode()).Append(e is Belt b ? (int)b.kind : 0).Append(' ');
             return s.ToString();
         }
@@ -586,7 +587,7 @@ namespace Factory
                 else if (e is Shelf s) shelves.Add(s);
                 else if (e is Belt b) { belts.TryGetValue(b.kind, out int n); belts[b.kind] = n + 1; cells++; }
             }
-            var body = Frame("Na fábrica", "Máquinas  " + machines.Count, "Tapetes  " + cells, "Elevadores  " + lifts.Count, "Estantes  " + shelves.Count, "Empilhadoras  2", "Guardadas  " + game.lines.all.Count, "Zonas  " + game.zones.all.Count, "Entradas  " + game.warehouse.docks.Count);
+            var body = Frame("Na fábrica", "Máquinas  " + machines.Count, "Tapetes  " + cells, "Elevadores  " + lifts.Count, "Estantes  " + shelves.Count, "Empilhadoras  " + game.warehouse.trucks.Count, "Guardadas  " + game.lines.all.Count, "Zonas  " + game.zones.all.Count, "Entradas  " + game.warehouse.docks.Count);
             var list = Scroll("grow");
             body.Add(list);
             void Nothing(string text) => list.Add(Ui.Text(text, "muted", "wrap"));
@@ -675,23 +676,36 @@ namespace Factory
                 case 5: StoredTab(list); return;
                 case 6: ZonesTab(list); return;
                 default:
-                    foreach (var (f, name, about) in new[] { (game.warehouse.receiver, "Empilhadora laranja", "Faz de tudo, primeiro o mais urgente"), (game.warehouse.feeder, "Empilhadora amarela", "Faz de tudo, primeiro o mais urgente") })
+                    foreach (var f in game.warehouse.trucks)
                     {
                         var ff = f;
                         var dot = Ui.Box("fork-dot");
-                        dot.EnableInClassList("orange", f == game.warehouse.receiver);
+                        (dot.style.backgroundColor, dot.style.color) = (Color.Lerp(f.Colour, Color.white, 0.72f), Color.Lerp(f.Colour, Color.black, 0.25f));
                         dot.Add(new Icon("truck", 34));
                         var r = Row(dot, false, null);
-                        r.Add(Names(name, about));
+                        var about = Names(game.warehouse.NameOf(f), Forklift.TextOf(f.type));
+                        about.AddToClassList("wide");
+                        r.Add(about);
                         r.Add(Ui.Box("grow"));
-                        int who = f == game.warehouse.receiver ? 1 : 0;
+                        int who = game.warehouse.trucks.IndexOf(f);
                         var pen = Ui.IconButton("pen", "Trajeto", () => game.build.StartRoute(who, false), 18, "white");
                         pen.name = "forklift-route-" + who;
                         pen.tooltip = game.warehouse.About(f);
-                        r.Add(LiveBox(windowLive, () => ff.Doing, () => ff.Doing == "À espera" ? Ui.Chip("hm", "pause", ff.Doing) : Ui.Chip("ok", "play", ff.Doing)));
+                        r.Add(LiveBox(windowLive, () => ff.State, () => ff.State is "À espera" or "Parada" ? Ui.Chip("hm", "pause", ff.State) : Ui.Chip("ok", "play", ff.State)));
+                        if (f.Drivable)
+                        {
+                            var drive = Ui.Button("Conduzir", () => { Open(Window.None); game.DriveForklift(ff); }, "small", "primary");
+                            drive.name = "forklift-drive-" + who;
+                            r.Add(drive);
+                        }
                         r.Add(pen);
+                        var gone = Ui.IconButton("trash", "Tirar", () => { if (game.RemoveForklift(ff)) Rebuild(); }, 18, "white");
+                        gone.name = "forklift-remove-" + who;
+                        r.Add(gone);
                         list.Add(r);
                     }
+                    list.Add(Ui.Text("Adicionar empilhadora", "section"));
+                    TruckCards(list);
                     list.Add(LiveText(windowLive, () => "Cais: " + game.warehouse.yard.Doing, "muted", "wrap"));
                     return;
             }
@@ -856,11 +870,40 @@ namespace Factory
             ToolType.Lamina or ToolType.Broca => 1, ToolType.Junta => 3, ToolType.Tinta => 4, _ => 2
         }));
 
+        /// <summary>As empilhadoras que se podem juntar à fábrica, todas grátis.</summary>
+        void TruckCards(VisualElement list)
+        {
+            var cells = new List<VisualElement>();
+            for (int i = 0; i < Forklift.Types; i++)
+            {
+                int type = (i + Forklift.Small) % Forklift.Types;
+                var c = Ui.Box("inner", "design");
+                var top = Ui.Box("row");
+                top.Add(Pic(thumbs.Truck(type), null, "design-pic"));
+                var facts = Ui.Box("design-facts");
+                facts.Add(Ui.Text(Forklift.Price == 0 ? "Grátis" : Ui.Euro(Forklift.Price), "big-title"));
+                int there = game.warehouse.trucks.FindAll(f => f.type == type).Count;
+                if (there > 0) facts.Add(Ui.Text(there + " na fábrica", "muted"));
+                top.Add(facts);
+                c.Add(top);
+                c.Add(Ui.Text(Forklift.NameOf(type), "design-name"));
+                c.Add(Ui.Text(Forklift.TextOf(type), "muted", "wrap"));
+                var row = Ui.Box("row", "design-buttons");
+                var add = Ui.Button("Adicionar", () => { if (game.AddForklift(type) != null) Rebuild(); }, "yellow", "grow");
+                add.name = "forklift-add-" + type;
+                row.Add(add);
+                c.Add(row);
+                cells.Add(c);
+            }
+            Grid(list, 4, cells, "design-row");
+        }
+
         void BuildAdd()
         {
-            var body = Frame("Adicionar máquina", "Todas  " + game.library.items.Count, "Cortar", "Dar forma", "Juntar", "Pintar");
+            var body = Frame("Adicionar máquina", "Todas  " + game.library.items.Count, "Cortar", "Dar forma", "Juntar", "Pintar", "Empilhadoras");
             var list = Scroll("grow");
             body.Add(list);
+            if (tab == 5) { TruckCards(list); return; }
             var draw = Ui.IconButton("pen", "Desenhar\nmáquina nova", () => game.OpenWorkshop(null), 48, "big", "primary", "draw-new");
             draw.name = "open-workshop";
             var cells = new List<VisualElement> { draw };

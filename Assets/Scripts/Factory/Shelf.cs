@@ -54,9 +54,11 @@ namespace Factory
         public int Count { get { int n = 0; foreach (var l in loads) if (l != null) n += l.count; return n; } }
         public RawLoad LoadAt(int slot) => loads[slot];
         public void Hold(int slot, bool on) => busy[slot] = on;
+        public bool Held(int slot) => busy[slot];
 
         /// <summary>Lugar vazio, ou -1.</summary>
-        public int Empty() { for (int i = 0; i < Slots; i++) if (!busy[i] && loads[i] == null) return i; return -1; }
+        /// <param name="low">Só no andar de baixo.</param>
+        public int Empty(bool low = false) { for (int i = 0; i < (low ? 2 : Slots); i++) if (!busy[i] && loads[i] == null) return i; return -1; }
         /// <summary>Carga pronta a levar, ou -1. As incompletas saem primeiro.</summary>
         public int Full()
         {

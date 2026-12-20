@@ -22,6 +22,8 @@ namespace Factory
         /// <summary>Uma fila de células seguidas com o mesmo chão.</summary>
         [Serializable] public sealed class FloorData { public Vector2Int cell; public int length, finish; }
         [Serializable] public sealed class LoadData { public int form, substance, count, bay; }
+        /// <summary>Uma empilhadora da fábrica: o tipo, a cor e o trajeto dela.</summary>
+        [Serializable] public sealed class TruckKindData { public int type, color; public List<FloorData> track = new List<FloorData>(); }
         [Serializable] public sealed class TruckData { public List<LoadData> loads = new List<LoadData>(); }
         /// <summary>Na primeira entrada, o que está na mesa vai em "dock", como antes.</summary>
         [Serializable] public sealed class EntryData { public Vector2Int cell; public int rot, form, substance, paid, id, sent; public bool stopped; public List<LoadData> table = new List<LoadData>(); }
@@ -67,6 +69,8 @@ namespace Factory
         public int wall;
         /// <summary>O trajeto de cada empilhadora, em filas de células. Vazio, anda por onde quiser.</summary>
         public List<FloorData> trackYellow = new List<FloorData>(), trackOrange = new List<FloorData>();
+        /// <summary>As empilhadoras. Vem vazio das fábricas antigas, que tinham sempre a amarela e a laranja.</summary>
+        public List<TruckKindData> fleet = new List<TruckKindData>();
 
         static LoadData Load(RawKind k, int count, int bay = -1) => new LoadData { form = (int)k.form, substance = (int)k.substance, count = count, bay = bay };
         static bool Real<T>(int v) where T : Enum => Enum.IsDefined(typeof(T), v);
@@ -105,8 +109,7 @@ namespace Factory
             d.marks = new List<MarkData>(g.zones.marks);
             d.lastId = g.grid.LastId;
             d.off = Runs(g.power.Cells.Select(c => new KeyValuePair<Vector2Int, int>(c, 0)));
-            d.trackYellow = Runs(w.feeder.track.Cells.Select(c => new KeyValuePair<Vector2Int, int>(c, 0)));
-            d.trackOrange = Runs(w.receiver.track.Cells.Select(c => new KeyValuePair<Vector2Int, int>(c, 0)));
+            foreach (var f in w.trucks) d.fleet.Add(new TruckKindData { type = f.type, color = f.color, track = Runs(f.track.Cells.Select(c => new KeyValuePair<Vector2Int, int>(c, 0))) });
             d.land = Runs(FactoryGrid.AllLand.Select(c => new KeyValuePair<Vector2Int, int>(c, 0)));
 
             foreach (var s in g.dock.Stock()) d.dock.Add(Load(s.Key, s.Value));
@@ -116,7 +119,7 @@ namespace Factory
                 if (e != g.dock) foreach (var s in e.Stock()) n.table.Add(Load(s.Key, s.Value));
                 d.entries.Add(n);
             }
-            foreach (var f in new[] { w.feeder, w.receiver }) if (f.Load != null) d.carried.Add(Load(f.Load.kind, f.Load.count));
+            foreach (var f in w.trucks) if (f.Load != null) d.carried.Add(Load(f.Load.kind, f.Load.count));
             foreach (var (bay, load) in w.yard.Landings()) d.yard.Add(Load(load.kind, load.count, bay));
             foreach (var t in w.yard.Trucks()) d.trucks.Add(new TruckData { loads = t.ConvertAll(l => Load(l.kind, l.count)) });
             g.orders.Save(d);
@@ -240,8 +243,20 @@ namespace Factory
             Try("zonas desligadas", () => g.power.Restore(off));
             Try("trajetos", () =>
             {
-                foreach (var (f, runs) in new[] { (g.warehouse.feeder, trackYellow), (g.warehouse.receiver, trackOrange) })
+                var w = g.warehouse;
+                void Draw(Forklift f, List<FloorData> runs)
+                {
                     if (runs != null && runs.Count > 0) f.track.Paint(runs.SelectMany(r => Enumerable.Range(0, Mathf.Clamp(r.length, 0, 1000)).Select(i => r.cell + new Vector2Int(i, 0))).ToList(), false);
+                }
+                var mine = fleet?.Where(k => k.type >= 0 && k.type < Forklift.Types).Take(Warehouse.MaxTrucks).ToList();
+                if (mine == null || mine.Count == 0)
+                {
+                    Draw(w.feeder, trackYellow);
+                    Draw(w.receiver, trackOrange);
+                    return;
+                }
+                w.SetTrucks(mine.Select(k => (k.type, k.color)).ToList());
+                for (int i = 0; i < mine.Count; i++) Draw(w.trucks[i], mine[i].track);
             });
             Try("contas", () => g.accounts.Load(accounts));
 

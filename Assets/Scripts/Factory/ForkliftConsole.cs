@@ -81,6 +81,8 @@ namespace Factory
             stop.On("RealRed", default, X, Y, N).Turn(36, (0.012f, 0.014f), (0.013f, 0.029f), (0.019f, 0.034f), (0.027f, 0.034f), (0.033f, 0.029f), (0.036f, 0.018f), (0.037f, 0));
             Triangles += stop.Show();
 
+            // Nas miniaturas dos menus, e nos ensaios sem placa gráfica, o ecrã fica apagado.
+            if (panel == null || SystemInfo.graphicsDeviceType == UnityEngine.Rendering.GraphicsDeviceType.Null) return;
             // O ecrã é uma interface a sério, desenhada numa textura.
             picture = new RenderTexture((int)PxW, (int)PxH, 0, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB) { name = "Ecrã da empilhadora", useMipMap = true, autoGenerateMips = true, filterMode = FilterMode.Trilinear, anisoLevel = 8 };
             picture.Create();
@@ -153,6 +155,7 @@ namespace Factory
         /// <summary>Atualiza o ecrã e as luzes dos botões. Só mexe quando muda alguma coisa.</summary>
         public void Show(bool auto, bool stopped, int gear, bool lights, bool horn, bool outside, float height, float highest, float metres, string what, string doing)
         {
+            if (doc == null) return;
             string now = $"{auto}{stopped}{gear}{lights}{horn}{outside}{height:0.00}{metres * 3.6f:0.0}{what}{doing}";
             if (now == shown) return;
             shown = now;
@@ -178,6 +181,15 @@ namespace Factory
             stop.t.localPosition = (Vector3)StopAt - N * (stopped ? 0.009f : 0);
         }
 
+        /// <summary>Apaga a imagem do ecrã, quando a empilhadora sai da fábrica.</summary>
+        public void Dispose()
+        {
+            if (doc == null) return;
+            Object.Destroy(doc.panelSettings);
+            picture.Release();
+            Object.Destroy(picture);
+        }
+
         /// <summary>Botão por baixo do rato, ou Nenhum.</summary>
         public Key Pick(Ray world)
         {
@@ -201,6 +213,7 @@ namespace Factory
         /// <summary>O botão carregado vai para dentro; o que está debaixo do rato fica mais claro no ecrã.</summary>
         public void Press(Key held, Key over)
         {
+            if (doc == null) return;
             for (int i = 0; i < Pads; i++) keys[i].t.localPosition = (Vector3)PadAt(i) - N * ((int)held == i ? 0.006f : (int)over == i ? 0.0015f : 0);
             for (int i = 0; i < buttons.Length; i++) buttons[i].style.opacity = (int)held - First == i ? 0.6f : (int)over - First == i ? 1 : 0.88f;
         }

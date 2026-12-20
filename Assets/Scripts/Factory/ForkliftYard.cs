@@ -64,6 +64,16 @@ namespace Factory
         /// <summary>O que não sai do sítio, e as prateleiras onde se pode pousar uma carga.</summary>
         public readonly List<Slab> walls = new List<Slab>(), decks = new List<Slab>();
         public readonly Rect room;
+        /// <summary>No jogo: as outras empilhadoras, que andam sozinhas por outras regras.</summary>
+        public readonly List<Slab> moving = new List<Slab>();
+        /// <summary>Aumenta quando as paredes mudam.</summary>
+        public int version;
+        /// <summary>No jogo: quando uma carga é apanhada e quando fica pousada, e porque é que não pode ficar ali (null se pode).</summary>
+        public System.Action<Load> Taken, Dropped;
+        public System.Func<Load, string> Refuse;
+        /// <summary>Quem anda a pé no pátio: as empilhadoras param por ele.</summary>
+        public Vector3? person;
+        public Slab Body => new Slab(new Vector2(person.Value.x, person.Value.z), Vector2.one * 0.24f, 0, 0, 1.75f);
         public int Triangles { get; private set; }
 
         /// <summary>Filas lado a lado, uma por empilhadora: largura, meio da primeira, e os dois topos.</summary>
@@ -76,6 +86,14 @@ namespace Factory
         static readonly int[] Sides = { -1, 1 };
 
         public float LaneX(int i) => left + LaneWide * (i + 0.5f);
+
+        /// <summary>Para conduzir no jogo: começa vazio, e quem o faz põe lá as paredes e as cargas (ver ForkliftFloor).</summary>
+        public ForkliftYard(Transform stage, Rect room)
+        {
+            t = new GameObject("Condução das empilhadoras").transform;
+            t.SetParent(stage, false);
+            this.room = room;
+        }
 
         /// <param name="room">Chão do pavilhão.</param>
         /// <param name="still">Máquinas em que se pode bater.</param>
@@ -157,7 +175,7 @@ namespace Factory
         }
 
         /// <summary>Uma estante do armazém: quatro pés, os dois andares e as proteções da frente.</summary>
-        void Shelf(Transform r)
+        internal void Shelf(Transform r)
         {
             float yaw = r.localEulerAngles.y;
             Slab At(float x, float z, float hx, float hz, float y0, float y1) { var p = r.localPosition + r.localRotation * new Vector3(x, 0, z); return new Slab(new Vector2(p.x, p.z), new Vector2(hx, hz), yaw, y0, y1); }
@@ -296,6 +314,7 @@ namespace Factory
             foreach (var w in walls) Mark(w);
             foreach (var l in loads) if (l.by == null) Mark(l.Slab());
             if (others) foreach (var d in trucks) if (d != me) foreach (var s in d.Now) Mark(s);
+            if (others && person != null) Mark(Body);
             for (int i = 0; i < near.Length; i++)
             {
                 Vector3 p = At(i);

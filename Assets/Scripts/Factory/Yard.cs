@@ -486,6 +486,7 @@ namespace Factory
         // ---------- Levantar cargas ----------
 
         /// <summary>Uma empilhadora, do lado dos lugares da frente, consegue chegar a esta carga?</summary>
+        public bool Open(int bay) => places[bay].load == null && !places[bay].taken;
         public bool CanPick(int bay) => places[bay].load != null && (bay >= 4 || (places[bay + 4].load == null && !places[bay + 4].taken));
         /// <summary>Ordem de chegada da carga deste lugar.</summary>
         public int Order(int bay) => places[bay].order;
@@ -494,17 +495,17 @@ namespace Factory
         /// </summary>
         public void Hold(int bay, bool on)
         {
-            held = on ? bay : -1;
+            if (on) held.Add(bay); else held.Remove(bay);
             places[bay].taken = on;
             if (bay < 4) places[bay + 4].taken = on;
         }
 
-        int held = -1;
+        readonly HashSet<int> held = new HashSet<int>();
 
         /// <summary>O pátio mudou de sítio com tudo o que tem. A empilhadora que lá andava larga o lugar.</summary>
         public void MoveTo(Vector3 at)
         {
-            if (held >= 0) Hold(held, false);
+            foreach (int bay in new List<int>(held)) Hold(bay, false);
             stage.localPosition = at;
         }
 

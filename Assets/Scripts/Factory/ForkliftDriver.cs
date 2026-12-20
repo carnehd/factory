@@ -72,6 +72,35 @@ namespace Factory
             brain = Work().GetEnumerator();
         }
 
+        /// <summary>No jogo: só conduz à mão. Sozinha, quem a leva é a fábrica.</summary>
+        public ForkliftDriver(ForkliftYard yard, RealForklift model)
+        {
+            (this.yard, this.model) = (yard, model);
+            spec = model.spec;
+            guest = true;
+        }
+
+        readonly bool guest;
+        /// <summary>No jogo: passou a automático, ou a manual.</summary>
+        public System.Action<bool> Switched;
+
+        /// <summary>O jogador pega no volante, com a empilhadora como está.</summary>
+        public void Begin(Vector3 at, float yaw, float lift, float extra, ForkliftYard.Load load)
+        {
+            (this.at, this.yaw, Lift, Extra, Speed, Wheel, Carried) = (at, yaw, Mathf.Clamp(lift, spec.low, spec.high), extra, 0, 0, null);
+            if (load != null) Grab(load);
+            Place();
+        }
+
+        /// <summary>Vai sozinha com o jogador dentro: mostra no ecrã o que ela faz.</summary>
+        public void Ride(Vector3 at, float yaw, float lift, float extra, float speed, string doing, string load, float time)
+        {
+            (this.at, this.yaw, Lift, Extra, Speed, Doing) = (at, yaw, lift, extra, speed, Stopped ? "Parada no botão de emergência" : doing);
+            if ((told -= time) > 0) return;
+            told = 0.15f;
+            model.Console.Show(true, Stopped, Gear, Lights, horn, outside, Lift, spec.high, Mathf.Abs(Speed), load != null ? "Carga: " + load : "Garfos vazios", Doing);
+        }
+
         // ---------- Botões ----------
 
         public void Press(Key key)
@@ -97,6 +126,13 @@ namespace Factory
             Auto = on;
             hands = default;
             stuck = 0;
+            if (guest)
+            {
+                Speed = 0;
+                if (on && Carried != null) (Carried.by, Carried) = (null, null);
+                Switched?.Invoke(on);
+                return;
+            }
             brain = on ? Work().GetEnumerator() : null;
             Waiting = false;
             if (!on) Doing = "";
@@ -146,18 +182,20 @@ namespace Factory
 
         bool Hits(Vector3 p, float turn, float lift, float extra)
         {
-            if ((p - closeAt).sqrMagnitude > 1 || closeOf != yard.walls.Count)
+            if ((p - closeAt).sqrMagnitude > 1 || closeOf != yard.walls.Count + yard.version * 100000)
             {
-                (closeAt, closeOf) = (p, yard.walls.Count);
+                (closeAt, closeOf) = (p, yard.walls.Count + yard.version * 100000);
                 close.Clear();
                 foreach (var w in yard.walls) if ((w.c - new Vector2(p.x, p.z)).magnitude < 4.6f + w.h.magnitude) close.Add(w);
             }
             Shape(p, turn, lift, extra, mineNow);
             foreach (var (s, fork) in mineNow)
             {
+                if (yard.person != null && s.Hits(yard.Body)) return true;
                 float ex = Mathf.Abs(s.u.x) * s.h.x + Mathf.Abs(s.u.y) * s.h.y, ez = Mathf.Abs(s.u.y) * s.h.x + Mathf.Abs(s.u.x) * s.h.y;
                 if (s.c.x - ex < yard.room.xMin + 0.3f || s.c.x + ex > yard.room.xMax - 0.3f || s.c.y - ez < yard.room.yMin + 0.3f || s.c.y + ez > yard.room.yMax - 0.3f) return true;
                 foreach (var w in close) if (s.Hits(w)) return true;
+                foreach (var m in yard.moving) if (s.Hits(m)) return true;
                 foreach (var l in yard.loads)
                 {
                     if (l == Carried || (l.at - p).sqrMagnitude > 16) continue;
@@ -215,7 +253,9 @@ namespace Factory
             Carried.at.y = yard.Support(Carried.at);
             Carried.Put();
             Carried.by = null;
+            var l = Carried;
             Carried = null;
+            yard.Dropped?.Invoke(l);
         }
 
         /// <summary>Sobe ou desce. Devolve se conseguiu mexer.</summary>
@@ -229,6 +269,8 @@ namespace Factory
                 float bottom = Carried.at.y, floor = yard.Support(Carried.at);
                 if (bottom + by <= floor)
                 {
+                    // Aqui não pode ficar: fica nos garfos, mesmo a tocar.
+                    if (yard.Refuse?.Invoke(Carried) != null) return false;
                     if (Carried.drum) { to = Mathf.Max(to, Lift - (bottom - floor)); if (Lift - to < 1e-5f) return false; }
                     else { Lift -= bottom - floor; Release(); }
                 }
@@ -242,6 +284,7 @@ namespace Factory
                     if (!Pocket(l, at, yaw, Lift, Extra) || Mathf.Abs(off.z) > 0.34f) continue;
                     Lift = l.at.y + Under;
                     Grab(l);
+                    yard.Taken?.Invoke(l);
                     break;
                 }
             }
@@ -281,11 +324,11 @@ namespace Factory
 
         public void Tick(float time, bool running)
         {
+            if (guest && Auto) return;
             dt = time;
             Vector3 was = at;
             float wasYaw = yaw, go = 0;
             (leverLift, leverExtra) = (0, 0);
-            blocked = false;
             if (Stopped) { Speed = 0; Waiting = true; Doing = "Parada no botão de emergência"; }
             else if (Auto) { if (running) { Waiting = false; brain.MoveNext(); } else Speed = 0; }
             else Manual();
@@ -308,6 +351,7 @@ namespace Factory
             if (Carried != null)
             {
                 float over = Carried.at.y - yard.Support(Carried.at);
+                if (over < 0.08f && yard.Refuse?.Invoke(Carried) is string no) return no;
                 return over > 0.03f ? $"{over:0.00} m acima do que tem por baixo".Replace('.', ',') : model.kind == ForkliftKind.Bidões ? "Pousado. Abre os braços para o largar" : "Pousada. Desce os garfos e recua";
             }
             var l = Ahead(out var off);
@@ -431,7 +475,7 @@ namespace Factory
         /// </summary>
         float Stand(ForkliftYard.Load l, float hold)
         {
-            float front = Mathf.Max(model.Hold(Lift, spec.rest).at.z + l.half.y, 0.1f), wide = Mathf.Max(l.half.x, spec.half);
+            float front = Mathf.Max(model.Hold(Lift, spec.rest).at.z + l.half.y, -spec.rear), wide = Mathf.Max(l.half.x, spec.half);
             return Mathf.Max(hold + Gap, 0.72f + Mathf.Sqrt(front * front + wide * wide));
         }
 
@@ -463,6 +507,7 @@ namespace Factory
             }
             if (best > 99) { for (float w = 0; w < 1; w += dt) { Wait("Não há caminho até à carga"); yield return 0; } yield break; }
             foreach (var _ in Go(stand)) yield return 0;
+            if (blocked) yield break;
             foreach (var _ in Face(way)) yield return 0;
             if (blocked) yield break;
             foreach (var _ in Other(Reach)) yield return 0;
@@ -491,6 +536,7 @@ namespace Factory
             Vector3 stand = s.at - Turn(s.yaw, Vector3.forward) * far;
             stand.y = 0;
             foreach (var _ in Go(stand)) yield return 0;
+            if (blocked) yield break;
             foreach (var _ in Face(s.yaw)) yield return 0;
             if (blocked) yield break;
             if (!l.drum) foreach (var _ in Other(Reach)) yield return 0;
@@ -524,6 +570,7 @@ namespace Factory
         {
             float lane = home.x, turnAt = s.at.z - 3.6f, stopAt = s.at.z - 0.64f;
             foreach (var _ in Go(new Vector3(lane, 0, turnAt))) yield return 0;
+            if (blocked) yield break;
             foreach (var _ in Face(0)) yield return 0;
             if (blocked) yield break;
             foreach (var _ in Other(s.side * 0.5f)) yield return 0;
@@ -565,27 +612,54 @@ namespace Factory
             }
         }
 
+        /// <summary>Dá para rodar ali, de como está até ficar para lá, por um dos lados?</summary>
+        bool Spins(Vector3 p, float to)
+        {
+            float left = Mathf.DeltaAngle(yaw, to);
+            foreach (float all in new[] { left, left - 360 * Mathf.Sign(left) })
+            {
+                int n = Mathf.Max(1, Mathf.CeilToInt(Mathf.Abs(all) / 12));
+                bool ok = true;
+                for (int i = 1; i <= n && ok; i++) ok = !Hits(p, yaw + all * i / n, Lift, Extra);
+                if (ok) return true;
+            }
+            return false;
+        }
+
+        /// <summary>Se a traseira bate ao rodar, anda a direito o preciso para ter espaço. Devolve quanto; 0 se não é preciso ou não há.</summary>
+        float Space(float to)
+        {
+            if (Mathf.Abs(Mathf.DeltaAngle(yaw, to)) < 1 || Spins(at, to)) return 0;
+            Vector3 way = Turn(yaw, Vector3.forward);
+            bool back = true, front = true;
+            for (float d = 0.2f; d < 3.5f; d += 0.2f)
+            {
+                if (back && (back = !Hits(at - way * d, yaw, Lift, Extra)) && Spins(at - way * d, to)) return -d;
+                if (front && (front = !Hits(at + way * d, yaw, Lift, Extra)) && Spins(at + way * d, to)) return d;
+            }
+            return 0;
+        }
+
         /// <summary>Roda no sítio, em volta das rodas da carga.</summary>
         IEnumerable<int> Face(float to)
         {
-            float spin = 0, w = 0;
-            for (int tries = 0; Mathf.Abs(Mathf.DeltaAngle(yaw, to)) > 0.01f;)
+            float spin = 0, w = 0, left = Mathf.DeltaAngle(yaw, to);
+            for (int tries = 0; Mathf.Abs(left) > 0.01f;)
             {
-                float left = Mathf.DeltaAngle(yaw, to);
-                // Se não consegue por um lado, dá a volta pelo outro.
-                if (tries % 2 == 1) left -= 360 * Mathf.Sign(left);
                 float side = Mathf.Sign(left);
                 if (w > 1.5f)
                 {
                     if (++tries > 3) { blocked = true; yield break; }
+                    // Se não consegue por um lado, dá a volta pelo outro.
                     w = 0;
+                    left -= 360 * side;
                     continue;
                 }
                 Wheel = Mathf.MoveTowards(Wheel, side * 88, 160 * dt);
                 if (Mathf.Abs(Wheel - side * 88) > 25) { yield return 0; continue; }
                 spin = Mathf.Min(Mathf.Min(spin + 70 * dt, 58), Mathf.Sqrt(2 * 70 * Mathf.Abs(left)) + 2);
                 float step = Mathf.Min(Mathf.Abs(left), spin * dt) * side;
-                if (Try(at, yaw + step, Lift, Extra)) w = 0;
+                if (Try(at, yaw + step, Lift, Extra)) { w = 0; left -= step; }
                 else { spin = 0; w += dt; Waiting = true; }
                 yield return 0;
             }
@@ -627,6 +701,7 @@ namespace Factory
             float from = side > 0 ? hi : lo, far = 0.35f + Mathf.Abs(Speed) * 0.7f;
             Vector3 c = at + Turn(yaw, new Vector3(0, 0, from + side * far / 2));
             var eye = new ForkliftYard.Slab(new Vector2(c.x, c.z), new Vector2(Mathf.Max(spec.half, Carried != null ? Carried.half.x : 0) + 0.08f, far / 2), yaw, 0, 2.2f);
+            if (yard.person != null && eye.Hits(yard.Body)) return true;
             foreach (var d in yard.trucks) if (d != this && (d.at - at).sqrMagnitude < 64) foreach (var s in d.Now) if (eye.Hits(s)) return true;
             return false;
         }
@@ -637,7 +712,7 @@ namespace Factory
             blocked = false;
             for (int tries = 0; (to - at).magnitude > 0.002f; tries++)
             {
-                if (tries > 4) { blocked = true; yield break; }
+                if (tries > 8) { blocked = true; yield break; }
                 if (blocked) { blocked = false; foreach (var _ in Drive(-0.3f, 0.4f)) yield return 0; blocked = false; }
                 var path = yard.Path(at, to, this, tries > 0) ?? yard.Path(at, to, this, false);
                 if (path == null) { for (float w = 0; w < 1; w += dt) { Wait("Não há caminho"); yield return 0; } continue; }
@@ -648,6 +723,12 @@ namespace Factory
                     float way = Mathf.Atan2(d.x, d.z) * Mathf.Rad2Deg, side = 1;
                     // Perto e para trás, recua em vez de dar a volta.
                     if (Mathf.Abs(Mathf.DeltaAngle(yaw, way)) > 100 && d.magnitude < 2.2f) (way, side) = (way + 180, -1);
+                    float room = Space(way);
+                    if (room != 0)
+                    {
+                        foreach (var _ in Drive(room, 0.6f)) yield return 0;
+                        break;
+                    }
                     foreach (var _ in Face(way)) yield return 0;
                     if (blocked) break;
                     foreach (var _ in Drive(side * d.magnitude, spec.speed * 0.6f)) { if (blocked) break; yield return 0; }

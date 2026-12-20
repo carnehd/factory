@@ -574,8 +574,12 @@ namespace Factory
                 row.Add(b);
             }
             row.Add(Ui.Text("Trajeto", "option-name"));
-            Pick("Empilhadora amarela", "route-0", build.RouteOf == 0, () => build.StartRoute(0, false));
-            Pick("Empilhadora laranja", "route-1", build.RouteOf == 1, () => build.StartRoute(1, false));
+            var all = game.warehouse.trucks;
+            for (int i = 0; i < all.Count; i++)
+            {
+                int n = i;
+                Pick(all.Count > 3 ? game.warehouse.NameOf(all[i]).Replace("Empilhadora a", "A").Replace("Empilhadora l", "L") : game.warehouse.NameOf(all[i]), "route-" + i, build.RouteOf == i, () => build.StartRoute(n, false));
+            }
             options.Add(row);
             row = Ui.Box("row", "option-row");
             row.Add(Ui.Text("No chão", "option-name"));
@@ -590,7 +594,7 @@ namespace Factory
         void TickRoute()
         {
             if (routeAbout == null) return;
-            string say = game.warehouse.About(game.warehouse.Both[game.build.RouteOf]);
+            string say = game.warehouse.About(game.warehouse.trucks[game.build.RouteOf]);
             if (routeAbout.text != say) routeAbout.text = say;
         }
 

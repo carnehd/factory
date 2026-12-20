@@ -119,6 +119,8 @@ namespace Factory.Dev
             else if (part == "entradas") yield return Entries();
             else if (part == "empilhadoras") yield return Forklifts();
             else if (part == "trajetos") yield return Tracks();
+            else if (part == "frota") yield return Fleet();
+            else if (part == "conduzir") yield return Hands();
             else yield return Rest();
             Debug.Log($"[Jogo] Ensaio: {(bad == 0 && checks > 0 ? "passou" : "FALHOU")}, {checks} verificações, {bad} problemas");
             Application.Quit();
@@ -227,7 +229,7 @@ namespace Factory.Dev
                 yield return Run(30);
                 w.Order(kind, Warehouse.LoadSize);
                 int trips = w.Stowed;
-                yield return Run(200, () => System.Array.Exists(w.Both, f => f.InYard && f.Load != null));
+                yield return Run(200, () => w.trucks.Exists(f => f.InYard && f.Load != null));
                 var one = w.receiver.InYard ? w.receiver : w.feeder;
                 var was = one.Position;
                 yield return Run(200, () => w.Stowed > trips, () =>

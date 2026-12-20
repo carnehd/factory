@@ -92,6 +92,8 @@ namespace Factory.Dev
                 t.hands = default;
                 var load = yard.loads[yard.loads.Count - 6 + i];
                 if (load.by != null) { fail($"{name}: não largou a carga"); continue; }
+                for (int k = 0; k < 200 && t.model.kind == ForkliftKind.Corredor && Mathf.Abs(t.Extra) > 0.01f; k++) { t.hands = new ForkliftDriver.Controls { extra = -Mathf.Clamp(t.Extra * 20, -1, 1) }; b.Tick(0.04f); }
+                t.hands = default;
                 (load.at, load.yaw) = (new Vector3(yard.LaneX(i), 0, -27.9f), 180);
                 load.Put();
                 (t.at, t.yaw) = (load.at + new Vector3(0.07f, 0, t.model.Hold(0, t.Extra).at.z + 1.5f), 182);

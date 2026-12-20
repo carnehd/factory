@@ -88,6 +88,8 @@ namespace Factory
             bool any = false;
             foreach (var r in model.GetComponentsInChildren<Renderer>())
             {
+                // As correntes do mastro sobem muito para lá do que se vê.
+                if (r.name == "Corrente") continue;
                 if (any) box.Encapsulate(r.bounds); else box = r.bounds;
                 any = true;
             }
@@ -166,6 +168,12 @@ namespace Factory
         public VisualElement Elevator(LiftKind kind) => Picture("e" + kind, "", t => Lift.Make(kind, 2, false, t, Vector3.zero, 1), -35, 18, 1);
 
         public VisualElement Dock() => Picture("entrada", "", t => new RealEntry(t), 35, 28, 1);
+
+        public VisualElement Truck(int type) => Picture("emp" + type, "", t =>
+        {
+            if (type < Forklift.Small) new RealTruck(t, true, type == 0 ? "RealYellow" : "RealRackOrange");
+            else new RealForklift(t, (ForkliftKind)(type - Forklift.Small), null);
+        }, 215, 18, 1);
 
         public VisualElement Rack(RawKind kind) => Picture("s" + kind, "", t =>
         {

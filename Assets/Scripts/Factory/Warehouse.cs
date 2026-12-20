@@ -4,8 +4,8 @@ using UnityEngine;
 namespace Factory
 {
     /// <summary>
-    /// As matérias-primas, do camião à linha: pátio de descarga do lado de fora, estantes postas pelo jogador e duas
-    /// empilhadoras iguais, que trazem as cargas do pátio para as estantes e as levam das estantes para as entradas.
+    /// As matérias-primas, do camião à linha: pátio de descarga do lado de fora, estantes postas pelo jogador e as
+    /// empilhadoras que ele quiser, duas ao princípio, que trazem as cargas do pátio para as estantes e as levam das estantes para as entradas.
     /// </summary>
     public sealed class Warehouse
     {
@@ -21,8 +21,13 @@ namespace Factory
 
         readonly FactoryGrid grid;
         public readonly Yard yard;
-        /// <summary>A laranja, que espera perto do portão, e a amarela, que espera junto da entrada.</summary>
-        public readonly Forklift receiver, feeder;
+        /// <summary>As empilhadoras. Ao princípio são a amarela, que espera junto da entrada, e a laranja, perto do portão.</summary>
+        public readonly List<Forklift> trucks = new List<Forklift>();
+        public const int MaxTrucks = 8;
+        /// <summary>As duas primeiras, para os ensaios.</summary>
+        public Forklift feeder => trucks[0];
+        public Forklift receiver => trucks[Mathf.Min(1, trucks.Count - 1)];
+        readonly Transform world;
         public readonly List<Shelf> shelves = new List<Shelf>();
 
         /// <summary>As entradas das linhas. A primeira existe sempre.</summary>
@@ -30,24 +35,77 @@ namespace Factory
         /// <summary>O que o jogador quer na primeira entrada.</summary>
         public RawKind Wanted { get => docks[0].Wanted; set => docks[0].Wanted = value; }
         /// <summary>Carga lá fora que não tem estante onde caiba.</summary>
-        public RawKind? Homeless => receiver.Homeless ?? feeder.Homeless;
-        /// <summary>Cargas arrumadas nas estantes e levadas às entradas, pelas duas.</summary>
-        public int Stowed => receiver.Stowed + feeder.Stowed;
-        public int Fed => receiver.Fed + feeder.Fed;
+        public RawKind? Homeless => trucks.Find(f => f.Homeless != null)?.Homeless;
+        /// <summary>Cargas arrumadas nas estantes e levadas às entradas, por todas.</summary>
+        public int Stowed { get { int n = 0; foreach (var f in trucks) n += f.Stowed; return n; } }
+        public int Fed { get { int n = 0; foreach (var f in trucks) n += f.Fed; return n; } }
 
         /// <summary>Só para os ensaios: as estantes nunca se esvaziam.</summary>
         public bool Endless;
 
         public Warehouse(Transform world, FactoryGrid grid, Dock dock)
         {
-            this.grid = grid;
+            (this.grid, this.world) = (grid, world);
             docks.Add(dock);
             yard = new Yard(world, new Vector3(Yard.X, 0, YardZ), 180);
-            receiver = new Forklift(world, this, false);
-            feeder = new Forklift(world, this, true);
-            receiver.other = feeder;
-            feeder.other = receiver;
+            AddTruck(0, 0, dock.StandWorld, 270);
+            AddTruck(1, 1, new Vector3(-8, 0, -2), 180);
         }
+
+        // ---------- Empilhadoras ----------
+
+        int fleet;
+
+        Forklift AddTruck(int type, int color, Vector3 at, float yaw)
+        {
+            var f = new Forklift(world, this, type, color, at, yaw);
+            // Enquanto não houver razão para outra coisa, passam primeiro as mais antigas.
+            foreach (var o in trucks) o.Beat(f);
+            trucks.Add(f);
+            fleet++;
+            return f;
+        }
+
+        /// <summary>Junta uma empilhadora, já no sítio onde vai esperar. A cor do trajeto é a primeira que estiver livre.</summary>
+        public Forklift AddTruck(int type, int color = -1)
+        {
+            if (trucks.Count >= MaxTrucks) return null;
+            if (color < 0 || color >= MaxTrucks || trucks.Exists(f => f.color == color)) for (color = 0; trucks.Exists(f => f.color == color);) color++;
+            var made = AddTruck(type, color, World(GateInside), 180);
+            made.Sit(PlaceOf(made));
+            return made;
+        }
+
+        /// <summary>As empilhadoras de uma fábrica guardada, por esta ordem.</summary>
+        public void SetTrucks(List<(int type, int color)> all)
+        {
+            // As que já cá estão e são iguais ficam.
+            int same = 0;
+            while (same < all.Count && same < trucks.Count && trucks[same].type == all[same].type && trucks[same].color == all[same].color) same++;
+            while (trucks.Count > same) RemoveTruck(trucks[trucks.Count - 1]);
+            for (int i = same; i < all.Count; i++) AddTruck(all[i].type, all[i].color);
+        }
+
+        /// <summary>Quantas empilhadoras podem trabalhar ao mesmo tempo: mais estantes, mais sítios por onde se espalharem.</summary>
+        public int Useful => Mathf.Max(3, 2 + shelves.Count / 2);
+
+        public void RemoveTruck(Forklift f)
+        {
+            trucks.Remove(f);
+            foreach (var o in trucks) o.Forget(f);
+            f.Remove();
+            fleet++;
+        }
+
+        /// <summary>O nome de uma empilhadora. Com várias do mesmo tipo, levam número.</summary>
+        public string NameOf(Forklift f)
+        {
+            var same = trucks.FindAll(o => o.type == f.type);
+            return Forklift.NameOf(f.type) + (same.Count > 1 ? " " + (same.IndexOf(f) + 1) : "");
+        }
+
+        /// <summary>Acerta os modelos, uma vez por imagem.</summary>
+        public void Show(float dt) { foreach (var f in trucks) f.Show(dt); }
 
         /// <summary>A fábrica mudou de forma. Se o pátio estiver no caminho, muda-se, e a empilhadora de fora recomeça.</summary>
         public void PlaceYard()
@@ -55,16 +113,14 @@ namespace Factory
             var at = new Vector3(Yard.X, 0, YardZ);
             if (yard.stage.localPosition == at) return;
             yard.MoveTo(at);
-            receiver.Restart();
-            feeder.Restart();
+            foreach (var f in trucks) f.Restart();
         }
 
         public void Tick(float dt)
         {
             if (Endless) foreach (var s in shelves) if (s.Count <= LoadSize) s.Add(LoadSize);
             yard.Tick(dt);
-            feeder.Tick(dt);
-            receiver.Tick(dt);
+            foreach (var f in trucks) f.Tick(dt);
         }
 
         // ---------- Encomendas e contas ----------
@@ -94,19 +150,19 @@ namespace Factory
         }
 
         /// <summary>Estante com lugar para uma carga deste material, a mais perto de onde ela está.</summary>
-        public Shelf RoomFor(RawKind kind, Vector3 from, Forklift who = null) => Nearest(s => s.kind == kind && s.Empty() >= 0, from, who);
+        public Shelf RoomFor(RawKind kind, Vector3 from, Forklift who = null, bool anywhere = false) => Nearest(s => s.kind == kind && s.Empty(who != null && who.Short) >= 0, from, who, anywhere);
         public Shelf StockOf(RawKind kind, Vector3 from, Forklift who = null) => Nearest(s => s.kind == kind && s.Full() >= 0, from, who);
 
-        /// <param name="who">Só estantes a que esta empilhadora chega. A que a outra está a usar, só se não houver mais nenhuma.</param>
-        Shelf Nearest(System.Predicate<Shelf> ok, Vector3 from, Forklift who)
+        /// <param name="who">Só estantes a que esta empilhadora chega. As que outra está a usar, só se não houver mais nenhuma.</param>
+        /// <param name="anywhere">Mesmo fora do trajeto dela.</param>
+        Shelf Nearest(System.Predicate<Shelf> ok, Vector3 from, Forklift who, bool anywhere = false)
         {
-            var busy = who?.other.Using;
             Shelf best = null;
             float d = float.MaxValue;
             foreach (var s in shelves)
             {
-                if (!ok(s) || (who != null && !who.Serves(s))) continue;
-                float e = (s.go.transform.position - from).sqrMagnitude + (s == busy ? 1e6f : 0);
+                if (!ok(s) || (who != null && !anywhere && !who.Serves(s))) continue;
+                float e = (s.go.transform.position - from).sqrMagnitude + (who != null && trucks.Exists(f => f != who && f.Using == s) ? 1e6f : 0);
                 if (e < d) { d = e; best = s; }
             }
             return best;
@@ -141,19 +197,15 @@ namespace Factory
         /// <summary>O que os trajetos deixam por fazer, ou null.</summary>
         public string Unlinked()
         {
-            if (!receiver.track.Any || !feeder.track.Any) return null;
+            if (trucks.Exists(f => !f.track.Any && f.Feeds)) return null;
             foreach (var d in docks)
-                if (!d.off && Reaches(d) && Stored(d.Wanted) > 0 && !System.Array.Exists(Both, f => f.Serves(d.Stand) && shelves.Exists(s => s.kind == d.Wanted && s.Count > 0 && f.Serves(s))))
+                if (!d.off && Reaches(d) && Stored(d.Wanted) > 0 && !trucks.Exists(f => f.Feeds && f.Serves(d.Stand) && shelves.Exists(s => s.kind == d.Wanted && s.Count > 0 && f.Serves(s))))
                     return $"Nenhum trajeto leva {RawLoad.Name(d.Wanted)} à {NameOf(d).ToLower()}. Desenha-o até lá.";
             for (int i = 0; i < Yard.Bays; i++)
-                if (yard.CanPick(i) && yard.LoadAt(i).kind is var k && RoomFor(k, Vector3.zero) != null && !System.Array.Exists(Both, f => Links(f, k)))
+                if (yard.CanPick(i) && yard.LoadAt(i).kind is var k && RoomFor(k, Vector3.zero) != null && !trucks.Exists(f => f.Works && Links(f, k)))
                     return $"Nenhum trajeto vai do portão à estante de {RawLoad.Name(k)}. Desenha-o até lá.";
             return null;
         }
-
-        Forklift[] both;
-        /// <summary>A amarela e a laranja, por esta ordem.</summary>
-        public Forklift[] Both => both ??= new[] { feeder, receiver };
 
         /// <summary>A que é que o trajeto desta empilhadora chega.</summary>
         public string About(Forklift f)
@@ -197,8 +249,8 @@ namespace Factory
             var aisle = Shelf.Aisle(origin, rot);
             if (aisle.Exists(c => !FactoryGrid.InStore(c) || Taken(c))) return "Falta espaço à frente: a empilhadora precisa de 3 células livres.";
             foreach (var s in shelves) if (s != moving && Shelf.Aisle(s.origin, s.rot).Exists(cells.Contains)) return "Aqui tapava a frente de outra estante.";
-            if (cells.Exists(c => receiver.Uses(c) || feeder.Uses(c))) return "Vem aí uma empilhadora. Espera que ela passe.";
-            // Todas as estantes têm de continuar ao alcance das duas empilhadoras.
+            if (cells.Exists(c => trucks.Exists(f => f.Uses(c)))) return "Vem aí uma empilhadora. Espera que ela passe.";
+            // Todas as estantes têm de continuar ao alcance das empilhadoras.
             foreach (var c in cells) extra.Add(c);
             var now = Flood();
             bool open = now.Contains(Shelf.Stand(origin, rot)) && StillOpen(now);
@@ -232,7 +284,7 @@ namespace Factory
             if (!FactoryGrid.Inside(cell + Dir.Cell(rot))) return "À frente tem de haver lugar para um tapete.";
             if (Dock.Aisle(cell, rot).Exists(c => !Walk(c))) return "Falta espaço atrás: a empilhadora precisa de 3 por 3 células livres.";
             if (cells.Exists(KeepClearOfOthers)) return "Aqui tapava o caminho até outra entrada.";
-            if (cells.Exists(c => receiver.Uses(c) || feeder.Uses(c))) return "Vem aí uma empilhadora. Espera que ela passe.";
+            if (cells.Exists(c => trucks.Exists(f => f.Uses(c)))) return "Vem aí uma empilhadora. Espera que ela passe.";
             extra.UnionWith(cells);
             var now = Flood();
             if (!now.Contains(Dock.StandAt(cell, rot))) return "Daqui ao armazém não há caminho livre para a empilhadora.";
@@ -257,16 +309,17 @@ namespace Factory
         }
 
         /// <summary>A entrada que mais precisa de material e que se pode abastecer agora, ou null.</summary>
-        /// <param name="who">Para esta empilhadora. A entrada de que a outra já está a tratar conta como se a carga já lá estivesse.</param>
+        /// <param name="who">Para esta empilhadora. As cargas que outras já levam para uma entrada contam como se já lá estivessem.</param>
         /// <param name="low">Só conta com este número de peças ou menos.</param>
         public Dock NextDock(Vector3 from, Forklift who, int low = LoadSize / 2)
         {
-            Dock best = null, but = who.other.Serving;
-            int Has(Dock d) => d.Count + (d == but ? LoadSize : 0);
+            Dock best = null;
+            int Coming(Dock d) { int n = 0; foreach (var f in trucks) if (f != who && f.Serving == d) n++; return n; }
+            int Has(Dock d) => d.Count + Coming(d) * LoadSize;
             foreach (var d in docks)
             {
                 // Com a estante ao lado, uma só chega: as duas no mesmo corredor atrapalhavam-se.
-                if (d == but && (StockOf(d.Wanted, from, who)?.go.transform.position - d.StandWorld)?.magnitude < 9) continue;
+                if (Coming(d) > 0 && (StockOf(d.Wanted, from, who)?.go.transform.position - d.StandWorld)?.magnitude < 9) continue;
                 if (d.off || d.Stopped || Has(d) > low || !Reaches(d) || !who.Serves(d.Stand) || StockOf(d.Wanted, from, who) == null) continue;
                 if (best == null || Has(d) < Has(best) || (Has(d) == Has(best) && (d.StandWorld - from).sqrMagnitude < (best.StandWorld - from).sqrMagnitude)) best = d;
             }
@@ -356,40 +409,117 @@ namespace Factory
             return all;
         }
 
-        readonly Vector3[] places = new Vector3[2];
+        readonly List<Vector3> places = new List<Vector3>();
         (int, int, int) placed = (-1, 0, 0);
 
         /// <summary>
-        /// Onde uma empilhadora parada espera: perto do sítio dela (a 0 junto da primeira entrada, a 1 junto do portão), mas
-        /// fora das passagens, das frentes das estantes e das entradas.
+        /// Onde uma empilhadora parada espera: a primeira junto da entrada e as outras entre ela e o portão, longe umas das
+        /// outras e fora das passagens, das frentes das estantes e das entradas.
         /// </summary>
-        public Vector3 PlaceOf(int who)
+        public Vector3 PlaceOf(Forklift who)
         {
-            var now = (grid.Version, feeder.track.Version, receiver.track.Version);
-            if (placed == now) return places[who];
+            int drawn = 0;
+            foreach (var f in trucks) drawn += f.track.Version;
+            var now = (grid.Version, fleet, drawn);
+            if (placed == now) return Claim(who);
             placed = now;
-            var busy = new HashSet<Vector2Int>();
-            foreach (var d in docks) busy.UnionWith(Dock.Approach(d.cell, d.rot));
-            foreach (var s in shelves) busy.UnionWith(Shelf.Aisle(s.origin, s.rot));
-            for (int i = 0; i < 2; i++)
+            places.Clear();
+            foreach (var f in trucks) f.claimed = null;
+            var busy = Roads();
+            // Encostada à berma de uma passagem ainda obriga as outras a parar.
+            var edge = new HashSet<Vector2Int>();
+            if (trucks.Count > 2) foreach (var c in busy) for (int x = -2; x <= 2; x++) for (int z = -2; z <= 2; z++) edge.Add(c + new Vector2Int(x, z));
+            for (int i = 0; i < trucks.Count; i++)
             {
                 var want = i == 0 && Reaches(docks[0]) ? docks[0].Stand : GateInside;
                 // A outra a meio caminho entre o portão e a entrada, que é onde costumam estar as estantes.
-                if (i == 1 && Reaches(docks[0])) want = Cell((World(GateInside) + docks[0].StandWorld) / 2);
+                if (i > 0 && Reaches(docks[0])) want = Cell((World(GateInside) + docks[0].StandWorld) / 2);
                 float best = float.MaxValue;
-                places[i] = new Vector3(want.x, 0, want.y);
-                var track = Both[i].track;
+                var spot = new Vector3(want.x, 0, want.y);
+                var track = trucks[i].track;
                 foreach (var c in track.Any ? track.Main : Reached)
                 {
                     if (!track.Any && !FactoryGrid.InStore(c)) continue;
                     // Num canto do armazém, encostada a qualquer coisa, estorva menos do que no meio.
                     int open = 0;
                     for (int s = 0; s < 4; s++) if (Walk(c + Dir.Cell(s))) open++;
-                    float cost = (c - want).magnitude + open * 0.5f + (busy.Contains(c) ? 12 : 0) + (c.x >= GateWest - 1 && c.x <= GateEast + 1 ? 6 : 0) + (i == 1 && (c - Cell(places[0])).sqrMagnitude < 14 ? 20 : 0);
-                    if (cost < best) (best, places[i]) = (cost, new Vector3(c.x, 0, c.y));
+                    float cost = (c - want).magnitude + open * 0.5f + (busy.Contains(c) ? 12 : 0) + (edge.Contains(c) ? 15 : 0) + (c.x >= GateWest - 1 && c.x <= GateEast + 1 ? 6 : 0);
+                    foreach (var p in places) { int d = (c - Cell(p)).sqrMagnitude; cost += d < 5 ? 60 : d < 14 && trucks.Count < 3 ? 20 : 0; }
+                    if (cost < best) (best, spot) = (cost, new Vector3(c.x, 0, c.y));
                 }
+                places.Add(spot);
             }
-            return places[who];
+            return Claim(who);
+        }
+
+        /// <summary>
+        /// Com muitas, cada uma fica com o lugar livre mais perto de onde está, em vez de atravessar o armazém até ao seu. As que
+        /// têm trajeto esperam sempre no delas.
+        /// </summary>
+        Vector3 Claim(Forklift who)
+        {
+            if (trucks.Count < 3 || who.track.Any) return places[trucks.IndexOf(who)];
+            if (who.claimed is Vector3 had) return had;
+            float best = float.MaxValue;
+            for (int i = 0; i < places.Count; i++)
+            {
+                if (trucks[i].track.Any || trucks.Exists(f => f != who && f.claimed == places[i])) continue;
+                float d = (places[i] - who.Position).sqrMagnitude;
+                // Onde está outra só em último caso: as que se juntam de seguida não aparecem umas em cima das outras.
+                if (trucks.Exists(f => f != who && (f.Position - places[i]).sqrMagnitude < 4)) d += 1000;
+                if (d < best) (best, who.claimed) = (d, places[i]);
+            }
+            return who.claimed.Value;
+        }
+
+        /// <summary>Onde se espera a vez para ir ao pátio: perto do portão, sem o tapar, e longe das outras.</summary>
+        public Vector3 Queue(Forklift who)
+        {
+            float best = float.MaxValue;
+            var spot = who.Position;
+            foreach (var c in Reached)
+            {
+                if (!FactoryGrid.InStore(c)) continue;
+                float cost = (c - GateInside).magnitude + 0.3f * (World(c) - who.Position).magnitude;
+                if (c.x >= GateWest - 1 && c.x <= GateEast + 1 && c.y <= FactoryGrid.StoreSouth + 4) cost += 40;
+                foreach (var f in trucks) if (f != who && (f.Position - World(c)).sqrMagnitude < 7) cost += 15;
+                if (shelves.Exists(s => Shelf.Aisle(s.origin, s.rot).Contains(c))) cost += 5;
+                if (cost < best) (best, spot) = (cost, World(c));
+            }
+            return spot;
+        }
+
+        /// <summary>Onde uma empilhadora parada estorva: à frente das estantes e das entradas e, com muitas, as passagens.</summary>
+        internal HashSet<Vector2Int> Roads()
+        {
+            var busy = new HashSet<Vector2Int>();
+            foreach (var d in docks) busy.UnionWith(Dock.Approach(d.cell, d.rot));
+            foreach (var s in shelves) busy.UnionWith(Shelf.Aisle(s.origin, s.rot));
+            if (trucks.Count > 2) Passages(busy);
+            return busy;
+        }
+
+        /// <summary>Junta as passagens mais usadas: do portão e de cada entrada até às estantes, com uma célula para cada lado.</summary>
+        void Passages(HashSet<Vector2Int> all)
+        {
+            var ends = new List<Vector2Int> { GateInside };
+            foreach (var d in docks) if (Reaches(d)) ends.Add(d.Stand);
+            foreach (var end in ends)
+            {
+                var back = new Dictionary<Vector2Int, (Vector2Int from, int way)> { [end] = (end, -1) };
+                var open = new Queue<Vector2Int>(back.Keys);
+                while (open.Count > 0)
+                {
+                    var c = open.Dequeue();
+                    // Primeiro a direito, para o caminho ter poucas curvas.
+                    int way = back[c].way;
+                    for (int i = 0; i < 4; i++)
+                        if ((way < 0 ? i : (way + i) & 3) is var d && c + Dir.Cell(d) is var n && !back.ContainsKey(n) && !Outdoors(n) && Step(c, n)) { back[n] = (c, d); open.Enqueue(n); }
+                }
+                foreach (var s in shelves)
+                    for (var c = Shelf.Stand(s.origin, s.rot); back.TryGetValue(c, out var b) && b.way >= 0; c = b.from)
+                        for (int d = 0; d < 4; d++) { all.Add(c); all.Add(c + Dir.Cell(d)); }
+            }
         }
 
         static Vector3 World(Vector2Int c) => new Vector3(c.x, 0, c.y);
@@ -419,22 +549,35 @@ namespace Factory
         }
 
         /// <summary>
-        /// Caminho até ao sítio mais perto onde uma empilhadora não estorva a outra, sem passar por ela. Null se não há.
+        /// Caminho até ao sítio mais perto onde uma empilhadora não estorva as outras, sem passar por elas. Null se não há.
         /// </summary>
-        public List<Vector2Int> Aside(Vector2Int from, List<Vector2Int> busy, Vector3 other, TruckPath track) =>
-            // De preferência tão longe que a outra nem chegue a parar por causa dela, e sem sair do trajeto.
-            (track.Any ? Aside(from, busy, other, 11, track) ?? Aside(from, busy, other, 5, track) : null) ?? Aside(from, busy, other, 11, null) ?? Aside(from, busy, other, 5, null);
+        /// <param name="who">As que precisam de passar. Se não der para fugir de todas as que andam por ali, foge só destas.</param>
+        public List<Vector2Int> Aside(Forklift f, List<Vector2Int> busy, List<Forklift> who)
+        {
+            var from = Cell(f.Position);
+            List<Vector2Int> Try(List<Vector3> others)
+            {
+                // De preferência tão longe que a outra nem chegue a parar por causa dela, e sem sair do trajeto.
+                var t = f.track;
+                return (t.Any ? Aside(from, busy, others, 11, t) ?? Aside(from, busy, others, 5, t) : null) ?? Aside(from, busy, others, 11, null) ?? Aside(from, busy, others, 5, null)
+                    ?? (trucks.Count > 2 ? Aside(from, busy, others, 3, null, 2) : null);
+            }
+            var all = trucks.FindAll(o => o != f).ConvertAll(o => o.Position);
+            // Onde outra já se vai encostar também conta.
+            foreach (var o in trucks) if (o != f && o.Beside is Vector2Int b) all.Add(World(b));
+            return Try(all) ?? (who.Count < trucks.Count - 1 ? Try(who.ConvertAll(o => o.Position)) : null);
+        }
 
-        List<Vector2Int> Aside(Vector2Int from, List<Vector2Int> busy, Vector3 other, int room, TruckPath track)
+        List<Vector2Int> Aside(Vector2Int from, List<Vector2Int> busy, List<Vector3> others, int room, TruckPath track, float apart = 3)
         {
             var back = new Dictionary<Vector2Int, Vector2Int> { [from] = from };
             var open = new Queue<Vector2Int>();
             open.Enqueue(from);
-            float Gap(Vector2Int c) => new Vector2(c.x - other.x, c.y - other.z).magnitude;
+            float Gap(Vector2Int c) { float d = 99; foreach (var o in others) d = Mathf.Min(d, new Vector2(c.x - o.x, c.y - o.z).magnitude); return d; }
             while (open.Count > 0)
             {
                 var c = open.Dequeue();
-                if (Gap(c) >= 3 && !busy.Exists(b => (b - c).sqrMagnitude < room))
+                if (Gap(c) >= apart && !busy.Exists(b => (b - c).sqrMagnitude < room))
                 {
                     var path = new List<Vector2Int> { c };
                     while (c != from) path.Add(c = back[c]);
@@ -444,7 +587,7 @@ namespace Factory
                 for (int d = 0; d < 4; d++)
                 {
                     var n = c + Dir.Cell(d);
-                    // Pode afastar-se da outra, nunca chegar-se mais a ela.
+                    // Pode afastar-se das outras, nunca chegar-se mais a elas.
                     if (back.ContainsKey(n) || !Step(c, n) || (track != null && !track.Has(n)) || (FactoryGrid.Inside(n) && !FactoryGrid.Inside(from)) || (Gap(n) < 2.4f && Gap(n) < Gap(c))) continue;
                     back[n] = c;
                     open.Enqueue(n);
@@ -454,26 +597,30 @@ namespace Factory
         }
 
         /// <summary>
-        /// Por onde a outra vai passar, e para que lados: cada célula do caminho dela e as duas ao lado.
+        /// Por onde as outras vão passar, e para que lados: cada célula do caminho delas e as duas ao lado.
         /// </summary>
-        static Dictionary<Vector2Int, int> Traffic(Forklift other)
+        Dictionary<Vector2Int, int> Traffic(Forklift who)
         {
             var ways = new Dictionary<Vector2Int, int>();
-            if (other == null) return ways;
-            var path = other.Ahead();
-            for (int i = 0; i + 1 < path.Count; i++)
-                for (int d = 0; d < 4; d++)
-                {
-                    if (path[i] + Dir.Cell(d) != path[i + 1]) continue;
-                    foreach (var c in new[] { path[i], path[i] + Dir.Cell((d + 1) & 3), path[i] + Dir.Cell((d + 3) & 3) })
-                        ways[c] = (ways.TryGetValue(c, out int had) ? had : 0) | 1 << d;
-                }
+            if (who == null) return ways;
+            foreach (var f in trucks)
+            {
+                if (f == who) continue;
+                var path = f.Ahead();
+                for (int i = 0; i + 1 < path.Count; i++)
+                    for (int d = 0; d < 4; d++)
+                    {
+                        if (path[i] + Dir.Cell(d) != path[i + 1]) continue;
+                        foreach (var c in new[] { path[i], path[i] + Dir.Cell((d + 1) & 3), path[i] + Dir.Cell((d + 3) & 3) })
+                            ways[c] = (ways.TryGetValue(c, out int had) ? had : 0) | 1 << d;
+                    }
+            }
             return ways;
         }
 
         /// <summary>
         /// Caminho mais curto de célula em célula, com poucas curvas e de preferência longe das estantes.
-        /// Com outra empilhadora a andar, foge de se encontrar com ela de frente. Null se não há caminho.
+        /// Com outras empilhadoras a andar, foge de se encontrar com elas de frente. Null se não há caminho.
         /// </summary>
         public List<Vector2Int> Route(Vector2Int from, Vector2Int to, Forklift who = null) =>
             who == null || !who.track.Any ? Route(from, to, who, null, false) : Route(from, to, who, who.track, true) ?? Route(from, to, who, who.track, false);
@@ -481,7 +628,9 @@ namespace Factory
         /// <param name="only">Só pela linha desenhada. Senão, sai dela onde não há outro remédio.</param>
         List<Vector2Int> Route(Vector2Int from, Vector2Int to, Forklift who, TruckPath track, bool only)
         {
-            var traffic = Traffic(who?.other);
+            var traffic = Traffic(who);
+            // Uma que vai a ser conduzida pode ficar ali o tempo que o jogador quiser: dá-se a volta.
+            var still = who == null ? new List<Vector3>() : trucks.FindAll(f => f != who && f.Still).ConvertAll(f => f.Position);
             bool By(Vector2Int c, Vector2Int end) => Mathf.Abs(c.x - end.x) + Mathf.Abs(c.y - end.y) <= TruckPath.Reach;
             bool Gate(Vector2Int c) => Outdoors(c) || (c.x >= GateWest && c.x <= GateEast && c.y <= FactoryGrid.StoreSouth + 2);
             if (from == to) return new List<Vector2Int> { from };
@@ -523,6 +672,7 @@ namespace Factory
                     if (track == null && FactoryGrid.Inside(n)) price += 1;
                     for (int s = 0; s < 4; s++) if (!Walk(n + Dir.Cell(s))) price += 0.4f;
                     if (traffic.TryGetValue(n, out int ways)) price += (ways & 1 << ((d + 2) & 3)) != 0 ? 3 : (ways & ~(1 << d)) != 0 ? 0.4f : 0;
+                    foreach (var p in still) if (Mathf.Abs(p.x - n.x) < 1.6f && Mathf.Abs(p.z - n.y) < 1.6f) price += 12;
                     var key = (n, d);
                     if (done.Contains(key) || (cost.TryGetValue(key, out float old) && old <= price)) continue;
                     cost[key] = price;

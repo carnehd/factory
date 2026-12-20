@@ -76,7 +76,7 @@ namespace Factory
             game.ShowLevel(Mathf.Min(SpaceLevel, FactoryGrid.Levels - 1));
         }
 
-        /// <summary>A empilhadora cujo trajeto se desenha: 0 a amarela, 1 a laranja. E se se está a apagar.</summary>
+        /// <summary>A empilhadora cujo trajeto se desenha, pelo lugar dela na lista. E se se está a apagar.</summary>
         public int RouteOf { get; private set; }
         public bool RouteErase { get; private set; }
 
@@ -87,6 +87,8 @@ namespace Factory
             SetMode(BuildMode.Route);
         }
 
+        static Color Own(Color c) { c.a = 0.55f; return c; }
+
         void TickRoute(Mouse mouse, bool on, bool press, Vector2Int cell)
         {
             if (press) { dragging = true; path.Clear(); path.Add(cell); }
@@ -95,7 +97,7 @@ namespace Factory
             // Uma célula ocupada fica de fora: o trajeto passa a ter aí um corte.
             path.RemoveAll(c => !game.warehouse.Floor(c));
             tiles.Clear();
-            foreach (var c in path) tiles.Add((c, RouteErase || !game.warehouse.Free(c) ? bad : RouteOf == 0 ? path1 : orange, -1));
+            foreach (var c in path) tiles.Add((c, RouteErase || !game.warehouse.Free(c) ? bad : Own(game.warehouse.trucks[RouteOf].Colour), -1));
             ShowTiles();
             if (!dragging || mouse.leftButton.isPressed) return;
             dragging = false;

@@ -84,6 +84,9 @@ namespace Factory.Dev
             G.ResizeWarehouse(34, 24);
             G.SetLevels(3);
             G.PaintTrack(1, Way(C(-8, -2), C(-8, 7), C(-3, 7)).ToList(), false);
+            foreach (int type in new[] { 4, 2, 6, 4 }) G.AddForklift(type);
+            G.RemoveForklift(G.warehouse.trucks[0]);
+            G.PaintTrack(2, Way(C(-10, -2), C(-10, 8)).ToList(), false);
             G.build.Kind = ConveyorKind.Rolos;
             G.PlaceBelts(Way(C(12, 7), C(12, 3), C(18, 3)));
             var r = new System.Random(3);
@@ -193,6 +196,16 @@ namespace Factory.Dev
             yield return Crash();
             d = FactoryData.From(G);
             Check(d.belts.Count == belts && d.machines.Count == machines && d.shelves.Count == 3 && Aside("incompleta") == 1, "o que não faz sentido fica de fora sem estragar o resto, e fica uma cópia");
+
+            // Uma fábrica de antes de se poderem juntar empilhadoras.
+            G.Save(true);
+            Check(G.warehouse.trucks.Select(f => f.type).SequenceEqual(new[] { 1, 4, 2, 6, 4 }) && G.warehouse.trucks[2].track.Any, "as empilhadoras voltam todas, pela mesma ordem e com os trajetos");
+            var before2 = JsonUtility.FromJson<FactoryData>(File.ReadAllText(MainFile));
+            before2.trackOrange = before2.fleet[2].track;
+            before2.fleet.Clear();
+            File.WriteAllText(MainFile, JsonUtility.ToJson(before2));
+            yield return Crash();
+            Check(G.warehouse.trucks.Select(f => f.type).SequenceEqual(new[] { 0, 1 }) && !G.warehouse.feeder.track.Any && G.warehouse.receiver.track.Any, "uma fábrica antiga abre com as duas do princípio e os trajetos delas");
 
             // Uma versão mais nova do jogo.
             G.Save(true);

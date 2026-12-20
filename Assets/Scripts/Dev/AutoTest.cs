@@ -48,7 +48,7 @@ namespace Factory
             var w = Game.I ? Game.I.warehouse : null;
             if (w != null && w.Wanted != wanted) { wanted = w.Wanted; log.Add($"      (a linha passa a usar {wanted}; último clique: {lastClick})"); }
             if (Game.I && Root?.panel != null && guarded != Root) Guard(guarded = Root);
-            foreach (var d in InputSystem.devices) if ((d is Mouse || d is Keyboard) && d != mouse && d.enabled) InputSystem.DisableDevice(d);
+            foreach (var d in InputSystem.devices) if ((d is Mouse || d is Keyboard) && d != mouse && d != keys && d.enabled) InputSystem.DisableDevice(d);
         }
 
         VisualElement guarded;
@@ -94,7 +94,7 @@ namespace Factory
         void Send(Vector2 p)
         {
             // O Windows volta a ligar o rato verdadeiro quando a janela ganha o foco.
-            foreach (var d in InputSystem.devices) if (d is Mouse && d != mouse && d.enabled) InputSystem.DisableDevice(d);
+            foreach (var d in InputSystem.devices) if (d is Mouse && d != mouse && d != keys && d.enabled) InputSystem.DisableDevice(d);
             mouse.MakeCurrent();
             var s = new MouseState { position = p, delta = p - at };
             at = p;
@@ -150,6 +150,7 @@ namespace Factory
 
         RawKind wanted;
         string lastClick = "";
+        Keyboard keys;
 
         IEnumerator ClickUi(string name)
         {
@@ -674,6 +675,109 @@ namespace Factory
             yield return SecondEntry();
         }
 
+        /// <summary>Juntar empilhadoras com o rato, ver a lista, conduzir uma com o teclado e tirar outra.</summary>
+        IEnumerator FleetClicks()
+        {
+            var g = Game.I;
+            var w = g.warehouse;
+            g.simSpeed = 1;
+            int cash = g.Money;
+            yield return Pace();
+            yield return ClickUi("add-machine");
+            yield return Wait(0.3f);
+            yield return ClickUi("tab-5");
+            yield return Wait(1);
+            Shot("frota_adicionar");
+            yield return Wait(0.2f);
+            for (int type = Forklift.Small; type < Forklift.Types; type++)
+            {
+                var add = Root.Q("forklift-add-" + type);
+                add?.GetFirstAncestorOfType<ScrollView>()?.ScrollTo(add);
+                yield return Wait(0.1f);
+                yield return ClickUi("forklift-add-" + type);
+                yield return Wait(0.1f);
+            }
+            Check(w.trucks.Count == 8 && g.Money >= cash, $"junta-se uma de cada tipo, de graça ({w.trucks.Count} empilhadoras)");
+            yield return ClickUi("window-close");
+            yield return Wait(1);
+            Shot("frota_fabrica");
+            yield return Wait(0.2f);
+            yield return ClickUi("rail-machines");
+            yield return Wait(0.2f);
+            yield return ClickUi("tab-4");
+            yield return Wait(0.5f);
+            Shot("frota_lista");
+            yield return Wait(0.2f);
+            for (int who = 2; who < 8; who++)
+            {
+                var f = w.trucks[who];
+                yield return ClickUi("rail-machines");
+                if (g.hud.Opened != Hud.Window.Placed) yield return ClickUi("rail-machines");
+                yield return Wait(0.1f);
+                yield return ClickUi("tab-4");
+                yield return Wait(0.2f);
+                var b = Root.Q("forklift-drive-" + who);
+                b?.GetFirstAncestorOfType<ScrollView>()?.ScrollTo(b);
+                yield return Wait(0.1f);
+                yield return ClickUi("forklift-drive-" + who);
+                yield return Wait(0.6f);
+                Check(g.Driving && f.Manual, "Conduzir senta-nos na " + w.NameOf(f));
+                Shot("frota_conduzir_" + who);
+                yield return Wait(0.2f);
+                if (who == 2)
+                {
+                    var from = f.Position;
+                    keys = InputSystem.AddDevice<Keyboard>("Teclado de teste");
+                    keys.MakeCurrent();
+                    foreach (var go in new[] { Key.W, Key.S })
+                    {
+                        InputSystem.QueueStateEvent(keys, new KeyboardState(go));
+                        yield return Wait(1.2f);
+                        InputSystem.QueueStateEvent(keys, new KeyboardState());
+                        yield return Wait(0.6f);
+                        if ((f.Position - from).magnitude > 0.3f) break;
+                    }
+                    Check((f.Position - from).magnitude > 0.3f, $"anda com o teclado ({(f.Position - from).magnitude:0.0} m)");
+                    InputSystem.QueueStateEvent(keys, new KeyboardState(Key.Escape));
+                    yield return null;
+                    yield return null;
+                    InputSystem.QueueStateEvent(keys, new KeyboardState());
+                    yield return Wait(0.3f);
+                    Check(!g.Driving && !f.Manual, "Esc volta à fábrica");
+                    InputSystem.RemoveDevice(keys);
+                }
+                g.LeaveForklift();
+                yield return Wait(0.2f);
+                Check(!f.Manual, "e ela volta ao trabalho");
+            }
+            yield return ClickUi("rail-machines");
+            if (g.hud.Opened != Hud.Window.Placed) yield return ClickUi("rail-machines");
+            yield return Wait(0.1f);
+            yield return ClickUi("tab-4");
+            yield return Wait(0.2f);
+            yield return ClickUi("forklift-remove-1");
+            yield return Wait(0.2f);
+            Check(w.trucks.Count == 7 && !w.trucks.Exists(f => f.type == 1), "o caixote tira uma");
+            yield return ClickUi("window-close");
+            g.simSpeed = 4;
+            int had = g.Delivered + g.Wrong;
+            yield return Wait(10);
+            Check(g.Delivered + g.Wrong > had, "e a fábrica continua a produzir");
+            // Quanto custa no ecrã, com as oito.
+            g.AddForklift(1);
+            g.simSpeed = 1;
+            yield return Wait(1);
+            yield return Pace();
+        }
+
+        static IEnumerator Pace()
+        {
+            float t0 = Time.realtimeSinceStartup;
+            int f0 = Time.frameCount;
+            yield return Wait(5);
+            Debug.Log($"[Frota] {(Time.frameCount - f0) / (Time.realtimeSinceStartup - t0):0} imagens por segundo com {Game.I.warehouse.trucks.Count}");
+        }
+
         /// <summary>Comprar outra entrada com o rato, escolher o material dela, mudá-la de sítio e apagá-la.</summary>
         IEnumerator SecondEntry()
         {
@@ -783,6 +887,12 @@ namespace Factory
             Shot("linha_de_exemplo");
             yield return Until(() => g.Delivered >= 6, 60);
             Check(g.Delivered >= 6 && g.Wrong == 0, $"a primeira encomenda fica completa ({g.Delivered} certas, {g.Wrong} erradas)");
+            if (part == "frota")
+            {
+                yield return FleetClicks();
+                End();
+                yield break;
+            }
             if (part == "juntar")
             {
                 while (g.orders.Current.project == null) g.orders.Skip();

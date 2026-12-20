@@ -356,14 +356,17 @@ namespace Factory
             }
             bool keysFree = !hud.Typing;
             bool pointerFree = !hud.PointerOverUi();
-            rig.Tick(pointerFree, keysFree);
-            if (workshop.IsOpen) workshop.Tick(pointerFree);
+            if (Driving) { }
+            else rig.Tick(pointerFree, keysFree);
+            if (Driving) { }
+            else if (workshop.IsOpen) workshop.Tick(pointerFree);
             else if (showroom.IsOpen) showroom.Tick(Mathf.Min(Time.deltaTime, 0.05f));
             else build.Tick(pointerFree, keysFree);
             room.Tick();
             floors.Reflect(rig.cam, ViewLevel, Reflections && !workshop.IsOpen && !showroom.IsOpen);
             // Na Oficina o tempo para: desenhar com calma não gasta o dia.
             if (workshop.IsOpen) Fx.Tick(Mathf.Min(Time.deltaTime, 0.05f)); else Simulate(Time.deltaTime);
+            if (Driving) Drive(Time.deltaTime, !pointerFree);
             TickSave();
             hud.Tick();
         }
@@ -394,6 +397,7 @@ namespace Factory
             int n = 0;
             for (; owed >= SimStep - 1e-6; owed -= SimStep, n++) StepOnce();
             belts.Show(n * SimStep);
+            warehouse.Show(dt);
             Fx.Tick(dt);
         }
 
@@ -827,13 +831,72 @@ namespace Factory
             return true;
         }
 
+        // ---------- Empilhadoras ----------
+
+        /// <summary>Junta uma empilhadora à fábrica. São todas grátis.</summary>
+        public Forklift AddForklift(int type)
+        {
+            var f = warehouse.AddTruck(type);
+            hud.Toast(f == null ? $"Já tens {Warehouse.MaxTrucks} empilhadoras, que é o máximo." : $"{warehouse.NameOf(f)}: já está no armazém.", f == null);
+            return f;
+        }
+
+        /// <summary>Tira uma empilhadora. Fica sempre pelo menos uma.</summary>
+        public bool RemoveForklift(Forklift f)
+        {
+            if (warehouse.trucks.Count < 2) { hud.Toast("Tem de ficar pelo menos uma empilhadora.", true); return false; }
+            if (build.Mode == BuildMode.Route) build.SetMode(BuildMode.Select);
+            string name = warehouse.NameOf(f);
+            warehouse.RemoveTruck(f);
+            hud.Toast($"{name}: saiu da fábrica.", false);
+            return true;
+        }
+
+        ForkliftFloor seatFloor;
+        /// <summary>O posto de condução, enquanto o jogador vai numa empilhadora.</summary>
+        public DriveBench Seat { get; private set; }
+        public ForkliftFloor SeatFloor => seatFloor;
+        public bool Driving => Seat != null;
+
+        /// <summary>O jogador entra numa empilhadora e passa a conduzi-la. A fábrica continua a andar.</summary>
+        public void DriveForklift(Forklift f)
+        {
+            if (Driving || !f.Drivable) return;
+            build.SetMode(BuildMode.Select);
+            if (ViewLevel != 0) ShowLevel(0);
+            seatFloor = new ForkliftFloor(this, world, f);
+            Seat = new DriveBench(this, world, seatFloor.yard, hud.SetWorkshop, true);
+            Seat.BuildUi(GetComponent<UIDocument>().rootVisualElement);
+            Seat.Enter(0);
+        }
+
+        /// <summary>Sai da empilhadora, que volta a trabalhar sozinha.</summary>
+        public void LeaveForklift()
+        {
+            if (!Driving) return;
+            if (Seat.Seated) Seat.Leave();
+            Seat = null;
+            seatFloor.Close();
+            seatFloor = null;
+        }
+
+        /// <param name="over">O rato está por cima de um painel.</param>
+        /// <param name="deaf">Num ensaio: o rato e o teclado não contam.</param>
+        internal void Drive(float dt, bool over, bool deaf = false)
+        {
+            seatFloor.Look();
+            Seat.Tick(Mathf.Min(dt, 0.1f), true, over, deaf);
+            if (!Seat.Seated) LeaveForklift();
+            else if (seatFloor.Truck.Manual) seatFloor.Truck.Follow();
+        }
+
         // ---------- Trajetos das empilhadoras ----------
 
         /// <summary>Desenha ou apaga um bocado do trajeto de uma empilhadora. É grátis.</summary>
-        /// <param name="who">0 é a amarela e 1 a laranja.</param>
-        public void PaintTrack(int who, List<Vector2Int> cells, bool erase) => warehouse.Both[who].track.Paint(cells, erase);
+        /// <param name="who">O lugar dela na lista: ao princípio, 0 é a amarela e 1 a laranja.</param>
+        public void PaintTrack(int who, List<Vector2Int> cells, bool erase) => warehouse.trucks[who].track.Paint(cells, erase);
         /// <summary>Apaga o trajeto todo: a empilhadora volta a andar por onde quiser.</summary>
-        public void ClearTrack(int who) => warehouse.Both[who].track.Clear();
+        public void ClearTrack(int who) => warehouse.trucks[who].track.Clear();
 
         // ---------- Estantes ----------
 
