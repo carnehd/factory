@@ -33,6 +33,8 @@ namespace Factory
         public abstract bool CanEnter(Vector2Int cell, int dir);
         /// <summary>É uma entrada, mesmo que agora esteja ocupada?</summary>
         public abstract bool IsInput(Vector2Int cell, int dir);
+        /// <summary>Esta peça serve aqui? Um tapete recusa as que não são para ele.</summary>
+        public virtual bool Takes(PartItem item) => true;
         public abstract void Reserve(PartItem item, Vector2Int cell);
         public abstract void Unreserve(PartItem item);
         public abstract void Enter(PartItem item, Vector2Int cell, int dir, float overshoot);
@@ -283,6 +285,13 @@ namespace Factory
         readonly MeshFilter filter;
         readonly MeshRenderer renderer;
         static uint made;
+
+        /// <summary>O passo em que saiu do forno, ou -1.</summary>
+        long fired = -1;
+        /// <summary>Acabou de sair do forno. Daí em diante arrefece.</summary>
+        public void Fire() { if (fired < 0) fired = Game.I.Steps; }
+        /// <summary>Graus a que está.</summary>
+        public float Heat => fired < 0 ? 20 : 20 + (Balance.OvenHeat - 20) * Mathf.Exp(-(Game.I.Steps - fired) * Game.SimStep / Balance.Cooling);
 
         public PartItem(PartShape shape, Transform parent)
         {

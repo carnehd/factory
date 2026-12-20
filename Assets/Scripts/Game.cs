@@ -19,6 +19,7 @@ namespace Factory
 
         public FactoryGrid grid;
         public BeltSystem belts;
+        public BeltCare care;
         public FloorPlan floors;
         public BlueprintLibrary library;
         public OrderBook orders;
@@ -147,6 +148,7 @@ namespace Factory
             Floors.Clear();
             grid = new FactoryGrid();
             belts = new BeltSystem(grid);
+            care = new BeltCare(this);
             floors = new FloorPlan(world, grid);
 #if UNITY_EDITOR
             // Os testes do editor usam uma pasta só deles, nunca as máquinas de quem joga.
@@ -422,7 +424,7 @@ namespace Factory
             for (int i = 0; i < grid.entities.Count; i++) if (grid.entities[i] is var e && (!e.off || e.Leaving)) e.Tick(SimStep);
             belts.Tick(SimStep);
             if (accounts.Step() is DayData day) CloseDay(day);
-            if (Steps % 50 == 0) { Include(); Replenish(); WatchYard(); }
+            if (Steps % BeltCare.Every == 0) { care.Step(); Include(); Replenish(); WatchYard(); }
         }
 
         /// <summary>No fim do dia pagam-se as contas todas. Se o dinheiro não chegar, a fábrica fica em dívida e continua.</summary>
@@ -821,19 +823,24 @@ namespace Factory
         public void PlaceBelts(IReadOnlyList<Vector2Int> path, bool free = false)
         {
             bool poor = false;
+            int price = Balance.BeltPrice(build.Kind);
             // Um clique num tapete, ou passar-lhe por cima, muda-o para a variante escolhida.
-            for (int i = path.Count == 1 ? 0 : 1; i < Mathf.Max(1, path.Count - 1); i++)
-                if (grid[path[i]] is Belt old) (old.kind, old.corner, old.level) = (build.Kind, build.Corner, build.BeltLevel);
+            var over = new List<Belt>();
+            for (int i = path.Count == 1 ? 0 : 1; i < Mathf.Max(1, path.Count - 1); i++) if (grid[path[i]] is Belt old) over.Add(old);
+            if (over.Count > 0) ChangeBelts(over, build.Kind, build.Corner, build.BeltLevel);
+            var made = new List<Belt>();
             for (int i = 0; i < path.Count; i++)
             {
                 if (grid.Free(path[i]))
                 {
                     if (!free)
                     {
-                        if (Money < Belt.Price) { poor = true; break; }
-                        Spend(Belt.Price);
+                        if (Money < price) { poor = true; break; }
+                        Spend(price);
                     }
-                    grid.Add(new Belt(path[i], world) { free = free, kind = build.Kind, corner = build.Corner, level = build.BeltLevel });
+                    var b = new Belt(path[i], world) { free = free, kind = build.Kind, corner = build.Corner, level = build.BeltLevel };
+                    grid.Add(b);
+                    made.Add(b);
                 }
                 if (i == 0 || !(grid[path[i - 1]] is Belt from)) continue;
                 int d = Dir.From(path[i] - path[i - 1]);
@@ -841,7 +848,8 @@ namespace Factory
                 if (to is Belt next) next.outs &= ~(1 << Dir.Opposite(d));
                 else if (to == null || !to.IsInput(path[i], d)) continue;
                 // O primeiro tapete do caminho ganha uma saída; os do meio mudam de direção.
-                from.outs = i - 1 == 0 ? from.outs | 1 << d : 1 << d;
+                // Uma faixa de um tapete largo segue como ia e ganha uma saída para o lado.
+                from.outs = i - 1 == 0 || from.row != null ? from.outs | 1 << d : 1 << d;
             }
             if (path.Count > 1 && grid[path[path.Count - 1]] is Belt last && last.outs == 0)
             {
@@ -850,8 +858,10 @@ namespace Factory
                 var e = grid[ahead];
                 if (e != null && e.IsInput(ahead, d)) last.outs = 1 << d;
             }
-            if (poor) hud.Toast(InDebt ? Short(Belt.Price) : "Não há dinheiro para mais tapetes.", true);
+            if (poor) hud.Toast(InDebt ? Short(price) : "Não há dinheiro para mais tapetes.", true);
             RefreshBelts();
+            if (made.Count > 0 && build.BeltWide > 1 && !free) WidenBelts(made, build.BeltWide, build.BeltSide);
+            if (!free) Warn(made.Count > 0 ? made : over);
         }
 
         public void RemoveEntity(Entity e) => RemoveThings(new[] { e });
@@ -861,7 +871,7 @@ namespace Factory
         {
             zones.CountMade();
             bool any = false, lift = false;
-            foreach (var e in things)
+            foreach (var e in BeltLanes.Whole(things))
             {
                 if (e.removed || !e.Removable) continue;
                 any = true;
@@ -899,11 +909,108 @@ namespace Factory
         public void RenameGroup(BeltGroup g, string name) => groups.Rename(g, name);
         public void BreakGroup(BeltGroup g) => groups.Break(g);
 
-        /// <summary>Muda o tipo, os cantos ou o nível destes tapetes todos. Null deixa como está.</summary>
-        public void ChangeBelts(IReadOnlyList<Belt> belts, ConveyorKind? kind, CornerKind? corner, int? level = null)
+        /// <summary>Muda o tipo, os cantos ou o nível destes tapetes todos. Null deixa como está. Outro tipo paga, ou devolve, a diferença de preço.</summary>
+        public bool ChangeBelts(IReadOnlyList<Belt> belts, ConveyorKind? kind, CornerKind? corner, int? level = null)
         {
-            foreach (var b in belts) (b.kind, b.corner, b.level) = (kind ?? b.kind, corner ?? b.corner, Mathf.Clamp(level ?? b.level, 0, Balance.BeltLevels - 1));
+            var all = BeltLanes.Whole(belts);
+            int cost = 0;
+            if (kind is ConveyorKind k) foreach (var b in all) cost += Belt.Worth(k, b.resist, b.free) - b.Refund;
+            if (cost > 0 && Money < cost) { hud.Toast(Short(cost), true); return false; }
+            if (cost != 0) Spend(cost);
+            foreach (var b in all)
+            {
+                if (kind != null && kind != b.kind) b.Forget();
+                (b.kind, b.corner, b.level) = (kind ?? b.kind, corner ?? b.corner, Mathf.Clamp(level ?? b.level, 0, Balance.BeltLevels - 1));
+            }
             RefreshBelts();
+            if (kind != null) Warn(all);
+            return true;
+        }
+
+        /// <summary>O cursor da velocidade destes tapetes, em percentagem do máximo.</summary>
+        public void PaceBelts(IReadOnlyList<Belt> belts, int pace)
+        {
+            foreach (var b in BeltLanes.Whole(belts)) b.pace = Mathf.Clamp(pace, Balance.MinPace, 100);
+            this.belts.Runs.Dirty = true;
+        }
+
+        /// <summary>O que custa pôr estes tapetes neste nível de resistência. Os que já lá estão não pagam.</summary>
+        public static int ToughPrice(IReadOnlyList<Belt> belts, int resist)
+        {
+            int cost = 0;
+            foreach (var b in BeltLanes.Whole(belts)) cost += Mathf.Max(0, Balance.BeltResistPrice(resist) - Balance.BeltResistPrice(b.resist));
+            return cost;
+        }
+
+        /// <summary>Melhora a resistência e o peso máximo destes tapetes. Nunca baixa.</summary>
+        public bool ToughenBelts(IReadOnlyList<Belt> belts, int resist)
+        {
+            resist = Mathf.Clamp(resist, 0, Balance.ResistLevels - 1);
+            int cost = ToughPrice(belts, resist);
+            if (cost == 0) return false;
+            if (Money < cost) { hud.Toast(Short(cost), true); return false; }
+            Spend(cost);
+            foreach (var b in BeltLanes.Whole(belts)) if (b.resist < resist) { b.resist = resist; b.Forget(); }
+            this.belts.Runs.Dirty = true;
+            return true;
+        }
+
+        /// <summary>Põe estes tapetes com 1, 2 ou 3 células de largura. Paga-se cada célula nova; as que se tiram são devolvidas.</summary>
+        /// <param name="side">1 para a direita de quem anda com o tapete, -1 para a esquerda.</param>
+        public bool WidenBelts(IReadOnlyList<Belt> belts, int wide, int side)
+        {
+            var plan = BeltLanes.Widen(grid, belts, Mathf.Clamp(wide, 1, 3), side < 0 ? -1 : 1);
+            if (plan.no == null && plan.cost > 0 && Money < plan.cost) plan.no = Short(plan.cost);
+            if (plan.no != null) { hud.Toast(plan.no, true); return false; }
+            foreach (var b in plan.gone) Take(b);
+            foreach (var b in plan.leads) b.lanes = 0;
+            foreach (var p in plan.cells)
+            {
+                var like = p.Value.like;
+                if (!(grid[p.Key] is Belt b))
+                {
+                    b = new Belt(p.Key, world) { kind = like.kind, level = like.level, pace = like.pace, resist = like.resist, group = like.group, wear = like.wear };
+                    Spend(Balance.BeltPrice(b.kind) + Balance.BeltResistPrice(b.resist));
+                    grid.Add(b);
+                }
+                (b.lanes, b.corner) = (p.Value.lanes, CornerKind.Curva);
+            }
+            DropLooseOuts();
+            RefreshBelts();
+            return true;
+        }
+
+        /// <summary>Diz logo se o que vai chegar a estes tapetes não serve para eles.</summary>
+        void Warn(IReadOnlyList<Belt> some)
+        {
+            foreach (var b in some)
+                if (b.kind != ConveyorKind.Atual && BeltRules.Warning(b) is string no) { hud.Toast($"Atenção, este tapete não serve para o que aqui chega: {no}.", true); return; }
+        }
+
+        // ---------- Manutenção dos tapetes ----------
+
+        /// <summary>Deixa como novos estes tapetes, ou todos.</summary>
+        public void CareBelts(IReadOnlyList<Belt> some = null)
+        {
+            if (some == null) { var all = new List<Belt>(); foreach (var e in grid.entities) if (e is Belt b) all.Add(b); some = all; }
+            care.Renew(some);
+            hud.Toast("Manutenção feita. Os tapetes estão como novos.", false);
+        }
+
+        public void RepairBelts(IReadOnlyList<Belt> some)
+        {
+            care.Repair(some);
+            hud.Toast("Tapete reparado.", false);
+        }
+
+        public bool BuyCare()
+        {
+            if (care.Auto) return false;
+            if (Money < Balance.CarePrice) { hud.Toast(Short(Balance.CarePrice), true); return false; }
+            Spend(Balance.CarePrice);
+            care.Auto = true;
+            hud.Toast("Manutenção automática comprada. Os tapetes deixam de se gastar.", false);
+            return true;
         }
 
         /// <summary>Liga ou desliga estas coisas, e só estas.</summary>
@@ -946,6 +1053,7 @@ namespace Factory
 
         public void RefreshBelts()
         {
+            BeltLanes.Fit(grid);
             foreach (var e in grid.entities) if (e is Belt b) b.Rebuild(grid);
             belts.Runs.Dirty = true;
             groups?.Tidy();

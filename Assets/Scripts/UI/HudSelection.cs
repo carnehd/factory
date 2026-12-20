@@ -28,6 +28,14 @@ namespace Factory
             return all;
         }
 
+        /// <summary>Os tipos, com o preço de cada célula.</summary>
+        static string[] KindNames()
+        {
+            var all = new string[Conveyor.Names.Length];
+            for (int i = 0; i < all.Length; i++) all[i] = $"{Conveyor.Names[i]} {Ui.Euro(Balance.BeltPrice((ConveyorKind)i))}";
+            return all;
+        }
+
         void SelectionOptions()
         {
             var build = game.build;
@@ -73,6 +81,7 @@ namespace Factory
                 }
             }
             options.Add(top);
+            if (belts.Count > 0) BeltDetails(options, optionLive, belts);
             if (build.Armed) about.Add(Ui.Text("Carrega outra vez para apagar. O dinheiro é devolvido.", "muted", "wrap"));
             else if (things.Exists(e => !Lines.Keeps(e))) about.Add(Ui.Text("As estantes e as entradas movem-se uma a uma.", "muted", "wrap"));
 
@@ -94,8 +103,10 @@ namespace Factory
                     options.Add(row);
                     last = row;
                 }
-                Choices("Tipo", "group-kind-", Conveyor.Names, b => (int)b.kind, i => game.ChangeBelts(belts, (ConveyorKind)i, null));
+                Choices("Tipo", "group-kind-", KindNames(), b => (int)b.kind, i => game.ChangeBelts(belts, (ConveyorKind)i, null));
                 Choices("Nível", "group-level-", LevelNames(belts.TrueForAll(b => b.kind == belts[0].kind) ? belts[0].kind : (ConveyorKind?)null), b => b.level, i => game.ChangeBelts(belts, null, null, i));
+                PaceRow(last, optionLive, belts);
+                options.Add(ToughRow(belts));
                 var corners = new List<string> { "Curva" };
                 corners.AddRange(Factory.Corner.Names);
                 Choices("Cantos", "group-corner-", corners, b => (int)b.corner, i => game.ChangeBelts(belts, null, (CornerKind)i));
@@ -110,6 +121,8 @@ namespace Factory
                 b.name = "select-" + id;
                 last.Add(b);
             }
+            if (belts.Exists(b => b.broken > 0)) Act("repair", "check", "Reparar", () => { game.RepairBelts(belts); RefreshOptions(); }, "primary");
+            else if (belts.Exists(b => b.wear > 0.005f)) Act("care", "gear", "Manutenção", () => { game.CareBelts(belts); RefreshOptions(); }, "white");
             var powered = things.FindAll(Lines.Keeps);
             if (powered.Count > 0)
             {

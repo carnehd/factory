@@ -62,14 +62,28 @@ namespace Factory
         public Mold Stamp(Mold o, Vector3 at, Vector3 x, Vector3 y, Vector3 z, Vector2 shift = default)
         {
             int start = v.Count, count = o.v.Count;
+            void Room<T>(List<T> l, int more) { if (l.Capacity < l.Count + more) l.Capacity = Mathf.Max(l.Count + more, l.Capacity * 2); }
+            Room(v, count);
+            Room(n, count);
+            Room(uv, count);
+            Room(place, count);
+            Room(look, count);
+            Room(tr, o.tr.Count);
+            bool still = shift == default;
+            if (still)
+            {
+                uv.AddRange(o.uv);
+                place.AddRange(o.place);
+            }
+            look.AddRange(o.look);
             for (int i = 0; i < count; i++)
             {
                 Vector3 p = o.v[i], d = o.n[i];
                 v.Add(new Vector3(at.x + x.x * p.x + y.x * p.y + z.x * p.z, at.y + x.y * p.x + y.y * p.y + z.y * p.z, at.z + x.z * p.x + y.z * p.y + z.z * p.z));
                 n.Add(new Vector3(x.x * d.x + y.x * d.y + z.x * d.z, x.y * d.x + y.y * d.y + z.y * d.z, x.z * d.x + y.z * d.y + z.z * d.z));
+                if (still) continue;
                 uv.Add(o.uv[i] + shift);
                 place.Add(o.place[i] + shift);
-                look.Add(o.look[i]);
             }
             // Num espelho as faces trocam de lado.
             bool mirror = Vector3.Dot(Vector3.Cross(x, y), z) < 0;
@@ -78,6 +92,19 @@ namespace Factory
                 tr.Add(start + o.tr[i]);
                 tr.Add(start + o.tr[i + (mirror ? 2 : 1)]);
                 tr.Add(start + o.tr[i + (mirror ? 1 : 2)]);
+            }
+            return this;
+        }
+
+        /// <summary>Alarga o que já está moldado, para os dois lados de Z: o que fica nas bordas muda de sítio sem se deformar, e só o meio estica.</summary>
+        internal Mold Widen(float more)
+        {
+            const float edge = 0.25f;
+            for (int i = 0; i < v.Count; i++)
+            {
+                var p = v[i];
+                p.z = Mathf.Abs(p.z) > edge ? p.z + Mathf.Sign(p.z) * more : p.z * (edge + more) / edge;
+                v[i] = p;
             }
             return this;
         }
@@ -293,6 +320,28 @@ namespace Factory
                 }
                 along += wide;
             }
+            return this;
+        }
+
+        /// <summary>
+        /// Peça torneada em que a textura dá uma volta certa: u de cada ponto ao comprido, v à volta. Com a textura a correr em v,
+        /// parece que a peça roda.
+        /// </summary>
+        public Mold Spun(int sides, params (float z, float r, float u)[] p)
+        {
+            var line = new Vector2[p.Length];
+            for (int i = 0; i < p.Length; i++) line[i] = new Vector2(p[i].z, p[i].r);
+            var normals = Normals(line, false);
+            for (int i = 0; i + 1 < line.Length; i++)
+                for (int k = 0; k <= sides; k++)
+                {
+                    float turn = k / (float)sides, a = turn * Mathf.PI * 2, cs = Mathf.Cos(a), sn = Mathf.Sin(a);
+                    Vector3 P(Vector2 q) => new Vector3(q.y * cs, q.y * sn, q.x);
+                    Vector2 u0 = new Vector2(p[i].u, turn), u1 = new Vector2(p[i + 1].u, turn);
+                    int x = Put(P(line[i]), P(normals[i].from), u0, u0, 0);
+                    Put(P(line[i + 1]), P(normals[i].to), u1, u1, 0);
+                    if (k > 0) Quad(x - 2, x, x + 1, x - 1);
+                }
             return this;
         }
 

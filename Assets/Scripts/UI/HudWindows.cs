@@ -79,7 +79,7 @@ namespace Factory
         string Structure()
         {
             if (opened == Window.Accounts && tab > 0) return tab == 1 ? game.accounts.Today.day.ToString() : game.Delivered.ToString();
-            if (opened == Window.Upgrades) return game.Restock.ToString();
+            if (opened == Window.Upgrades) return game.Restock.ToString() + game.care.Auto;
             if (opened == Window.Accounts) return game.InDebt + " " + (game.orders.Current == game.orders.simple);
             if (opened == Window.Entry) return entry.removed ? "x" : entry.Wanted + " " + entry.Stopped + " " + game.warehouse.HasShelf(entry.Wanted) + " " + (entry.Count > 0);
             if (opened != Window.Placed) return "";
@@ -615,6 +615,27 @@ namespace Factory
                 r.Add(buy);
             }
             list.Add(r);
+
+            dot = Ui.Box("fork-dot", "upgrade-dot");
+            dot.Add(new Icon("gear", 34));
+            r = Row(dot, false, null);
+            about = Names("Manutenção automática", "Trata sozinha do desgaste dos tapetes, para andarem sempre como novos.");
+            about.AddToClassList("wide");
+            r.Add(about);
+            r.Add(Ui.Box("grow"));
+            if (game.care.Auto) r.Add(Ui.Chip("ok", "check", "Comprada"));
+            else
+            {
+                string Short() => game.Money < Balance.CarePrice ? game.Short(Balance.CarePrice) : "";
+                r.Add(LiveBox(windowLive, Short, () => Ui.Text(Short(), "below")));
+                var buy = Ui.IconButton("coin", Ui.Euro(Balance.CarePrice), () => { if (game.BuyCare()) Rebuild(); }, 20, "primary");
+                buy.name = "upgrade-care";
+                void Allow() => buy.SetEnabled(game.Money >= Balance.CarePrice);
+                Allow();
+                windowLive.Add(Allow);
+                r.Add(buy);
+            }
+            list.Add(r);
         }
 
         // ---------- Definições de uma entrada ----------
@@ -763,6 +784,7 @@ namespace Factory
                     break;
                 case 1:
                     if (cells == 0) Nothing("Ainda não há tapetes. Carrega em \"Tapete\", em baixo, e arrasta no chão.");
+                    if (cells > 0) CareRow(list);
                     GroupRows(list);
                     foreach (var b in belts)
                     {

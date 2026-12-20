@@ -857,57 +857,210 @@ namespace Factory
             yield return See("exemplo", FactoryGrid.World(machine.cells[0]), 14, 30, 35);
             yield return See("maquina", FactoryGrid.World(machine.cells[0]), 5, 20, 30);
             foreach (var e in g.grid.entities.ToArray()) g.RemoveEntity(e);
-            g.build.Kind = ConveyorKind.Borracha;
-            Line(C(2, 8), C(12, 8));
-            Line(C(6, 8), C(6, 4), C(9, 4), C(9, 8));
-            Line(C(3, 3), C(4, 3), C(4, 2), C(5, 2));
-            g.PlaceBelts(new[] { C(11, 5) }, true);
-            Line(C(3, 11), C(7, 11));
-            g.build.Kind = default;
-            Line(C(8, 11), C(12, 11));
-            Line(C(3, 12), C(7, 12));
-            yield return See("ponta", new Vector3(7.2f, 0.35f, 8), 2.6f, 40, 25);
-            yield return See("imagem", new Vector3(2.4f, 0.35f, 8), 2.6f, 60, 28);
-            yield return See("motor", new Vector3(4, 0.2f, 8), 2.2f, 10, 12);
-            yield return See("motor2", new Vector3(4, 0.2f, 8), 2.2f, 190, 12);
-            yield return See("dois", new Vector3(7.5f, 0.3f, 11.5f), 5, 20, 35);
-            yield return See("tudo", new Vector3(7, 0, 6), 15, 25, 40);
-            yield return See("divisor", new Vector3(6, 0.4f, 8), 3.5f, 30, 40);
-            yield return See("juncao", new Vector3(9, 0.4f, 8), 3.5f, 210, 25);
-            yield return See("batente", new Vector3(12, 0.4f, 8), 2.8f, -120, 25);
-            yield return See("cantos", new Vector3(4, 0.4f, 2.5f), 4, 20, 45);
-            yield return See("frente", new Vector3(11, 0.3f, 5), 1.7f, -60, 22);
-            yield return See("uma", new Vector3(11, 0.4f, 5), 3, 30, 25);
-            foreach (var e in g.grid.entities.ToArray()) g.RemoveEntity(e);
-            g.ResizeWarehouse(40, 40);
-            // Sem tapetes, com os de borracha e com os simples, à vez: outras coisas a correr contam para todos.
-            var sums = new Dictionary<string, float>();
-            for (int i = 0; i < 6; i++)
+            // Cada tipo com as mesmas linhas: -tipos 2,3 faz só esses.
+            var args = Environment.GetCommandLineArgs();
+            int given = Array.IndexOf(args, "-tipos");
+            var kinds = given < 0 ? Enumerable.Range(0, Conveyor.Names.Length).ToList() : args[given + 1].Split(',').Select(int.Parse).ToList();
+            foreach (int i in kinds)
             {
                 foreach (var e in g.grid.entities.ToArray()) g.RemoveEntity(e);
-                g.build.Kind = i % 3 == 1 ? ConveyorKind.Borracha : default;
-                if (i % 3 > 0)
-                {
-                    for (int z = 2; z < 38; z += 2) Line(C(2, z), C(37, z));
-                    for (int x = 10; x < 36; x += 8) Line(C(x, 2), C(x, 8));
-                }
-                foreach (float dist in new[] { 8f, 20, 45 })
-                {
-                    g.rig.LookAt(new Vector3(20, 0, 20), dist, 30, 40);
-                    Application.targetFrameRate = -1;
-                    yield return Wait(0.4f);
-                    int frames = Time.frameCount;
-                    float from = Time.realtimeSinceStartup;
-                    yield return new WaitForSecondsRealtime(1.5f);
-                    string name = $"{(i % 3 == 0 ? "sem tapetes" : i % 3 == 1 ? "de borracha" : "simples")}, câmara a {dist}";
-                    sums[name] = (sums.TryGetValue(name, out float sum) ? sum : 0) + (Time.realtimeSinceStartup - from) * 1000 / (Time.frameCount - frames) / 2;
-                    if (i == 4) Shot("muitos_" + dist);
-                }
+                g.build.Kind = (ConveyorKind)i;
+                Line(C(2, 8), C(12, 8));
+                Line(C(6, 8), C(6, 4), C(9, 4), C(9, 8));
+                Line(C(3, 3), C(4, 3), C(4, 2), C(5, 2));
+                g.PlaceBelts(new[] { C(11, 5) }, true);
+                Line(C(3, 11), C(7, 11));
+                g.build.Kind = i == 0 ? ConveyorKind.Borracha : default;
+                Line(C(8, 11), C(12, 11));
+                yield return See(i + "imagem", new Vector3(2.4f, 0.35f, 8), 2.6f, 60, 28);
+                yield return See(i + "ponta", new Vector3(7.2f, 0.35f, 8), 2.6f, 40, 25);
+                yield return See(i + "curva", new Vector3(9, 0.35f, 4.3f), 3, 0, 50);
+                yield return See(i + "lado", new Vector3(4, 0.2f, 8), 2.4f, 10, 12);
+                yield return See(i + "divisor", new Vector3(6, 0.4f, 8), 3.5f, 30, 40);
+                yield return See(i + "cantos", new Vector3(4, 0.4f, 2.5f), 4, 20, 45);
+                yield return See(i + "batente", new Vector3(12, 0.4f, 8), 2.8f, -120, 25);
+                yield return See(i + "tudo", new Vector3(7, 0, 6), 15, 25, 40);
             }
+            if (Array.IndexOf(args, "-medir") < 0) yield break;
+            foreach (var e in g.grid.entities.ToArray()) g.RemoveEntity(e);
+            g.ResizeWarehouse(40, 40);
+            // Sem tapetes e com cada tipo, à vez: outras coisas a correr contam para todos.
+            var sums = new Dictionary<string, float>();
+            for (int round = 0; round < 2; round++)
+                foreach (int i in kinds.Prepend(-1))
+                {
+                    foreach (var e in g.grid.entities.ToArray()) g.RemoveEntity(e);
+                    g.build.Kind = (ConveyorKind)Math.Max(0, i);
+                    if (i >= 0)
+                    {
+                        for (int z = 2; z < 38; z += 2) Line(C(2, z), C(37, z));
+                        for (int x = 10; x < 36; x += 8) Line(C(x, 2), C(x, 8));
+                    }
+                    foreach (float dist in new[] { 8f, 20, 45 })
+                    {
+                        g.rig.LookAt(new Vector3(20, 0, 20), dist, 30, 40);
+                        Application.targetFrameRate = -1;
+                        yield return Wait(0.4f);
+                        int frames = Time.frameCount;
+                        float from = Time.realtimeSinceStartup;
+                        yield return new WaitForSecondsRealtime(1.2f);
+                        string name = $"{(i < 0 ? "sem tapetes" : Conveyor.Names[i])}, câmara a {dist}";
+                        sums[name] = (sums.TryGetValue(name, out float sum) ? sum : 0) + (Time.realtimeSinceStartup - from) * 1000 / (Time.frameCount - frames) / 2;
+                        if (round == 1) Shot("muitos_" + i + "_" + dist);
+                    }
+                }
+            g.build.Kind = default;
             foreach (var p in sums) log.Add($"{p.Key}: {p.Value:0.0} ms por imagem");
         }
 
         /// <summary>Repetir a última encomenda, comprar a reposição automática e escolher o mínimo, com o rato.</summary>
+        /// <summary>Imagens de cada tipo com 2 e 3 células, com curvas e peças a andar.</summary>
+        IEnumerator WidePictures()
+        {
+            var g = Game.I;
+            yield return Wait(8);
+            Dev.GameCheck.SetMoney(400000);
+            var ui = FindAnyObjectByType<UIDocument>().rootVisualElement;
+            foreach (ConveyorKind kind in System.Enum.GetValues(typeof(ConveyorKind)))
+                for (int wide = 2; wide <= 3; wide++)
+                {
+                    foreach (var e in g.grid.entities.ToList()) if (e is Belt || e is Machine) g.RemoveEntity(e);
+                    (g.build.Kind, g.build.BeltWide, g.build.BeltSide) = (kind, 1, -1);
+                    var path = new List<Vector2Int>();
+                    for (int x = 4; x <= 9; x++) path.Add(C(x, 7));
+                    for (int y = 6; y >= 2; y--) path.Add(C(9, y));
+                    for (int x = 10; x <= 14; x++) path.Add(C(x, 2));
+                    g.PlaceBelts(path, true);
+                    g.WidenBelts(g.grid.entities.OfType<Belt>().Where(b => b.cell.x > 4).ToList(), wide, -1);
+                    g.simSpeed = 4;
+                    yield return Wait(6);
+                    g.simSpeed = 1;
+                    ui.style.display = DisplayStyle.None;
+                    g.rig.LookAt(FactoryGrid.World(C(9, 5)), 11, 30, 48);
+                    yield return Wait(1);
+                    Shot($"{(int)kind}_{wide}");
+                    yield return Wait(0.2f);
+                    ui.style.display = DisplayStyle.Flex;
+                }
+            (g.build.Kind, g.build.BeltWide, g.build.BeltSide) = (default, 1, 1);
+        }
+
+        /// <summary>Os detalhes de um tapete e de um grupo, o cursor, a resistência, a largura e a manutenção, com o rato.</summary>
+        IEnumerator BeltPanelClicks()
+        {
+            var g = Game.I;
+            Dev.GameCheck.SetMoney(100000);
+            g.rig.LookAt(FactoryGrid.World(C(9, 7)), 24);
+            yield return Wait(8);
+            g.simSpeed = 0;
+            string Stat(string id) => Root.Q("belt-stat-" + id)?.Query<Label>().Last()?.text;
+            Belt On(int x, int y) => g.grid[C(x, y)] as Belt;
+
+            // O cartão de um só tapete.
+            yield return Click(ScreenOf(C(6, 7)));
+            yield return Wait(0.3f);
+            var card = Root.Q(className: "info-card");
+            string all = string.Join("|", card.Query<Label>().ToList().ConvertAll(l => l.text));
+            foreach (var say in new[] { "Velocidade", "1,6 células/s", "(80%)", "Desgaste", "Peso máximo", "até 40 kg", "Nível e resistência", "Largura", "Bom para", "Novo" }) Check(all.Contains(say), "o cartão do tapete mostra " + say);
+            Shot("cartao");
+            yield return Wait(0.2f);
+            yield return ClickUi("card-setup");
+            yield return Wait(0.4f);
+            var line = g.build.Selected.OfType<Belt>().ToList();
+            Check(line.Count > 3 && Stat("speed") == "1,6 células/s" && Stat("wear") == "0%" && Stat("weight") == "até 40 kg" && Stat("wide") == "1 célula" && Stat("life").EndsWith("dias a trabalhar"), $"as definições escolhem o tapete inteiro e mostram os detalhes ({line.Count}, {Stat("speed")}, {Stat("wear")}, {Stat("life")})");
+            Shot("definicoes");
+            yield return Wait(0.2f);
+
+            // O cursor.
+            var pace = Root.Q<Slider>("belt-pace");
+            yield return Click(ScreenOf(pace));
+            yield return Wait(0.3f);
+            Check(On(6, 7).Pace > 55 && On(6, 7).Pace < 75 && line.TrueForAll(b => b.Pace == On(6, 7).Pace), $"clicar a meio do cursor muda a velocidade ({On(6, 7).Pace}%)");
+            pace.value = 100;
+            yield return Wait(0.3f);
+            Check(Stat("speed") == "2,0 células/s" && Root.Q<Label>(className: "pace-say").text.Contains("4 vezes mais"), "no vermelho diz quanto se gasta a mais: " + Root.Q<Label>(className: "pace-say").text);
+            Shot("cursor");
+            yield return Wait(0.2f);
+            pace.value = 80;
+
+            // Resistência e largura.
+            int money = g.Money;
+            yield return ClickUi("belt-tough-1");
+            yield return Wait(0.3f);
+            Check(line.TrueForAll(b => b.resist == 1) && g.Money == money - 3 * line.Count && Stat("weight") == "até 50 kg" && !Root.Q("belt-tough-0").enabledSelf, "a resistência paga-se e sobe o peso máximo: " + Stat("weight"));
+            yield return ClickUi("belt-wide-2");
+            yield return Wait(0.3f);
+            Check(On(6, 7).Wide == 2 && Stat("wide") == "2 células" && g.build.Selected.Count > line.Count, $"a largura também ({g.build.Selected.Count} células)");
+            Shot("largo");
+            yield return Wait(0.2f);
+            yield return ClickUi("belt-side-left");
+            yield return Wait(0.3f);
+            Check(On(6, 8)?.Wide == 2 && On(6, 6) == null, "e passa para o outro lado");
+            g.simSpeed = 2;
+            yield return Wait(6);
+            g.simSpeed = 0;
+            g.rig.LookAt(FactoryGrid.World(C(6, 7)), 9, 25, 40);
+            yield return Wait(1);
+            Shot("largo_perto");
+            yield return Wait(0.2f);
+            g.rig.LookAt(FactoryGrid.World(C(9, 7)), 24);
+            yield return Wait(1);
+
+            // Uma avaria repara-se com um clique.
+            foreach (var b in g.care.PiecesOf(new[] { On(6, 7) })[0]) (b.wear, b.broken) = (0.95f, 200);
+            yield return Wait(0.3f);
+            Check(Root.Q("belt-stat-state").Query<Label>().Last().text == "Avariado" && Root.Q<Label>(className: "belt-trouble").text.Contains("avariado"), "diz que está avariado");
+            yield return ClickUi("select-drop");
+            yield return Click(ScreenOf(C(6, 7)));
+            yield return Wait(0.3f);
+            Shot("avaria");
+            yield return Wait(0.2f);
+            yield return ClickUi("card-repair");
+            yield return Wait(0.3f);
+            Check(On(6, 7).broken == 0 && On(6, 7).wear > 0.9f, "e o botão repara-o");
+
+            // Manutenção de tudo, e a melhoria.
+            yield return ClickUi("card-close");
+            yield return ClickUi("rail-machines");
+            yield return Wait(0.3f);
+            yield return ClickText("Tapetes  " + g.grid.entities.Count(e => e is Belt));
+            yield return Wait(0.3f);
+            Shot("lista");
+            yield return Wait(0.2f);
+            yield return ClickUi("belts-care");
+            yield return Wait(0.3f);
+            Check(!g.grid.entities.Exists(e => e is Belt { wear: > 0 }) && !Root.Q("belts-care").enabledSelf, "a manutenção de tudo põe os tapetes como novos");
+            yield return ClickUi("window-close");
+            yield return ClickUi("rail-upgrades");
+            yield return Wait(0.3f);
+            Shot("melhorias");
+            yield return Wait(0.2f);
+            money = g.Money;
+            yield return ClickUi("upgrade-care");
+            yield return Wait(0.3f);
+            Check(g.care.Auto && g.Money == money - 4000 && Root.Q("upgrade-care") == null, "a manutenção automática compra-se nas melhorias");
+            yield return ClickUi("window-close");
+
+            // Desenhar já com 3 células, e o aviso de que não serve.
+            yield return ClickUi("mode-belt");
+            yield return Wait(0.3f);
+            yield return ClickUi("belt-new-wide-2");
+            yield return Wait(0.2f);
+            yield return ClickUi("belt-3");
+            yield return Wait(0.2f);
+            Shot("construir");
+            yield return Wait(0.2f);
+            yield return DragCells(C(12, 10), C(17, 10));
+            yield return Wait(0.3f);
+            Check(On(14, 12)?.Wide == 3 && On(14, 12)?.kind == ConveyorKind.Roldanas && On(14, 11) != null, "desenhar com 3 células faz logo o tapete largo");
+            g.build.SetMode(BuildMode.Select);
+            g.rig.LookAt(FactoryGrid.World(C(14, 11)), 11, 25, 45);
+            yield return Wait(1);
+            Shot("largo_novo");
+            (g.build.Kind, g.build.BeltWide) = (default, 1);
+            yield return Wait(0.3f);
+        }
+
         /// <summary>Arrastar para selecionar, dar nome a um grupo de tapetes e mudar as definições dele.</summary>
         IEnumerator GroupClicks()
         {
@@ -1404,6 +1557,18 @@ namespace Factory
             if (part == "grupos")
             {
                 yield return GroupClicks();
+                End();
+                yield break;
+            }
+            if (part == "largos")
+            {
+                yield return WidePictures();
+                End();
+                yield break;
+            }
+            if (part == "regras")
+            {
+                yield return BeltPanelClicks();
                 End();
                 yield break;
             }

@@ -15,7 +15,30 @@ namespace Factory
         /// <summary>Aumenta quando um ficheiro antigo precisar de ser convertido ao abrir.</summary>
         public const int Current = 2;
 
-        [Serializable] public sealed class BeltData { public Vector2Int cell; public int outs, kind, corner, next; public bool free; public int id, group, level; }
+        [Serializable]
+        public sealed class BeltData
+        {
+            public Vector2Int cell;
+            public int outs, kind, corner, next;
+            public bool free;
+            /// <summary>Daqui para a frente, zero é como era antes de isto existir.</summary>
+            public int id, group, level, pace, resist, lanes;
+            public float wear, fault, broken;
+
+            public static BeltData Of(Belt b, Vector2Int cell) => new BeltData
+            {
+                cell = cell, outs = b.outs, kind = (int)b.kind, corner = (int)b.corner, next = b.nextOut, free = b.free, id = b.id, group = b.group, level = b.level,
+                pace = b.pace, resist = b.resist, lanes = b.lanes, wear = b.wear, fault = b.fault, broken = b.broken
+            };
+
+            /// <param name="turn">Quartos de volta que deu desde que foi guardado.</param>
+            public Belt Make(Vector2Int at, Transform parent, int turn = 0) => new Belt(at, parent)
+            {
+                outs = StoredLine.Turn(outs & 15, turn), kind = (ConveyorKind)kind, corner = (CornerKind)corner, nextOut = next + turn & 3, free = free, id = id, group = group,
+                level = Mathf.Clamp(level, 0, Balance.BeltLevels - 1), pace = pace == 0 ? 0 : Mathf.Clamp(pace, Balance.MinPace, 100), resist = Mathf.Clamp(resist, 0, Balance.ResistLevels - 1),
+                lanes = (lanes & 3) < 2 ? 0 : BeltLanes.Turn(lanes & 511, turn), wear = Mathf.Clamp01(wear), fault = Mathf.Max(0, fault), broken = Mathf.Clamp(broken, 0, Balance.RepairTime)
+            };
+        }
         [Serializable] public sealed class MachineData { public Vector2Int cell; public int rot, design, paid, made, id; }
         [Serializable] public sealed class LiftData { public Vector2Int cell; public int rot, kind; public bool down; public int[] routes; public int id; }
         [Serializable] public sealed class ShelfData { public Vector2Int cell; public int rot, form, substance; public int[] loads; public int id, least; }
@@ -60,6 +83,9 @@ namespace Factory
         public int included;
         /// <summary>Já se comprou a reposição automática?</summary>
         public bool restock;
+        /// <summary>Já se comprou a manutenção automática dos tapetes? E há quantos dias foi a última avaria: zero é nunca.</summary>
+        public bool care;
+        public float sinceBreak;
         /// <summary>A última encomenda feita à mão. Vazio, ainda não houve.</summary>
         public List<LoadData> repeat = new List<LoadData>();
         /// <summary>O dia de jogo e as contas. Vem vazio das fábricas guardadas antes de haver contas.</summary>
@@ -95,6 +121,8 @@ namespace Factory
         public static FactoryData From(Game g)
         {
             g.zones.CountMade();
+            // Um tapete que acabou de mudar ainda não igualou o desgaste das células.
+            if (g.belts.Runs.Dirty) g.belts.Runs.Fit();
             var w = g.warehouse;
             var d = new FactoryData
             {
@@ -103,7 +131,7 @@ namespace Factory
                 wantedForm = (int)w.Wanted.form, wantedSubstance = (int)w.Wanted.substance
             };
             foreach (var e in g.grid.entities)
-                if (e is Belt b) d.belts.Add(new BeltData { cell = b.cell, outs = b.outs, kind = (int)b.kind, corner = (int)b.corner, next = b.nextOut, free = b.free, id = b.id, group = b.group, level = b.level });
+                if (e is Belt b) d.belts.Add(BeltData.Of(b, b.cell));
                 else if (e is Machine m)
                 {
                     int i = d.designs.IndexOf(m.bp);
@@ -114,6 +142,7 @@ namespace Factory
                 else if (e is Shelf s) d.shelves.Add(new ShelfData { cell = s.origin, rot = s.rot, form = (int)s.kind.form, substance = (int)s.kind.substance, loads = Enumerable.Range(0, Shelf.Slots).Select(i => s.LoadAt(i)?.count ?? 0).ToArray(), id = s.id, least = s.least });
 
             d.restock = g.Restock;
+            (d.care, d.sinceBreak) = (g.care.Auto, g.care.Since);
             if (g.LastOrder is var (what, many)) d.repeat.Add(Load(what, many));
             d.floors = Runs(g.floors.Laid);
             d.lines = new List<StoredLine>(g.lines.all);
@@ -240,7 +269,9 @@ namespace Factory
             {
                 Need(Real<ConveyorKind>(b.kind) && Real<CornerKind>(b.corner), "tipo desconhecido");
                 Room(new[] { b.cell }, FactoryGrid.Inside);
-                g.grid.Add(new Belt(b.cell, g.world) { outs = b.outs & 15, kind = (ConveyorKind)b.kind, corner = (CornerKind)b.corner, nextOut = b.next & 3, free = b.free, id = Id(b.id), group = b.group, level = Mathf.Clamp(b.level, 0, Balance.BeltLevels - 1) });
+                var made = b.Make(b.cell, g.world);
+                made.id = Id(b.id);
+                g.grid.Add(made);
             });
             foreach (var s in shelves) Try("estante", () =>
             {
@@ -306,6 +337,7 @@ namespace Factory
             Try("pedidos", () => g.orders.Load(this));
             g.included = Mathf.Clamp(included, 0, Balance.SimpleCubes);
             g.Restock = restock;
+            (g.care.Auto, g.care.Since) = (care, sinceBreak <= 0 ? 99 : sinceBreak);
             Try("última encomenda", () => { if (repeat != null && repeat.Count > 0 && Array.IndexOf(Warehouse.Amounts, repeat[0].count) >= 0) g.LastOrder = (Kind(repeat[0].form, repeat[0].substance), repeat[0].count); });
             Try("estante de peças", () => { foreach (var o in g.orders.projectParts) for (int i = 0; i < o.delivered; i++) g.shelf.Add(o, o.target); });
             return lost;

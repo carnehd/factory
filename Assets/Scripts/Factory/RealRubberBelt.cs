@@ -24,7 +24,7 @@ namespace Factory
                 foreach (int x in Sides)
                 {
                     foreach (float y in new[] { Low + 0.03f, T - 0.085f }) BoltAt(g, s + x * 0.032f, e, y, Face + 0.006f, 0.019f);
-                    foreach (int z in Sides) near.bolts.Stamp(Screw(0.02f), p + fwd * (x * 0.052f) + right * (e * (0.414f + z * 0.053f)) + Vector3.up * 0.021f, fwd, right * e, Vector3.up);
+                    foreach (int z in Sides) near.bolts.Stamp(Screw(0.02f), p + fwd * (x * 0.052f) + right * (e * (0.414f + more + z * 0.053f)) + Vector3.up * 0.021f, fwd, right * e, Vector3.up);
                 }
             }
             Stamp(near, Piece("travessa amarela", k =>
@@ -101,13 +101,13 @@ namespace Factory
         {
             At(g, s, out var p, out var right, out var fwd);
             var near = Near(s);
-            var made = Piece("motor", MotorSide);
+            var made = kind == ConveyorKind.Rolos ? Piece("motor sem rolo", k => MotorSide(k, false)) : Piece("motor", k => MotorSide(k, true));
             motor.Stamp(made.cast, p, fwd, Vector3.up, right);
             Stamp(near, made, p, fwd, Vector3.up, right);
             foreach (int x in Sides) foreach (float y in new[] { Low + 0.035f, T - 0.085f }) BoltAt(g, s + x * 0.05f, 1, y, Face + 0.008f, 0.019f);
         }
 
-        static void MotorSide(Set k)
+        static void MotorSide(Set k, bool roll)
         {
             Vector3 x = Vector3.right, up = Vector3.up, z = Vector3.forward, o = up * Drive;
             Mold cast = k.cast, bolts = k.bolts;
@@ -129,7 +129,7 @@ namespace Factory
             foreach (int i in Sides) bolts.Axes(m + new Vector3(0.148f + i * 0.024f, i * 0.019f, 0.066f), x, up, z).Bolt(0.008f, i);
             // Veio e rolo forrado de borracha, encostado à tela por baixo.
             k.steel.Axes(o, x, up, z).Turn(16, (-0.43f, 0), (-0.43f, 0.013f), (0.318f, 0.013f));
-            k.rubber.Axes(o, x, up, z).Turn(24, (-0.375f, 0.012f), (-0.375f, 0.058f), (-0.372f, 0.061f), (0.277f, 0.061f), (0.28f, 0.058f), (0.28f, 0.012f));
+            if (roll) k.rubber.Axes(o, x, up, z).Turn(24, (-0.375f, 0.012f), (-0.375f, 0.058f), (-0.372f, 0.061f), (0.277f, 0.061f), (0.28f, 0.058f), (0.28f, 0.012f));
             // Do outro lado o veio roda num apoio amarelo.
             k.galva.Axes(-z * Face, x, up, -z).Plate(Mold.Round(2, (-0.04f, Drive - 0.035f, 0.02f), (0.04f, Drive - 0.035f, 0.02f), (0.04f, T - 0.12f, 0.006f), (-0.04f, T - 0.12f, 0.006f)), -0.001f, 0.007f, 0.0014f, 1);
             foreach (var l in new[] { k.galva, bolts, cast, k.rubber, k.steel }) l.Reset();

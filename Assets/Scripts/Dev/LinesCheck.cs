@@ -54,7 +54,9 @@ namespace Factory.Dev
 
             // Voltar ao mesmo sítio.
             Check(G.PutLine(line, 0, line.HomeSpot, 0) && G.lines.all.Count == 0, "volta ao mesmo sítio");
-            Check(Built() == was, "e fica tudo igual, com as ligações de fora. " + Difference(was, Built()));
+            // O que ficou a trabalhar gastou-se um bocadinho entretanto.
+            string Unworn(string t) => System.Text.RegularExpressions.Regex.Replace(t, "\"wear\":[^,]*", "");
+            Check(Unworn(Built()) == Unworn(was), "e fica tudo igual, com as ligações de fora. " + Difference(was, Built()));
             Check(G.Money == money && G.accounts.Today.built == built, $"sem custos ({G.Money} de {money}; obras {G.accounts.Today.built} de {built}; entregues {G.Delivered + G.Wrong - got})");
             yield return Pass(20);
             got = G.Delivered + G.Wrong;
@@ -74,7 +76,7 @@ namespace Factory.Dev
 
             // Vender dá o mesmo que apagar.
             int worth = line.Value;
-            Check(worth == line.belts.Count(b => !b.free) * Belt.Price + line.machines[0].paid && worth > 0, $"vale o que custou: {worth} €");
+            Check(worth == line.belts.Sum(b => Belt.Worth((ConveyorKind)b.kind, b.resist, b.free)) + line.machines[0].paid && worth > 0, $"vale o que custou: {worth} €");
             SetMoney(-50);
             G.SellLine(line);
             Check(G.Money == worth - 50 && G.lines.all.Count == 0, "vende-se mesmo em dívida, e só uma vez");

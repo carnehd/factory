@@ -179,6 +179,22 @@
 .option-row { margin-bottom: 7px; flex-wrap: wrap; }
 .option-row > .unity-button { margin-right: 6px; }
 .option-name { width: 72px; font-size: 15px; -unity-font-style: bold; }
+/* Os detalhes do tapete ou do grupo selecionado, e o cursor da velocidade */
+.belt-stats { margin: 4px 0 6px 0; flex-wrap: wrap; }
+.belt-stat { margin: 0 26px 4px 0; min-width: 92px; }
+.belt-stat > .muted { font-size: 14px; margin-bottom: 2px; }
+.belt-use { margin-top: 4px; margin-bottom: 4px; max-width: 1140px; }
+.belt-trouble { margin-bottom: 6px; max-width: 1140px; -unity-font-style: bold; }
+.wear-track { margin-top: 4px; margin-bottom: 4px; height: 8px; }
+.wear-track > .fill { height: 8px; }
+.option-next { width: auto; margin: 0 10px 0 14px; }
+.pace { width: 230px; margin-top: 0; height: 34px; justify-content: center; }
+.pace-zones { position: absolute; left: 11px; right: 11px; top: 12px; height: 10px; flex-direction: row; border-radius: 5px; overflow: hidden; }
+.pace-zone { flex-basis: 0; height: 10px; }
+.slide.pace .unity-base-slider__tracker, .slide.pace .unity-base-slider__tracker:hover { background-color: rgba(0, 0, 0, 0); }
+.pace-say { margin-left: 10px; font-size: 15px; }
+.side-name { margin: 0 8px 0 14px; }
+.care-count { margin-right: 16px; }
 .floor-row { margin-right: -4px; }
 .unity-button.floor-tile { width: 176px; padding-bottom: 4px; }
 .floor-tile .pic { width: 150px; height: 56px; }

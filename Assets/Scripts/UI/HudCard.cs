@@ -58,7 +58,7 @@ namespace Factory
         static (string kind, string icon, string text) StateOf(Machine m) =>
             m.off ? ("hm", "pause", "Desligada")
             : m.Core.Problem != null ? ("no", "warn", "As peças não juntam")
-            : m.Core.Blocked ? ("no", "warn", "Saída tapada")
+            : m.Core.Blocked ? ("no", "warn", m.Refused != null ? "O tapete não serve" : "Saída tapada")
             : m.Core.Waiting ? ("hm", "pause", "Falta a peça 2")
             : m.Core.Empty ? ("hm", "pause", "À espera de peças")
             : ("ok", "play", "A trabalhar");
@@ -145,7 +145,7 @@ namespace Factory
                     to.Add(LiveFact(live, "Peças feitas", () => m.Made.ToString()));
                     to.Add(Ui.Fact("Valor", Ui.Euro(m.Refund)));
                     to.Add(Ui.Text(StepsOf(m.bp), "muted", "wrap", "steps-text"));
-                    to.Add(LiveText(live, () => m.Core.Problem != null ? "Não juntou: " + m.Core.Problem : m.Core.Blocked ? "Liga um tapete à saída." : "", "warning", "wrap"));
+                    to.Add(LiveText(live, () => m.Core.Problem != null ? "Não juntou: " + m.Core.Problem : m.Core.Blocked ? m.Refused is string no ? $"O tapete da saída não serve: {no}." : "Liga um tapete à saída." : "", "warning", "wrap"));
                     break;
                 case Shelf s:
                     to.Add(LiveBox(live, () => s.Count.ToString(), () => Ui.Bar(s.Count / (float)Shelf.Capacity)));
@@ -200,10 +200,7 @@ namespace Factory
                     }
                     break;
                 case Belt b:
-                    to.Add(Ui.Text(Conveyor.About[(int)b.kind], "muted", "wrap"));
-                    to.Add(Ui.Fact("Nível", $"{b.level + 1} de {Balance.BeltLevels}"));
-                    to.Add(Ui.Fact("Velocidade", Pace(b.Speed)));
-                    to.Add(Ui.Fact("Cantos", b.corner == CornerKind.Curva ? "Curva" : Corner.Names[(int)b.corner - 1]));
+                    DescribeBelt(to, live, b);
                     break;
             }
         }
@@ -247,6 +244,8 @@ namespace Factory
                 Add("settings", "gear", "Definições", () => ShowEntry(n), "primary");
                 Add("halt", n.Stopped ? "play" : "pause", n.Stopped ? "Arrancar" : "Parar", () => { game.HaltEntry(n, !n.Stopped); if (details) ShowCard(n); else Rebuild(); }, "blue");
             }
+            if (e is Belt down && down.broken > 0) Add("repair", "check", "Reparar", () => { game.RepairBelts(new[] { down }); ShowCard(down); }, "primary");
+            if (e is Belt piece) Add("setup", "gear", "Definições", () => game.build.SelectPiece(piece), "blue");
             if (e is Belt belt) Add("kind", "pen", "Mudar tipo", () => { game.build.Kind = belt.kind; game.build.Corner = belt.corner; game.build.BeltLevel = belt.level; game.build.SetMode(BuildMode.Belt); }, "blue");
             if (e is Belt whole) Add("line", "box", "Linha toda", () => game.build.SelectLine(whole));
             else Add("move", "move", "Mover", () => game.build.StartMove(e, true));

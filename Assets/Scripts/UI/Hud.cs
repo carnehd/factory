@@ -521,6 +521,7 @@ namespace Factory
         void RefreshOptions()
         {
             options.Clear();
+            optionLive.Clear();
             routeAbout = null;
             floorCount = spaceCount = powerCount = storeCount = markCount = null;
             var build = game.build;
@@ -550,12 +551,15 @@ namespace Factory
             }
             if (build.Mode == BuildMode.Belt)
             {
-                Choices("Tipo", "belt-", Conveyor.Names, (int)build.Kind, i => build.Kind = (ConveyorKind)i);
+                Choices("Tipo", "belt-", KindNames(), (int)build.Kind, i => build.Kind = (ConveyorKind)i);
                 Choices("Nível", "belt-level-", LevelNames(build.Kind), build.BeltLevel, i => build.BeltLevel = i);
+                Choices("Largura", "belt-new-wide-", new[] { "1 célula", "2 células", "3 células" }, build.BeltWide - 1, i => build.BeltWide = i + 1);
+                if (build.BeltWide > 1) SideButtons(options[options.childCount - 1], build.BeltSide, s => { build.BeltSide = s; RefreshOptions(); });
                 var corners = new List<string> { "Curva" };
                 corners.AddRange(Factory.Corner.Names);
                 Choices("Cantos", "corner-", corners, (int)build.Corner, i => build.Corner = (CornerKind)i);
                 options.Add(Ui.Text(build.Corner == CornerKind.Curva ? Conveyor.About[(int)build.Kind] : Factory.Corner.About[(int)build.Corner - 1], "muted", "wrap"));
+                options.Add(Ui.Text($"Bom para: {Lower(BeltRules.Good[(int)build.Kind])}. {(build.Kind == ConveyorKind.Atual ? "Atenção" : "Não serve para")}: {Lower(BeltRules.Bad[(int)build.Kind])}.", "muted", "wrap", "belt-use"));
                 return;
             }
             if (build.Mode == BuildMode.Shelf || build.Mode == BuildMode.Dock)
@@ -1065,6 +1069,7 @@ namespace Factory
             TickWindow();
             if (MenuOpen) saveText.text = game.SaveStatus;
             foreach (var a in cardLive) a();
+            foreach (var a in optionLive) a();
         }
     }
 }

@@ -131,6 +131,11 @@ namespace Factory.Dev
             else if (part == "patio") yield return YardRules();
             else if (part == "repor") yield return Restocking();
             else if (part == "grupos") yield return Grouped();
+            else if (part == "regras") yield return BeltLaws();
+            else if (part == "desgaste") yield return BeltWear();
+            else if (part == "larguras") yield return Wide();
+            else if (part == "curvas") yield return WideCurves();
+            else if (part == "tudolargo") yield return WideChance();
             else if (part == "sala") yield return ClosedStore();
             else if (part == "tapetereal") yield return RealBelts();
             else yield return Rest();
@@ -348,12 +353,15 @@ namespace Factory.Dev
             G.orders.Skip();
             foreach (var shape in new RawKind[] { RawForm.Cubo, RawForm.Varão, RawForm.Barra, RawForm.Chapa })
             {
+                // A peça que ia a sair volta para a mesa, e sai com o resto do material.
+                yield return Run(1);
                 G.Supply(shape);
                 foreach (CornerKind corner in Enum.GetValues(typeof(CornerKind)))
                     foreach (ConveyorKind kind in Enum.GetValues(typeof(ConveyorKind)))
                     {
                         // Com as outras formas chega uma variante: o canto é que muda.
-                        if (shape != RawForm.Cubo && kind != ConveyorKind.Rolos) continue;
+                        // Os varões são estreitos de mais para os rolos: vão na malha.
+                        if (shape != RawForm.Cubo && kind != (shape == RawForm.Varão ? ConveyorKind.Malha : ConveyorKind.Rolos)) continue;
                         if (!Does(shape == RawForm.Cubo && (int)kind < 5 ? "tapetes1" : "tapetes2")) continue;
                         G.build.Kind = kind;
                         G.build.Corner = corner;

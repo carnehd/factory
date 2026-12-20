@@ -33,13 +33,13 @@ namespace Factory.Dev
                 {
                     // Há sempre tela por cima do meio da célula.
                     var p = FactoryGrid.World(e.cell) + Vector3.up * BeltPath.Top;
-                    int over = Named("Tapete realista").Count(t => t.GetComponentsInChildren<MeshRenderer>().Any(r => r.name == "Tela" && r.bounds.Contains(new Vector3(p.x, r.bounds.center.y, p.z)) && Mathf.Abs(r.bounds.max.y - p.y) < 0.01f));
-                    if (over == 0) { Check(false, $"a célula {e.cell} ficou sem tela"); return; }
+                    int over = Named("Tapete realista").Count(t => t.GetComponentsInChildren<MeshRenderer>().Any(r => r.name == "Tela" && r.bounds.SqrDistance(new Vector3(p.x, r.bounds.center.y, p.z)) < 0.006f && Mathf.Abs(r.bounds.max.y - p.y) < 0.01f));
+                    if (over == 0) { Check(false, $"a célula {e.cell} ficou sem tela. "); return; }
                 }
                 foreach (Transform t in world) if (t.name == "Tapete realista") foreach (var f in t.GetComponentsInChildren<MeshFilter>())
                 {
                     var b = f.sharedMesh.bounds;
-                    if (float.IsNaN(b.size.x) || b.size.magnitude > 200 || (f.name != "Rolo" && b.min.y < -0.02f)) { Check(false, $"malha estranha em {t.position}: {f.name} {b}"); return; }
+                    if (float.IsNaN(b.size.x) || b.size.magnitude > 200 || (f.name != "Rolo" && f.name != "Elo" && b.min.y < -0.02f)) { Check(false, $"malha estranha em {t.position}: {f.name} {b}"); return; }
                 }
                 Check(true, "todas as células têm tela, e as malhas estão certas");
             }
@@ -91,12 +91,12 @@ namespace Factory.Dev
             yield return Look();
             Check(runs.Count == 1, "ligar volta a juntá-lo");
 
-            // Outros tipos e cantos com mecanismo cortam o tapete.
+            // Outros tipos cortam o tapete.
             G.build.Kind = ConveyorKind.Rolos;
             G.PlaceBelts(new[] { C(7, 8) }, true);
             G.build.Kind = default;
             yield return Look();
-            Check(runs.Count == 2 && Belts() == 2, "um tapete de outro tipo a meio deixa dois realistas");
+            Check(runs.Count == 3 && Belts() == 3, "um tapete de outro tipo a meio faz três");
 
             // A tela de borracha tem o modelo dela, com as mesmas regras.
             const ConveyorKind Rubber = ConveyorKind.Borracha;
@@ -155,14 +155,73 @@ namespace Factory.Dev
             Covers();
             G.build.Kind = default;
 
-            // Construir e apagar ao acaso, com os dois tipos: o que fica é igual a fazer tudo de novo.
+            // Os de rolos, roldanas, lâminas, malha e elos, com as mesmas regras.
+            foreach (var kind in new[] { ConveyorKind.Rolos, ConveyorKind.Roldanas, ConveyorKind.Laminas, ConveyorKind.Malha, ConveyorKind.Modular })
+            {
+                string name = Conveyor.Names[(int)kind];
+                Clear();
+                G.build.Kind = kind;
+                G.PlaceBelts(Way(C(2, 8), C(12, 8)), true);
+                G.PlaceBelts(Way(C(6, 8), C(6, 4), C(9, 4), C(9, 8)), true);
+                G.PlaceBelts(Way(C(2, 11), C(7, 11)), true);
+                G.PlaceBelts(new[] { C(2, 2) }, true);
+                G.PlaceBelts(Way(C(5, 2), C(6, 2), C(6, 3)), true);
+                G.RemoveEntity(G.grid[C(5, 2)]);
+                G.RemoveEntity(G.grid[C(6, 3)]);
+                G.PlaceBelts(Way(C(13, 2), C(16, 2), C(16, 5), C(13, 5), C(13, 2)), true);
+                G.PlaceBelts(Way(C(10, 11), C(11, 11), C(11, 12), C(12, 12), C(12, 13), C(13, 13)), true);
+                G.build.Kind = default;
+                yield return Look();
+                Check(Crosses() == 2 && Belts() == 9, $"{name}: dois cruzamentos e nove tapetes ({Crosses()}, {Belts()})");
+                Covers();
+                var skins = Named("Tapete realista").Select(t => t.GetComponentsInChildren<MeshRenderer>(true).First(r => r.name == "Tela").sharedMaterial).ToArray();
+                Check(skins.Distinct().Count() == 9 && skins.All(m => m.name == skins[0].name), $"{name}: cada tapete tem a sua tela ({skins[0].name})");
+                foreach (Transform t in world) if (t.name == "Tapete realista") foreach (var r in t.GetComponentsInChildren<MeshRenderer>(true))
+                {
+                    var b = r.bounds;
+                    if (b.min.y < -0.005f || b.max.y > 0.65f) Check(false, $"{name}: {r.name} de {b.min.y} a {b.max.y} de altura");
+                    if (Mathf.Abs(b.center.z - 8) < 0.1f && b.size.z > 1.002f) Check(false, $"{name}: {r.name} com {b.size.z} de largura");
+                }
+                // Anda: o que se mexe continua dentro do tapete, e parado não mexe.
+                var line = Named("Tapete realista").First(t => t.GetComponentsInChildren<MeshRenderer>().Any(r => Mathf.Abs(r.bounds.center.z - 11) < 0.05f && r.bounds.size.x > 5.5f));
+                var spots = line.GetComponentsInChildren<MeshRenderer>();
+                string Pose() => string.Join(" ", spots.Select(r => r.transform.position.ToString("F4") + r.transform.rotation.ToString("F4"))) + spots.First(r => r.name == "Tela").sharedMaterial.GetTextureOffset("_BaseMap").ToString("F4");
+                var seen = new HashSet<string>();
+                bool inside = true;
+                for (int i = 0; i < 40; i++)
+                {
+                    G.belts.Show(0.03f);
+                    seen.Add(Pose());
+                    // A caixa de um rolo a rodar cresce sem ele crescer.
+                    foreach (var r in spots) if (r.name != "Rolo") inside &= r.bounds.min.x > 1.47f && r.bounds.max.x < 7.53f && r.bounds.min.y > -0.005f;
+                }
+                Check(inside && seen.Count > 35, $"{name}: anda sem sair do sítio ({seen.Count} posições)");
+                G.power.Switch(0, new RectInt(2, 11, 6, 1), false);
+                yield return Look();
+                line = Named("Tapete realista").First(t => t.GetComponentsInChildren<MeshRenderer>().Any(r => Mathf.Abs(r.bounds.center.z - 11) < 0.05f && r.bounds.size.x > 5.5f));
+                spots = line.GetComponentsInChildren<MeshRenderer>();
+                string was1 = Pose();
+                G.belts.Show(0.1f);
+                Check(Pose() == was1, $"{name}: desligado fica parado");
+                G.power.Switch(0, new RectInt(2, 11, 6, 1), true);
+                // Mudar a linha para simples e voltar.
+                var some = G.grid.entities.OfType<Belt>().Where(b => b.cell.y == 11 && b.cell.x < 8).ToList();
+                G.ChangeBelts(some, ConveyorKind.Atual, null);
+                yield return Look();
+                Check(Belts() == 9, $"{name}: mudar para simples troca o modelo");
+                G.ChangeBelts(some, kind, null, 2);
+                yield return Look();
+                Check(Belts() == 9 && some.All(b => Mathf.Approximately(b.Speed, Balance.BeltSpeed(kind, 2))), $"{name}: volta, e muda de nível");
+            }
+
+            // Construir e apagar ao acaso, com todos os tipos: o que fica é igual a fazer tudo de novo.
             Clear();
             var rng = new System.Random(5);
             for (int i = 0; i < 120; i++)
             {
                 Vector2Int a = C(rng.Next(2, 16), rng.Next(2, 12)), b = C(rng.Next(2, 16), rng.Next(2, 12));
                 if (rng.Next(4) == 0) { if (G.grid[a] is Belt gone) G.RemoveEntity(gone); }
-                else { G.build.Kind = rng.Next(2) == 0 ? Rubber : default; G.PlaceBelts(Way(a, new Vector2Int(b.x, a.y), b), true); }
+                else { G.build.Kind = (ConveyorKind)rng.Next(Conveyor.Names.Length); G.PlaceBelts(Way(a, new Vector2Int(b.x, a.y), b), true); }
                 float t = Time.realtimeSinceStartup;
                 G.belts.Show(0);
                 longest = Mathf.Max(longest, Time.realtimeSinceStartup - t);
@@ -181,7 +240,7 @@ namespace Factory.Dev
             // Uma fábrica com muitos tapetes, de cada tipo.
             G.ResizeWarehouse(60, 60);
             G.SetLevels(2);
-            foreach (var kind in new[] { Rubber, ConveyorKind.Atual }) {
+            foreach (var kind in new[] { Rubber, ConveyorKind.Rolos, ConveyorKind.Roldanas, ConveyorKind.Laminas, ConveyorKind.Malha, ConveyorKind.Modular, ConveyorKind.Atual }) {
             Clear();
             G.build.Kind = kind;
             Debug.Log("[Jogo] -- " + Conveyor.Names[(int)kind]);

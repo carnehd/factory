@@ -32,7 +32,8 @@ namespace Factory
 
     public sealed class Belt : Entity
     {
-        public const int Price = 5;
+        /// <summary>O preço do tapete simples, que é o do começo.</summary>
+        public static int Price => Balance.BeltPrice(ConveyorKind.Atual);
         public readonly Vector2Int cell;
         /// <summary>Um bit por cada direção de saída. Mais do que uma faz um divisor.</summary>
         public int outs;
@@ -52,7 +53,9 @@ namespace Factory
 
         /// <summary>Tapete oferecido pelo jogo: apagá-lo não dá dinheiro.</summary>
         public bool free;
-        public override int Refund => free ? 0 : Price;
+        public override int Refund => Worth(kind, resist, free);
+        /// <summary>O que se recebe por uma célula. Da que foi oferecida só conta o que se lhe acrescentou.</summary>
+        public static int Worth(ConveyorKind kind, int resist, bool free) => Mathf.Max(0, Balance.BeltPrice(kind) + Balance.BeltResistPrice(resist) - (free ? Price : 0));
         public bool IsSplitter => (outs & (outs - 1)) != 0;
 
         public Belt(Vector2Int c, Transform parent)
@@ -70,8 +73,49 @@ namespace Factory
         public CornerKind corner;
         /// <summary>Nível, de 0 a 2. Cada um anda mais depressa do que o anterior.</summary>
         public int level;
-        /// <summary>Células por segundo.</summary>
-        public float Speed => Balance.BeltSpeed(kind, level);
+        /// <summary>O cursor da velocidade, em percentagem do máximo. Zero, como nas fábricas antigas, é o normal.</summary>
+        public int pace;
+        public int Pace => pace == 0 ? Balance.NewPace : pace;
+        /// <summary>Nível de resistência, de 0 a 2.</summary>
+        public int resist;
+        /// <summary>Desgaste de 0 a 1, dias com um erro por corrigir, e segundos que faltam para ficar reparado.</summary>
+        public float wear, fault, broken;
+        /// <summary>Os erros que o estão a gastar, para BeltCare.</summary>
+        public int cause;
+        internal int stuck;
+        internal PartItem seen;
+        /// <summary>Células por segundo, com o cursor e o desgaste. O normal do cursor dá a velocidade do nível.</summary>
+        public float Speed => broken > 0 ? 0 : FullSpeed * Balance.WearSpeed(Balance.WearState(wear));
+        /// <summary>A que andaria se estivesse novo.</summary>
+        public float FullSpeed => Balance.BeltSpeed(kind, level) * Pace / Balance.NewPace;
+
+        /// <summary>Largura, faixa e direções, num número que BeltLanes lê. Zero é um tapete de uma célula.</summary>
+        public int lanes;
+        public int Wide => lanes == 0 ? 1 : lanes & 3;
+        public int Lane => lanes >> 2 & 3;
+        public int Side => (lanes & 16) != 0 ? 1 : -1;
+        public int A => lanes >> 5 & 3;
+        public int B => lanes >> 7 & 3;
+        /// <summary>A fila do tapete largo em que está, e o sítio na curva. Null num tapete estreito.</summary>
+        public BeltLanes.Row row;
+        public BeltLanes.Bend bend;
+
+        public override bool Takes(PartItem item) => BeltRules.Takes(kind, resist, item.Shape, item.Heat);
+        long refusedAt = -1000;
+        string refused;
+        bool told;
+        /// <summary>Porque é que está a recusar a peça que tem à porta, ou null.</summary>
+        public string Refusing => Game.I.Steps - refusedAt < 100 ? refused : null;
+        /// <summary>Uma peça ficou à porta. O motivo diz-se uma vez, e depois fica no cartão.</summary>
+        internal void Refuse(PartItem item)
+        {
+            if (Game.I.Steps - refusedAt >= 100 || refused == null) refused = BeltRules.Refuses(kind, resist, item.Shape, item.Heat);
+            refusedAt = Game.I.Steps;
+            if (told || refused == null) return;
+            told = true;
+            Game.I.hud.Toast($"Uma peça parou antes do tapete \"{Conveyor.Names[(int)kind]}\": {refused}.", true);
+        }
+        internal void Forget() => (told, refused, refusedAt) = (false, null, -1000);
         /// <summary>Mecanismo do canto, ou null se a peça segue a tela.</summary>
         public CornerDevice Device { get; private set; }
         int deviceIn;
@@ -136,7 +180,7 @@ namespace Factory
                 if (e is Belt near && near.HasOut(d)) ins |= 1 << d;
                 else if (e is IEmitter m && m.EmitsTo(cell, d)) ins |= 1 << d;
             }
-            int key = ins | outs << 4 | (int)kind << 8 | (int)corner << 12 | level << 16;
+            int key = ins | outs << 4 | (int)kind << 8 | (int)corner << 12 | level << 16 | (lanes != 0 ? 1 << 18 : 0);
             if (key == builtKey) return;
             builtKey = key;
             Ins = ins;
@@ -157,7 +201,7 @@ namespace Factory
             if (a < 0) a = b >= 0 ? b : 1;
             if (b < 0) b = a;
             var surface = BeltSystem.Surface(kind, level);
-            if (a != b && corner != CornerKind.Curva)
+            if (a != b && corner != CornerKind.Curva && lanes == 0)
             {
                 deviceIn = a;
                 Device = CornerDevice.Make(corner, a, b, go.transform, surface ? surface : BeltSystem.Surface(kind, level, true));
@@ -169,6 +213,16 @@ namespace Factory
                 if (stop) new Kit().At(Dir.World(b) * 0.46f + Vector3.up * (BeltPath.Top + 0.06f), Dir.Yaw(b)).Box(Vector3.zero, new Vector3(0.8f, 0.16f, 0.06f), Pal.Red, 0.02f).Build("Batente", go.transform);
             }
             FactoryGrid.Paint(go, FactoryGrid.Level(cell));
+        }
+
+        /// <summary>De onde vem e para onde vai, se é só de passagem.</summary>
+        public bool Way(out int from, out int to)
+        {
+            (from, to) = (Only(Ins), Only(outs));
+            if (from == -2 || to == -2 || from < 0 && to < 0 || from >= 0 && to == Dir.Opposite(from)) return false;
+            if (from < 0) from = to;
+            if (to < 0) to = from;
+            return true;
         }
 
         /// <summary>A única direção marcada, -1 se não há nenhuma, -2 se há várias.</summary>
@@ -248,6 +302,8 @@ namespace Factory
 
         public void Tick(float dt)
         {
+            // Os tapetes inteiros contam para o desgaste e para as avarias.
+            if (runs.Dirty) runs.Fit();
             // Quem muda de tapete passa para o fim da lista e já andou neste passo: só conta no próximo.
             int count = riders.Count;
             for (int i = 0; i < count; i++)
@@ -319,6 +375,8 @@ namespace Factory
                 var c = r.belt.cell + Dir.Cell(d);
                 var e = grid[c];
                 if (e == null || e.off || !e.CanEnter(c, d)) continue;
+                // Dentro do mesmo tapete já não se recusa: a peça segue, mas gasta-o mais.
+                if (!(e is Belt n && n.kind == r.belt.kind && n.resist >= r.belt.resist) && !e.Takes(r.item)) { (e as Belt)?.Refuse(r.item); continue; }
                 e.Reserve(r.item, c);
                 r.belt.occupant = null;
                 r.outDir = d;
@@ -342,6 +400,11 @@ namespace Factory
             int single = r.belt.SingleOut;
             int o = r.outDir >= 0 ? r.outDir : single >= 0 && single != Dir.Opposite(r.inDir) ? single : r.inDir;
             BeltPath.Eval(r.inDir, o, r.t, single < 0, out var p, out var q);
+            if (r.belt.bend != null && r.inDir == r.belt.A && o == r.belt.B)
+            {
+                r.belt.bend.Eval(r.t, out p, out q);
+                p -= FactoryGrid.World(r.belt.cell);
+            }
             p += r.item.offset * (1 - Mathf.SmoothStep(0, 1, Mathf.InverseLerp(0.15f, 0.45f, r.t)));
             if (r.item.twist != 0) q *= Quaternion.Euler(0, r.item.twist * (1 - Mathf.SmoothStep(0, 1, r.t / 0.9f)), 0);
             r.item.t.SetPositionAndRotation(FactoryGrid.World(r.belt.cell) + p + Vector3.up * (BeltPath.Top + r.item.HalfHeight), q);

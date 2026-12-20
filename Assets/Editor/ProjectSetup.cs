@@ -121,6 +121,7 @@ namespace Factory.EditorTools
             FloorFinishes();
             RealBelts();
             RubberBelts();
+            MoreBelts();
 
             // Interface
             const string tss = "Assets/UI/Factory.tss";
@@ -1858,6 +1859,151 @@ namespace Factory.EditorTools
             t.Set(relief: 1.4f, dirt: 0.2f, wear: 0.5f, uneven: 0.4f);
             t.SetColor("_BaseColor", new Color(0.13f, 0.23f, 0.18f));
             EditorUtility.SetDirty(t);
+        }
+
+        /// <summary>Cor e pormenor feitos de uma vez, presos um ao outro: cor, altura, sujidade e riscos em cada ponto.</summary>
+        static Material Worked(string name, int w, int h, float smooth, float metallic, System.Func<float, float, (Color color, float height, float dirt)> f, float bump = 5)
+        {
+            var all = new (Color color, float height, float dirt)[w * h];
+            System.Threading.Tasks.Parallel.For(0, h, y => { for (int x = 0; x < w; x++) all[y * w + x] = f((x + 0.5f) / w, (y + 0.5f) / h); });
+            float H(int x, int y) => all[(y + h) % h * w + Mathf.Clamp(x, 0, w - 1)].height;
+            var skin = Texture(name, w, h, false, (x, y) => all[y * w + x].color);
+            var detail = Texture(name + "Detail", w, h, false, (x, y) =>
+            {
+                var n = new Vector3(H(x - 1, y) - H(x + 1, y), H(x, y - 1) - H(x, y + 1), bump).normalized * 0.5f;
+                return new Color(n.x + 0.5f, n.y + 0.5f, Mathf.Clamp01(all[y * w + x].dirt), 0);
+            }, linear: true);
+            return Coat(name, skin, detail, 1, smooth, metallic);
+        }
+
+        /// <summary>Superfícies dos tapetes de rolos, roldanas, lâminas, malha e elos. As de elos têm oito filas, e faixas lisas do lado para as peças pequenas.</summary>
+        static void MoreBelts()
+        {
+            var fine = Scratches(1024, 420, 71, 0.5f);
+            var deep = Scratches(1024, 90, 72, 2);
+            Color Mix(Color a, Color b, float k) => Color.Lerp(a, b, Mathf.Clamp01(k));
+            Color Grey(float k, float warm = 0) => new Color(k * (1 + warm), k, k * (1 - warm), 1);
+
+            // Tubo zincado: riscos a toda a volta, uma costura ao comprido e as tampas escuras nas pontas.
+            Worked("RealTube", 1024, 512, 0.66f, 0.9f, (u, v) =>
+            {
+                float big = Cloud(u, v, 4, 5, 501, 1) - 0.5f, ring = Cloud(u, 0.5f, 420, 2, 502) - 0.5f, grain = Cloud(u, v, 260, 2, 503) - 0.5f;
+                float nick = At(deep, u, v) * 0.8f + At(fine, v, u) * 0.5f;
+                float seam = 1 - Ramp(0.002f, 0.008f, Mathf.Abs(v - 0.5f)), stain = Ramp(0.55f, 0.75f, Cloud(u, v, 6, 5, 504));
+                float cap = 1 - Ramp(0.028f, 0.032f, Mathf.Min(u, 1 - u)), k = 0.92f + big * 0.2f + ring * 0.06f + grain * 0.05f - nick * 0.16f - seam * 0.2f - stain * 0.1f;
+                return (Mix(Grey(k, -0.012f), new Color(0.3f, 0.3f, 0.305f), cap), ring * 1.3f + grain - nick * 1.8f + seam * 1.5f, stain * 0.4f + 0.2f);
+            }).Set(relief: 0.55f, dirt: 0.12f, wear: 0, uneven: 0.3f, ownUv: 1);
+
+            // Rodinha: do meio de uma face ao meio da outra, com o rolamento, a face moldada e o piso gasto.
+            Worked("RealWheel", 512, 512, 0.46f, 0, (u, v) =>
+            {
+                float from = Mathf.Min(u, 1 - u), big = Cloud(u, v, 5, 5, 511) - 0.5f, grain = Cloud(u, v, 120, 2, 512) - 0.5f;
+                bool tread = from > 0.3f;
+                float worn = tread ? Ramp(0.42f, 0.7f, Cloud(u, v, 5, 6, 513) + (1 - Ramp(0, 0.16f, 0.5f - from)) * 0.14f) : Ramp(0.55f, 0.8f, Cloud(u, v, 7, 5, 514));
+                float line = 1 - Ramp(0.002f, 0.008f, 0.5f - from), groove = !tread && from > 0.12f ? 1 - Ramp(0.004f, 0.014f, Mathf.Abs(from - 0.2f)) : 0;
+                // Quatro marcas de molde em cada face: por elas vê-se a roda a rodar.
+                float mark = !tread && from > 0.215f && from < 0.275f && Mathf.Repeat(v * 4, 1) < 0.22f ? 1 : 0;
+                var c = new Color(0.93f, 0.33f, 0.035f) * (1 + big * 0.3f + grain * 0.1f - mark * 0.3f - groove * 0.45f);
+                c = Mix(c, new Color(0.2f, 0.13f, 0.1f), worn * 0.55f + line * 0.3f);
+                // Rolamento: anel de aço, vedante escuro e anel de dentro.
+                if (from < 0.12f) c = from > 0.085f ? Grey(0.62f + grain * 0.2f) : from > 0.035f ? Grey(0.085f + grain * 0.04f) : Grey(0.55f);
+                float edge = 1 - Ramp(0.002f, 0.01f, Mathf.Min(Mathf.Abs(from - 0.12f), Mathf.Abs(from - 0.085f)));
+                c *= 1 - edge * 0.45f;
+                return (new Color(c.r, c.g, c.b, 1), grain * 0.8f + big - groove * 3 + mark * 3 - edge * 2, worn * 0.4f);
+            }).Set(relief: 0.6f, dirt: 0.1f, wear: 0, uneven: 0.3f, ownUv: 1);
+
+            // Lâminas de aço riscadas. Até 0.88 a chapa, até 0.97 o aço oleoso da corrente, e o resto liso.
+            Worked("RealSlat", 1024, 1024, 0.6f, 0.82f, (u, v) =>
+            {
+                float row = Mathf.Floor(v * 8), f = Mathf.Repeat(v * 8, 1), tone = (At(deep, 0.3f, (row + 0.5f) / 8) + Cloud((row + 0.5f) / 8, 0.5f, 8, 1, 521)) - 0.5f;
+                if (u > 0.97f) return (Grey(0.42f), 0, 0.3f);
+                float grain = Cloud(u, v, 300, 2, 522) - 0.5f;
+                if (u > 0.88f)
+                {
+                    float oil = Cloud(u, v, 40, 4, 523);
+                    return (Mix(Grey(0.34f + grain * 0.14f, 0.02f), new Color(0.11f, 0.085f, 0.06f), Ramp(0.42f, 0.66f, oil)), grain + oil * 3, oil * 0.5f);
+                }
+                float x = u / 0.88f, big = Cloud(u, v, 3, 5, 524, 2.4f) - 0.5f, brushed = Cloud(u, v, 6, 5, 525, 40) - 0.5f;
+                float nick = At(fine, Mathf.Repeat(u * 1.7f + row * 0.37f, 1), v) + At(deep, v, Mathf.Repeat(u * 1.3f + row * 0.21f, 1)) * 0.8f;
+                float edge = 1 - Ramp(0.03f, 0.16f, Mathf.Min(Mathf.Min(f, 1 - f), Mathf.Min(x, 1 - x) * 5));
+                float spot = Ramp(0.58f, 0.8f, Cloud(u, v, 9, 6, 526)), rust = spot * (0.25f + edge);
+                float shine = 1 - Ramp(0.1f, 0.42f, Mathf.Abs(x - 0.5f));
+                float k = 0.47f + tone * 0.08f + big * 0.2f + brushed * 0.1f + grain * 0.05f + shine * 0.07f + nick * 0.2f - edge * 0.08f;
+                return (Mix(Grey(k, 0.012f), new Color(0.25f, 0.15f, 0.09f), rust * 0.45f), brushed * 1.4f + grain - nick * 1.8f + spot * 0.6f, spot * 0.5f + edge * 0.3f);
+            }).Set(relief: 0.6f, dirt: 0.2f, wear: 0, uneven: 0.45f, ownUv: 1);
+
+            // Elos de plástico azul: peças desencontradas de fila para fila, com a dobradiça à vista nas juntas.
+            Worked("RealLink", 1024, 1024, 0.46f, 0, (u, v) =>
+            {
+                var blue = new Color(0.03f, 0.27f, 0.72f);
+                if (u > 0.94f) return (new Color(blue.r * 0.92f, blue.g * 0.92f, blue.b * 0.92f, 1), 0, 0.2f);
+                float x = u / 0.94f, row = Mathf.Floor(v * 8), f = Mathf.Repeat(v * 8, 1);
+                // Medidas em milésimos: a fila tem 740 de largo e 83 de fundo.
+                const float wide = 740f / 7;
+                float mm = x * 740, b = mm + (row % 2) * wide / 2, piece = Mathf.Floor(b / wide), ix = Mathf.Repeat(b, wide), iy = f * 83.3f;
+                float gap = Mathf.Min(ix, wide - ix), across = Mathf.Min(iy, 83.3f - iy);
+                // Junta entre filas, com um degrau de cada lado do elo, e as janelas por onde se vê o varão.
+                float notch = Mathf.Min(Mathf.Abs(ix - wide * 0.24f), Mathf.Abs(ix - wide * 0.76f));
+                float window = notch < 8 && across < 8.5f ? 1 : 0, rim = notch < 10.5f && across < 11 ? 1 - window : 0;
+                float joint = 1 - Ramp(0.8f, 1.8f, gap), seam = 1 - Ramp(0.8f, 2.2f, across);
+                float big = Cloud(u, v, 5, 5, 531) - 0.5f, grain = Cloud(u, v, 330, 2, 532) - 0.5f, tone = Cloud(Mathf.Repeat((piece * 3 + row * 5 + 0.5f) / 64, 1), 0.5f, 64, 1, 533) - 0.5f;
+                float nick = At(fine, Mathf.Repeat(u * 1.9f, 1), v) * 0.7f + At(deep, v, u) * 0.7f, dust = Ramp(0.5f, 0.75f, Cloud(u, v, 8, 5, 534));
+                var c = blue * (1 + tone * 0.22f + big * 0.2f + grain * 0.1f);
+                c = Mix(c, new Color(0.3f, 0.43f, 0.75f), nick * 0.3f + dust * 0.1f + rim * 0.12f);
+                c *= 1 - Mathf.Max(joint, seam) * 0.72f;
+                // Dentro da janela vê-se o varão de aço, com sombra dos lados.
+                if (window > 0) c = Mathf.Abs(across) < 3.2f ? Grey(0.36f) : new Color(0.004f, 0.018f, 0.07f);
+                return (new Color(c.r, c.g, c.b, 1), grain * 0.7f - joint * 4 - seam * 4 - window * 7 - nick + rim, dust * 0.5f);
+            }).Set(relief: 0.7f, dirt: 0.1f, wear: 0, uneven: 0.3f, ownUv: 1);
+
+            // Rede: arames ondulados presos nos varões, com as cores do calor. Entre eles a textura é transparente.
+            Color Heat(float u, float v, float k)
+            {
+                float a = Cloud(u, v, 4, 4, 541), b = Cloud(u, v, 5, 4, 542);
+                var c = Grey(k, 0.02f);
+                c = Mix(c, new Color(0.66f, 0.5f, 0.3f) * (k / 0.6f), Ramp(0.55f, 0.72f, a) * 0.5f);
+                c = Mix(c, new Color(0.42f, 0.48f, 0.64f) * (k / 0.6f), Ramp(0.58f, 0.74f, b) * 0.5f);
+                return new Color(c.r, c.g, c.b, 1);
+            }
+            var net = Worked("RealMesh", 2048, 1024, 0.66f, 0.85f, (u, v) =>
+            {
+                float grain = Cloud(u, v, 300, 2, 543) - 0.5f;
+                if (u > 0.9f) return (u > 0.97f ? Grey(0.55f + grain * 0.1f) : Heat(Mathf.Repeat(u * 7, 1), v, 0.62f + grain * 0.16f), grain, 0.25f);
+                // 36 arames em 660 milésimos; cada um ondula, e os pares abrem e fecham entre dois varões.
+                const int wires = 36;
+                float x = u / 0.9f * wires, best = 9;
+                for (int i = Mathf.FloorToInt(x) - 1; i <= Mathf.FloorToInt(x) + 1; i++)
+                {
+                    float sway = Mathf.Sin(v * 8 * Mathf.PI * 2) * 0.3f * ((i & 1) == 0 ? 1 : -1);
+                    best = Mathf.Min(best, Mathf.Abs(x - i - 0.5f - sway));
+                }
+                float r = best / 0.15f;
+                var c = Heat(u, v, 0.7f + grain * 0.14f) * (1 - Mathf.Clamp01(r) * 0.4f);
+                return (new Color(c.r, c.g, c.b, 1 - Ramp(0.86f, 1.14f, r)), Mathf.Sqrt(Mathf.Max(0, 1 - r * r)) * 9, 0.2f);
+            });
+            net.Set(relief: 0.9f, dirt: 0.08f, wear: 0, uneven: 0.3f, ownUv: 1);
+            net.SetFloat("_Cutout", 0.4f);
+            var holes = (TextureImporter)AssetImporter.GetAtPath("Assets/Art/Textures/RealMesh.png");
+            holes.alphaIsTransparency = true;
+            // Ao longe a rede continua com os mesmos buracos, em vez de se desfazer.
+            holes.mipMapsPreserveCoverage = true;
+            holes.alphaTestReferenceValue = 0.4f;
+            holes.SaveAndReimport();
+            EditorUtility.SetDirty(net);
+
+            // Inox escovado das calhas da malha e dos elos.
+            var t = Coat("RealInox", null, AssetDatabase.LoadAssetAtPath<Texture2D>("Assets/Art/Textures/SteelDetail.png"), 1.3f, 0.66f, 0.88f);
+            t.Set(relief: 0.3f, dirt: 0.1f, wear: 0.15f, uneven: 0.3f);
+            t.SetColor("_BaseColor", new Color(0.72f, 0.715f, 0.7f));
+            EditorUtility.SetDirty(t);
+        }
+
+        /// <summary>Só os tapetes de rolos, roldanas, lâminas, malha e elos, e o executável.</summary>
+        public static void MoreBeltsAndBuild()
+        {
+            MoreBelts();
+            AssetDatabase.SaveAssets();
+            BuildWindows();
         }
 
         /// <summary>Só a tela de borracha e o executável.</summary>

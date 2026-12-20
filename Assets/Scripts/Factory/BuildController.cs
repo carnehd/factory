@@ -35,6 +35,8 @@ namespace Factory
         public CornerKind Corner;
         /// <summary>Nível dos tapetes que se vão pôr, de 0 a 2.</summary>
         public int BeltLevel;
+        /// <summary>Largura dos tapetes que se vão desenhar, em células, e o lado para onde crescem: 1 para a direita de quem anda com eles.</summary>
+        public int BeltWide = 1, BeltSide = 1;
         /// <summary>Elevador que se vai colocar.</summary>
         public LiftKind Lifting;
         public bool LiftDown;
@@ -87,7 +89,8 @@ namespace Factory
 
         public void Select(IEnumerable<Entity> things)
         {
-            var now = new List<Entity>(things);
+            // Um tapete largo escolhe-se sempre inteiro de um lado ao outro.
+            var now = BeltLanes.Whole(things);
             if (now.Count > 0) game.hud.ShowCard(null);
             Selected.Clear();
             Selected.AddRange(now);
@@ -115,10 +118,16 @@ namespace Factory
             var all = new List<Belt> { from };
             var seen = new HashSet<Belt>(all);
             for (int i = 0; i < all.Count; i++)
+            {
+                if (all[i].row != null) foreach (var n in all[i].row.cells) if (seen.Add(n)) all.Add(n);
                 for (int d = 0; d < 4; d++)
                     if (grid[all[i].cell + Dir.Cell(d)] is Belt n && (all[i].HasOut(d) || n.HasOut(Dir.Opposite(d))) && seen.Add(n)) all.Add(n);
+            }
             Select(all);
         }
+
+        /// <summary>O tapete inteiro de que esta célula faz parte, para o regular.</summary>
+        public void SelectPiece(Belt b) => Select(game.care.PiecesOf(new[] { b })[0]);
 
         /// <summary>Larga o que está selecionado.</summary>
         public void Drop() { if (Selected.Count > 0) Select(new Entity[0]); }
@@ -209,7 +218,8 @@ namespace Factory
             if (more && one != null)
             {
                 var all = new List<Entity>(Selected);
-                if (!all.Remove(one)) all.Add(one);
+                if (!all.Contains(one)) all.Add(one);
+                else foreach (var e in BeltLanes.Whole(new[] { one })) all.Remove(e);
                 Select(all);
             }
             else if (one is Belt b && game.groups.Of(b) is BeltGroup g) SelectGroup(g);
@@ -492,6 +502,8 @@ namespace Factory
                             : m.Core.Waiting ? $"{m.bp.name}: à espera da peça 2, que entra pela célula do braço."
                             : $"{m.bp.name}: {(m.Made == 1 ? "1 peça feita" : m.Made + " peças feitas")}. Clica para a editar ou mover.";
                     }
+                    else if (on && grid[cell] is Belt { broken: > 0 }) HoverText = "Este tapete está avariado. Clica nele para o reparar.";
+                    else if (on && grid[cell] is Belt { Refusing: string no }) HoverText = $"Está uma peça parada antes deste tapete: {no}.";
                     else if (on && grid[cell] is Belt t && game.groups.Of(t) is BeltGroup g)
                     {
                         HoverText = $"{g.name}: grupo de tapetes. Clica para mudar todos de uma vez.";
@@ -543,7 +555,8 @@ namespace Factory
                 if (Mode != BuildMode.Belt) return 0;
                 int n = 0;
                 foreach (var c in path) if (grid.Free(c)) n++;
-                return n * Belt.Price;
+                if (path.Count > 1 && BeltWide > 1) n = BeltLanes.Cells(path, BeltWide, BeltSide).FindAll(grid.Free).Count;
+                return n * Balance.BeltPrice(Kind);
             }
         }
 
@@ -595,6 +608,9 @@ namespace Factory
                 int arrow = deleting || path.Count < 2 ? -1 : Dir.From(i + 1 < path.Count ? path[i + 1] - path[i] : path[i] - path[i - 1]);
                 tiles.Add((path[i], deleting || !ok ? bad : path1, arrow));
             }
+            // As outras faixas de um tapete largo.
+            if (Mode == BuildMode.Belt && !deleting && BeltWide > 1 && path.Count > 1)
+                foreach (var c in BeltLanes.Cells(path, BeltWide, BeltSide)) if (!path.Contains(c)) tiles.Add((c, grid.Free(c) ? path1 : bad, -1));
             ShowTiles();
         }
 

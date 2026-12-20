@@ -25,6 +25,8 @@ namespace Factory
 
         /// <summary>Número da chapa de aço. Nos níveis de cima, o forno só pode ficar nela.</summary>
         public const int Steel = 5;
+        /// <summary>O chão que poupa os tapetes com peças pesadas.</summary>
+        public const int Wood = 4;
 
         /// <summary>Estas células aguentam um forno? No rés do chão, qualquer chão serve.</summary>
         public bool HoldsOven(IEnumerable<Vector2Int> cells)

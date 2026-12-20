@@ -43,6 +43,49 @@ namespace Factory
         /// <param name="level">De 0 a 2.</param>
         public static float BeltSpeed(ConveyorKind kind, int level) => beltSpeed[(int)kind][level];
 
+        /// <summary>Preço de uma célula, pela ordem de ConveyorKind. Uma célula de largura custa o mesmo.</summary>
+        static readonly int[] beltPrice = { 5, 5, 8, 4, 14, 14, 8 };
+        public static int BeltPrice(ConveyorKind kind) => beltPrice[(int)kind];
+
+        /// <summary>Peso máximo de uma peça no nível 1, em quilos, pela mesma ordem. Um cubo de ferro pesa 63.</summary>
+        static readonly int[] beltWeight = { 40, 70, 90, 20, 250, 30, 70 };
+        /// <param name="resist">Nível da resistência, de 0 a 2: cada um leva mais 25%.</param>
+        public static float BeltMaxWeight(ConveyorKind kind, int resist) => beltWeight[(int)kind] * (1 + 0.25f * resist);
+        /// <summary>Quanto se gasta com cada nível de resistência.</summary>
+        public static float BeltResist(int resist) => 1 - 0.25f * resist;
+
+        /// <summary>O que se pagou por célula até este nível de resistência: 3 € do primeiro para o segundo e 6 € para o terceiro.</summary>
+        public const int ResistLevels = 3;
+        public static int BeltResistPrice(int resist) => resist == 0 ? 0 : resist == 1 ? 3 : 9;
+
+        /// <summary>Quilos de um cubo inteiro de cada material.</summary>
+        public static float Weight(Substance m) => m switch { Substance.Ferro => 63, Substance.Alumínio => 22, Substance.Vidro => 20, Substance.Areia => 25, _ => 5 };
+        /// <summary>Uma peça com menos do que isto de lado é pequena, ou muito pequena. Em células.</summary>
+        public const float SmallPart = 0.295f, TinyPart = 0.12f;
+
+        /// <summary>Graus a que as peças saem do forno, a partir de quantos estão quentes e muito quentes, e segundos que levam a arrefecer para um terço.</summary>
+        public const float OvenHeat = 500, Hot = 150, VeryHot = 300, Cooling = 12;
+
+        // ---------- Velocidade e desgaste dos tapetes ----------
+
+        /// <summary>O mínimo do cursor, a que velocidade se põe um tapete novo, e onde acabam a zona verde e a amarela. Em percentagem do máximo.</summary>
+        public const int MinPace = 30, NewPace = 80, GreenPace = 80, YellowPace = 95;
+        /// <summary>Quanto mais se gasta em cada zona do cursor.</summary>
+        public static int PaceWear(int pace) => pace > YellowPace ? 4 : pace > GreenPace ? 2 : 1;
+        /// <summary>Dias de jogo, sempre com peças em cima, até um tapete ficar todo gasto sem erros nenhuns.</summary>
+        public const float BeltLife = 40;
+        /// <summary>Quanto mais se gasta com peças que não são para aquele tapete, e com a linha entupida. E o que o chão de madeira poupa com peças pesadas.</summary>
+        public const float RoughWear = 4, JamWear = 2, WoodSaves = 0.3f;
+        /// <summary>A partir de que desgaste se passa a cada estado, e que parte da velocidade fica.</summary>
+        static readonly float[] wearFrom = { 0, 0.35f, 0.65f, 0.9f }, wearSpeed = { 1, 0.9f, 0.75f, 0.5f };
+        public static readonly string[] WearNames = { "Novo", "Usado", "Gasto", "Muito gasto" };
+        public static int WearState(float wear) { int s = 3; while (wear < wearFrom[s]) s--; return s; }
+        public static float WearSpeed(int state) => wearSpeed[state];
+        /// <summary>Dias entre duas avarias, dias até avariar com um erro por corrigir (gasto e muito gasto), e segundos até ficar reparado sozinho.</summary>
+        public const float BreakEvery = 3, BreakWorn = 4, BreakVeryWorn = 2, RepairTime = 300;
+        /// <summary>Manutenção automática, para a fábrica toda. O plano pede também 30 pontos, que ainda não existem no jogo.</summary>
+        public const int CarePrice = 4000;
+
         /// <summary>Água: o que se paga sempre, e o que gasta um forno sempre a trabalhar.</summary>
         public const double BaseWater = 20, OvenWater = 30;
         /// <summary>Manutenção de cada coisa, mesmo parada.</summary>
@@ -114,7 +157,7 @@ namespace Factory
             new FloorRule(4, 1.25f, 0.9, 1, null),                                 // Betão polido
             new FloorRule(8, 1, 1, 0.8, null),                       // Resina cinza
             new FloorRule(14, 1.5f, 1, 1, null),                                              // Resina verde
-            new FloorRule(8, 1, 1, 1, "Menos desgaste com peças pesadas"),                    // Blocos de madeira
+            new FloorRule(8, 1, 1, 1, null, "30% menos desgaste dos tapetes com peças pesadas"),                    // Blocos de madeira
             new FloorRule(14, 1, 1, 1, "Aguenta também a prensa pesada", "Aguenta fornos nos níveis de cima") // Chapa de aço
         };
     }

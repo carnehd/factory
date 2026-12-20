@@ -299,7 +299,9 @@ namespace Factory
             if (p.next == null && p.at[0] >= edge + 0.5f)
             {
                 var e = Game.I.grid[cell];
-                if (!off && e != null && !e.off && e.CanEnter(cell, rot)) { e.Reserve(p.items[0], cell); p.next = e; }
+                bool open = !off && e != null && !e.off && e.CanEnter(cell, rot);
+                if (open && !e.Takes(p.items[0])) { (e as Belt)?.Refuse(p.items[0]); open = false; }
+                if (open) { e.Reserve(p.items[0], cell); p.next = e; }
                 else p.at[0] = edge + 0.5f;
             }
             for (int i = 0; i < p.items.Count; i++) Place(p.items[i], l, p.at[i]);

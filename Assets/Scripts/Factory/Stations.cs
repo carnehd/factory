@@ -52,6 +52,7 @@ namespace Factory
         public void Refit(MachineBlueprint updated)
         {
             ReleaseOutputs();
+            last[0] = last[1] = null;
             before = Made;
             core.Destroy();
             bp = updated;
@@ -101,11 +102,20 @@ namespace Factory
             if (told != null) Game.I.hud.Toast("Não juntou: " + told, true);
         }
 
+        readonly PartShape[] last = new PartShape[2];
+        /// <summary>O motivo por que o tapete da saída não aceita a peça, ou null.</summary>
+        public string Refused { get { for (int s = 0; s < 2; s++) if (EmitsTo(OutCell(s), OutDir(s)) && Game.I.grid[OutCell(s)] is Belt b && b.Refusing is string no) return no; return null; } }
+        /// <summary>A última peça que esta máquina fez para esta célula, ou null se ainda não fez nenhuma.</summary>
+        public PartShape LastOut(Vector2Int cell) => last[cell == OutCell(0) ? 0 : 1];
+
         public bool TryReserveOut(int slot, PartItem item)
         {
             var c = OutCell(slot);
             var e = Game.I.grid[c];
+            if (bp.IsFurnace) item.Fire();
+            last[slot] = item.Shape;
             if (off || e == null || e.off || !e.CanEnter(c, OutDir(slot))) return false;
+            if (!e.Takes(item)) { (e as Belt)?.Refuse(item); return false; }
             e.Reserve(item, c);
             return true;
         }
