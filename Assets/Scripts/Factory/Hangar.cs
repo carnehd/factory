@@ -46,8 +46,13 @@ namespace Factory
                 Line(k, a.x, a.z, b.x, b.z);
             }
             // Zona das estantes, a azul.
-            float s0 = FactoryGrid.StoreWest - 0.5f, s1 = FactoryGrid.StoreEast + 0.5f, n0 = FactoryGrid.StoreSouth - 0.4f, n1 = FactoryGrid.StoreNorth + 0.5f;
-            Line(k, s0, n0, s1, n0, Pal.Blue); Line(k, s1, n0, s1, n1, Pal.Blue); Line(k, s1, n1, s0, n1, Pal.Blue); Line(k, s0, n1, s0, n0, Pal.Blue);
+            foreach (var e in Outline.Of(FactoryGrid.InStore, FactoryGrid.StoreBounds))
+            {
+                // À frente fica um pouco para dentro, para a parede não a tapar.
+                Vector3 In(Vector3 p) => new Vector3(p.x, 0, Mathf.Max(p.z, FactoryGrid.StoreSouth - 0.4f));
+                Vector3 a = In(e.Point(e.from - 0.5f, 0, 0)), b = In(e.Point(e.to + 0.5f, 0, 0));
+                Line(k, a.x, a.z, b.x, b.z, Pal.Blue);
+            }
             // Faixa de perigo no corredor da empilhadora.
             for (int i = 0; i <= FactoryGrid.StoreNorth - 2; i++)
                 k.Face(Pal.Yellow, new Vector3(-1.1f, 0.006f, i - 0.5f), new Vector3(-1.1f, 0.006f, i), new Vector3(-0.8f, 0.006f, i + 0.3f), new Vector3(-0.8f, 0.006f, i - 0.2f));

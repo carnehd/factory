@@ -49,7 +49,8 @@ namespace Factory
             float k = Limit();
             var b = FactoryGrid.Bounds(0);
             // Deixa a entrada e a entrega fora dos painéis dos lados.
-            factory.pivot = new Vector3(7.5f + (b.xMin + b.xMax - 24) * 0.5f, factory.pivot.y, 2.4f + (b.yMin + b.yMax - 14) * 0.45f);
+            var s = FactoryGrid.StoreBounds;
+            factory.pivot = new Vector3(7.5f + (b.xMin + b.xMax - 24 + s.xMin - FactoryGrid.StoreWest) * 0.5f, factory.pivot.y, 2.4f + (b.yMin + Mathf.Max(b.yMax, s.yMax - 3) - 14) * 0.45f);
             factory.dist = 50 * k;
         }
 
@@ -57,7 +58,9 @@ namespace Factory
         public float Limit()
         {
             var b = FactoryGrid.Bounds(0);
-            float k = Mathf.Max((b.width + 20) / 44f, (b.height + 19) / 33f);
+            // O que se juntou às estantes também tem de caber.
+            var s = FactoryGrid.StoreBounds;
+            float k = Mathf.Max((b.width + 20 + FactoryGrid.StoreWest - s.xMin) / 44f, (b.height + 19 + Mathf.Max(0, s.yMax - Mathf.Max(b.yMax, FactoryGrid.StoreNorth + 1))) / 33f);
             maxDist = 62 * Mathf.Max(1, k);
             cam.farClipPlane = 150 * Mathf.Max(1, k);
             // As sombras têm de chegar ao chão visto de mais longe.
@@ -157,8 +160,8 @@ namespace Factory
                 else
                 {
                     var b = FactoryGrid.Bounds(0);
-                    v.pivot.x = Mathf.Clamp(v.pivot.x, Mathf.Min(0, b.xMin) - 16 - beyond, b.xMax + 2 + beyond);
-                    v.pivot.z = Mathf.Clamp(v.pivot.z, Mathf.Min(0, b.yMin) - 13 - beyond, b.yMax + 2 + beyond);
+                    v.pivot.x = Mathf.Clamp(v.pivot.x, Mathf.Min(0, b.xMin, FactoryGrid.StoreBounds.xMin + 14) - 16 - beyond, b.xMax + 2 + beyond);
+                    v.pivot.z = Mathf.Clamp(v.pivot.z, Mathf.Min(0, b.yMin) - 13 - beyond, Mathf.Max(b.yMax, FactoryGrid.StoreBounds.yMax - 3) + 2 + beyond);
                 }
             }
             float k = 1 - Mathf.Exp(-14 * Time.unscaledDeltaTime);

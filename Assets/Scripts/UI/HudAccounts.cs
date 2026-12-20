@@ -73,6 +73,7 @@ namespace Factory
                 return r;
             }
             Line("coin", "bill-in", "Vendas", () => a.Today.Income);
+            Line("box", "bill-material", "Material", () => -a.Today.material, () => "Pago ao encomendar");
             foreach (var b in bills)
             {
                 var bb = b;
@@ -94,8 +95,9 @@ namespace Factory
                 next.Add(r);
             }
             Fact("Vendas", () => a.ExpectedIncome);
+            Fact("Material", () => -a.ExpectedMaterial);
             Fact("Contas", () => -a.Usual().Total);
-            Fact("Lucro", () => a.ExpectedIncome - a.Usual().Total);
+            Fact("Lucro", () => a.ExpectedIncome - a.ExpectedMaterial - a.Usual().Total);
             next.Add(Ui.Box("grow"));
             next.Add(Ui.Text("No fim do dia", "title"));
             Fact("A pagar", () => -a.Today.Bills);
@@ -108,7 +110,7 @@ namespace Factory
         {
             var box = Ui.Box("debt-box");
             box.Add(LiveText(windowLive, () => $"Em dívida: faltam {Ui.Euro(Math.Max(0, -game.Money))}", "value"));
-            box.Add(Ui.Text("A fábrica continua a trabalhar, mas só voltas a comprar depois de pagar. Podes apagar máquinas e receber o dinheiro de volta.", "wrap", "debt-text"));
+            box.Add(Ui.Text("A fábrica continua a trabalhar, mas só voltas a comprar depois de pagar, tirando o material que falta para o pedido atual. Podes apagar máquinas e receber o dinheiro de volta.", "wrap", "debt-text"));
             if (game.orders.Current != game.orders.simple)
             {
                 var simple = Ui.Button("Fazer a encomenda simples", game.TakeSimpleOrder, "small");
@@ -126,7 +128,7 @@ namespace Factory
             if (past.Count == 0) { all.Add(Ui.Text("O primeiro dia ainda não acabou.", "muted")); return; }
             // Entrou e saiu nos últimos dias, lado a lado.
             var last = past.Skip(Mathf.Max(0, past.Count - 12)).ToList();
-            float most = Mathf.Max(1, last.Max(d => Mathf.Max(d.Income, d.Bills)));
+            float most = Mathf.Max(1, last.Max(d => Mathf.Max(d.Income, d.Bills + d.material)));
             var chart = Ui.Box("row", "inner", "day-chart");
             foreach (var d in last)
             {
@@ -135,7 +137,7 @@ namespace Factory
                 profit.EnableInClassList("below", d.Profit < 0);
                 col.Add(profit);
                 var bars = Ui.Box("row", "day-bars");
-                foreach (var (v, c) in new[] { (d.Income, "day-in"), (d.Bills, "day-out") })
+                foreach (var (v, c) in new[] { (d.Income, "day-in"), (d.Bills + d.material, "day-out") })
                 {
                     var bar = Ui.Box("day-bar", c);
                     bar.style.height = Length.Percent(Mathf.Max(1.5f, 100 * v / most));
@@ -147,7 +149,7 @@ namespace Factory
             }
             all.Add(chart);
             var head = Ui.Box("row", "day-row", "day-head");
-            foreach (string t in new[] { "", "Vendas", "Luz", "Água", "Manutenção", "Renda", "Lucro", "Obras" }) head.Add(Ui.Text(t, "muted", "day-cell"));
+            foreach (string t in new[] { "", "Vendas", "Material", "Luz", "Água", "Manutenção", "Renda", "Lucro", "Obras" }) head.Add(Ui.Text(t, "muted", "day-cell"));
             all.Add(head);
             var list = Scroll("grow");
             all.Add(list);
@@ -156,7 +158,7 @@ namespace Factory
                 var d = past[i];
                 var r = Ui.Box("row", "day-row");
                 r.Add(Ui.Text("Dia " + d.day, "value", "day-cell"));
-                foreach (int v in new[] { d.Income, -d.Light, -d.Water, -d.Upkeep, -d.Rent, d.Profit, -d.built })
+                foreach (int v in new[] { d.Income, -d.material, -d.Light, -d.Water, -d.Upkeep, -d.Rent, d.Profit, -d.built })
                 {
                     var t = Ui.Text(v == 0 ? "0 €" : Ui.Euro(v), "value", "day-cell");
                     t.EnableInClassList("below", v == d.Profit && v < 0);

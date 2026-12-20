@@ -14,6 +14,8 @@ namespace Factory
         public double light, water, upkeep, rent;
         /// <summary>Máquinas, tapetes, chão e espaço, já sem o que se recebeu de volta. Paga-se na altura.</summary>
         public int built;
+        /// <summary>Matérias-primas. Pagam-se ao encomendar, por isso não entram nas contas do fim do dia.</summary>
+        public int material;
 
         public int Income => sales + scrap;
         public int Light => Round(light);
@@ -22,7 +24,7 @@ namespace Factory
         public int Rent => Round(rent);
         public int Bills => Light + Water + Upkeep + Rent;
         /// <summary>Lucro do dia. As obras não entram: são dinheiro posto na fábrica.</summary>
-        public int Profit => Income - Bills;
+        public int Profit => Income - Bills - material;
         static int Round(double v) => (int)Math.Round(v);
     }
 
@@ -153,7 +155,7 @@ namespace Factory
             var r = new Rates { water = Balance.BaseWater, upkeep = Balance.ForkliftUpkeep * 2 };
             int cells = 0;
             for (int l = 0; l < FactoryGrid.Levels; l++) cells += FactoryGrid.Count(l);
-            r.rent = cells * Balance.CellRent;
+            r.rent = (cells + FactoryGrid.Annex.Count) * Balance.CellRent;
             r.light = cells * Balance.CellLight;
             foreach (var c in game.power.Cells) r.light -= Balance.CellLight * Balance.Floors[game.floors[c]].light;
             // O chão que poupa luz conta também para a iluminação das células dele.
@@ -181,6 +183,9 @@ namespace Factory
         /// <summary>Vendas de um dia, pelo ritmo de hoje. Com o dia ainda no princípio, contam as de ontem.</summary>
         public int ExpectedIncome => data.time < DaySteps / 5 && data.past.Count > 0 ? data.past[data.past.Count - 1].Income
             : data.time == 0 ? 0 : (int)Math.Round(data.today.Income / (double)data.time * DaySteps);
+
+        /// <summary>Gasto em matérias-primas num dia: a média dos últimos três, porque se compra de uma vez para vários. No primeiro, o de hoje.</summary>
+        public int ExpectedMaterial => data.past.Count == 0 ? data.today.material : (int)Math.Round(data.past.Skip(Math.Max(0, data.past.Count - 3)).Average(d => d.material));
 
         /// <summary>Quanto se poupa por dia ao pôr este chão neste retângulo, com as máquinas sempre a trabalhar.</summary>
         public int Saving(int level, RectInt r, int finish)

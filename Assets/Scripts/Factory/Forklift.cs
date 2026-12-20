@@ -406,7 +406,7 @@ namespace Factory
             }
         }
 
-        bool Busy => Serving != null || fetching || load != null || Still;
+        public bool Busy => Serving != null || fetching || load != null || Still;
         /// <summary>Já andam tantas quantas o armazém aguenta sem se estorvarem? As outras esperam estacionadas.</summary>
         bool Enough { get { if (store.trucks.Count < 3) return false; int n = 0; foreach (var o in store.trucks) if (o != this && o.Busy) n++; return n >= store.Useful; } }
 

@@ -64,11 +64,29 @@ namespace Factory
             foreach (var t in go.GetComponentsInChildren<Transform>(true)) t.gameObject.layer = layer;
         }
 
-        /// <summary>Zona das estantes, à esquerda da zona de construção e só no rés do chão.</summary>
+        /// <summary>A zona das estantes com que se começa, à esquerda da zona de construção e só no rés do chão.</summary>
         public const int StoreWest = -14, StoreEast = -2, StoreSouth = -3;
         /// <summary>Até onde vai o armazém das estantes. Fica com a fábrica: não muda quando ela cresce.</summary>
         public static int StoreNorth { get; private set; }
-        public static bool InStore(Vector2Int c) => c.x >= StoreWest && c.x <= StoreEast && c.y >= StoreSouth && c.y <= StoreNorth;
+        static bool FirstStore(Vector2Int c) => c.x >= StoreWest && c.x <= StoreEast && c.y >= StoreSouth && c.y <= StoreNorth;
+        /// <summary>O que o jogador comprou a mais para as estantes. Pode ter qualquer forma.</summary>
+        static readonly HashSet<Vector2Int> annex = new HashSet<Vector2Int>();
+        public static IReadOnlyCollection<Vector2Int> Annex => annex;
+        public static bool InAnnex(Vector2Int c) => annex.Contains(c);
+        /// <summary>Células onde podem ficar estantes.</summary>
+        public static bool InStore(Vector2Int c) => FirstStore(c) || annex.Contains(c);
+        /// <summary>O retângulo à volta da zona das estantes toda.</summary>
+        public static RectInt StoreBounds { get; private set; }
+        /// <summary>Células que contam para o preço da próxima: no rés do chão, a fábrica e o que se juntou às estantes.</summary>
+        public static int Paid(int level) => Count(level) + (level == 0 ? annex.Count : 0);
+        /// <summary>Esta célula encosta às estantes, mesmo pelo canto?</summary>
+        public static bool ByStore(Vector2Int c) => Around(c, InStore);
+        public static bool ByLand(Vector2Int c) => Around(c, Inside);
+        static bool Around(Vector2Int c, System.Predicate<Vector2Int> has)
+        {
+            for (int x = -1; x <= 1; x++) for (int z = -1; z <= 1; z++) if (has(new Vector2Int(c.x + x, c.y + z))) return true;
+            return false;
+        }
 
         // ---------- O espaço da fábrica ----------
 
@@ -115,6 +133,7 @@ namespace Factory
             for (int l = 0; l < Levels; l++)
                 foreach (var c in new RectInt(0, 0, width, height).allPositionsWithin) land.Add(On(l, c));
             StoreNorth = height + 2;
+            annex.Clear();
             Measure();
         }
 
@@ -129,18 +148,24 @@ namespace Factory
         }
 
         /// <summary>A forma de uma fábrica guardada. Um nível só conta onde tiver outro por baixo.</summary>
-        public static void SetLand(IEnumerable<Vector2Int> cells, int storeNorth)
+        /// <param name="more">O que se juntou à zona das estantes. Nada, nas fábricas de antes de se poder aumentar.</param>
+        public static void SetLand(IEnumerable<Vector2Int> cells, int storeNorth, IEnumerable<Vector2Int> more = null)
         {
             land.Clear();
+            annex.Clear();
             var all = new HashSet<Vector2Int>(cells);
             for (int l = 0; l < Lift.MaxLevels; l++)
                 foreach (var c in all) if (Level(c) == l && (l == 0 || land.Contains(c - new Vector2Int(0, Stride)))) land.Add(c);
             StoreNorth = storeNorth;
+            if (more != null) foreach (var c in more) if (c.x <= StoreEast && c.y >= StoreSouth && c.x > -Stride / 2 && c.y < Stride / 2 && !FirstStore(c) && !ByLand(c)) annex.Add(c);
             Measure();
         }
 
         public static void Extend(IEnumerable<Vector2Int> cells) { land.UnionWith(cells); Measure(); }
         public static void Shrink(IEnumerable<Vector2Int> cells) { land.ExceptWith(cells); Measure(); }
+
+        public static void ExtendStore(IEnumerable<Vector2Int> cells) { annex.UnionWith(cells); Measure(); }
+        public static void ShrinkStore(IEnumerable<Vector2Int> cells) { annex.ExceptWith(cells); Measure(); }
 
         static void Measure()
         {
@@ -173,10 +198,19 @@ namespace Factory
             YardInTheWay = false;
             indoor.Clear();
             for (int x = StoreWest - 1; x <= -1; x++) for (int z = StoreSouth; z <= StoreNorth + 1; z++) indoor.Add(new Vector2Int(x, z));
+            // Nas estantes, uma célula para cada lado, menos para a frente, onde está a parede do pátio.
+            Vector2Int s0 = new Vector2Int(StoreWest, StoreSouth), s1 = new Vector2Int(StoreEast + 1, StoreNorth + 1);
+            foreach (var c in annex)
+            {
+                for (int x = -1; x <= 1; x++) for (int z = c.y > StoreSouth ? -1 : 0; z <= 1; z++) indoor.Add(new Vector2Int(c.x + x, c.y + z));
+                s0 = Vector2Int.Min(s0, c);
+                s1 = Vector2Int.Max(s1, c + Vector2Int.one);
+            }
+            StoreBounds = new RectInt(s0, s1 - s0);
             foreach (var c in land)
                 if (Level(c) == 0) for (int x = -3; x <= 3; x++) for (int z = -3; z <= 4; z++) indoor.Add(new Vector2Int(c.x + x, c.y + z));
             var b = bounds[0];
-            b.SetMinMax(Vector2Int.Min(b.min - new Vector2Int(3, 3), new Vector2Int(StoreWest - 1, StoreSouth)), Vector2Int.Max(b.max + new Vector2Int(3, 4), new Vector2Int(0, StoreNorth + 2)));
+            b.SetMinMax(Vector2Int.Min(b.min - new Vector2Int(3, 3), new Vector2Int(s0.x - 1, StoreSouth)), Vector2Int.Max(b.max + new Vector2Int(3, 4), new Vector2Int(0, s1.y + 1)));
             IndoorBounds = b;
             // Fendas de 1 ou 2 células entre duas paredes.
             foreach (var step in new[] { Vector2Int.right, Vector2Int.up })

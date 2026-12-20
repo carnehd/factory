@@ -421,7 +421,7 @@ namespace Factory
             for (int l = 0; l < FactoryGrid.Levels; l++)
             {
                 int ll = l;
-                var b = Ui.Button((l + 1).ToString(), () => { if (game.build.Mode == BuildMode.Space) game.build.StartSpace(ll, game.build.SpaceBack); else game.ShowLevel(ll); }, "square");
+                var b = Ui.Button((l + 1).ToString(), () => { if (game.build.Mode == BuildMode.Space) game.build.StartSpace(ll, game.build.SpaceBack, game.build.SpaceStore); else game.ShowLevel(ll); }, "square");
                 b.name = "level-" + (l + 1);
                 b.EnableInClassList("on", Level == l);
                 levelRow.Add(b);
@@ -647,18 +647,28 @@ namespace Factory
         {
             var build = game.build;
             var line = Ui.Box("row", "floor-line");
+            if (build.SpaceLevel == 0)
+                foreach (bool store in new[] { false, true })
+                {
+                    bool s = store;
+                    var side = Ui.Button(store ? "Estantes" : "Fábrica", () => build.StartSpace(0, build.SpaceBack, s), "small");
+                    side.name = store ? "space-store" : "space-factory";
+                    side.EnableInClassList("on", build.SpaceStore == store);
+                    if (store) side.style.marginRight = 24;
+                    line.Add(side);
+                }
             foreach (bool back in new[] { false, true })
             {
                 bool b = back;
                 // Um nível que ainda não existe só se pode comprar.
                 if (back && build.SpaceLevel >= FactoryGrid.Levels) continue;
-                var pick = Ui.Button(back ? "Diminuir" : "Aumentar", () => build.StartSpace(build.SpaceLevel, b), "small");
+                var pick = Ui.Button(back ? "Diminuir" : "Aumentar", () => build.StartSpace(build.SpaceLevel, b, build.SpaceStore), "small");
                 pick.name = back ? "space-less" : "space-more";
                 pick.EnableInClassList("on", build.SpaceBack == back);
                 line.Add(pick);
             }
             var about = Ui.Box("grow", "floor-about", "space-about");
-            about.Add(Ui.Text(build.SpaceBack ? "Não devolve o dinheiro." : $"{(build.SpaceLevel == 0 ? "Próxima célula" : $"Nível {build.SpaceLevel + 1}, cada célula")}: {Ui.Euro(Balance.NextCell(build.SpaceLevel, FactoryGrid.Count(build.SpaceLevel)))}", "value"));
+            about.Add(Ui.Text(build.SpaceBack ? "Não devolve o dinheiro." : $"{(build.SpaceLevel == 0 ? "Próxima célula" : $"Nível {build.SpaceLevel + 1}, cada célula")}: {Ui.Euro(Balance.NextCell(build.SpaceLevel, FactoryGrid.Paid(build.SpaceLevel)))}", "value"));
             line.Add(about);
             line.Add(spaceCount = Ui.Text("", "value", "floor-count", "space-count"));
             line.Add(spaceDrop = Ui.Button("Cancelar", build.DropZone, "white"));
@@ -1002,7 +1012,7 @@ namespace Factory
                 BuildMode.Put => "Clica no sítio novo. R roda. As células têm de estar todas livres. Esc larga-a.",
                 BuildMode.Power => game.build.ZoneReady ? "Escolhe se a zona fica ligada ou desligada. Arrasta outra vez para a mudar. Esc larga-a." : "Arrasta por cima do que queres desligar ou voltar a ligar. Esc para sair.",
                 BuildMode.Space when game.build.ZoneReady => "Enter confirma. Arrasta outra vez para mudar a área. Esc larga-a.",
-                BuildMode.Space => game.build.SpaceBack ? "Arrasta por cima do que queres tirar. Tem de estar vazio. Esc para sair." : "Arrasta a área nova, encostada à fábrica. WASD move a câmara. Esc para sair.",
+                BuildMode.Space => game.build.SpaceBack ? "Arrasta por cima do que queres tirar. Tem de estar vazio. Esc para sair." : game.build.SpaceStore ? "Arrasta a área nova, encostada às estantes, para a esquerda ou para o fundo. WASD move a câmara. Esc para sair." : "Arrasta a área nova, encostada à fábrica. WASD move a câmara. Esc para sair.",
                 BuildMode.Delete => "Clica numa máquina ou arrasta por cima dos tapetes. Devolve o dinheiro. Esc para sair.",
                 _ => opened == Window.None ? game.build.HoverText : ""
             };

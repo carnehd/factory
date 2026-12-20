@@ -34,11 +34,46 @@ namespace Factory
                 if (level > 0 && !FactoryGrid.Inside(FactoryGrid.On(level - 1, c))) { unsupported = true; continue; }
                 o.cells.Add(at);
             }
-            o.price = Balance.Space(level, FactoryGrid.Count(level), o.cells.Count);
+            o.price = Balance.Space(level, FactoryGrid.Paid(level), o.cells.Count);
             if (level >= Lift.MaxLevels) o.no = $"A fábrica tem no máximo {Lift.MaxLevels} níveis.";
             else if (o.cells.Count == 0) o.no = unsupported ? "Um andar precisa de fábrica por baixo." : "Este espaço já é teu.";
             else if (level == 0) foreach (var c in o.cells) o.no ??= Blocked(c);
-            o.no ??= Touches(level, r, o.cells);
+            // O primeiro bocado de um andar pode ficar em qualquer sítio.
+            if (level > 0 && FactoryGrid.Count(level) == 0) o.no ??= r.width < Contact || r.height < Contact ? $"Um andar novo precisa de pelo menos {Contact} × {Contact} células." : null;
+            else o.no ??= Touches(o.cells, FactoryGrid.Inside, "à fábrica");
+            return o;
+        }
+
+        /// <summary>Aumentar a zona das estantes. Cresce para a esquerda e para o fundo, ao mesmo preço da fábrica.</summary>
+        public static Offer BuyStore(RectInt r)
+        {
+            var o = new Offer();
+            foreach (var c in r.allPositionsWithin) if (!FactoryGrid.InStore(c)) o.cells.Add(c);
+            o.price = Balance.Space(0, FactoryGrid.Paid(0), o.cells.Count);
+            if (o.cells.Count == 0) o.no = "Este espaço já é das estantes.";
+            foreach (var c in o.cells)
+                o.no ??= Mathf.Abs(c.x) > Far || Mathf.Abs(c.y) > Far ? "É longe demais."
+                    : FactoryGrid.Inside(c) ? "Aí já é a fábrica."
+                    : c.y < FactoryGrid.StoreSouth ? "Aí fica o pátio dos camiões."
+                    : c.x > FactoryGrid.StoreEast ? "As estantes só crescem para a esquerda e para o fundo."
+                    : FactoryGrid.ByLand(c) ? "Tem de ficar uma célula livre entre as estantes e a fábrica." : null;
+            o.no ??= Touches(o.cells, FactoryGrid.InStore, "às estantes");
+            return o;
+        }
+
+        /// <summary>Devolver o que se juntou às estantes. O armazém com que se começa fica sempre.</summary>
+        public static Offer GiveStoreBack(Warehouse store, RectInt r)
+        {
+            var o = new Offer();
+            foreach (var c in r.allPositionsWithin) if (FactoryGrid.InAnnex(c)) o.cells.Add(c);
+            if (o.cells.Count == 0) { o.no = "Aí não há espaço comprado para as estantes."; return o; }
+            var gone = new HashSet<Vector2Int>(o.cells);
+            o.no = store.RefuseLess(gone);
+            if (o.no != null) return o;
+            var left = new HashSet<Vector2Int>();
+            foreach (var c in FactoryGrid.StoreBounds.allPositionsWithin) if (FactoryGrid.InStore(c) && !gone.Contains(c)) left.Add(c);
+            Piece(left, new Vector2Int(FactoryGrid.StoreWest, FactoryGrid.StoreSouth));
+            if (left.Count > 0) o.no = "Assim ficava um bocado solto.";
             return o;
         }
 
@@ -48,22 +83,19 @@ namespace Factory
             if (Mathf.Abs(c.x) > Far || Mathf.Abs(c.y) > Far) return "É longe demais.";
             if (c.x >= 0) return null;
             if (c.y < 0) return "Aí fica o pátio dos camiões.";
-            return c.x >= FactoryGrid.StoreWest - 1 && c.y <= FactoryGrid.StoreNorth + 1 ? "Aí ficam as estantes." : null;
+            return FactoryGrid.ByStore(c) ? "Aí ficam as estantes. Para aumentar a zona delas, escolhe Estantes." : null;
         }
 
-        static string Touches(int level, RectInt r, List<Vector2Int> cells)
+        static string Touches(List<Vector2Int> cells, System.Predicate<Vector2Int> has, string what)
         {
-            // O primeiro bocado de um andar pode ficar em qualquer sítio.
-            if (level > 0 && FactoryGrid.Count(level) == 0)
-                return r.width < Contact || r.height < Contact ? $"Um andar novo precisa de pelo menos {Contact} × {Contact} células." : null;
             // Cada bocado separado tem de encostar por si.
             var left = new HashSet<Vector2Int>(cells);
             while (left.Count > 0)
             {
                 int touch = 0;
                 foreach (var c in Piece(left, First(left)))
-                    for (int d = 0; d < 4; d++) if (FactoryGrid.Inside(c + Dir.Cell(d))) touch++;
-                if (touch < Contact) return $"Tem de encostar à fábrica em pelo menos {Contact} células.";
+                    for (int d = 0; d < 4; d++) if (has(c + Dir.Cell(d))) touch++;
+                if (touch < Contact) return $"Tem de encostar {what} em pelo menos {Contact} células.";
             }
             return null;
         }

@@ -121,6 +121,8 @@ namespace Factory.Dev
             else if (part == "trajetos") yield return Tracks();
             else if (part == "frota") yield return Fleet();
             else if (part == "conduzir") yield return Hands();
+            else if (part == "armazem") yield return StoreSpace();
+            else if (part == "material") yield return PaidMaterial();
             else yield return Rest();
             Debug.Log($"[Jogo] Ensaio: {(bad == 0 && checks > 0 ? "passou" : "FALHOU")}, {checks} verificações, {bad} problemas");
             Application.Quit();

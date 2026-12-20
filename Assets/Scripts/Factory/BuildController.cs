@@ -47,6 +47,8 @@ namespace Factory
         public int SpaceLevel { get; private set; }
         /// <summary>Está a tirar espaço, em vez de acrescentar.</summary>
         public bool SpaceBack { get; private set; }
+        /// <summary>É a zona das estantes que se está a aumentar ou a diminuir?</summary>
+        public bool SpaceStore { get; private set; }
         /// <summary>O que dá o retângulo escolhido.</summary>
         public Land.Offer Offer { get; private set; }
         public string HoverText { get; private set; } = "";
@@ -68,8 +70,10 @@ namespace Factory
         }
 
         /// <summary>Pega na ferramenta do espaço, para este nível.</summary>
-        public void StartSpace(int level, bool back)
+        /// <param name="store">A zona das estantes, em vez da fábrica. Só no rés do chão.</param>
+        public void StartSpace(int level, bool back, bool store = false)
         {
+            SpaceStore = store && level == 0;
             SpaceBack = back && level < FactoryGrid.Levels;
             SpaceLevel = Mathf.Clamp(level, 0, Mathf.Min(FactoryGrid.Levels, Factory.Lift.MaxLevels - 1));
             SetMode(BuildMode.Space);
@@ -713,8 +717,10 @@ namespace Factory
             var b = FactoryGrid.Bounds(0);
             var area = new RectInt(b.x - 60, b.y - 60, b.width + 120, b.height + 120);
             var show = DragZone(mouse, pointerFree, SpaceLevel, area, _ => true);
-            if (Equals(show, spaceShown) && spaceMoney == game.Money && spaceCells == FactoryGrid.Count(SpaceLevel)) return;
-            (spaceMoney, spaceCells) = (game.Money, FactoryGrid.Count(SpaceLevel));
+            // Ao tirar espaço às estantes, a empilhadora que lá andava pode já ter saído.
+            bool again = SpaceStore && SpaceBack && Time.frameCount % 30 == 0;
+            if (!again && Equals(show, spaceShown) && spaceMoney == game.Money && spaceCells == FactoryGrid.Paid(SpaceLevel)) return;
+            (spaceMoney, spaceCells) = (game.Money, FactoryGrid.Paid(SpaceLevel));
             ShowSpace(show);
         }
 
@@ -727,7 +733,7 @@ namespace Factory
             Offer = null;
             if (Mode != BuildMode.Space || show == null) return;
             var r = show.Value;
-            Offer = SpaceBack ? Land.GiveBack(grid, SpaceLevel, r) : Land.Buy(SpaceLevel, r);
+            Offer = SpaceStore ? SpaceBack ? Land.GiveStoreBack(game.warehouse, r) : Land.BuyStore(r) : SpaceBack ? Land.GiveBack(grid, SpaceLevel, r) : Land.Buy(SpaceLevel, r);
             bool fine = Offer.no == null && (SpaceBack || game.Money >= Offer.price);
             float y = SpaceLevel * Factory.Lift.LevelHeight + 0.05f;
             var k = new Kit();
@@ -745,6 +751,9 @@ namespace Factory
             spaceGrid = null;
             if (!on) return;
             var b = FactoryGrid.Bounds(SpaceLevel > 0 ? SpaceLevel - 1 : 0);
+            var s = FactoryGrid.StoreBounds;
+            // No rés do chão também se vê à volta das estantes.
+            if (SpaceLevel == 0) b.SetMinMax(Vector2Int.Min(b.min, s.min + Vector2Int.one * 10), Vector2Int.Max(b.max, s.max));
             int far = SpaceLevel > 0 ? 0 : 30;
             float y = SpaceLevel * Factory.Lift.LevelHeight + 0.015f, x0 = b.xMin - far - 0.5f, x1 = b.xMax + far - 0.5f, z0 = b.yMin - far - 0.5f, z1 = b.yMax + far - 0.5f;
             var k = new Kit();
@@ -761,7 +770,9 @@ namespace Factory
         {
             if (Mode == BuildMode.Space)
             {
-                if (ZoneReady && (SpaceBack ? game.GiveSpace(SpaceLevel, Zone.Value) : game.BuySpace(SpaceLevel, Zone.Value))) StartSpace(SpaceLevel, SpaceBack);
+                if (!ZoneReady) return;
+                var r = Zone.Value;
+                if (SpaceStore ? SpaceBack ? game.GiveStore(r) : game.BuyStore(r) : SpaceBack ? game.GiveSpace(SpaceLevel, r) : game.BuySpace(SpaceLevel, r)) StartSpace(SpaceLevel, SpaceBack, SpaceStore);
                 return;
             }
             if (Mode == BuildMode.Mark)

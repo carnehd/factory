@@ -11,7 +11,7 @@ namespace Factory
     {
         /// <summary>Peças em cada carga, que é o que uma empilhadora leva de uma vez.</summary>
         public const int LoadSize = 6;
-        public static readonly int[] Amounts = { 6, 12, 18, 24 };
+        public static readonly int[] Amounts = { 6, 12, 18, 24, 36, 48 };
         public static readonly Substance[] Materials = { Substance.Madeira, Substance.Ferro, Substance.Alumínio, Substance.Areia };
         public static readonly RawForm[] Forms = { RawForm.Cubo, RawForm.Cilindro, RawForm.Barra, RawForm.Varão, RawForm.Rolo, RawForm.Tábua, RawForm.Chapa };
 
@@ -140,6 +140,14 @@ namespace Factory
 
         public int Stored(RawKind kind) { int n = 0; foreach (var s in shelves) if (s.kind == kind) n += s.Count; return n; }
         public int Outside(RawKind kind) => yard.Count(kind);
+        /// <summary>Tudo o que há deste material por usar: nas estantes, a chegar, nas empilhadoras e nas mesas das entradas.</summary>
+        public int Have(RawKind kind)
+        {
+            int n = Stored(kind) + Outside(kind);
+            foreach (var f in trucks) if (f.Load != null && f.Load.kind == kind) n += f.Load.count;
+            foreach (var d in docks) if (d.Stock().TryGetValue(kind, out int on)) n += on;
+            return n;
+        }
         public bool HasShelf(RawKind kind) => shelves.Exists(s => s.kind == kind);
 
         /// <summary>Põe peças diretamente nas estantes deste material. Devolve as que não couberam.</summary>
@@ -186,7 +194,7 @@ namespace Factory
 
         // ---------- Trajetos ----------
 
-        public int Version => grid.Version;
+        public int Version => grid.Version + FactoryGrid.Shape;
         /// <summary>Chão onde uma empilhadora pode andar, esteja livre ou não.</summary>
         public bool Floor(Vector2Int c) => FactoryGrid.InStore(c) || Ground.Contains(c);
         public bool Free(Vector2Int c) => Walk(c);
@@ -243,7 +251,7 @@ namespace Factory
         public string Refuse(Vector2Int origin, int rot)
         {
             var cells = Shelf.Footprint(origin, rot);
-            if (cells.Exists(c => !FactoryGrid.InStore(c))) return "As estantes ficam na zona de armazém, à esquerda, dentro da linha azul.";
+            if (cells.Exists(c => !FactoryGrid.InStore(c))) return "As estantes ficam na zona delas, dentro da linha azul. Aumenta-a em Espaço.";
             if (cells.Exists(Taken)) return "Já lá está uma estante.";
             if (cells.Exists(KeepClear)) return "Aqui tapava o caminho das empilhadoras.";
             var aisle = Shelf.Aisle(origin, rot);
@@ -256,6 +264,31 @@ namespace Factory
             bool open = now.Contains(Shelf.Stand(origin, rot)) && StillOpen(now);
             extra.Clear();
             return open ? null : "Aqui fechava o caminho até outra estante.";
+        }
+
+        /// <summary>Porque é que a zona das estantes não pode ficar sem estas células, ou null se pode.</summary>
+        public string RefuseLess(HashSet<Vector2Int> cells)
+        {
+            foreach (var s in shelves)
+                if (s.cells.Exists(cells.Contains)) return "Há estantes em cima. Tira-as ou muda-as de sítio primeiro.";
+                else if (Shelf.Aisle(s.origin, s.rot).Exists(cells.Contains)) return "Uma estante precisa deste espaço à frente dela.";
+            foreach (var f in trucks) if (f.Busy) foreach (var c in cells) if (f.Uses(c)) return "Anda aí uma empilhadora. Espera que ela saia.";
+            extra.UnionWith(cells);
+            bool open = StillOpen(Flood());
+            extra.Clear();
+            return open ? null : "Assim deixava de se chegar a uma estante.";
+        }
+
+        /// <summary>As que ficaram fora do chão, porque ele encolheu, vão para o sítio de espera.</summary>
+        public void Gather()
+        {
+            foreach (var f in trucks)
+            {
+                var c = Cell(f.Position);
+                if (f.Manual || Floor(c) || Outdoors(c)) continue;
+                f.Restart();
+                f.Sit(PlaceOf(f));
+            }
         }
 
         /// <summary>Todas as estantes e entradas a que hoje se chega continuam ao alcance?</summary>
@@ -338,9 +371,11 @@ namespace Factory
         public bool FindSpot(out Vector2Int origin, out int rot)
         {
             foreach (int r in new[] { 1, 3, 0, 2 })
-                for (int x = FactoryGrid.StoreEast; x >= FactoryGrid.StoreWest; x--)
-                    for (int z = 9; z >= FactoryGrid.StoreSouth; z--)
+                for (int x = FactoryGrid.StoreEast; x >= FactoryGrid.StoreBounds.xMin; x--)
+                    for (int i = 0; i < FactoryGrid.StoreBounds.height; i++)
                     {
+                        // Primeiro ao pé da entrada; o fundo, só se não houver outro sítio.
+                        int z = i <= 9 - FactoryGrid.StoreSouth ? 9 - i : FactoryGrid.StoreSouth + i;
                         origin = new Vector2Int(x, z);
                         rot = r;
                         if (Refuse(origin, r) == null) return true;
@@ -420,7 +455,7 @@ namespace Factory
         {
             int drawn = 0;
             foreach (var f in trucks) drawn += f.track.Version;
-            var now = (grid.Version, fleet, drawn);
+            var now = (Version, fleet, drawn);
             if (placed == now) return Claim(who);
             placed = now;
             places.Clear();
@@ -528,8 +563,8 @@ namespace Factory
         /// <summary>O que está montado mudou, e agora há uma coisa em cima deste caminho?</summary>
         public bool Broken(List<Vector2Int> route, ref int seen)
         {
-            if (seen == grid.Version) return false;
-            seen = grid.Version;
+            if (seen == Version) return false;
+            seen = Version;
             return route.Exists(c => !Walk(c));
         }
 

@@ -33,8 +33,9 @@ namespace Factory
         {
             (this.game, this.world, Truck) = (game, world, truck);
             var b = FactoryGrid.Bounds(0);
-            float west = Mathf.Min(FactoryGrid.StoreWest, Yard.X - 7) - 2;
-            yard = new ForkliftYard(world, Rect.MinMaxRect(west, -12.4f, Mathf.Max(b.xMax, FactoryGrid.StoreEast) + 3, Mathf.Max(b.yMax, FactoryGrid.StoreNorth) + 3))
+            var s = FactoryGrid.StoreBounds;
+            float west = Mathf.Min(s.xMin, Yard.X - 7) - 2;
+            yard = new ForkliftYard(world, Rect.MinMaxRect(west, -12.4f, Mathf.Max(b.xMax, s.xMax) + 3, Mathf.Max(b.yMax, s.yMax) + 3))
             {
                 Taken = Take, Dropped = Drop, Refuse = l => Where(l, out _)
             };
@@ -131,7 +132,7 @@ namespace Factory
             }
             // Paredes: em volta do chão onde se pode andar, menos no portão.
             var w = Store;
-            for (int x = FactoryGrid.StoreWest - 1; x <= yard.room.xMax; x++)
+            for (int x = FactoryGrid.StoreBounds.xMin - 1; x <= yard.room.xMax; x++)
                 for (int z = FactoryGrid.StoreSouth - 1; z <= yard.room.yMax; z++)
                 {
                     var c = new Vector2Int(x, z);

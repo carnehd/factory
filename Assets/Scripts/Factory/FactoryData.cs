@@ -35,6 +35,8 @@ namespace Factory
         public int level;
         /// <summary>A forma da fábrica em todos os níveis, em filas de células.</summary>
         public List<FloorData> land = new List<FloorData>();
+        /// <summary>O que se juntou à zona das estantes. Vem vazio das fábricas de antes de se poder aumentar.</summary>
+        public List<FloorData> store = new List<FloorData>();
         public int storeNorth, exitWay;
         public Vector2Int exit;
         public int money, delivered, wrong;
@@ -54,6 +56,8 @@ namespace Factory
         /// <summary>Pedidos fixos que esta versão do jogo já tinha. Os que aparecerem depois entram no fim da fila.</summary>
         public List<string> known = new List<string>();
         public int special, olderDone;
+        /// <summary>Cubos da encomenda simples já enviados e ainda por entregar.</summary>
+        public int included;
         /// <summary>O dia de jogo e as contas. Vem vazio das fábricas guardadas antes de haver contas.</summary>
         public AccountsData accounts;
         /// <summary>Células das zonas desligadas.</summary>
@@ -89,7 +93,7 @@ namespace Factory
             var d = new FactoryData
             {
                 version = Current, level = g.ViewLevel, storeNorth = FactoryGrid.StoreNorth, exit = Delivery.In, exitWay = Delivery.Way,
-                money = g.Money, delivered = g.Delivered, wrong = g.Wrong, accounts = g.accounts.Save(), wall = Hangar.Kind,
+                money = g.Money, included = g.included, delivered = g.Delivered, wrong = g.Wrong, accounts = g.accounts.Save(), wall = Hangar.Kind,
                 wantedForm = (int)w.Wanted.form, wantedSubstance = (int)w.Wanted.substance
             };
             foreach (var e in g.grid.entities)
@@ -110,6 +114,7 @@ namespace Factory
             d.lastId = g.grid.LastId;
             d.off = Runs(g.power.Cells.Select(c => new KeyValuePair<Vector2Int, int>(c, 0)));
             foreach (var f in w.trucks) d.fleet.Add(new TruckKindData { type = f.type, color = f.color, track = Runs(f.track.Cells.Select(c => new KeyValuePair<Vector2Int, int>(c, 0))) });
+            d.store = Runs(FactoryGrid.Annex.Select(c => new KeyValuePair<Vector2Int, int>(c, 0)));
             d.land = Runs(FactoryGrid.AllLand.Select(c => new KeyValuePair<Vector2Int, int>(c, 0)));
 
             foreach (var s in g.dock.Stock()) d.dock.Add(Load(s.Key, s.Value));
@@ -159,7 +164,8 @@ namespace Factory
             foreach (var c in Dock.Footprint(entry, into)) cells.Add(c);
             cells.Add(entry + Dir.Cell(into));
             foreach (var c in Delivery.Footprint(exit, exitWay)) for (int l = FactoryGrid.Level(c); l >= 0; l--) cells.Add(FactoryGrid.On(l - FactoryGrid.Level(c), c));
-            FactoryGrid.SetLand(cells, Mathf.Clamp(storeNorth, 12, 200));
+            var more = (store ?? new List<FloorData>()).SelectMany(r => Enumerable.Range(0, Mathf.Clamp(r.length, 0, 1000)).Select(i => r.cell + new Vector2Int(i, 0)));
+            FactoryGrid.SetLand(cells, Mathf.Clamp(storeNorth, 12, 200), more);
             return (exit, exitWay & 3);
         }
 
@@ -286,6 +292,7 @@ namespace Factory
                 g.warehouse.yard.Send(loads);
             });
             Try("pedidos", () => g.orders.Load(this));
+            g.included = Mathf.Clamp(included, 0, Balance.SimpleCubes);
             Try("estante de peças", () => { foreach (var o in g.orders.projectParts) for (int i = 0; i < o.delivered; i++) g.shelf.Add(o, o.target); });
             return lost;
         }

@@ -293,7 +293,7 @@ namespace Factory
 
         void OrderRaw()
         {
-            game.OrderRaw(Picked, amount);
+            if (!game.OrderRaw(Picked, amount)) return;
             Toast(game.warehouse.HasShelf(Picked) ? $"Vem aí um camião com {RawLoad.Title(Picked, amount)}." : $"Vem aí um camião. Põe uma estante para {RawLoad.Name(Picked)}.", false);
             foreach (var a in windowLive) a();
         }
@@ -354,6 +354,7 @@ namespace Factory
                     b.name = "raw-" + f;
                     b.Add(thumbs.Raw(k));
                     b.Add(Ui.Text(RawLoad.FormName(f, k.substance), "icon-name"));
+                    b.Add(Ui.Text(Ui.Euro(Balance.RawPrice(k)), "muted", "form-price"));
                     b.EnableInClassList("on", Picked.form == f);
                     forms.Add(b);
                 }
@@ -430,8 +431,12 @@ namespace Factory
             stock.Add(Ui.Text(Capital(RawLoad.Name(Picked)), "value"));
             stock.Add(LiveText(windowLive, () => $"{w.Stored(Picked)} nas estantes, {w.Outside(Picked)} a chegar", "muted"));
             line.Add(stock);
-            var order = Ui.IconButton("truck", "Encomendar", OrderRaw, 28, "primary", "order-button");
+            int price = Balance.RawTotal(Picked, amount);
+            var order = Ui.IconButton("truck", "Encomendar: " + Ui.Euro(price), OrderRaw, 28, "primary", "order-button");
             order.name = "raw-order";
+            void Allow() => order.SetEnabled(game.RefuseRaw(Picked, amount) == null);
+            Allow();
+            windowLive.Add(Allow);
             line.Add(order);
             buy.Add(line);
 
@@ -449,8 +454,23 @@ namespace Factory
                 second.Add(use);
             }
             second.Add(Ui.Box("grow"));
-            second.Add(Ui.Text("Para já sem custos", "muted"));
+            int each = Balance.RawPrice(Picked), off = Balance.RawDiscount(amount);
+            var cost = Ui.Text($"{Ui.Euro(each)} cada{(price < each * amount ? $", menos {off}%" : "")}", "value", "raw-price");
+            cost.name = "raw-price";
+            second.Add(cost);
             buy.Add(second);
+            // Uma linha só, quando há alguma coisa a dizer antes de comprar.
+            (string text, string look) Note() =>
+                game.RefuseRaw(Picked, amount) is string no ? (no, "below")
+                : game.InDebt ? ("Vai somar-se à dívida.", "below")
+                : game.Tight(price) is string tight ? (tight, "below")
+                : game.orders.Current == game.orders.simple && Picked == game.orders.simple.raw ? ("O material da encomenda simples já vem incluído.", "muted") : ("", "muted");
+            buy.Add(LiveBox(windowLive, () => Note().text, () =>
+            {
+                var n = Ui.Text(Note().text, Note().look, "wrap", "raw-note");
+                n.style.display = Note().text == "" ? DisplayStyle.None : DisplayStyle.Flex;
+                return n;
+            }));
             return buy;
         }
 

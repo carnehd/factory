@@ -408,6 +408,7 @@ namespace Factory
             for (int i = 0; i < grid.entities.Count; i++) if (grid.entities[i] is var e && (!e.off || e.Leaving)) e.Tick(SimStep);
             belts.Tick(SimStep);
             if (accounts.Step() is DayData day) CloseDay(day);
+            if (Steps % 50 == 0) Include();
         }
 
         /// <summary>No fim do dia pagam-se as contas todas. Se o dinheiro não chegar, a fábrica fica em dívida e continua.</summary>
@@ -455,6 +456,7 @@ namespace Factory
         public bool Deliver(PartShape s)
         {
             var o = orders.Current;
+            if (o == orders.simple && included > 0) included--;
             if (!o.Accepts(s))
             {
                 Wrong++;
@@ -496,7 +498,49 @@ namespace Factory
 
         public void SetSpeed(int v) => simSpeed = v;
 
-        public void OrderRaw(RawKind kind, int count) => warehouse.Order(kind, count);
+        /// <summary>Encomenda matéria-prima e paga-a logo.</summary>
+        public bool OrderRaw(RawKind kind, int count)
+        {
+            if (RefuseRaw(kind, count) is string no) { hud.Toast(no, true); return false; }
+            int price = Balance.RawTotal(kind, count);
+            Money -= price;
+            accounts.Today.material += price;
+            warehouse.Order(kind, count);
+            return true;
+        }
+
+        /// <summary>Porque não se pode encomendar, ou null se pode. Em dívida, só o que falta para o pedido atual, e o custo soma-se a ela.</summary>
+        public string RefuseRaw(RawKind kind, int count)
+        {
+            if (!InDebt) return Money < Balance.RawTotal(kind, count) ? Short(Balance.RawTotal(kind, count)) : null;
+            int most = Lacking(kind);
+            return most == 0 ? "Em dívida, só podes encomendar o que falta para o pedido atual."
+                : count > most ? $"Em dívida: deste material, para o pedido atual, só podes encomendar {most} peças." : null;
+        }
+
+        /// <summary>Peças desta matéria-prima que faltam para acabar o pedido atual, em cargas inteiras.</summary>
+        public int Lacking(RawKind kind)
+        {
+            var o = orders.Current;
+            int n = o.Uses(kind) * (o.quantity - o.delivered) - warehouse.Have(kind);
+            return Mathf.Max(0, n + Warehouse.LoadSize - 1) / Warehouse.LoadSize * Warehouse.LoadSize;
+        }
+
+        /// <summary>Cubos da encomenda simples que já vieram e ainda não foram entregues. Quem a larga e volta não recebe outros.</summary>
+        internal int included;
+
+        /// <summary>A encomenda simples traz o material: enquanto se faz, os camiões vão chegando sem se pagar nada.</summary>
+        void Include()
+        {
+            const int truck = Warehouse.LoadSize * 2;
+            var o = orders.simple;
+            if (orders.Current != o || warehouse.Have(o.raw) >= Balance.SimpleCubes) return;
+            int n = (Balance.SimpleCubes - included) / truck * truck;
+            if (n <= 0) return;
+            if (included == 0) hud.Toast($"Vem aí o material da encomenda simples: {RawLoad.Title(o.raw, n)}, sem pagar.{(warehouse.HasShelf(o.raw) ? "" : " Põe uma estante para ele.")}", false);
+            included += n;
+            warehouse.Order(o.raw, n);
+        }
 
         public void SkipOrder() => orders.Skip();
 
@@ -695,7 +739,13 @@ namespace Factory
                 warehouse.docks.Remove(d);
             }
             grid.Remove(e);
-            if (e is Shelf s) warehouse.shelves.Remove(s);
+            if (e is Shelf s)
+            {
+                // O material foi pago: passa para as outras estantes dele.
+                warehouse.shelves.Remove(s);
+                int lost = s.Count > 0 ? warehouse.Store(s.kind, s.Count) : 0;
+                if (lost > 0) hud.Toast($"Sem outra estante com lugar, {(lost == 1 ? "perdeu-se" : "perderam-se")} {RawLoad.Title(s.kind, lost)}.", true);
+            }
             if (e is LiftStation) { Floors.Build(world, grid); floors.Fit(); }
             DropLooseOuts();
             RefreshBelts();
@@ -1022,6 +1072,31 @@ namespace Factory
             return true;
         }
 
+        /// <summary>Aumenta a zona das estantes, ao mesmo preço da fábrica.</summary>
+        public bool BuyStore(RectInt r)
+        {
+            var o = Land.BuyStore(r);
+            if (o.no != null) { hud.Toast(o.no, true); return false; }
+            if (Money < o.price) { hud.Toast(Short(o.price), true); return false; }
+            Spend(o.price);
+            FactoryGrid.ExtendStore(o.cells);
+            Reland();
+            hud.Toast($"Mais {(o.cells.Count == 1 ? "1 célula" : o.cells.Count + " células")} para as estantes: -{Ui.Euro(o.price)}.", false);
+            return true;
+        }
+
+        /// <summary>Tira à zona das estantes o que se tinha juntado, se estiver vazio. Não devolve o dinheiro.</summary>
+        public bool GiveStore(RectInt r)
+        {
+            var o = Land.GiveStoreBack(warehouse, r);
+            if (o.no != null) { hud.Toast(o.no, true); return false; }
+            FactoryGrid.ShrinkStore(o.cells);
+            Reland();
+            warehouse.Gather();
+            hud.Toast($"Menos {(o.cells.Count == 1 ? "1 célula" : o.cells.Count + " células")} para as estantes.", false);
+            return true;
+        }
+
         // ---------- Elevadores ----------
 
         public bool CanPlaceLift(LiftKind kind, Vector2Int c, int rot) => LiftFits(kind, c, rot, null);
@@ -1076,7 +1151,7 @@ namespace Factory
             int oldIn = Delivery.In.x, newIn = w - 2;
             var inTheWay = new List<Entity>();
             foreach (var e in grid.entities)
-                if (e is Shelf ? e.cells.Exists(c => c.y > h + 2) : e != delivery && e.cells.Exists(c => c.x >= w || FactoryGrid.Z(c) >= h || (c.x >= newIn && c.y >= 6 && c.y <= 8))) inTheWay.Add(e);
+                if (e is Shelf ? e.cells.Exists(c => c.y > h + 2 || FactoryGrid.InAnnex(c)) : e != delivery && e.cells.Exists(c => c.x >= w || FactoryGrid.Z(c) >= h || (c.x >= newIn && c.y >= 6 && c.y <= 8))) inTheWay.Add(e);
             if (inTheWay.Exists(e => !(e is Belt))) { hud.Toast("Há máquinas, elevadores ou estantes na zona que ia desaparecer. Apaga-os primeiro.", true); return false; }
 
             var feeder = new Vector2Int(Mathf.Min(oldIn, newIn) - 1, Delivery.In.y);

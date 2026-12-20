@@ -29,6 +29,11 @@ namespace Factory
         public PartShape[] parts;
         public string[] partNames;
         public ToolStep join;
+        /// <summary>De que matéria-prima sai cada uma das peças a juntar.</summary>
+        public RawKind[] partRaws;
+
+        /// <summary>Quantas peças desta matéria-prima leva cada peça do pedido.</summary>
+        public int Uses(RawKind k) => partRaws == null ? raw == k ? 1 : 0 : Array.FindAll(partRaws, r => r == k).Length;
 
         public const float MinSimilarity = 0.95f;
         public const float MinPaint = 0.9f;
@@ -267,7 +272,7 @@ namespace Factory
         static Order Join(string title, string hint, int quantity, int price, ToolStep join, Order a, Order b) => new Order
         {
             title = title, hint = hint, raw = a.raw, quantity = quantity, price = price, join = join,
-            parts = new[] { a.target, b.target }, partNames = new[] { a.part ?? a.title, b.part ?? b.title },
+            parts = new[] { a.target, b.target }, partRaws = new[] { a.raw, b.raw }, partNames = new[] { a.part ?? a.title, b.part ?? b.title },
             target = Joint.Make(a.target, b.target, join).main
         };
 

@@ -314,6 +314,9 @@
 .stock { margin-left: 18px; }
 .unity-button.order-button { height: 58px; padding: 0 26px; font-size: 20px; }
 .buy-more { margin-top: 10px; }
+.form-price { font-size: 15px; margin-top: -2px; }
+.raw-price { font-size: 18px; }
+.raw-note { margin-top: 8px; font-size: 15px; }
 .buy-more > .unity-button { margin-right: 8px; height: 40px; }
 .coming { width: 306px; margin-left: 14px; flex-shrink: 0; }
 .warning-box { background-color: #FBDCD6; color: #8C2413; border-radius: 12px; padding: 8px 12px; margin-bottom: 10px; font-size: 15px; }
@@ -461,6 +464,7 @@
 .bill-light { background-color: #FFEDBF; color: #B98000; }
 .bill-water { background-color: #D5E8F8; color: #2468AE; }
 .bill-upkeep { background-color: #FCDFC8; color: #C9590F; }
+.bill-material { background-color: #F0E2CF; color: #8A5A22; }
 .bill-rent { background-color: #E4DEF6; color: #6547B4; }
 .bill-value { font-size: 21px; -unity-font-style: bold; min-width: 110px; -unity-text-align: middle-right; }
 .product-dot { width: 100px; height: 70px; }

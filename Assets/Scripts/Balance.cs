@@ -36,6 +36,25 @@ namespace Factory
         /// <summary>Manutenção de cada coisa, mesmo parada.</summary>
         public const double MachineUpkeep = 20, BeltUpkeep = 0.4, LiftUpkeep = 12, ForkliftUpkeep = 12;
 
+        // ---------- Matérias-primas, em euros ----------
+
+        /// <summary>Preço de um cubo de cada material. O plástico e o cobre ainda não existem no jogo.</summary>
+        const int Sand = 3, Wood = 4, Plastic = 6, Iron = 8, Aluminium = 10, Copper = 14;
+        static int Cube(Substance m) => m switch { Substance.Areia => Sand, Substance.Ferro => Iron, Substance.Alumínio => Aluminium, _ => Wood };
+        /// <summary>O tamanho de cada forma, em relação ao cubo.</summary>
+        public static float Size(RawForm f) => f switch
+        {
+            RawForm.Cilindro => 0.785f, RawForm.Barra => 0.3f, RawForm.Varão => 0.151f, RawForm.Rolo => 0.339f, RawForm.Tábua => 0.072f, RawForm.Chapa => 0.096f, _ => 1
+        };
+        /// <summary>Preço de uma peça, sem desconto. Nenhuma custa menos de 1 €.</summary>
+        public static int RawPrice(RawKind k) => Mathf.Max(1, Mathf.RoundToInt(Cube(k.substance) * Size(k.form)));
+        /// <summary>Desconto de uma encomenda com estas peças, em percentagem.</summary>
+        public static int RawDiscount(int count) => count >= 48 ? 15 : count >= 24 ? 10 : count >= 12 ? 5 : 0;
+        /// <summary>O que custa a encomenda. O desconto nunca põe uma peça abaixo de 1 €.</summary>
+        public static int RawTotal(RawKind k, int count) => Mathf.Max(count, (RawPrice(k) * count * (100 - RawDiscount(count)) + 50) / 100);
+        /// <summary>Cubos que a encomenda simples tem sempre incluídos, entre os que vêm a caminho e os que ainda não saíram feitos.</summary>
+        public const int SimpleCubes = 24;
+
         // ---------- Zonas e marcações, em euros ----------
 
         /// <summary>Uma zona com nome, com a faixa e a placa; cada célula de faixa; uma seta ou um símbolo; uma placa de pé.</summary>
