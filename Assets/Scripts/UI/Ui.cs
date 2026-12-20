@@ -158,22 +158,28 @@ namespace Factory
 
         readonly List<Part> parts;
 
+        static List<Part> Parts(string name)
+        {
+            if (parsed.TryGetValue(name, out var parts)) return parts;
+            parts = new List<Part>();
+            foreach (var p in art[name].Split('|'))
+            {
+                int c = p.IndexOf(':');
+                parts.Add(new Part { mode = p[0], width = c > 1 ? float.Parse(p.Substring(1, c - 1), CultureInfo.InvariantCulture) : 0, lines = SvgPath.Parse(p.Substring(c + 1)) });
+            }
+            return parsed[name] = parts;
+        }
+
+        /// <summary>As formas de um ícone, para o pintar noutro lado.</summary>
+        public static List<(char mode, float width, List<(List<Vector2> points, bool closed)> lines)> Shapes(string name) => Parts(name).ConvertAll(p => (p.mode, p.width, p.lines));
+
         public Icon(string name, float size)
         {
             pickingMode = PickingMode.Ignore;
             AddToClassList("icon");
             style.width = style.height = size;
             style.flexShrink = 0;
-            if (!parsed.TryGetValue(name, out parts))
-            {
-                parts = new List<Part>();
-                foreach (var p in art[name].Split('|'))
-                {
-                    int c = p.IndexOf(':');
-                    parts.Add(new Part { mode = p[0], width = c > 1 ? float.Parse(p.Substring(1, c - 1), CultureInfo.InvariantCulture) : 0, lines = SvgPath.Parse(p.Substring(c + 1)) });
-                }
-                parsed[name] = parts;
-            }
+            parts = Parts(name);
             generateVisualContent += Draw;
             // Os furos são pintados com a cor do fundo: quando ela muda, o desenho tem de mudar também.
             schedule.Execute(() => { if (Behind() != drawnOn) MarkDirtyRepaint(); }).Every(60);

@@ -38,6 +38,7 @@ namespace Factory
         public Accounts accounts;
         public Power power;
         public Lines lines;
+        public Zones zones;
         public int Delivered { get; private set; }
         public int Wrong { get; private set; }
         [System.NonSerialized] public int simSpeed = 1;
@@ -147,6 +148,7 @@ namespace Factory
             accounts = new Accounts(this);
             power = new Power(this);
             lines = new Lines(this);
+            zones = new Zones(this);
             shelf = new PartsShelf(world);
             Lighting();
 
@@ -369,6 +371,7 @@ namespace Factory
         void CloseDay(DayData d)
         {
             bool owed = InDebt;
+            zones.CloseDay();
             Money -= d.Bills;
             hud.Toast($"Fim do dia {d.day}. Contas: {Ui.Euro(-d.Bills)}. Lucro: {Ui.Euro(d.Profit)}.{(!InDebt ? "" : $" {(owed ? "Continuas" : "Ficaste")} em dívida: faltam {Ui.Euro(-Money)}.")}", d.Profit < 0 || InDebt);
         }
@@ -445,6 +448,26 @@ namespace Factory
             return true;
         }
 
+        // Tudo o que o jogador muda na fábrica passa por aqui: os menus e o rato só pedem, nunca mudam diretamente.
+        // É o que vai deixar enviar as ações aos outros jogadores. O ensaio ActionsTests vigia-o.
+
+        public void SetSpeed(int v) => simSpeed = v;
+
+        public void OrderRaw(RawKind kind, int count) => warehouse.Order(kind, count);
+
+        public void SkipOrder() => orders.Skip();
+
+        public void TakeSimpleOrder() => orders.TakeSimple();
+
+        /// <summary>Para onde vai o que entra neste nível do elevador.</summary>
+        public void SetRoute(LiftStation lift, int from, int to)
+        {
+            lift.SetRoute(from, to);
+            RefreshBelts();
+        }
+
+        public void RemoveDesign(MachineBlueprint bp) => library.Remove(bp);
+
         public void SetRaw(RawKind f)
         {
             if (warehouse.Wanted == f) return;
@@ -462,9 +485,13 @@ namespace Factory
             return true;
         }
 
+        /// <summary>Porque é que esta máquina não pode ficar neste chão. Null se pode.</summary>
+        public string FloorNo(MachineBlueprint bp, Vector2Int c, int rot) => !bp.IsFurnace || floors.HoldsOven(Machine.Footprint(c, rot)) ? null : "Nos níveis de cima, o forno só pode ficar em chapa de aço. Muda primeiro o chão.";
+
         public Machine PlaceMachine(MachineBlueprint bp, Vector2Int c, int rot)
         {
             if (!CanPlace(c, rot)) { hud.Toast("Aqui não cabe. São precisas 2 células livres: a do tapete e a do braço.", true); return null; }
+            if (FloorNo(bp, c, rot) is string no) { hud.Toast(no, true); return null; }
             if (Money < bp.Cost) { hud.Toast(Short(bp.Cost), true); return null; }
             Spend(bp.Cost);
             return Put(new Machine(bp, c, rot, world));
@@ -489,7 +516,7 @@ namespace Factory
             if (e is Shelf s) return warehouse.RefuseMove(s, c, rot) == null;
             if (e is LiftStation l) return LiftFits(l.kind, c, rot, l);
             foreach (var p in e is Delivery ? Delivery.Footprint(c, rot) : (IEnumerable<Vector2Int>)Machine.Footprint(c, rot)) if (!FactoryGrid.Inside(p) || (grid[p] != null && grid[p] != e)) return false;
-            return true;
+            return !(e is Machine m) || FloorNo(m.bp, c, rot) == null;
         }
 
         /// <summary>Muda uma máquina, um elevador, uma estante ou a entrega de sítio, sem custos. Devolve-a no sítio novo, ou null se não couber.</summary>
@@ -497,7 +524,7 @@ namespace Factory
         {
             if (!CanMove(e, c, rot))
             {
-                hud.Toast(e is Shelf k ? warehouse.RefuseMove(k, c, rot) : e is LiftStation ? "Aqui não cabe. O elevador precisa do mesmo espaço livre em todos os níveis." : e is Delivery ? "Aqui não cabe. A entrega ocupa 2 por 3 células." : "Aqui não cabe. São precisas 2 células livres.", true);
+                hud.Toast(e is Shelf k ? warehouse.RefuseMove(k, c, rot) : e is LiftStation ? "Aqui não cabe. O elevador precisa do mesmo espaço livre em todos os níveis." : e is Delivery ? "Aqui não cabe. A entrega ocupa 2 por 3 células." : e is Machine o && FloorNo(o.bp, c, rot) is string no ? no : "Aqui não cabe. São precisas 2 células livres.", true);
                 return null;
             }
             if (e is Delivery) return MoveDelivery(c, rot);
@@ -506,13 +533,13 @@ namespace Factory
             if (e is Machine m)
             {
                 RemoveEntity(m);
-                moved = Put(new Machine(m.bp, c, rot, world, m.Refund, m.Made));
+                moved = Put(new Machine(m.bp, c, rot, world, m.Refund, m.Made) { id = m.id });
             }
             else if (e is Shelf s)
             {
                 int had = s.Count;
                 RemoveEntity(s);
-                var t = warehouse.Add(s.kind, c, rot, world);
+                var t = warehouse.Add(s.kind, c, rot, world, s.id);
                 t.Add(had);
                 moved = t;
             }
@@ -521,7 +548,7 @@ namespace Factory
                 var routes = new int[FactoryGrid.Levels];
                 for (int i = 0; i < routes.Length; i++) routes[i] = l.Route(i);
                 RemoveEntity(l);
-                var t = PlaceLift(l.kind, l.down, c, rot);
+                var t = PlaceLift(l.kind, l.down, c, rot, l.id);
                 for (int i = 0; i < routes.Length; i++) t.SetRoute(i, routes[i]);
                 RefreshBelts();
                 moved = t;
@@ -574,6 +601,7 @@ namespace Factory
         public void RemoveEntity(Entity e)
         {
             if (!e.Removable) return;
+            zones.CountMade();
             Spend(-e.Refund);
             grid.Remove(e);
             if (e is Shelf s) warehouse.shelves.Remove(s);
@@ -595,7 +623,7 @@ namespace Factory
         {
             grid.Remove(delivery);
             DropLooseOuts();
-            grid.Add(delivery = new Delivery(world, c, rot));
+            grid.Add(delivery = new Delivery(world, c, rot) { id = delivery.id });
             // Um tapete que já acabava em frente à entrada nova fica ligado.
             if (grid[c - Dir.Cell(rot)] is Belt b && b.outs == 0) b.outs = 1 << (rot & 3);
             RefreshBelts();
@@ -606,6 +634,7 @@ namespace Factory
         {
             foreach (var e in grid.entities) if (e is Belt b) b.Rebuild(grid);
             power?.Fit();
+            zones?.Fit();
         }
 
         public void BuildExample()
@@ -649,9 +678,20 @@ namespace Factory
         public bool PutLine(StoredLine line, int level, Vector2Int spot, int turn)
         {
             if (lines.Put(line, level, spot, turn)) return true;
-            hud.Toast(line.lifts.Count > 0 ? "Aqui não cabe. As células têm de estar livres, e o elevador precisa do mesmo espaço nos outros níveis." : "Aqui não cabe. As células têm de estar todas livres.", true);
+            hud.Toast(lines.Refusal(line, level, spot, turn), true);
             return false;
         }
+
+        /// <summary>Pega numa zona com nome e em tudo o que lá está, para a pôr noutro sítio.</summary>
+        public StoredLine LiftZone(ZoneData z) => lines.Store(z);
+
+        /// <summary>Volta a pôr no sítio de onde saiu. Entretanto pode ter lá ficado outra coisa: então continua guardada.</summary>
+        public void ReturnLine(StoredLine line)
+        {
+            if (!lines.Put(line, line.level, line.HomeSpot, 0)) hud.Toast($"{line.name} ficou guardada. Está em Máquinas, em \"Guardadas\".", false);
+        }
+
+        public void RenameLine(StoredLine line, string name) => line.name = string.IsNullOrWhiteSpace(name) ? "Linha" : name;
 
         /// <summary>Vende uma linha guardada pelo mesmo que se recebia ao apagá-la da fábrica.</summary>
         public void SellLine(StoredLine line)
@@ -659,6 +699,42 @@ namespace Factory
             if (!lines.all.Remove(line)) return;
             Spend(-line.Value);
             hud.Toast(line.Value > 0 ? $"{line.name} vendida: +{Ui.Euro(line.Value)}." : $"{line.name} apagada.", false);
+        }
+
+        // ---------- Zonas e marcações ----------
+
+        /// <summary>Uma zona com nome, com a faixa à volta e a placa. Não ocupa células.</summary>
+        public ZoneData AddZone(int level, RectInt r, string name, int color)
+        {
+            if (zones.Refuse(level, r) is string no) { hud.Toast(no, true); return null; }
+            if (Money < Balance.ZonePrice) { hud.Toast(Short(Balance.ZonePrice), true); return null; }
+            Spend(Balance.ZonePrice);
+            var z = new ZoneData { name = string.IsNullOrWhiteSpace(name) ? zones.NewName() : name.Trim(), color = color, level = level, Rect = r };
+            zones.Add(z);
+            return z;
+        }
+
+        public void RemoveZone(ZoneData z) => zones.Remove(z);
+
+        public void PaintZone(ZoneData z, int color)
+        {
+            z.color = color;
+            zones.Show(z);
+        }
+
+        /// <summary>Muda o nome. As placas só se refazem com Show, para não ser a cada letra.</summary>
+        public void RenameZone(ZoneData z, string name) => z.name = string.IsNullOrWhiteSpace(name) ? "Zona" : name.Trim();
+
+        public void RemoveMark(MarkData m) => zones.Remove(m);
+
+        /// <summary>Pinta ou põe uma marcação e paga-a. Falso se não puder ficar aqui ou se faltar dinheiro.</summary>
+        public bool AddMark(MarkData m)
+        {
+            if (!Zones.Fits(m)) return false;
+            if (Money < m.Price) { hud.Toast(Short(m.Price), true); return false; }
+            Spend(m.Price);
+            zones.Add(m);
+            return true;
         }
 
         // ---------- Estantes ----------
@@ -677,11 +753,18 @@ namespace Factory
         {
             int n = floors.Changes(level, r, finish), price = floors.Price(level, r, finish);
             if (n == 0) { hud.Toast("Esta zona já tem este chão.", true); return false; }
+            if (finish != FloorPlan.Steel && OvenOver(level, r)) { hud.Toast("Aqui há um forno. Nos níveis de cima, ele tem de ficar em chapa de aço.", true); return false; }
             if (price > 0 && Money < price) { hud.Toast(Short(price), true); return false; }
             Spend(price);
             floors.Lay(level, r, finish);
             hud.Toast($"{FloorFinish.All[finish].name} em {(n == 1 ? "1 célula" : n + " células")}: {(price == 0 ? "sem custos" : "-" + Ui.Euro(price))}.", false);
             return true;
+        }
+
+        bool OvenOver(int level, RectInt r)
+        {
+            if (level > 0) foreach (var c in r.allPositionsWithin) if (grid[FactoryGrid.On(level, c)] is Machine m && m.bp.IsFurnace) return true;
+            return false;
         }
 
         // ---------- Níveis e elevadores ----------
@@ -786,14 +869,14 @@ namespace Factory
         }
 
         /// <summary>Põe um elevador a atravessar os níveis todos que há neste sítio. São precisos pelo menos dois.</summary>
-        public LiftStation PlaceLift(LiftKind kind, bool down, Vector2Int c, int rot)
+        public LiftStation PlaceLift(LiftKind kind, bool down, Vector2Int c, int rot, int id = 0)
         {
             if (!CanPlaceLift(kind, c, rot))
             {
                 hud.Toast(FactoryGrid.Levels < 2 ? "Primeiro é preciso um segundo nível. Compra-o no \"+\", em cima." : "Aqui não cabe. O elevador precisa do mesmo espaço livre em pelo menos dois níveis seguidos.", true);
                 return null;
             }
-            var s = new LiftStation(kind, down, new Vector2Int(c.x, FactoryGrid.Z(c)), rot, world);
+            var s = new LiftStation(kind, down, new Vector2Int(c.x, FactoryGrid.Z(c)), rot, world) { id = id };
             grid.Add(s);
             // Os tapetes que já acabavam em frente a uma entrada ficam ligados.
             for (int l = 0; l < s.Levels; l++)
@@ -831,7 +914,7 @@ namespace Factory
             FactoryGrid.SetSize(w, h);
             if (newIn != oldIn)
             {
-                grid.Add(delivery = new Delivery(world, Delivery.Home, 1));
+                grid.Add(delivery = new Delivery(world, Delivery.Home, 1) { id = delivery.id });
                 if (linked) Straight(feeder, Delivery.In, true);
             }
             Reland();
@@ -881,6 +964,12 @@ namespace Factory
             rig.Switch(false);
             hud.SetWorkshop(false);
             if (saved == null) return;
+            if (saved.IsFurnace && grid.entities.Exists(e => e is Machine m && m.bp.id == saved.id && !floors.HoldsOven(m.cells)))
+            {
+                // As que já estão montadas num nível de cima, sem chapa de aço, não podem passar a forno.
+                saved = saved.Clone(true);
+                hud.Toast("Há máquinas destas num nível de cima sem chapa de aço, por isso o forno ficou como máquina nova.", true);
+            }
             library.Save(saved);
             foreach (var e in grid.entities) if (e is Machine m && m.bp.id == saved.id) { m.Refit(saved); FactoryGrid.Paint(m.go, FactoryGrid.Level(m.center)); }
             RefreshBelts();

@@ -23,6 +23,16 @@ namespace Factory
         /// <summary>Esta célula tem chão? A área é um retângulo, mas a fábrica pode ter outra forma.</summary>
         public static bool Covers(int level, Vector2Int c) => level > 0 ? FactoryGrid.Inside(FactoryGrid.On(level, c)) : FactoryGrid.Indoor(c);
 
+        /// <summary>Número da chapa de aço. Nos níveis de cima, o forno só pode ficar nela.</summary>
+        public const int Steel = 5;
+
+        /// <summary>Estas células aguentam um forno? No rés do chão, qualquer chão serve.</summary>
+        public bool HoldsOven(IEnumerable<Vector2Int> cells)
+        {
+            foreach (var c in cells) if (FactoryGrid.Level(c) > 0 && this[c] != Steel) return false;
+            return true;
+        }
+
         /// <summary>Número do chão desta célula em FloorFinish.All.</summary>
         public int this[Vector2Int c] => laid.TryGetValue(c, out int f) ? f : 0;
         public IReadOnlyDictionary<Vector2Int, int> Laid => laid;

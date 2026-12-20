@@ -188,6 +188,13 @@
 .space-about { margin-left: 12px; }
 .space-count { max-width: 560px; white-space: normal; }
 .floor-later { margin-left: 10px; }
+.floor-line > .unity-button.floor-marks { margin: 0 14px 0 0; }
+.mark-price { margin-left: 18px; }
+.mark-colors { align-items: center; }
+.mark-second { margin-left: 22px; width: 56px; }
+.mark-symbols > .unity-button { margin-right: 4px; padding: 5px 8px; min-width: 32px; }
+.mark-field { margin: 0; width: 300px; }
+.mark-field .unity-text-field__input { background-color: var(--inner); color: var(--text); border-width: 0; border-radius: 10px; padding: 6px 10px; font-size: 17px; -unity-font-style: bold; }
 .floor-count { margin-right: 12px; -unity-text-align: middle-right; }
 .floor-line > .unity-button { height: 46px; margin-left: 8px; }
 .unity-button.floor-pay { min-width: 130px; font-size: 18px; }
@@ -472,6 +479,10 @@
 .debt-text { font-size: 14px; margin: 4px 0 8px 0; }
 .hint.careful { background-color: #FFEDBF; border-color: #E5C46A; color: #6B4A00; }
 .unity-button.simple-order { margin-bottom: 8px; }
+
+/* Zonas */
+.unity-button.zone-colour, .unity-button.zone-colour:hover:enabled { width: 52px; height: 52px; border-radius: 15px; border-width: 4px; border-color: #FFFFFF; margin: 0 8px 0 4px; }
+.zone-stat { width: 104px; }
 
 /* Linhas guardadas */
 .store-top { padding: 12px 18px; }

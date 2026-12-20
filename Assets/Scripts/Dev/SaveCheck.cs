@@ -21,9 +21,9 @@ namespace Factory.Dev
 
         static void PrepareSaving()
         {
-            if (part != "guardar" && part != "reabrir" && part != "espaco" && part != "contas" && part != "divida" && part != "linhas") return;
+            if (part != "guardar" && part != "reabrir" && part != "espaco" && part != "contas" && part != "divida" && part != "linhas" && part != "zonas") return;
             // As duas partes de guardar usam a mesma pasta, que é só delas.
-            Game.saveFolder = Path.Combine(Application.temporaryCachePath, part == "espaco" || part == "contas" || part == "divida" || part == "linhas" ? "ensaio-" + part : "ensaio-guardar");
+            Game.saveFolder = Path.Combine(Application.temporaryCachePath, part == "espaco" || part == "contas" || part == "divida" || part == "linhas" || part == "zonas" ? "ensaio-" + part : "ensaio-guardar");
             if (part == "espaco") Game.start = new Vector2Int(FactoryGrid.FirstWidth, FactoryGrid.FirstHeight);
             Directory.CreateDirectory(Game.saveFolder);
             Game.saveInTests = true;

@@ -376,7 +376,7 @@ namespace Factory
 
         // ---------- Nível e velocidade ----------
 
-        void SetSpeed(int v) { game.simSpeed = v; RefreshSpeed(); }
+        void SetSpeed(int v) { game.SetSpeed(v); RefreshSpeed(); }
 
         int speedShown;
         void RefreshSpeed()
@@ -471,15 +471,16 @@ namespace Factory
         void RefreshOptions()
         {
             options.Clear();
-            floorCount = spaceCount = powerCount = storeCount = null;
+            floorCount = spaceCount = powerCount = storeCount = markCount = null;
             var build = game.build;
-            bool show = build.Mode == BuildMode.Floor || build.Mode == BuildMode.Space || build.Mode == BuildMode.Power || build.Mode == BuildMode.Store || build.Mode == BuildMode.Belt || build.Mode == BuildMode.Lift || build.Mode == BuildMode.Shelf;
+            bool show = build.Mode == BuildMode.Mark || build.Mode == BuildMode.Floor || build.Mode == BuildMode.Space || build.Mode == BuildMode.Power || build.Mode == BuildMode.Store || build.Mode == BuildMode.Belt || build.Mode == BuildMode.Lift || build.Mode == BuildMode.Shelf;
             options.style.display = show ? DisplayStyle.Flex : DisplayStyle.None;
             if (!show) return;
             if (build.Mode == BuildMode.Floor) { FloorOptions(); return; }
             if (build.Mode == BuildMode.Space) { SpaceOptions(); return; }
             if (build.Mode == BuildMode.Power) { PowerOptions(); return; }
             if (build.Mode == BuildMode.Store) { StoreOptions(); return; }
+            if (build.Mode == BuildMode.Mark) { MarkOptions(); return; }
             void Choices(string label, string name, IReadOnlyList<string> texts, int now, Action<int> pick)
             {
                 var row = Ui.Box("row", "option-row");
@@ -535,6 +536,9 @@ namespace Factory
             options.Add(row);
             var rule = Balance.Floors[build.Laying];
             var line = Ui.Box("row", "floor-line");
+            var marks = Ui.Button("Zonas e marcações", () => build.StartMark(MarkTool.Zona), "blue", "floor-marks");
+            marks.name = "floor-marks";
+            line.Add(marks);
             var about = Ui.Box("grow", "floor-about");
             var gains = Ui.Box("row");
             gains.Add(rule.Now != null ? Ui.Chip("ok", "check", rule.Now) : Ui.Text(rule.later == null ? "Sem vantagens." : "Por agora só muda o aspeto.", "value"));
@@ -641,6 +645,121 @@ namespace Factory
                 storeKeep.SetEnabled(machines + belts + lifts > 0);
             }
             if (storeCount.text != say) storeCount.text = say;
+        }
+
+        Label markCount;
+        Button markPay, markDrop;
+
+        /// <summary>O que se marca, a cor, e o que cada marcação deixa escolher.</summary>
+        void MarkOptions()
+        {
+            var build = game.build;
+            var tools = Ui.Box("row", "option-row");
+            void Tool(MarkTool t, string text)
+            {
+                var b = Ui.Button(text, () => build.StartMark(t), "small");
+                b.name = "mark-" + t.ToString().ToLower();
+                b.EnableInClassList("on", build.Marking == t);
+                tools.Add(b);
+            }
+            tools.Add(Ui.Text("Marcar", "option-name"));
+            Tool(MarkTool.Zona, "Zona com nome");
+            Tool(MarkTool.Faixa, "Faixa");
+            Tool(MarkTool.Seta, "Seta");
+            Tool(MarkTool.Simbolo, "Número ou símbolo");
+            Tool(MarkTool.Placa, "Placa de pé");
+            Tool(MarkTool.Apagar, "Apagar");
+            tools.Add(Ui.Box("grow"));
+            string price = build.Marking switch { MarkTool.Zona => Ui.Euro(Balance.ZonePrice) + " cada", MarkTool.Faixa => Ui.Euro(Balance.StripePrice) + " por célula", MarkTool.Placa => Ui.Euro(Balance.PostPrice) + " cada", MarkTool.Apagar => "Não devolve o dinheiro", _ => Ui.Euro(Balance.StencilPrice) + " cada" };
+            tools.Add(Ui.Text(price, "value", "mark-price"));
+            options.Add(tools);
+            if (build.Marking == MarkTool.Apagar) return;
+
+            var colors = Ui.Box("row", "option-row", "mark-colors");
+            colors.Add(Ui.Text("Cor", "option-name"));
+            for (int i = 0; i < Zones.Colors.Length; i++)
+            {
+                int c = i;
+                var b = Ui.Button("", () => { build.MarkColor = c; RefreshOptions(); }, "swatch");
+                b.name = "mark-color-" + i;
+                b.tooltip = Zones.Colors[i].name;
+                b.style.backgroundColor = Pal.Get(Zones.Colors[i].pal);
+                b.EnableInClassList("on", build.MarkColor == i);
+                colors.Add(b);
+            }
+            options.Add(colors);
+
+            if (build.Marking == MarkTool.Faixa)
+            {
+                colors.Add(Ui.Text("Estilo", "option-name", "mark-second"));
+                for (int i = 0; i < Zones.Styles.Length; i++)
+                {
+                    int s = i;
+                    var b = Ui.Button(Zones.Styles[i], () => { build.MarkStyle = s; RefreshOptions(); }, "small");
+                    b.name = "mark-style-" + i;
+                    b.EnableInClassList("on", build.MarkStyle == i);
+                    colors.Add(b);
+                }
+            }
+            else if (build.Marking == MarkTool.Simbolo)
+            {
+                var row = Ui.Box("row", "option-row", "mark-symbols");
+                row.Add(Ui.Text("Qual", "option-name"));
+                for (int i = 0; i < Zones.Symbols.Length; i++)
+                {
+                    int s = i;
+                    void Pick() { build.MarkSymbol = s; RefreshOptions(); }
+                    var b = i < 10 ? Ui.Button(Zones.Symbols[i], Pick, "small") : Ui.IconButton(Zones.Symbols[i], null, Pick, 20, "small");
+                    b.name = "mark-symbol-" + i;
+                    b.tooltip = Zones.SymbolName(i);
+                    b.EnableInClassList("on", build.MarkSymbol == i);
+                    row.Add(b);
+                }
+                options.Add(row);
+            }
+            else if (build.Marking == MarkTool.Placa)
+            {
+                colors.Add(Ui.Text("Texto", "option-name", "mark-second"));
+                var text = new TextField { maxLength = Zones.NameLength, value = build.MarkText };
+                text.name = "mark-text";
+                text.AddToClassList("mark-field");
+                text.RegisterValueChangedCallback(e => build.MarkText = e.newValue);
+                colors.Add(text);
+            }
+            else if (build.Marking == MarkTool.Zona)
+            {
+                build.ZoneName ??= game.zones.NewName();
+                var line = Ui.Box("row", "floor-line");
+                line.Add(Ui.Text("Nome", "option-name"));
+                var text = new TextField { maxLength = Zones.NameLength, value = build.ZoneName };
+                text.name = "zone-name";
+                text.AddToClassList("mark-field");
+                text.RegisterValueChangedCallback(e => build.ZoneName = e.newValue);
+                line.Add(text);
+                line.Add(Ui.Box("grow"));
+                line.Add(markCount = Ui.Text("", "value", "floor-count"));
+                line.Add(markDrop = Ui.Button("Cancelar", build.DropZone, "white"));
+                markDrop.name = "zone-cancel";
+                line.Add(markPay = Ui.Button("Criar", build.ConfirmZone, "primary", "floor-pay"));
+                markPay.name = "zone-create";
+                options.Add(line);
+                TickMark();
+            }
+        }
+
+        void TickMark()
+        {
+            if (markCount == null) return;
+            var build = game.build;
+            markDrop.style.visibility = markPay.style.visibility = build.ZoneReady ? Visibility.Visible : Visibility.Hidden;
+            string say = "";
+            if (build.Zone is RectInt r)
+            {
+                bool rich = game.Money >= Balance.ZonePrice;
+                say = $"{r.width} × {r.height} células, {Ui.Euro(Balance.ZonePrice)}{(rich ? "" : "\n" + game.Short(Balance.ZonePrice))}";
+                markPay.SetEnabled(rich && game.zones.Refuse(game.ViewLevel, r) == null);
+            }
+            if (markCount.text != say) markCount.text = say;
         }
 
         Label powerCount;
@@ -780,10 +899,19 @@ namespace Factory
                 BuildMode.Shelf => game.build.HoverText != "" ? game.build.HoverText : "Clica dentro da zona azul, à esquerda. R roda. A frente precisa de espaço para a empilhadora. Esc para sair.",
                 BuildMode.Move when game.build.Moving != null => game.build.HoverText != "" ? game.build.HoverText : "Clica no sítio novo. R roda. Esc deixa tudo como estava.",
                 BuildMode.Move => game.build.HoverText != "" ? game.build.HoverText : "Clica na máquina, elevador, estante ou entrega que queres mudar de sítio. Esc para sair.",
+                BuildMode.Machine when game.build.HoverText != "" => game.build.HoverText,
                 BuildMode.Machine when game.build.Placing.IsAssembler => "Clica para colocar. R roda. A peça 1 entra na célula da frente. A peça 2 entra na do braço, por trás ou pelo lado.",
                 BuildMode.Machine => "Clica para colocar. R roda. Verde é a entrada, laranja a saída. Esc para sair.",
                 BuildMode.Floor => game.build.ZoneReady ? "Confirma em \"Pagar\" ou com Enter. Arrasta outra vez para mudar a zona. Esc larga-a." : "Escolhe um chão e arrasta um retângulo. Podes pôr chão por baixo do que já está montado. Esc para sair.",
                 BuildMode.Store => game.build.ZoneReady ? "O que está a verde vai junto. Arrasta outra vez para mudar a zona. Esc larga-a." : "Arrasta por cima da linha que queres guardar ou mudar de sítio. Esc para sair.",
+                BuildMode.Mark => game.build.HoverText != "" ? game.build.HoverText : game.build.Marking switch
+                {
+                    MarkTool.Zona => game.build.ZoneReady ? "Confirma em \"Criar\" ou com Enter. Arrasta outra vez para mudar o retângulo. Esc larga-o." : "Arrasta um retângulo. Pode ter coisas montadas. Esc para sair.",
+                    MarkTool.Faixa => "Arrasta a direito, de um canto a outro das células. Esc para sair.",
+                    MarkTool.Apagar => "Clica numa faixa, seta, símbolo ou placa de pé. As zonas apagam-se em Máquinas, em \"Zonas\". Esc para sair.",
+                    _ => "Clica para colocar. R roda. Esc para sair."
+                },
+                BuildMode.Put when game.build.HoverText != "" => game.build.HoverText,
                 BuildMode.Put => "Clica no sítio novo. R roda. As células têm de estar todas livres. Esc larga-a.",
                 BuildMode.Power => game.build.ZoneReady ? "Escolhe se a zona fica ligada ou desligada. Arrasta outra vez para a mudar. Esc larga-a." : "Arrasta por cima do que queres desligar ou voltar a ligar. Esc para sair.",
                 BuildMode.Space when game.build.ZoneReady => "Enter confirma. Arrasta outra vez para mudar a área. Esc larga-a.",
@@ -801,6 +929,7 @@ namespace Factory
             TickSpace();
             TickPower();
             TickStore();
+            TickMark();
             orderMesh.transform.localRotation = Quaternion.Euler(0, Time.unscaledTime * 32, 0);
             if (toastLeft > 0 && (toastLeft -= Time.unscaledDeltaTime) <= 0) toast.style.display = DisplayStyle.None;
             TickCard();

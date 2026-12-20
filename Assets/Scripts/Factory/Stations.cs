@@ -19,6 +19,14 @@ namespace Factory
         /// <summary>Peças feitas antes de a máquina ser refeita ou mudada de sítio.</summary>
         int before;
         public int Made => before + core.Processed;
+        int counted;
+        /// <summary>Peças feitas desde a última vez que se perguntou.</summary>
+        internal int TakeMade()
+        {
+            int n = Made - counted;
+            counted += n;
+            return n;
+        }
         public override bool Leaving => core.ReservedAt(0) != null || core.ReservedAt(1) != null;
 
         /// <param name="cost">O que custou, quando muda de sítio ou vem de uma fábrica guardada.</param>
@@ -29,7 +37,7 @@ namespace Factory
             this.center = center;
             this.rot = rot & 3;
             paid = cost ?? bp.Cost;
-            before = made;
+            before = counted = made;
             cells.AddRange(Footprint(center, rot));
             go = new GameObject("Máquina");
             go.transform.SetParent(parent, false);

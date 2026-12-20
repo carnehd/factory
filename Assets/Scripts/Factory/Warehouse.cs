@@ -157,9 +157,9 @@ namespace Factory
             return open ? null : "Aqui fechava o caminho até outra estante.";
         }
 
-        public Shelf Add(RawKind kind, Vector2Int origin, int rot, Transform world)
+        public Shelf Add(RawKind kind, Vector2Int origin, int rot, Transform world, int id = 0)
         {
-            var s = new Shelf(kind, origin, rot, world);
+            var s = new Shelf(kind, origin, rot, world) { id = id };
             shelves.Add(s);
             grid.Add(s);
             return s;

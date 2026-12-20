@@ -111,7 +111,7 @@ namespace Factory
             box.Add(Ui.Text("A fábrica continua a trabalhar, mas só voltas a comprar depois de pagar. Podes apagar máquinas e receber o dinheiro de volta.", "wrap", "debt-text"));
             if (game.orders.Current != game.orders.simple)
             {
-                var simple = Ui.Button("Fazer a encomenda simples", game.orders.TakeSimple, "small");
+                var simple = Ui.Button("Fazer a encomenda simples", game.TakeSimpleOrder, "small");
                 simple.name = "debt-simple";
                 box.Add(simple);
             }

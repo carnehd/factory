@@ -144,7 +144,7 @@ namespace Factory
                         row.Add(Ui.Text("Nível " + (f + 1), "muted", "route-name"));
                         void Add(string text, int target)
                         {
-                            var b = Ui.Button(text, () => { l.SetRoute(ff, target); game.RefreshBelts(); if (full) Rebuild(); else ShowCard(l); }, "small");
+                            var b = Ui.Button(text, () => { game.SetRoute(l, ff, target); if (full) Rebuild(); else ShowCard(l); }, "small");
                             b.name = $"route-{ff}-{target}";
                             b.EnableInClassList("on", l.Route(ff) == target);
                             row.Add(b);

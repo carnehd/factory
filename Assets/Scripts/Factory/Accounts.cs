@@ -90,6 +90,7 @@ namespace Factory
                 t.water += r.water * part;
                 t.upkeep += r.upkeep * part;
                 t.rent += r.rent * part;
+                game.zones.Step(part, Every * Game.SimStep);
                 Blend(r);
             }
             if (data.time < DaySteps) return null;
@@ -124,7 +125,7 @@ namespace Factory
 
         // ---------- Quanto custa ----------
 
-        static bool Working(Entity e) => e switch
+        internal static bool Working(Entity e) => e switch
         {
             Machine m => !m.Core.Empty && !m.Core.Blocked && !m.Core.Waiting,
             Belt b => b.occupant != null || b.inside != null,
@@ -133,7 +134,7 @@ namespace Factory
         };
 
         /// <summary>Luz, água e manutenção de uma coisa num dia inteiro, sem contar com o chão.</summary>
-        static Rates Of(Entity e, bool working)
+        internal static Rates Of(Entity e, bool working)
         {
             switch (e)
             {

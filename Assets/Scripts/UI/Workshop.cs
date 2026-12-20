@@ -746,7 +746,7 @@ namespace Factory
             bottom.Add(testButton);
             var more = Ui.Box("ws-more");
             more.Add(Ui.IconButton("copy", "Guardar cópia", () => Save(true), 17));
-            deleteButton = Ui.IconButton("trash", "Apagar", () => { game.library.Remove(Draft); game.CloseWorkshop(null); }, 17, "danger");
+            deleteButton = Ui.IconButton("trash", "Apagar", () => { game.RemoveDesign(Draft); game.CloseWorkshop(null); }, 17, "danger");
             more.Add(deleteButton);
             bottom.Add(more);
             saveButton = Ui.Button("", () => Save(false), "primary", "ws-save");

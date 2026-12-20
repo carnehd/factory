@@ -15,10 +15,10 @@ namespace Factory
         /// <summary>Aumenta quando um ficheiro antigo precisar de ser convertido ao abrir.</summary>
         public const int Current = 2;
 
-        [Serializable] public sealed class BeltData { public Vector2Int cell; public int outs, kind, corner, next; public bool free; }
-        [Serializable] public sealed class MachineData { public Vector2Int cell; public int rot, design, paid, made; }
-        [Serializable] public sealed class LiftData { public Vector2Int cell; public int rot, kind; public bool down; public int[] routes; }
-        [Serializable] public sealed class ShelfData { public Vector2Int cell; public int rot, form, substance; public int[] loads; }
+        [Serializable] public sealed class BeltData { public Vector2Int cell; public int outs, kind, corner, next; public bool free; public int id; }
+        [Serializable] public sealed class MachineData { public Vector2Int cell; public int rot, design, paid, made, id; }
+        [Serializable] public sealed class LiftData { public Vector2Int cell; public int rot, kind; public bool down; public int[] routes; public int id; }
+        [Serializable] public sealed class ShelfData { public Vector2Int cell; public int rot, form, substance; public int[] loads; public int id; }
         /// <summary>Uma fila de células seguidas com o mesmo chão.</summary>
         [Serializable] public sealed class FloorData { public Vector2Int cell; public int length, finish; }
         [Serializable] public sealed class LoadData { public int form, substance, count, bay; }
@@ -55,6 +55,10 @@ namespace Factory
         /// <summary>Células das zonas desligadas.</summary>
         public List<FloorData> off = new List<FloorData>();
         public List<StoredLine> lines = new List<StoredLine>();
+        /// <summary>O último número dado. Vem a zero das fábricas antigas: então as coisas ganham número ao abrir.</summary>
+        public int lastId;
+        public List<ZoneData> zones = new List<ZoneData>();
+        public List<MarkData> marks = new List<MarkData>();
 
         static LoadData Load(RawKind k, int count, int bay = -1) => new LoadData { form = (int)k.form, substance = (int)k.substance, count = count, bay = bay };
         static bool Real<T>(int v) where T : Enum => Enum.IsDefined(typeof(T), v);
@@ -68,6 +72,7 @@ namespace Factory
 
         public static FactoryData From(Game g)
         {
+            g.zones.CountMade();
             var w = g.warehouse;
             var d = new FactoryData
             {
@@ -76,18 +81,21 @@ namespace Factory
                 wantedForm = (int)w.Wanted.form, wantedSubstance = (int)w.Wanted.substance
             };
             foreach (var e in g.grid.entities)
-                if (e is Belt b) d.belts.Add(new BeltData { cell = b.cell, outs = b.outs, kind = (int)b.kind, corner = (int)b.corner, next = b.nextOut, free = b.free });
+                if (e is Belt b) d.belts.Add(new BeltData { cell = b.cell, outs = b.outs, kind = (int)b.kind, corner = (int)b.corner, next = b.nextOut, free = b.free, id = b.id });
                 else if (e is Machine m)
                 {
                     int i = d.designs.IndexOf(m.bp);
                     if (i < 0) { i = d.designs.Count; d.designs.Add(m.bp); }
-                    d.machines.Add(new MachineData { cell = m.center, rot = m.rot, design = i, paid = m.Refund, made = m.Made });
+                    d.machines.Add(new MachineData { cell = m.center, rot = m.rot, design = i, paid = m.Refund, made = m.Made, id = m.id });
                 }
-                else if (e is LiftStation l) d.lifts.Add(new LiftData { cell = l.origin, rot = l.rot, kind = (int)l.kind, down = l.down, routes = Enumerable.Range(0, l.Levels).Select(l.Route).ToArray() });
-                else if (e is Shelf s) d.shelves.Add(new ShelfData { cell = s.origin, rot = s.rot, form = (int)s.kind.form, substance = (int)s.kind.substance, loads = Enumerable.Range(0, Shelf.Slots).Select(i => s.LoadAt(i)?.count ?? 0).ToArray() });
+                else if (e is LiftStation l) d.lifts.Add(new LiftData { cell = l.origin, rot = l.rot, kind = (int)l.kind, down = l.down, routes = Enumerable.Range(0, l.Levels).Select(l.Route).ToArray(), id = l.id });
+                else if (e is Shelf s) d.shelves.Add(new ShelfData { cell = s.origin, rot = s.rot, form = (int)s.kind.form, substance = (int)s.kind.substance, loads = Enumerable.Range(0, Shelf.Slots).Select(i => s.LoadAt(i)?.count ?? 0).ToArray(), id = s.id });
 
             d.floors = Runs(g.floors.Laid);
             d.lines = new List<StoredLine>(g.lines.all);
+            d.zones = new List<ZoneData>(g.zones.all);
+            d.marks = new List<MarkData>(g.zones.marks);
+            d.lastId = g.grid.LastId;
             d.off = Runs(g.power.Cells.Select(c => new KeyValuePair<Vector2Int, int>(c, 0)));
             d.land = Runs(FactoryGrid.AllLand.Select(c => new KeyValuePair<Vector2Int, int>(c, 0)));
 
@@ -150,6 +158,11 @@ namespace Factory
             void Room(IEnumerable<Vector2Int> cells, Predicate<Vector2Int> inside) =>
                 Need(cells.All(c => inside(c) && g.grid[c] == null), "não cabe no sítio onde estava");
 
+            g.grid.Seen(lastId);
+            var used = new HashSet<int>(g.grid.entities.Select(e => e.id));
+            // Um número repetido ou em falta é trocado por um novo.
+            int Id(int id) => id > 0 && used.Add(id) ? id : 0;
+
             foreach (var l in lifts) Try("elevador", () =>
             {
                 Need(Real<LiftKind>(l.kind), "tipo desconhecido");
@@ -157,7 +170,7 @@ namespace Factory
                 int tall = LiftStation.Reach((LiftKind)l.kind, l.cell, l.rot);
                 Need(tall > 1, "já não chega a nenhum nível");
                 Room(Enumerable.Range(0, tall).SelectMany(n => at.Select(c => FactoryGrid.On(n, c))), FactoryGrid.Inside);
-                var s = new LiftStation((LiftKind)l.kind, l.down, l.cell, l.rot, g.world);
+                var s = new LiftStation((LiftKind)l.kind, l.down, l.cell, l.rot, g.world) { id = Id(l.id) };
                 for (int i = 0; i < tall && i < l.routes.Length; i++) s.SetRoute(i, l.routes[i]);
                 g.grid.Add(s);
             });
@@ -166,7 +179,7 @@ namespace Factory
             foreach (var m in machines) Try("máquina", () =>
             {
                 Room(Machine.Footprint(m.cell, m.rot), FactoryGrid.Inside);
-                var made = new Machine(mine[m.design], m.cell, m.rot, g.world, m.paid, m.made);
+                var made = new Machine(mine[m.design], m.cell, m.rot, g.world, m.paid, m.made) { id = Id(m.id) };
                 FactoryGrid.Paint(made.go, FactoryGrid.Level(m.cell));
                 g.grid.Add(made);
             });
@@ -174,13 +187,13 @@ namespace Factory
             {
                 Need(Real<ConveyorKind>(b.kind) && Real<CornerKind>(b.corner), "tipo desconhecido");
                 Room(new[] { b.cell }, FactoryGrid.Inside);
-                g.grid.Add(new Belt(b.cell, g.world) { outs = b.outs & 15, kind = (ConveyorKind)b.kind, corner = (CornerKind)b.corner, nextOut = b.next & 3, free = b.free });
+                g.grid.Add(new Belt(b.cell, g.world) { outs = b.outs & 15, kind = (ConveyorKind)b.kind, corner = (CornerKind)b.corner, nextOut = b.next & 3, free = b.free, id = Id(b.id) });
             });
             foreach (var s in shelves) Try("estante", () =>
             {
                 var kind = Kind(s.form, s.substance);
                 Room(Shelf.Footprint(s.cell, s.rot), FactoryGrid.InStore);
-                g.warehouse.Add(kind, s.cell, s.rot, g.world).Fill(s.loads);
+                g.warehouse.Add(kind, s.cell, s.rot, g.world, Id(s.id)).Fill(s.loads);
             });
             Try("chão", () => g.floors.Restore(floors));
             foreach (var l in lines) Try("linha guardada", () =>
@@ -188,6 +201,7 @@ namespace Factory
                 Need(l.Sound, "não dá para ler");
                 g.lines.all.Add(l);
             });
+            Try("zonas", () => g.zones.Load(zones, marks, Id));
             Try("zonas desligadas", () => g.power.Restore(off));
             Try("contas", () => g.accounts.Load(accounts));
 

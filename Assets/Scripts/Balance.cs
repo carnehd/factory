@@ -36,6 +36,11 @@ namespace Factory
         /// <summary>Manutenção de cada coisa, mesmo parada.</summary>
         public const double MachineUpkeep = 20, BeltUpkeep = 0.4, LiftUpkeep = 12, ForkliftUpkeep = 12;
 
+        // ---------- Zonas e marcações, em euros ----------
+
+        /// <summary>Uma zona com nome, com a faixa e a placa; cada célula de faixa; uma seta ou um símbolo; uma placa de pé.</summary>
+        public const int ZonePrice = 10, StripePrice = 1, StencilPrice = 2, PostPrice = 15;
+
         public readonly struct FloorRule
         {
             /// <summary>Preço por célula, em euros.</summary>
@@ -46,7 +51,9 @@ namespace Factory
             public readonly double light, upkeep;
             /// <summary>Vantagem decidida que ainda não existe no jogo.</summary>
             public readonly string later;
-            public FloorRule(int price, float drive, double light, double upkeep, string later) { (this.price, this.drive, this.light, this.upkeep, this.later) = (price, drive, light, upkeep, later); }
+            /// <summary>O que só se pode fazer neste chão.</summary>
+            readonly string only;
+            public FloorRule(int price, float drive, double light, double upkeep, string later, string only = null) { (this.price, this.drive, this.light, this.upkeep, this.later, this.only) = (price, drive, light, upkeep, later, only); }
             /// <summary>O que o chão já faz, ou null.</summary>
             public string Now
             {
@@ -56,6 +63,7 @@ namespace Factory
                     if (drive > 1) all.Add($"Empilhadoras {Mathf.RoundToInt((drive - 1) * 100)}% mais rápidas");
                     if (light < 1) all.Add($"{Mathf.RoundToInt((float)(1 - light) * 100)}% menos luz");
                     if (upkeep < 1) all.Add($"{Mathf.RoundToInt((float)(1 - upkeep) * 100)}% menos manutenção das máquinas");
+                    if (only != null) all.Add(only);
                     return all.Count == 0 ? null : string.Join(", ", all);
                 }
             }
@@ -69,7 +77,7 @@ namespace Factory
             new FloorRule(8, 1, 1, 0.8, null),                       // Resina cinza
             new FloorRule(14, 1.5f, 1, 1, null),                                              // Resina verde
             new FloorRule(8, 1, 1, 1, "Menos desgaste com peças pesadas"),                    // Blocos de madeira
-            new FloorRule(14, 1, 1, 1, "Aguenta mais peso, bom para os níveis de cima")       // Chapa de aço
+            new FloorRule(14, 1, 1, 1, "Aguenta também a prensa pesada", "Aguenta fornos nos níveis de cima") // Chapa de aço
         };
     }
 }

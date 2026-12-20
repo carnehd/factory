@@ -80,6 +80,7 @@ namespace Factory
             if (opened != Window.Placed) return "";
             var s = new System.Text.StringBuilder();
             foreach (var l in game.lines.all) s.Append(l.GetHashCode()).Append(' ');
+            foreach (var z in game.zones.all) s.Append(z.id).Append(' ');
             foreach (var e in game.grid.entities) if (e.Removable) s.Append(e.GetHashCode()).Append(e is Belt b ? (int)b.kind : 0).Append(' ');
             return s.ToString();
         }
@@ -218,12 +219,12 @@ namespace Factory
             next.Add(Ui.Box("grow"));
             if (o != book.simple)
             {
-                var simple = Ui.Button($"Encomenda simples: {Ui.Euro(book.simple.price)} cada", book.TakeSimple, "white", "simple-order");
+                var simple = Ui.Button($"Encomenda simples: {Ui.Euro(book.simple.price)} cada", game.TakeSimpleOrder, "white", "simple-order");
                 simple.name = "order-simple";
                 simple.tooltip = "Só precisa de uma lâmina, e o material está incluído.";
                 next.Add(simple);
             }
-            var skip = Ui.Button(o == book.simple ? "Voltar aos outros pedidos" : "Passar este pedido à frente", () => book.Skip(), "white");
+            var skip = Ui.Button(o == book.simple ? "Voltar aos outros pedidos" : "Passar este pedido à frente", game.SkipOrder, "white");
             skip.name = "order-skip";
             next.Add(skip);
             body.Add(next);
@@ -289,7 +290,7 @@ namespace Factory
 
         void OrderRaw()
         {
-            game.warehouse.Order(Picked, amount);
+            game.OrderRaw(Picked, amount);
             Toast(game.warehouse.HasShelf(Picked) ? $"Vem aí um camião com {RawLoad.Title(Picked, amount)}." : $"Vem aí um camião. Põe uma estante para {RawLoad.Name(Picked)}.", false);
             foreach (var a in windowLive) a();
         }
@@ -484,7 +485,7 @@ namespace Factory
                 else if (e is Shelf s) shelves.Add(s);
                 else if (e is Belt b) { belts.TryGetValue(b.kind, out int n); belts[b.kind] = n + 1; cells++; }
             }
-            var body = Frame("Na fábrica", "Máquinas  " + machines.Count, "Tapetes  " + cells, "Elevadores  " + lifts.Count, "Estantes  " + shelves.Count, "Empilhadoras  2", "Guardadas  " + game.lines.all.Count);
+            var body = Frame("Na fábrica", "Máquinas  " + machines.Count, "Tapetes  " + cells, "Elevadores  " + lifts.Count, "Estantes  " + shelves.Count, "Empilhadoras  2", "Guardadas  " + game.lines.all.Count, "Zonas  " + game.zones.all.Count);
             var list = Scroll("grow");
             body.Add(list);
             void Nothing(string text) => list.Add(Ui.Text(text, "muted", "wrap"));
@@ -559,6 +560,7 @@ namespace Factory
                     }
                     break;
                 case 5: StoredTab(list); return;
+                case 6: ZonesTab(list); return;
                 default:
                     foreach (var (f, name, about) in new[] { (game.warehouse.receiver, "Empilhadora laranja", "Leva o material do camião para as estantes"), (game.warehouse.feeder, "Empilhadora amarela", "Leva o material das estantes para a linha") })
                     {
@@ -608,7 +610,7 @@ namespace Factory
                 var names = Ui.Box("names", "wide");
                 var name = new TextField { maxLength = 28, value = l.name };
                 name.AddToClassList("line-name");
-                name.RegisterValueChangedCallback(e => l.name = string.IsNullOrWhiteSpace(e.newValue) ? "Linha" : e.newValue);
+                name.RegisterValueChangedCallback(e => game.RenameLine(l, e.newValue));
                 names.Add(name);
                 names.Add(Ui.Text($"{l.Contents}. {l.size.x} × {l.size.y} células", "muted"));
                 r.Add(names);
@@ -623,6 +625,79 @@ namespace Factory
                 var put = Inner(Ui.IconButton("move", "Pôr na fábrica", () => game.build.StartLine(l), 18, "blue"));
                 put.name = "line-put-" + i;
                 r.Add(put);
+                list.Add(r);
+            }
+        }
+
+        /// <summary>As zonas com nome: o que fizeram hoje, mudar-lhes o nome e a cor, ou levá-las inteiras para outro sítio.</summary>
+        void ZonesTab(ScrollView list)
+        {
+            var top = Ui.Box("row", "list-row", "store-top");
+            top.Add(Names("Zonas com nome", "Separam a fábrica em áreas e mostram o que cada uma faz e gasta."));
+            top[0].AddToClassList("wide");
+            top.Add(Ui.Box("grow"));
+            var marks = Ui.IconButton("pen", "Marcas no chão", () => game.build.StartMark(MarkTool.Faixa), 18, "white");
+            marks.name = "zone-marks";
+            top.Add(marks);
+            var fresh = Ui.IconButton("plus", "Nova zona", () => game.build.StartMark(MarkTool.Zona), 18, "primary");
+            fresh.name = "zone-new";
+            top.Add(fresh);
+            list.Add(top);
+            if (game.zones.all.Count == 0) list.Add(Ui.Text("Ainda não há zonas.", "muted"));
+            for (int i = 0; i < game.zones.all.Count; i++)
+            {
+                var z = game.zones.all[i];
+                Button colour = null;
+                colour = Ui.Button("", () =>
+                {
+                    game.PaintZone(z, (z.color + 1) % Zones.Colors.Length);
+                    colour.style.backgroundColor = Pal.Get(Zones.Colors[z.color].pal);
+                }, "zone-colour");
+                colour.name = "zone-color-" + i;
+                colour.tooltip = "Mudar a cor";
+                colour.style.backgroundColor = Pal.Get(Zones.Colors[z.color].pal);
+                var r = Row(colour, false, null);
+
+                var names = Ui.Box("names");
+                var name = new TextField { maxLength = Zones.NameLength, value = z.name };
+                name.name = "zone-rename-" + i;
+                name.AddToClassList("line-name");
+                string drawn = z.name;
+                name.RegisterValueChangedCallback(e => game.RenameZone(z, e.newValue));
+                // As placas só se refazem no fim, e não a cada letra.
+                void Redraw() { if (drawn != z.name && game.zones.all.Contains(z)) game.zones.Show(z); drawn = z.name; }
+                name.RegisterCallback<FocusOutEvent>(_ => Redraw());
+                name.RegisterCallback<DetachFromPanelEvent>(_ => Redraw());
+                names.Add(name);
+                names.Add(LiveText(windowLive, () =>
+                {
+                    int n = game.grid.entities.FindAll(e => e is Machine && z.Has(e.cells[0])).Count;
+                    return $"Nível {z.level + 1}, {z.size.x} × {z.size.y}, {(n == 1 ? "1 máquina" : n + " máquinas")}";
+                }, "muted"));
+                r.Add(names);
+                r.Add(Ui.Box("grow"));
+                void Stat(Func<ZoneDay, string> value, string what)
+                {
+                    var c = Ui.Box("price-col", "zone-stat");
+                    c.Add(LiveText(windowLive, () => value(z.today), "row-name"));
+                    c.Add(Ui.Text(what, "muted"));
+                    c.Add(LiveText(windowLive, () => "ontem " + (game.accounts.Today.day > 1 ? value(z.last) : "–"), "muted"));
+                    r.Add(c);
+                }
+                Stat(d => d.made.ToString(), "peças hoje");
+                Stat(d => Ui.Euro(Mathf.RoundToInt((float)d.light)), "luz hoje");
+                Stat(d => d.Idle < 0 ? "–" : Mathf.RoundToInt((float)d.Idle * 100) + "%", "tempo parado");
+                var see = Ui.IconButton("eye", null, () => { Open(Window.None); game.ShowLevel(z.level); game.rig.LookAt(new Vector3(z.Rect.center.x - 0.5f, z.level * Lift.LevelHeight, z.Rect.center.y - 0.5f), Mathf.Max(9, Mathf.Max(z.size.x, z.size.y) * 1.5f)); }, 20, "white");
+                see.name = "zone-see-" + i;
+                see.tooltip = "Ver na fábrica";
+                r.Add(see);
+                var drop = Ui.IconButton("trash", null, () => { game.RemoveZone(z); Rebuild(); }, 18, "white");
+                drop.name = "zone-drop-" + i;
+                drop.tooltip = "Apagar a zona. O que lá está montado fica.";
+                r.Add(drop);
+                var move = Ui.IconButton("move", "Mudar de sítio", () => game.build.MoveZone(z), 18, "blue");
+                move.name = "zone-move-" + i;
+                r.Add(move);
                 list.Add(r);
             }
         }
@@ -649,6 +724,7 @@ namespace Factory
                     g.ClosePath();
                     g.Fill();
                 }
+                foreach (var z in l.zones) foreach (var p in z.Rect.allPositionsWithin) Square(p, Color.Lerp(Pal.Get(Zones.Colors[z.color].pal), Color.white, 0.6f));
                 foreach (var b in l.belts) Square(b.cell, new Color(0.24f, 0.29f, 0.35f));
                 foreach (var e in l.lifts) foreach (var p in LiftStation.Footprint((LiftKind)e.kind, e.cell, e.rot)) Square(p, new Color(0.18f, 0.48f, 0.82f));
                 foreach (var m in l.machines) foreach (var p in Machine.Footprint(m.cell, m.rot)) Square(p, new Color(0.12f, 0.64f, 0.54f));

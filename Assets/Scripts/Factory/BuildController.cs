@@ -4,7 +4,10 @@ using UnityEngine.InputSystem;
 
 namespace Factory
 {
-    public enum BuildMode { Select, Belt, Machine, Delete, Lift, Shelf, Move, Floor, Space, Power, Store, Put }
+    public enum BuildMode { Select, Belt, Machine, Delete, Lift, Shelf, Move, Floor, Space, Power, Store, Put, Mark }
+
+    /// <summary>O que se está a marcar no chão.</summary>
+    public enum MarkTool { Zona, Faixa, Seta, Simbolo, Placa, Apagar }
 
     /// <summary>Construir na fábrica com o rato: desenhar tapetes, colocar, mover e apagar.</summary>
     public sealed class BuildController
@@ -87,6 +90,14 @@ namespace Factory
         /// <summary>Mudou o nível à vista: o que se estava a arrastar larga-se, o que se tem na mão fica.</summary>
         public void Refresh() => SetMode(Mode, Placing, Moving);
 
+        /// <summary>Pega numa zona com nome, com tudo o que lá está, para a pôr noutro sítio.</summary>
+        public void MoveZone(ZoneData z)
+        {
+            SetMode(BuildMode.Select);
+            game.ShowLevel(z.level);
+            StartLine(game.LiftZone(z), true);
+        }
+
         /// <summary>Guarda a zona escolhida. Com move fica logo na mão, para a pôr noutro sítio.</summary>
         public void StoreZone(bool move)
         {
@@ -98,7 +109,7 @@ namespace Factory
             game.hud.Toast($"{line.name} guardada: {line.Contents}. Está em Máquinas, em \"Guardadas\".", false);
         }
 
-        public void Turn() => Rotation = (Rotation + 1) & 3;
+        public void Turn() { if (Mode == BuildMode.Mark) markRot = markRot + 1 & 3; else Rotation = (Rotation + 1) & 3; }
 
         /// <summary>Pega numa coisa para a mudar de sítio. Nada muda até se clicar no sítio novo.</summary>
         /// <param name="once">Depois de a pousar, larga a ferramenta.</param>
@@ -118,8 +129,7 @@ namespace Factory
             {
                 var (line, back) = (Line, lineMoving);
                 (Line, lineMoving) = (null, false);
-                // Entretanto pode ter lá ficado outra coisa: então continua guardada.
-                if (back && !game.lines.Put(line, line.level, line.HomeSpot, 0)) game.hud.Toast($"{line.name} ficou guardada. Está em Máquinas, em \"Guardadas\".", false);
+                if (back) game.ReturnLine(line);
             }
             if (Mode == BuildMode.Put && m != BuildMode.Put) Rotation = rotationBefore;
             if (lineGhost) Kit.DestroyTree(lineGhost);
@@ -133,6 +143,7 @@ namespace Factory
             ShowPath();
             Zone = null;
             if (zoneMark) zoneMark.SetActive(false);
+            ShowMark(null);
             ShowSpace(null);
             ShowSpaceGrid(m == BuildMode.Space);
             game.rig.beyond = m == BuildMode.Space ? 40 : 0;
@@ -210,6 +221,7 @@ namespace Factory
             if (mouse == null) return;
             if (Mode == BuildMode.Floor) { TickFloor(mouse, pointerFree); return; }
             if (Mode == BuildMode.Space) { TickSpace(mouse, pointerFree); return; }
+            if (Mode == BuildMode.Mark) { TickMark(mouse, pointerFree); return; }
             if (Mode == BuildMode.Power || Mode == BuildMode.Store) { TickPower(mouse, pointerFree); return; }
             bool on = MouseCell(out var cell) && (pointerFree || dragging);
             bool press = mouse.leftButton.wasPressedThisFrame && pointerFree && on;
@@ -264,6 +276,7 @@ namespace Factory
             get
             {
                 if (Mode == BuildMode.Machine) return Placing.Cost;
+                if (Mode == BuildMode.Mark) return Marking == MarkTool.Zona ? Zone != null ? Balance.ZonePrice : 0 : mark?.Price ?? 0;
                 if (Mode != BuildMode.Belt) return 0;
                 int n = 0;
                 foreach (var c in path) if (grid.Free(c)) n++;
@@ -412,11 +425,104 @@ namespace Factory
         {
             if (!zoneMark) zoneMark = Kit.Show("Zona de chão", ghostRoot, new Kit().Box(new Vector3(0, 0.03f, 0), new Vector3(1, 0.04f, 1), Pal.Cream).ToMesh("Zona", out _), Mats.Ghost(path1));
             zoneMark.SetActive(show != null);
-            if (show == null) return;
-            var r = show.Value;
-            zoneMark.transform.position = new Vector3(r.center.x - 0.5f, level * Factory.Lift.LevelHeight, r.center.y - 0.5f);
-            zoneMark.transform.localScale = new Vector3(r.width - 0.06f, 1, r.height - 0.06f);
+            if (show is RectInt r) ShowBox(r.center - Vector2.one * 0.5f, new Vector2(r.width - 0.06f, r.height - 0.06f), level, color);
+        }
+
+        void ShowBox(Vector2 centre, Vector2 size, int level, Color color)
+        {
+            zoneMark.SetActive(true);
+            zoneMark.transform.position = new Vector3(centre.x, level * Factory.Lift.LevelHeight, centre.y);
+            zoneMark.transform.localScale = new Vector3(size.x, 1, size.y);
             zoneMark.GetComponent<MeshRenderer>().sharedMaterial = Mats.Ghost(color);
+        }
+
+        // ---------- Zonas e marcações ----------
+
+        public MarkTool Marking { get; private set; }
+        public int MarkColor, MarkStyle, MarkSymbol = 10;
+        public string MarkText = "Aviso", ZoneName;
+        int markRot;
+        Vector2Int stripeFrom;
+        /// <summary>A marcação que se tem na mão, já desenhada no sítio. Null se não pode ficar aqui.</summary>
+        MarkData mark;
+        GameObject markGhost;
+        string markKey;
+
+        public void StartMark(MarkTool tool)
+        {
+            if (Mode != BuildMode.Mark || Marking != tool) markRot = tool == MarkTool.Seta ? 1 : 0;
+            Marking = tool;
+            SetMode(BuildMode.Mark);
+        }
+
+        void ShowMark(MarkData m)
+        {
+            mark = m;
+            string key = m == null ? null : JsonUtility.ToJson(m);
+            if (key == markKey) return;
+            markKey = key;
+            if (markGhost) Kit.DestroyTree(markGhost);
+            markGhost = m == null ? null : game.zones.Draw(m, ghostRoot);
+        }
+
+        void TickMark(Mouse mouse, bool pointerFree)
+        {
+            int level = game.ViewLevel;
+            if (Marking == MarkTool.Zona)
+            {
+                var show = DragZone(mouse, pointerFree, level, FloorPlan.Area(level), c => FloorPlan.Covers(level, c));
+                string no = Zone is RectInt z ? game.zones.Refuse(level, z) : null;
+                HoverText = no ?? "";
+                ShowZone(show, level, Zone == null ? path1 : no != null || game.Money < Balance.ZonePrice ? bad : good);
+                return;
+            }
+            ShowZone(null, level, path1);
+            var ray = game.rig.cam.ScreenPointToRay(mouse.position.ReadValue());
+            float d = (level * Factory.Lift.LevelHeight - ray.origin.y) / ray.direction.y;
+            bool on = Mathf.Abs(ray.direction.y) > 1e-4f && d > 0 && (pointerFree || dragging);
+            if (!on) { ShowMark(null); return; }
+            Vector3 hit = ray.GetPoint(d);
+            var p = new Vector2(hit.x, hit.z);
+            bool press = mouse.leftButton.wasPressedThisFrame && pointerFree;
+            if (Marking == MarkTool.Apagar)
+            {
+                var near = game.zones.Near(level, p);
+                if (near == null) return;
+                HoverText = "Clica para apagar.";
+                Vector2 a = near.at, b = near.Kind == MarkKind.Faixa ? near.to : near.at;
+                var size = near.Kind switch { MarkKind.Faixa => new Vector2(Mathf.Abs(b.x - a.x) + 0.3f, Mathf.Abs(b.y - a.y) + 0.3f), MarkKind.Placa => Vector2.one * 0.6f, _ => Vector2.one * 0.94f };
+                ShowBox((a + b) / 2 - (near.OnCorner ? Vector2.one * 0.5f : Vector2.zero), size, level, bad);
+                if (press) game.RemoveMark(near);
+                return;
+            }
+            Vector2Int cell = Vector2Int.RoundToInt(p), corner = Vector2Int.RoundToInt(p + Vector2.one * 0.5f);
+            var m = new MarkData { kind = (int)Marking - 1, level = level, color = MarkColor, at = cell, to = cell, rot = markRot };
+            if (Marking == MarkTool.Simbolo) m.style = MarkSymbol;
+            if (Marking == MarkTool.Placa) { m.at = m.to = corner; m.text = MarkText; }
+            if (Marking != MarkTool.Faixa)
+            {
+                ShowMark(Zones.Fits(m) ? m : null);
+                if (press && mark != null && game.AddMark(m.Copy())) ShowMark(null);
+                return;
+            }
+            if (press) { dragging = true; stripeFrom = corner; }
+            if (!dragging)
+            {
+                // Mostra o canto onde a faixa vai começar.
+                ShowMark(null);
+                if (FloorPlan.Covers(level, cell)) ShowBox(corner - Vector2.one * 0.5f, Vector2.one * 0.26f, level, path1);
+                return;
+            }
+            // Sempre a direito, para o lado em que se andou mais.
+            var to = corner - stripeFrom;
+            (m.at, m.to, m.rot, m.style) = (stripeFrom, stripeFrom + (Mathf.Abs(to.x) >= Mathf.Abs(to.y) ? new Vector2Int(to.x, 0) : new Vector2Int(0, to.y)), 0, MarkStyle);
+            bool fits = Zones.Fits(m);
+            if (m.Length > 0 && !fits) HoverText = "A faixa tem de ficar toda dentro da fábrica.";
+            ShowMark(fits ? m : null);
+            if (mouse.leftButton.isPressed) return;
+            dragging = false;
+            if (fits) game.AddMark(m.Copy());
+            ShowMark(null);
         }
 
         // ---------- Ligar e desligar ----------
@@ -442,18 +548,20 @@ namespace Factory
         {
             tiles.Clear();
             lineGhost.SetActive(on);
+            if (!on && zoneMark) zoneMark.SetActive(false);
             if (on)
             {
                 int level = game.ViewLevel;
                 var spot = new Vector2Int(cell.x, FactoryGrid.Z(cell));
                 lineCells.Clear();
-                game.lines.Fits(Line, level, spot, Rotation, lineCells);
+                if (!game.lines.Fits(Line, level, spot, Rotation, lineCells)) HoverText = game.lines.Refusal(Line, level, spot, Rotation);
+                if (Line.zones.Count > 0) ShowZone(Line.ZoneAt(Line.zones[0], spot, Rotation), level, HoverText == "" ? good : bad);
                 foreach (var (c, ok, way) in lineCells) tiles.Add((c, ok ? good : bad, way));
                 for (int i = 0; i < Line.machines.Count; i++)
                     lineGhost.transform.GetChild(i).SetPositionAndRotation(FactoryGrid.World(FactoryGrid.On(level, Line.At(Line.machines[i].cell, spot, Rotation))), Dir.Yaw(Line.machines[i].rot + Rotation));
                 if (press && game.PutLine(Line, level, spot, Rotation))
                 {
-                    string say = $"{Line.name} de volta à fábrica.";
+                    string say = $"{Line.name} {(lineMoving ? "no sítio novo" : "de volta à fábrica")}.";
                     Line = null;
                     SetMode(BuildMode.Select);
                     game.hud.Toast(say, false);
@@ -552,6 +660,13 @@ namespace Factory
                 if (ZoneReady && (SpaceBack ? game.GiveSpace(SpaceLevel, Zone.Value) : game.BuySpace(SpaceLevel, Zone.Value))) StartSpace(SpaceLevel, SpaceBack);
                 return;
             }
+            if (Mode == BuildMode.Mark)
+            {
+                if (!ZoneReady || game.AddZone(game.ViewLevel, Zone.Value, ZoneName, MarkColor) == null) return;
+                ZoneName = null;
+                SetMode(BuildMode.Mark);
+                return;
+            }
             if (Mode == BuildMode.Store) { StoreZone(false); return; }
             if (Mode == BuildMode.Power) { if (ZoneReady) SwitchZone(game.power.Changes(game.ViewLevel, Zone.Value, false) == 0); return; }
             if (ZoneReady && game.LayFloor(game.ViewLevel, Zone.Value, Laying)) Zone = null;
@@ -614,7 +729,9 @@ namespace Factory
         {
             machineGhost.SetActive(on);
             if (!on) return;
-            bool ok = game.CanPlace(cell, Rotation);
+            string floor = game.FloorNo(Placing, cell, Rotation);
+            HoverText = floor ?? "";
+            bool ok = floor == null && game.CanPlace(cell, Rotation);
             machineGhost.transform.SetPositionAndRotation(FactoryGrid.World(cell), Dir.Yaw(Rotation));
             footprint.sharedMaterial = Mats.Ghost(!ok || game.Money < Placing.Cost ? bad : game.Tight(Placing.Cost) != null ? path1 : good);
             if (press) game.PlaceMachine(Placing, cell, Rotation);

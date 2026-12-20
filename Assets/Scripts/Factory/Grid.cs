@@ -17,6 +17,8 @@ namespace Factory
     /// <summary>Qualquer coisa que ocupa células e pode receber peças.</summary>
     public abstract class Entity
     {
+        /// <summary>Número próprio. Vai para o ficheiro e não muda quando a coisa muda de sítio.</summary>
+        public int id;
         public GameObject go;
         public readonly List<Vector2Int> cells = new List<Vector2Int>();
         public bool removed;
@@ -191,8 +193,15 @@ namespace Factory
         public Entity this[Vector2Int c] => map.TryGetValue(c, out var e) ? e : null;
         public bool Free(Vector2Int c) => Inside(c) && !map.ContainsKey(c);
 
+        /// <summary>O último número dado a uma coisa, uma zona ou uma marcação. Nunca se repetem.</summary>
+        public int LastId { get; private set; }
+        public int NewId() => ++LastId;
+        /// <summary>Este número já tem dono, por isso os novos vêm depois.</summary>
+        public void Seen(int id) => LastId = Mathf.Max(LastId, id);
+
         public void Add(Entity e)
         {
+            if (e.id <= 0) e.id = NewId(); else Seen(e.id);
             entities.Add(e);
             foreach (var c in e.cells) map[c] = e;
         }

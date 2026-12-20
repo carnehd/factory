@@ -115,6 +115,7 @@ namespace Factory.Dev
             else if (part == "contas") yield return Bills();
             else if (part == "divida") yield return Debt();
             else if (part == "linhas") yield return Stored();
+            else if (part == "zonas") yield return Named();
             else yield return Rest();
             Debug.Log($"[Jogo] Ensaio: {(bad == 0 && checks > 0 ? "passou" : "FALHOU")}, {checks} verificações, {bad} problemas");
             Application.Quit();
