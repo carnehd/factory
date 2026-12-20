@@ -408,7 +408,7 @@ namespace Factory
             for (int i = 0; i < grid.entities.Count; i++) if (grid.entities[i] is var e && (!e.off || e.Leaving)) e.Tick(SimStep);
             belts.Tick(SimStep);
             if (accounts.Step() is DayData day) CloseDay(day);
-            if (Steps % 50 == 0) Include();
+            if (Steps % 50 == 0) { Include(); WatchYard(); }
         }
 
         /// <summary>No fim do dia pagam-se as contas todas. Se o dinheiro não chegar, a fábrica fica em dívida e continua.</summary>
@@ -505,18 +505,52 @@ namespace Factory
             int price = Balance.RawTotal(kind, count);
             Money -= price;
             accounts.Today.material += price;
-            warehouse.Order(kind, count);
+            warehouse.Order(kind, count, price);
             return true;
         }
 
-        /// <summary>Porque não se pode encomendar, ou null se pode. Em dívida, só o que falta para o pedido atual, e o custo soma-se a ela.</summary>
+        /// <summary>
+        /// Porque não se pode encomendar, ou null se pode. Tem de haver estante para o material e lugar no pátio para as cargas
+        /// todas. Em dívida, só o que falta para o pedido atual, e o custo soma-se a ela.
+        /// </summary>
         public string RefuseRaw(RawKind kind, int count)
         {
+            int most = InDebt ? Lacking(kind) : 0, spare = warehouse.yard.Spare;
+            if (InDebt && most == 0) return "Em dívida, só podes encomendar o que falta para o pedido atual.";
+            if (!warehouse.HasShelf(kind)) return $"Falta uma estante de {RawLoad.Name(kind)}.";
+            if (spare <= 0) return "Pátio cheio. Espera que se arrume, ou devolve uma carga.";
+            if ((count + Warehouse.LoadSize - 1) / Warehouse.LoadSize > spare) return $"No pátio só {(spare == 1 ? "há lugar para mais 1 carga" : $"há lugar para mais {spare} cargas")}.";
             if (!InDebt) return Money < Balance.RawTotal(kind, count) ? Short(Balance.RawTotal(kind, count)) : null;
-            int most = Lacking(kind);
-            return most == 0 ? "Em dívida, só podes encomendar o que falta para o pedido atual."
-                : count > most ? $"Em dívida: deste material, para o pedido atual, só podes encomendar {most} peças." : null;
+            return count > most ? $"Em dívida: deste material, para o pedido atual, só podes encomendar {most} peças." : null;
         }
+
+        /// <summary>O que se recebe por devolver esta carga.</summary>
+        public static int ReturnOf(RawLoad l) => l.paid * Balance.RawReturn / 100;
+
+        /// <summary>Devolve uma carga parada no pátio, por metade do que se pagou por ela.</summary>
+        public bool ReturnRaw(int bay)
+        {
+            var yard = warehouse.yard;
+            if (yard.LoadAt(bay) == null) return false;
+            if (yard.Held(bay)) { hud.Toast("Já vem uma empilhadora buscar esta carga.", true); return false; }
+            var l = yard.Clear(bay);
+            int back = ReturnOf(l);
+            Money += back;
+            accounts.Today.material -= back;
+            // Os cubos da encomenda simples podem voltar a vir, senão ela ficava sem material.
+            if (l.paid == 0 && l.kind == orders.simple.raw) included = Mathf.Max(0, included - l.count);
+            hud.Toast($"{RawLoad.Title(l.kind, l.count)}: {(l.count == 1 ? "devolvida" : "carga devolvida")}{(back > 0 ? $", +{Ui.Euro(back)}" : "")}.", false);
+            l.Destroy();
+            return true;
+        }
+
+        /// <summary>Avisa quando uma carga fica presa no pátio e não há lugar para desviar a da frente.</summary>
+        void WatchYard()
+        {
+            jammed = warehouse.Jam() == null ? 0 : jammed + 1;
+            if (jammed == 6) hud.Toast(hud.Jammed(), true);
+        }
+        int jammed;
 
         /// <summary>Peças desta matéria-prima que faltam para acabar o pedido atual, em cargas inteiras.</summary>
         public int Lacking(RawKind kind)

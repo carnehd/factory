@@ -27,7 +27,8 @@ namespace Factory.Dev
             Check(all.All(k => Warehouse.Amounts.All(n => Balance.RawTotal(k, n) >= n)), "nenhuma peça custa menos de 1 €, mesmo com desconto");
             Check(Balance.RawTotal(iron, 6) == 48 && Balance.RawTotal(iron, 12) == 91 && Balance.RawTotal(iron, 18) == 137 && Balance.RawTotal(iron, 24) == 173 && Balance.RawTotal(iron, 48) == 326, "o desconto é de 5% em 12, 10% em 24 e 15% em 48");
 
-            // Pagar.
+            // Pagar. Só se encomenda o que já tem estante.
+            foreach (var k in new[] { iron, bar, cube }) Check(w.FindSpot(out var free, out int way) && G.PlaceShelf(k, free, way) != null, "há lugar para as estantes");
             SetMoney(1000);
             int built = a.Today.built;
             Check(G.OrderRaw(iron, 12) && G.Money == 909 && w.Outside(iron) == 12, "paga-se ao encomendar");
@@ -43,7 +44,7 @@ namespace Factory.Dev
             Check(G.RefuseRaw(iron, 6) != null, "em dívida, o que já vem a caminho conta: não se encomenda mais do que falta");
             Check(!G.OrderRaw(cube, 6) && G.Money == -10 && w.Outside(cube) == 0, "nem outro material");
             yield return Run(60);
-            int there = w.Outside(iron);
+            int there = w.Have(iron);
             Check(there == 18, "o que já vinha a caminho chega na mesma");
             while (G.orders.Current.title != "Cruz de ferro") G.orders.Skip();
             o = G.orders.Current;
@@ -59,7 +60,6 @@ namespace Factory.Dev
             G.TakeSimpleOrder();
             yield return Run(2);
             Check(w.Outside(cube) == 24 && G.included == 24, "largá-la e voltar não traz mais");
-            Check(w.FindSpot(out var at, out int rot) && G.PlaceShelf(cube, at, rot) != null, "há lugar para a estante dos cubos");
             SetMoney(1500);
             G.BuildExample();
             SetMoney(-200);
@@ -92,7 +92,7 @@ namespace Factory.Dev
             foreach (var s in w.shelves.ToList()) G.RemoveEntity(s);
             while (G.orders.Current == G.orders.simple) G.SkipOrder();
             SetMoney(2000);
-            w.FindSpot(out at, out rot);
+            w.FindSpot(out var at, out int rot);
             var one = G.PlaceShelf(bar, at, rot);
             w.FindSpot(out at, out rot);
             var two = G.PlaceShelf(bar, at, rot);
@@ -103,7 +103,10 @@ namespace Factory.Dev
             Check(two.Count == 18 && w.Stored(bar) == 18, "ao tirar uma estante, o material passa para a outra");
 
             // A previsão.
-            G.OrderRaw(iron, 24);
+            w.FindSpot(out at, out rot);
+            G.PlaceShelf(iron, at, rot);
+            foreach (var (bay, _) in w.yard.Landings()) G.ReturnRaw(bay);
+            Check(G.OrderRaw(iron, 24), "encomenda-se mais. " + G.RefuseRaw(iron, 24));
             int today = a.Today.material;
             yield return Pass(a.SecondsLeft);
             var d = a.Past.Last();

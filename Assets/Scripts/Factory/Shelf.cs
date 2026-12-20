@@ -78,6 +78,8 @@ namespace Factory
         {
             busy[slot] = false;
             loads[slot] = load;
+            // Arrumada, já é material da fábrica: deixa de se poder devolver por dinheiro.
+            load.paid = 0;
             // Fica virada como vinha, para não dar um salto.
             load.t.SetParent(go.transform, true);
             load.t.localPosition = SlotAt(slot);

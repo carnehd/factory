@@ -119,7 +119,7 @@ namespace Factory
             if (load != null)
             {
                 int over = store.Store(load.kind, load.count);
-                if (over > 0) store.Order(load.kind, over);
+                if (over > 0) store.Order(load.kind, over, load.paid);
                 load.Destroy();
                 load = null;
             }
@@ -143,7 +143,8 @@ namespace Factory
             aim?.Hold(aimSlot, false);
             aim = null;
             if (bayHeld >= 0) store.yard.Hold(bayHeld, false);
-            bayHeld = -1;
+            if (sideHeld >= 0) store.yard.Hold(sideHeld, false);
+            bayHeld = sideHeld = -1;
             route.Clear();
             wants.Clear();
             blocked = stuck = cut = working = idle = fetching = returned = entered = returning = dodging = passing = false;
@@ -155,6 +156,8 @@ namespace Factory
         }
         Shelf aim;
         int aimSlot, bayHeld = -1;
+        /// <summary>O lugar do pátio para onde vai desviar uma carga.</summary>
+        int sideHeld = -1;
 
         void HoldBay(int bay, bool on)
         {
@@ -166,7 +169,7 @@ namespace Factory
         public void Restart()
         {
             // O pátio já largou a carga que lhe estava guardada.
-            bayHeld = -1;
+            bayHeld = sideHeld = -1;
             Drop();
             if (Manual) return;
             if (t.localPosition.z < FactoryGrid.StoreSouth - 0.5f) t.localPosition = Home;
@@ -385,9 +388,9 @@ namespace Factory
             {
                 foreach (var _ in ComeBack()) yield return true;
                 foreach (var _ in Reaching(0)) yield return true;
-                // O que o jogador lhe deixou nos garfos não se deita fora: sem estante, vai para o pátio.
-                fetching = load != null;
             }
+            // O que tinha nos garfos, do jogador ou de antes de recomeçar, não se deita fora: sem estante, vai para o pátio.
+            fetching = load != null;
             foreach (var _ in PutAway()) yield return true;
             fetching = entered = false;
             while (true)
@@ -436,6 +439,12 @@ namespace Factory
         {
             fetching = true;
             var yard = store.yard;
+            // Presa atrás de outra que não tem estante: guarda já o lugar para onde a desvia.
+            if (bay < 4 && yard.LoadAt(bay + 4) != null)
+            {
+                sideHeld = store.Aside(bay);
+                yard.Hold(sideHeld, true);
+            }
             HoldBay(bay, true);
             // O lugar na estante fica logo guardado, para as outras não o ocuparem.
             var room = store.RoomFor(yard.LoadAt(bay).kind, t.localPosition, this);
@@ -443,6 +452,15 @@ namespace Factory
             Vector3 at = yard.BayWorld(bay), stand = new Vector3(at.x, 0, Warehouse.LaneSouth);
             foreach (var _ in Queue()) yield return true;
             foreach (var _ in Go(stand)) yield return true;
+            if (sideHeld >= 0)
+            {
+                foreach (var _ in PickUp(yard.BayWorld(bay + 4), 180, () => yard.Take(bay + 4))) yield return true;
+                // Quem conduz pode tê-la levado entretanto.
+                if (load != null) foreach (var _ in SetDown(sideHeld)) yield return true;
+                yard.Hold(sideHeld, false);
+                sideHeld = -1;
+                foreach (var _ in Go(stand)) yield return true;
+            }
             foreach (var _ in PickUp(at, 180, () => yard.Take(bay))) yield return true;
             HoldBay(bay, false);
             foreach (var _ in PutAway()) yield return true;
@@ -534,9 +552,18 @@ namespace Factory
         /// </summary>
         IEnumerable<bool> TakeBack(int bay)
         {
-            var yard = store.yard;
             HoldBay(bay, true);
             returning = true;
+            foreach (var _ in SetDown(bay)) yield return true;
+            returned = true;
+            returning = false;
+            HoldBay(bay, false);
+        }
+
+        /// <summary>Pousa a carga que leva num lugar do pátio.</summary>
+        IEnumerable<bool> SetDown(int bay)
+        {
+            var yard = store.yard;
             Vector3 at = yard.BayWorld(bay), stand = new Vector3(at.x, 0, Warehouse.LaneSouth);
             foreach (var _ in Go(stand)) yield return true;
             working = true;
@@ -547,12 +574,10 @@ namespace Factory
             foreach (var _ in Lift(at.y + Low)) yield return true;
             yard.Put(bay, load);
             load = null;
-            returned = true;
             foreach (var _ in Drive(stand)) yield return true;
             foreach (var _ in Lift(Travel)) yield return true;
             foreach (var _ in Reaching(0)) yield return true;
-            working = returning = false;
-            HoldBay(bay, false);
+            working = false;
         }
 
         /// <summary>Guarda a carga que leva nos garfos. Sem estante para ela, devolve-a ao pátio, ou espera onde está.</summary>
@@ -568,7 +593,7 @@ namespace Factory
                 if (to == null)
                 {
                     Homeless = store.RoomFor(load.kind, t.localPosition) == null ? load.kind : (RawKind?)null;
-                    if (!YardBusy && store.yard.Spot() is var bay && bay >= 0)
+                    if (!YardBusy && store.Spot() is var bay && bay >= 0)
                     {
                         foreach (var _ in TakeBack(bay)) yield return true;
                         continue;

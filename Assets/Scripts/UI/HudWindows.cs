@@ -293,17 +293,30 @@ namespace Factory
 
         void OrderRaw()
         {
+            string over = Over();
             if (!game.OrderRaw(Picked, amount)) return;
-            Toast(game.warehouse.HasShelf(Picked) ? $"Vem aí um camião com {RawLoad.Title(Picked, amount)}." : $"Vem aí um camião. Põe uma estante para {RawLoad.Name(Picked)}.", false);
+            Toast($"Vem aí um camião com {RawLoad.Title(Picked, amount)}.{(over != null ? " " + over : "")}", false);
             foreach (var a in windowLive) a();
         }
+
+        /// <summary>O que, desta encomenda, não vai caber nas estantes e fica no pátio, ou null.</summary>
+        string Over()
+        {
+            int n = amount - game.warehouse.Room(Picked);
+            return n <= 0 ? null : n >= amount ? "As estantes estão cheias: fica no pátio." : $"Nas estantes não cabe tudo: {n} {(n == 1 ? "peça fica" : "peças ficam")} no pátio.";
+        }
+
+        /// <summary>Uma carga presa atrás de outra, com o pátio cheio.</summary>
+        public string Jammed() => game.warehouse.Jam() is var (front, back) ? $"Pátio cheio: {RawLoad.Name(front)} à frente de {RawLoad.Name(back)}. Devolve uma carga ou arranja-lhe lugar." : "";
 
         /// <summary>O que está a impedir a linha de receber material, ou "".</summary>
         string Warning()
         {
             var w = game.warehouse;
             var lost = w.Homeless;
-            if (lost != null) return $"Lá fora há {RawLoad.Name(lost.Value)} sem lugar. Põe uma estante desse material.";
+            if (Jammed() is var jam && jam != "") return jam;
+            // Com a fábrica parada, a empilhadora ainda não deu pela estante nova.
+            if (lost != null && w.RoomFor(lost.Value, Vector3.zero) == null) return w.HasShelf(lost.Value) ? $"As estantes de {RawLoad.Name(lost.Value)} estão cheias. O resto espera no pátio." : $"Lá fora há {RawLoad.Name(lost.Value)} sem lugar. Põe uma estante desse material.";
             if (w.Unlinked() is string no) return no;
             foreach (var d in w.docks)
             {
@@ -372,20 +385,22 @@ namespace Factory
                 t.style.display = Warning() != "" ? DisplayStyle.Flex : DisplayStyle.None;
                 return t;
             }));
-            side.Add(Ui.Text("A caminho", "title"));
-            side.Add(LiveBox(windowLive, () => { string k = ""; foreach (var c in w.yard.OnTheWay()) k += $"{c.kind}{c.count}{c.stage} "; return k; }, () =>
+            var lists = Scroll("grow");
+            side.Add(lists);
+            lists.Add(Ui.Text("A caminho", "title"));
+            lists.Add(LiveBox(windowLive, () => { string k = ""; foreach (var c in w.yard.OnTheWay()) if (c.stage < 2) k += $"{c.kind}{c.count}{c.stage} "; return k; }, () =>
             {
                 var box = Ui.Box();
-                var all = w.yard.OnTheWay();
+                var all = w.yard.OnTheWay().FindAll(c => c.stage < 2);
                 if (all.Count == 0) box.Add(Ui.Text("Nada. Encomenda e vem um camião.", "muted", "wrap"));
                 for (int i = 0; i < all.Count && i < 2; i++) box.Add(Way(all[i].kind, all[i].count, all[i].stage));
                 if (all.Count > 2) box.Add(Ui.Text($"e mais {all.Count - 2}", "muted"));
                 return box;
             }));
-            side.Add(Ui.Text("Nas estantes", "title", "shelves-title"));
-            var shelves = Scroll("grow");
-            side.Add(shelves);
-            shelves.Add(LiveBox(windowLive, () => { string k = ""; foreach (var s in w.shelves) k += $"{s.kind}{s.Count} "; return k; }, () =>
+            giving = null;
+            lists.Add(LiveBox(windowLive, YardKey, YardList));
+            lists.Add(Ui.Text("Nas estantes", "title", "shelves-title"));
+            lists.Add(LiveBox(windowLive, () => { string k = ""; foreach (var s in w.shelves) k += $"{s.kind}{s.Count} "; return k; }, () =>
             {
                 var box = Ui.Box();
                 var kinds = new List<RawKind>();
@@ -405,6 +420,53 @@ namespace Factory
                 return box;
             }));
             body.Add(side);
+        }
+
+        /// <summary>A carga do pátio que se está quase a devolver: falta dizer que sim.</summary>
+        RawLoad giving;
+
+        string YardKey()
+        {
+            string k = giving != null ? "?" : "";
+            foreach (var (bay, l) in game.warehouse.yard.Landings()) k += $"{bay}{l.kind}{l.count}{(game.warehouse.yard.Held(bay) ? "h" : "")}{(l == giving ? "!" : "")} ";
+            return k;
+        }
+
+        /// <summary>As cargas pousadas no pátio, cada uma com o botão de a devolver.</summary>
+        VisualElement YardList()
+        {
+            var box = Ui.Box();
+            var yard = game.warehouse.yard;
+            var all = yard.Landings();
+            var head = Ui.Box("row", "between", "shelves-title");
+            head.Add(Ui.Text("No pátio", "title"));
+            head.Add(Ui.Text($"{all.Count} de {Yard.Bays}", "value"));
+            box.Add(head);
+            if (all.Count == 0) box.Add(Ui.Text("Vazio.", "muted"));
+            foreach (var (bay, load) in all)
+            {
+                int at = bay;
+                var l = load;
+                int back = Game.ReturnOf(l);
+                bool sure = l == giving;
+                var r = Ui.Box("way", "yard-load");
+                r.Add(Ui.Text(sure ? back > 0 ? $"Recebes {Ui.Euro(back).Replace(' ', '\u00a0')}" : "Não dá dinheiro" : RawLoad.Title(l.kind, l.count), "value", "grow", "wrap"));
+                void Press(string name, string text, Action act, params string[] classes)
+                {
+                    var b = Ui.Button(text, () => { act(); foreach (var a in windowLive) a(); }, classes);
+                    b.name = name + at;
+                    b.SetEnabled(!yard.Held(at));
+                    r.Add(b);
+                }
+                if (sure)
+                {
+                    Press("yard-yes-", "Sim", () => { giving = null; if (yard.LoadAt(at) == l) game.ReturnRaw(at); }, "small", "on");
+                    Press("yard-no-", "Não", () => giving = null, "small");
+                }
+                else Press("yard-back-", "Devolver", () => giving = l, "small");
+                box.Add(r);
+            }
+            return box;
         }
 
         /// <summary>Quantidade, encomendar, pôr estante e usar na linha.</summary>
@@ -464,6 +526,7 @@ namespace Factory
                 game.RefuseRaw(Picked, amount) is string no ? (no, "below")
                 : game.InDebt ? ("Vai somar-se à dívida.", "below")
                 : game.Tight(price) is string tight ? (tight, "below")
+                : Over() is string over ? (over, "muted")
                 : game.orders.Current == game.orders.simple && Picked == game.orders.simple.raw ? ("O material da encomenda simples já vem incluído.", "muted") : ("", "muted");
             buy.Add(LiveBox(windowLive, () => Note().text, () =>
             {

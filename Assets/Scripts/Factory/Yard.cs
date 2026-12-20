@@ -34,7 +34,7 @@ namespace Factory
         }
 
         readonly Place[] places = new Place[Bays];
-        readonly Queue<List<(RawKind kind, int count)>> trucks = new Queue<List<(RawKind, int)>>();
+        readonly Queue<List<(RawKind kind, int count, int paid)>> trucks = new Queue<List<(RawKind, int, int)>>();
         readonly Stack<IEnumerator> script = new Stack<IEnumerator>();
         public readonly Transform stage;
         Transform truck, bridge, trolley, spreader;
@@ -339,8 +339,20 @@ namespace Factory
         /// <summary>Lugares que ninguém ocupou nem prometeu.</summary>
         public int Free { get { int n = 0; foreach (var p in places) if (!p.taken && p.load == null) n++; return n; } }
 
+        /// <summary>Lugares para encomendar: os que sobram depois de chegar tudo o que já vem a caminho. Pode dar menos de zero.</summary>
+        public int Spare
+        {
+            get
+            {
+                int n = Bays - onTruck.Count;
+                foreach (var t in trucks) n -= t.Count;
+                foreach (var p in places) if (p.load != null) n--;
+                return n;
+            }
+        }
+
         /// <summary>Um camião com uma ou duas cargas. Só entra quando houver lugar para todas.</summary>
-        public void Send(List<(RawKind kind, int count)> loads) => trucks.Enqueue(loads);
+        public void Send(List<(RawKind kind, int count, int paid)> loads) => trucks.Enqueue(loads);
 
         /// <summary>Peças deste material que ainda vêm de camião ou já estão cá fora.</summary>
         public int Count(RawKind kind)
@@ -364,18 +376,18 @@ namespace Factory
             foreach (var t in trucks) foreach (var l in t) Add(l.kind, l.count, 0);
             return all;
         }
-        readonly List<(RawKind kind, int count)> onTruck = new List<(RawKind, int)>();
+        readonly List<(RawKind kind, int count, int paid)> onTruck = new List<(RawKind, int, int)>();
         int OnTruck(RawKind kind) { int n = 0; foreach (var l in onTruck) if (l.kind == kind) n += l.count; return n; }
 
         /// <summary>Uma entrega do princípio ao fim: camião, gancho, lugares.</summary>
-        IEnumerator Deliver(List<(RawKind kind, int count)> cargo, List<int> bays)
+        IEnumerator Deliver(List<(RawKind kind, int count, int paid)> cargo, List<int> bays)
         {
             Doing = "O camião vem a entrar.";
             var loads = new List<RawLoad>();
             onTruck.AddRange(cargo);
             for (int i = 0; i < cargo.Count; i++)
             {
-                var l = new RawLoad(cargo[i].kind, cargo[i].count, truck);
+                var l = new RawLoad(cargo[i].kind, cargo[i].count, truck) { paid = cargo[i].paid };
                 l.t.localPosition = new Vector3(DeckX + (cargo.Count > 1 ? (i * 2 - 1) * Pair : 0), DeckTop, 0);
                 loads.Add(l);
             }
@@ -464,19 +476,19 @@ namespace Factory
         }
 
         /// <summary>Camiões por chegar. O que está a ser descarregado conta só com o que ainda traz.</summary>
-        public List<List<(RawKind kind, int count)>> Trucks()
+        public List<List<(RawKind kind, int count, int paid)>> Trucks()
         {
-            var l = new List<List<(RawKind kind, int count)>>();
-            if (onTruck.Count > 0) l.Add(new List<(RawKind kind, int count)>(onTruck));
+            var l = new List<List<(RawKind kind, int count, int paid)>>();
+            if (onTruck.Count > 0) l.Add(new List<(RawKind kind, int count, int paid)>(onTruck));
             l.AddRange(trucks);
             return l;
         }
 
         /// <summary>Põe logo uma carga num lugar. Devolve false se ele não estiver livre.</summary>
-        public bool Land(int bay, RawKind kind, int count)
+        public bool Land(int bay, RawKind kind, int count, int paid = 0)
         {
             if (bay < 0 || bay >= Bays || places[bay].load != null || places[bay].taken) return false;
-            var l = new RawLoad(kind, count, stage);
+            var l = new RawLoad(kind, count, stage) { paid = paid };
             l.t.localPosition = BayAt(bay);
             places[bay].load = l;
             places[bay].order = ++Arrived;
@@ -501,6 +513,8 @@ namespace Factory
         }
 
         readonly HashSet<int> held = new HashSet<int>();
+        /// <summary>Uma empilhadora já vem buscar esta carga, ou vai passar por aqui para chegar à de trás.</summary>
+        public bool Held(int bay) => held.Contains(bay) || held.Contains(bay - 4);
 
         /// <summary>O pátio mudou de sítio com tudo o que tem. A empilhadora que lá andava larga o lugar.</summary>
         public void MoveTo(Vector3 at)
@@ -509,13 +523,30 @@ namespace Factory
             stage.localPosition = at;
         }
 
-        /// <summary>Tira a carga do lugar. Ele só fica livre com Hold(bay, false).</summary>
-        /// <summary>Um lugar vazio onde uma empilhadora consegue pousar uma carga, ou -1.</summary>
-        public int Spot()
+        /// <summary>
+        /// Um lugar vazio onde uma empilhadora consegue pousar uma carga que não tem para onde ir, ou -1. De preferência
+        /// onde não prenda nenhuma: atrás, e só depois à frente de um lugar sem nada que se queira.
+        /// </summary>
+        /// <param name="stuck">Esta carga também não tem para onde ir?</param>
+        /// <param name="bay">O lugar que se quer soltar. Nem ele nem o da frente servem.</param>
+        public int Spot(System.Predicate<RawKind> stuck, int bay = -1)
         {
-            for (int i = Bays - 1; i >= 0; i--)
-                if (places[i].load == null && !places[i].taken && (i >= 4 || (places[i + 4].load == null && !places[i + 4].taken))) return i;
-            return -1;
+            int best = -1, least = 3;
+            for (int i = 0; i < Bays; i++)
+            {
+                if (!Open(i) || (i < 4 && !Open(i + 4)) || (bay >= 0 && i % 4 == bay % 4)) continue;
+                int harm = i < 4 ? 0 : places[i - 4].load == null || stuck(places[i - 4].load.kind) ? 1 : 2;
+                if (harm < least) (best, least) = (i, harm);
+            }
+            return best;
+        }
+
+        /// <summary>Tira uma carga que não se quer. O lugar fica logo livre.</summary>
+        public RawLoad Clear(int bay)
+        {
+            var l = Take(bay);
+            places[bay].taken = false;
+            return l;
         }
 
         /// <summary>A empilhadora devolve uma carga ao pátio. Conta como a mais antiga.</summary>
@@ -528,6 +559,7 @@ namespace Factory
             l.t.SetParent(stage, true);
         }
 
+        /// <summary>Tira a carga do lugar. Ele só fica livre com Hold(bay, false).</summary>
         public RawLoad Take(int bay)
         {
             var l = places[bay].load;

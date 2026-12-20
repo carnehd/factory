@@ -15,7 +15,7 @@ namespace Factory.Tests
         static readonly HashSet<string> Asks = new HashSet<string>
         {
             "Refuse", "RefuseMove", "RefuseDock", "Reaches", "NameOf", "IndexOf", "Refusal", "Fits", "Price", "Find", "FindAll", "Exists", "Contains", "Changes", "Touched", "Near", "Draw", "Show", "NewName",
-            "HasShelf", "Outside", "Stored", "PowerOf", "Saving", "OrderByDescending", "ToString", "About", "Floor", "Free"
+            "HasShelf", "Room", "Jam", "Landings", "Held", "Outside", "Stored", "PowerOf", "Saving", "OrderByDescending", "ToString", "About", "Floor", "Free"
         };
 
         static IEnumerable<string> Screens()
@@ -45,6 +45,7 @@ namespace Factory.Tests
 
         /// <summary>O vigia apanha mesmo o que deve: eram estas as mudanças que os menus faziam.</summary>
         [TestCase("game.warehouse.Order(Picked, amount);")]
+        [TestCase("game.warehouse.yard.Clear(at);")]
         [TestCase("() => book.Skip()")]
         [TestCase("Ui.Button(\"a\", game.orders.TakeSimple, \"small\")")]
         [TestCase("l.SetRoute(ff, target);")]

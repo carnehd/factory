@@ -324,6 +324,8 @@
 .shelf-line { margin-bottom: 10px; }
 .shelf-line .track { margin-top: 4px; }
 .way { background-color: #FFFFFF; border-radius: 13px; padding: 8px 12px; margin-bottom: 8px; }
+.yard-load { flex-direction: row; align-items: center; margin-bottom: 5px; padding: 5px 6px 5px 12px; font-size: 15px; }
+.yard-load > .unity-button { margin-left: 5px; flex-shrink: 0; }
 .way-line { margin: 5px 0 4px 0; }
 .way-dot { width: 32px; height: 32px; border-radius: 16px; background-color: var(--track); color: #8CA2B5; align-items: center; justify-content: center; }
 .way-dot.done { background-color: var(--green); color: #FFFFFF; }

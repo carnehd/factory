@@ -15,6 +15,8 @@ namespace Factory
 
         public readonly RawKind kind;
         public readonly int count;
+        /// <summary>O que se pagou por ela, em euros. A zero veio sem pagar, ou já esteve numa estante.</summary>
+        public int paid;
         public readonly Transform t;
         public float Length { get; private set; }
         public float Width { get; private set; }

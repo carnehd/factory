@@ -73,7 +73,7 @@ namespace Factory
                 return r;
             }
             Line("coin", "bill-in", "Vendas", () => a.Today.Income);
-            Line("box", "bill-material", "Material", () => -a.Today.material, () => "Pago ao encomendar");
+            Line("box", "bill-material", "Material", () => -a.Today.material, () => a.Today.material < 0 ? "Cargas devolvidas" : "Pago ao encomendar");
             foreach (var b in bills)
             {
                 var bb = b;

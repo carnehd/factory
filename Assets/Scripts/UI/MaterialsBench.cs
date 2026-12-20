@@ -99,7 +99,7 @@ namespace Factory
         public bool Order(RawKind kind, int count)
         {
             if (!Room) return false;
-            yard.Send(new List<(RawKind, int)> { (kind, count) });
+            yard.Send(new List<(RawKind, int, int)> { (kind, count, 0) });
             Refresh();
             return true;
         }

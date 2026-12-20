@@ -126,15 +126,18 @@ namespace Factory
         // ---------- Encomendas e contas ----------
 
         /// <summary>Encomenda peças, em cargas de seis. Cada camião traz duas cargas no máximo.</summary>
-        public void Order(RawKind kind, int count)
+        /// <param name="paid">O que se pagou por tudo. Reparte-se pelas cargas.</param>
+        public void Order(RawKind kind, int count, int paid = 0)
         {
-            var truck = new List<(RawKind, int)>();
+            var truck = new List<(RawKind, int, int)>();
+            int Until(int n) => Mathf.RoundToInt(paid * (float)n / count);
             for (int left = count; left > 0; left -= LoadSize)
             {
-                truck.Add((kind, Mathf.Min(left, LoadSize)));
+                int n = Mathf.Min(left, LoadSize), done = count - left;
+                truck.Add((kind, n, Until(done + n) - Until(done)));
                 if (truck.Count < 2 && left > LoadSize) continue;
                 yard.Send(truck);
-                truck = new List<(RawKind, int)>();
+                truck = new List<(RawKind, int, int)>();
             }
         }
 
@@ -149,6 +152,14 @@ namespace Factory
             return n;
         }
         public bool HasShelf(RawKind kind) => shelves.Exists(s => s.kind == kind);
+        /// <summary>Peças que as estantes deste material ainda levam, depois de arrumado tudo o que já vem.</summary>
+        public int Room(RawKind kind)
+        {
+            int n = -Outside(kind);
+            foreach (var s in shelves) if (s.kind == kind) for (int i = 0; i < Shelf.Slots; i++) if (s.LoadAt(i) == null) n += LoadSize;
+            foreach (var f in trucks) if (f.Load != null && f.Load.kind == kind) n -= f.Load.count;
+            return Mathf.Max(0, n);
+        }
 
         /// <summary>Põe peças diretamente nas estantes deste material. Devolve as que não couberam.</summary>
         public int Store(RawKind kind, int n)
@@ -176,7 +187,27 @@ namespace Factory
             return best;
         }
 
-        /// <summary>A carga que chegou há mais tempo, a que se consiga chegar e que tenha estante, ou -1.</summary>
+        /// <summary>Nenhuma empilhadora tem onde pôr este material.</summary>
+        public bool Stuck(RawKind kind) => !trucks.Exists(f => f.Works && Links(f, kind));
+        /// <summary>Nesta coluna do pátio, a carga da frente não tem para onde ir e tapa a de trás, que tem?</summary>
+        bool Blocked(int back) => yard.LoadAt(back) != null && yard.LoadAt(back + 4) != null && !yard.Held(back) && !yard.Held(back + 4)
+            && Stuck(yard.LoadAt(back + 4).kind) && !Stuck(yard.LoadAt(back).kind);
+        /// <summary>Para onde se desvia a carga da frente, para chegar à deste lugar, ou -1.</summary>
+        public int Aside(int back) => yard.Spot(Stuck, back);
+        /// <summary>Um sítio para uma carga que volta ao pátio, ou -1.</summary>
+        public int Spot() => yard.Spot(Stuck);
+
+        /// <summary>Uma carga presa atrás de outra, sem lugar livre para desviar a da frente, ou null.</summary>
+        public (RawKind front, RawKind back)? Jam()
+        {
+            for (int i = 0; i < 4; i++) if (Blocked(i) && Aside(i) < 0) return (yard.LoadAt(i + 4).kind, yard.LoadAt(i).kind);
+            return null;
+        }
+
+        /// <summary>
+        /// A carga que chegou há mais tempo, a que se consiga chegar e que tenha estante, ou -1. Se não houver, uma que esteja
+        /// atrás de outra sem estante, quando há para onde desviar essa.
+        /// </summary>
         public int NextBay(out RawKind? homeless, Forklift who)
         {
             int best = -1;
@@ -189,6 +220,9 @@ namespace Factory
                 if (!Links(who, kind)) continue;
                 if (best < 0 || yard.Order(i) < yard.Order(best)) best = i;
             }
+            if (best >= 0) return best;
+            for (int i = 0; i < 4; i++)
+                if (Blocked(i) && Links(who, yard.LoadAt(i).kind) && Aside(i) >= 0 && (best < 0 || yard.Order(i) < yard.Order(best))) best = i;
             return best;
         }
 

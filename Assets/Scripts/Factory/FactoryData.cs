@@ -21,7 +21,7 @@ namespace Factory
         [Serializable] public sealed class ShelfData { public Vector2Int cell; public int rot, form, substance; public int[] loads; public int id; }
         /// <summary>Uma fila de células seguidas com o mesmo chão.</summary>
         [Serializable] public sealed class FloorData { public Vector2Int cell; public int length, finish; }
-        [Serializable] public sealed class LoadData { public int form, substance, count, bay; }
+        [Serializable] public sealed class LoadData { public int form, substance, count, bay, paid; }
         /// <summary>Uma empilhadora da fábrica: o tipo, a cor e o trajeto dela.</summary>
         [Serializable] public sealed class TruckKindData { public int type, color; public List<FloorData> track = new List<FloorData>(); }
         [Serializable] public sealed class TruckData { public List<LoadData> loads = new List<LoadData>(); }
@@ -76,7 +76,7 @@ namespace Factory
         /// <summary>As empilhadoras. Vem vazio das fábricas antigas, que tinham sempre a amarela e a laranja.</summary>
         public List<TruckKindData> fleet = new List<TruckKindData>();
 
-        static LoadData Load(RawKind k, int count, int bay = -1) => new LoadData { form = (int)k.form, substance = (int)k.substance, count = count, bay = bay };
+        static LoadData Load(RawKind k, int count, int bay = -1, int paid = 0) => new LoadData { form = (int)k.form, substance = (int)k.substance, count = count, bay = bay, paid = paid };
         static bool Real<T>(int v) where T : Enum => Enum.IsDefined(typeof(T), v);
         static RawKind Kind(int form, int substance)
         {
@@ -124,9 +124,9 @@ namespace Factory
                 if (e != g.dock) foreach (var s in e.Stock()) n.table.Add(Load(s.Key, s.Value));
                 d.entries.Add(n);
             }
-            foreach (var f in w.trucks) if (f.Load != null) d.carried.Add(Load(f.Load.kind, f.Load.count));
-            foreach (var (bay, load) in w.yard.Landings()) d.yard.Add(Load(load.kind, load.count, bay));
-            foreach (var t in w.yard.Trucks()) d.trucks.Add(new TruckData { loads = t.ConvertAll(l => Load(l.kind, l.count)) });
+            foreach (var f in w.trucks) if (f.Load != null) d.carried.Add(Load(f.Load.kind, f.Load.count, -1, f.Load.paid));
+            foreach (var (bay, load) in w.yard.Landings()) d.yard.Add(Load(load.kind, load.count, bay, load.paid));
+            foreach (var t in w.yard.Trucks()) d.trucks.Add(new TruckData { loads = t.ConvertAll(l => Load(l.kind, l.count, -1, l.paid)) });
             g.orders.Save(d);
             return d;
         }
@@ -269,25 +269,25 @@ namespace Factory
             if (entries != null && entries.Count > 0) { g.dock.Sent = entries[0].sent; g.dock.Halt(entries[0].stopped); }
             Try("material em uso", () => g.warehouse.Wanted = Kind(wantedForm, wantedSubstance));
             foreach (var s in dock) Try("entrada", () => { if (s.count > 0) Over(Kind(s.form, s.substance), g.dock.Unload(Kind(s.form, s.substance), s.count)); });
-            var again = new List<(RawKind kind, int count)>();
+            var again = new List<(RawKind kind, int count, int paid)>();
             foreach (var l in loose)
-                for (int n = g.warehouse.Store(l.kind, l.count); n > 0; n -= Warehouse.LoadSize) again.Add((l.kind, Mathf.Min(n, Warehouse.LoadSize)));
+                for (int n = g.warehouse.Store(l.kind, l.count); n > 0; n -= Warehouse.LoadSize) again.Add((l.kind, Mathf.Min(n, Warehouse.LoadSize), 0));
             // O que ia nos garfos volta para a estante. Se ela já estiver cheia, vem outra vez de camião.
             foreach (var s in carried) Try("empilhadora", () =>
             {
                 int over = g.warehouse.Store(Kind(s.form, s.substance), Mathf.Min(s.count, Warehouse.LoadSize));
-                if (over > 0) again.Add((Kind(s.form, s.substance), over));
+                if (over > 0) again.Add((Kind(s.form, s.substance), over, Mathf.Max(0, s.paid)));
             });
             foreach (var s in yard) Try("pátio", () =>
             {
                 int n = Mathf.Clamp(s.count, 1, Warehouse.LoadSize);
-                if (!g.warehouse.yard.Land(s.bay, Kind(s.form, s.substance), n)) again.Add((Kind(s.form, s.substance), n));
+                if (!g.warehouse.yard.Land(s.bay, Kind(s.form, s.substance), n, Mathf.Max(0, s.paid))) again.Add((Kind(s.form, s.substance), n, Mathf.Max(0, s.paid)));
             });
-            foreach (var l in again) g.warehouse.yard.Send(new List<(RawKind kind, int count)> { l });
+            foreach (var l in again) g.warehouse.yard.Send(new List<(RawKind kind, int count, int paid)> { l });
             foreach (var t in trucks) Try("camião", () =>
             {
-                var loads = new List<(RawKind kind, int count)>();
-                foreach (var s in t.loads) loads.Add((Kind(s.form, s.substance), Mathf.Clamp(s.count, 1, Warehouse.LoadSize)));
+                var loads = new List<(RawKind kind, int count, int paid)>();
+                foreach (var s in t.loads) loads.Add((Kind(s.form, s.substance), Mathf.Clamp(s.count, 1, Warehouse.LoadSize), Mathf.Max(0, s.paid)));
                 Need(loads.Count is 1 or 2, "carga impossível");
                 g.warehouse.yard.Send(loads);
             });

@@ -53,6 +53,8 @@ namespace Factory
         /// <summary>O que custa a encomenda. O desconto nunca põe uma peça abaixo de 1 €.</summary>
         public static int RawTotal(RawKind k, int count) => Mathf.Max(count, (RawPrice(k) * count * (100 - RawDiscount(count)) + 50) / 100);
         /// <summary>Cubos que a encomenda simples tem sempre incluídos, entre os que vêm a caminho e os que ainda não saíram feitos.</summary>
+        /// <summary>O que se recebe, em percentagem do que se pagou, ao devolver uma carga parada no pátio.</summary>
+        public const int RawReturn = 50;
         public const int SimpleCubes = 24;
 
         // ---------- Zonas e marcações, em euros ----------

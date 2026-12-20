@@ -681,14 +681,23 @@ namespace Factory
             var g = Game.I;
             g.simSpeed = 0;
             Dev.GameCheck.SetMoney(60000);
+            RawKind alu = new RawKind(RawForm.Cubo, Substance.Alumínio);
+            void Rack(RawKind k) { g.warehouse.FindSpot(out var at, out int rot); Check(g.PlaceShelf(k, at, rot) != null, "há lugar para a estante"); }
             string Note() => Root.Q<Label>(className: "raw-note").text;
             bool On() => Root.Q<Button>("raw-order").enabledSelf;
             yield return ClickUi("rail-material");
             yield return ClickUi("raw-Alumínio");
             yield return ClickUi("raw-Cubo");
             yield return Wait(0.3f);
+            Check(!On() && Note() == "Falta uma estante de " + RawLoad.Name(alu) + ".", "sem estante não se encomenda: " + Note());
             Shot("material_12");
             yield return Wait(0.2f);
+            Rack(alu);
+            Rack(alu);
+            Rack(RawKind.Sand);
+            // O que ainda vinha para a linha chega e arruma-se primeiro.
+            yield return Pass(() => g.warehouse.yard.Spare == 8);
+            yield return Wait(0.5f);
             for (int i = 0; i < 4; i++) yield return ClickUi("amount-more");
             Check(Root.Q<Label>("raw-price").text.Contains("15%") && !Root.Q<Button>("amount-more").enabledSelf && On(), "com 48 peças o desconto é de 15%");
             yield return Wait(0.3f);
@@ -696,7 +705,35 @@ namespace Factory
             yield return Wait(0.2f);
             int had = g.Money;
             yield return ClickUi("raw-order");
-            Check(g.Money == had - 408 && g.warehouse.Outside(new RawKind(RawForm.Cubo, Substance.Alumínio)) == 48, "48 cubos de alumínio custam 408 €");
+            Check(g.Money == had - 408 && g.warehouse.Outside(alu) == 48, "48 cubos de alumínio custam 408 €");
+            yield return Wait(0.5f);
+            Check(!On() && Note().StartsWith("Pátio cheio"), "com o pátio todo prometido não se encomenda mais: " + Note());
+
+            // Uma carga pousada devolve-se em dois cliques.
+            foreach (var s in g.warehouse.shelves.FindAll(s => s.kind == alu)) g.RemoveEntity(s);
+            yield return Pass(() => g.warehouse.yard.Landings().Count == 8);
+            Rack(alu);
+            Rack(alu);
+            yield return Wait(0.5f);
+            Shot("material_patio");
+            yield return Wait(0.2f);
+            int spot = g.warehouse.yard.Landings()[0].bay, worth = Game.ReturnOf(g.warehouse.yard.LoadAt(spot));
+            had = g.Money;
+            yield return ClickUi("yard-back-" + spot);
+            yield return Wait(0.5f);
+            Check(g.Money == had && g.warehouse.yard.LoadAt(spot) != null && Root.Q<Button>("yard-yes-" + spot) != null && worth == 25, "o valor aparece antes de confirmar");
+            Shot("material_devolver");
+            yield return Wait(0.2f);
+            yield return ClickUi("yard-no-" + spot);
+            yield return Wait(0.3f);
+            Check(g.Money == had && Root.Q<Button>("yard-yes-" + spot) == null, "e pode dizer-se que não");
+            yield return ClickUi("yard-back-" + spot);
+            yield return Wait(0.3f);
+            yield return ClickUi("yard-yes-" + spot);
+            yield return Wait(0.5f);
+            Check(g.Money == had + worth && g.warehouse.yard.LoadAt(spot) == null, "a carga devolve-se por metade");
+            Check(!On() && Note().Contains("mais 1 carga"), "e fica um lugar: " + Note());
+            while (g.warehouse.yard.Landings().Count > 0) g.ReturnRaw(g.warehouse.yard.Landings()[0].bay);
             Dev.GameCheck.SetMoney(500);
             yield return Wait(0.5f);
             Check(On() && Note().StartsWith("Ficas com 92"), "avisa quando não chega para as contas do dia: " + Note());
@@ -730,6 +767,19 @@ namespace Factory
             yield return Wait(0.4f);
             Shot("material_dias");
             yield return Wait(0.3f);
+        }
+
+        /// <summary>Anda com a fábrica depressa até isto acontecer, e pára-a.</summary>
+        static IEnumerator Pass(Func<bool> done)
+        {
+            var g = Game.I;
+            for (int i = 0; i < 600 && !done(); i++)
+            {
+                g.simSpeed = 1;
+                for (int j = 0; j < 50; j++) g.Simulate(0.01f);
+                g.simSpeed = 0;
+                yield return null;
+            }
         }
 
         /// <summary>Anda até ao fim do dia de uma vez. Devolve sempre falso, para se continuar à espera.</summary>
@@ -1045,12 +1095,9 @@ namespace Factory
             yield return Choose("Areia", null);
             Check(g.warehouse.Wanted == RawKind.Sand, "escolher Areia e Usar na linha muda a matéria-prima");
             // Encomenda e põe a estante à mão, com o rato.
-            int owned = g.Money, sandDue = Balance.RawTotal(RawKind.Sand, 12);
+            int owned = g.Money, spentRaw = 0, sandDue = Balance.RawTotal(RawKind.Sand, 12);
             Check(sandDue == 34 && Root.Q<Button>("raw-order").Query<Label>().ToList().Exists(l => l.text.Contains(Ui.Euro(sandDue))) && Root.Q<Label>("raw-price").text.Contains("5%"), "o preço, o desconto e o total veem-se antes de encomendar");
-            yield return ClickUi("raw-order");
-            Check(g.warehouse.Outside(RawKind.Sand) == 12 && g.accounts.Today.material == sandDue && g.Money >= owned - sandDue, "Encomendar manda vir 12 caixas de areia e paga-as");
-            Shot("janela_material");
-            yield return Wait(0.2f);
+            Check(!Root.Q<Button>("raw-order").enabledSelf && Root.Q<Label>(className: "raw-note").text.StartsWith("Falta uma estante"), "sem estante de areia ainda não se pode encomendar");
             yield return ClickUi("raw-shelf");
             Check(g.build.Mode == BuildMode.Shelf && g.warehouse.FindSpot(out var spot, out int turn), "há sítio para outra estante");
             g.warehouse.FindSpot(out spot, out turn);
@@ -1059,6 +1106,15 @@ namespace Factory
             Check(g.warehouse.HasShelf(RawKind.Sand), "clicar na zona azul põe a estante");
             g.build.SetMode(BuildMode.Select);
             while (g.build.Rotation != 1) g.build.Turn();
+            yield return ClickUi("rail-material");
+            yield return ClickUi("raw-Areia");
+            yield return Until(() => Root.Q<Button>("raw-order").enabledSelf, 40);
+            (owned, spentRaw) = (g.Money, g.accounts.Today.material);
+            yield return ClickUi("raw-order");
+            Check(g.warehouse.Outside(RawKind.Sand) == 12 && g.accounts.Today.material == spentRaw + sandDue && g.Money >= owned - sandDue, "Encomendar manda vir 12 caixas de areia e paga-as");
+            Shot("janela_material");
+            yield return Wait(0.2f);
+            yield return ClickUi("window-close");
             yield return Until(() => g.warehouse.Stored(RawKind.Sand) > 0, 40);
             Check(g.warehouse.Stored(RawKind.Sand) > 0, "a areia do camião chega à estante");
             g.Supply(RawKind.Sand);
