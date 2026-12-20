@@ -68,18 +68,36 @@ namespace Factory
         public CornerDevice DeviceFrom(int dir) => dir == deviceIn ? Device : null;
 
         /// <summary>Roda os rolos e mexe o mecanismo do canto. p = onde vai a peça que está dentro, ou -1.</summary>
-        public void Animate(float dt, float move, float p)
+        /// <summary>Roda os rolos. É só para se ver: basta uma vez por imagem.</summary>
+        public void Spin(float move)
         {
             foreach (var s in spin)
             {
                 s.angle = Mathf.Repeat(s.angle + move * s.degrees, 360);
                 s.t.localRotation = s.rest * Quaternion.AngleAxis(s.angle, Vector3.right);
             }
-            if (Device == null) return;
+        }
+
+        /// <summary>Mexe o mecanismo do canto. O sítio onde ele vai decide quando entra outra peça.</summary>
+        public void Animate(float dt, float p)
+        {
             var item = inside ?? occupant;
             float along = 0.3f, across = 0.3f;
             if (item != null) item.Halves(out along, out across);
             Device.Animate(dt, item != null, inside != null ? p : -1, along, across);
+        }
+
+        bool still;
+        /// <summary>Um tapete desligado usa uma cópia da tela que não anda.</summary>
+        public void Still(bool on)
+        {
+            if (still == on) return;
+            still = on;
+            foreach (var r in go.GetComponentsInChildren<MeshRenderer>(true))
+            {
+                var m = BeltSystem.Stopped(r.sharedMaterial, on);
+                if (m) r.sharedMaterial = m;
+            }
         }
 
         public bool HasOut(int d) => (outs & (1 << d)) != 0;
@@ -107,6 +125,7 @@ namespace Factory
             int key = ins | outs << 4 | (int)kind << 8 | (int)corner << 12;
             if (key == builtKey) return;
             builtKey = key;
+            still = false;
             for (int i = go.transform.childCount - 1; i >= 0; i--) Kit.DestroyTree(go.transform.GetChild(i).gameObject);
             spin.Clear();
             Device = null;
@@ -171,6 +190,16 @@ namespace Factory
             return m;
         }
 
+        static readonly Dictionary<Material, Material> stopped = new Dictionary<Material, Material>();
+        /// <summary>A cópia parada desta tela, ou a que anda a partir da cópia. Null se não é uma tela.</summary>
+        public static Material Stopped(Material m, bool on)
+        {
+            if (!on) { foreach (var p in stopped) if (p.Value == m) return p.Key; return null; }
+            if (!m || (m != Mats.Belt && !surfaces.ContainsValue(m))) return null;
+            if (!stopped.TryGetValue(m, out var s) || !s) stopped[m] = s = new Material(m);
+            return s;
+        }
+
         public BeltSystem(FactoryGrid g) { grid = g; }
         public int Count => riders.Count;
 
@@ -199,13 +228,10 @@ namespace Factory
 
         public void Tick(float dt)
         {
-            scroll = Mathf.Repeat(scroll + speed * dt, 1);
-            Mats.Belt.SetTextureOffset("_BaseMap", new Vector2(0, -scroll));
-            foreach (var m in surfaces.Values) if (m) m.SetTextureOffset("_BaseMap", new Vector2(0, -scroll));
-
             for (int i = 0; i < riders.Count; i++)
             {
                 var r = riders[i];
+                if (r.belt.off && r.outDir < 0) continue;
                 var dev = r.belt.DeviceFrom(r.inDir);
                 float wait = dev != null ? dev.Handoff : 0.5f;
                 r.t += dev != null ? dt / dev.Duration : speed * dt;
@@ -236,7 +262,17 @@ namespace Factory
             progress.Clear();
             foreach (var r in riders) progress[r.belt] = r.t;
             foreach (var e in grid.entities)
-                if (e is Belt b) b.Animate(dt, speed * dt, progress.TryGetValue(b, out float p) ? p : -1);
+                if (e is Belt b && b.Device != null) b.Animate(dt, progress.TryGetValue(b, out float p) ? p : -1);
+        }
+
+        /// <summary>O que se vê a andar nos tapetes, uma vez por imagem, com o tempo de jogo que passou.</summary>
+        public void Show(float time)
+        {
+            if (time <= 0) return;
+            scroll = Mathf.Repeat(scroll + speed * time, 1);
+            Mats.Belt.SetTextureOffset("_BaseMap", new Vector2(0, -scroll));
+            foreach (var m in surfaces.Values) if (m) m.SetTextureOffset("_BaseMap", new Vector2(0, -scroll));
+            foreach (var e in grid.entities) if (e is Belt b && !b.off) b.Spin(speed * time);
         }
 
         readonly Dictionary<Belt, float> progress = new Dictionary<Belt, float>();
@@ -259,7 +295,7 @@ namespace Factory
                 if (!r.belt.HasOut(d) || d == Dir.Opposite(r.inDir)) continue;
                 var c = r.belt.cell + Dir.Cell(d);
                 var e = grid[c];
-                if (e == null || !e.CanEnter(c, d)) continue;
+                if (e == null || e.off || !e.CanEnter(c, d)) continue;
                 e.Reserve(r.item, c);
                 r.belt.occupant = null;
                 r.outDir = d;

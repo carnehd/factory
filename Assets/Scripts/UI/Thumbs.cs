@@ -153,6 +153,16 @@ namespace Factory
 
         public VisualElement Floor(int finish) => Picture("f" + finish, "", t => FloorFinish.All[finish].Sample(t), 0, 70, 1.3f);
 
+        /// <summary>Um bocado de fábrica em L, com a parte nova a verde.</summary>
+        public VisualElement Space() => Picture("space", "", t =>
+        {
+            var k = new Kit();
+            k.Box(new Vector3(-0.5f, -0.1f, 0), new Vector3(3, 0.2f, 3), Pal.Concrete).Box(new Vector3(2, -0.1f, -0.75f), new Vector3(2, 0.2f, 1.5f), Pal.Green);
+            k.Box(new Vector3(-0.5f, 0.5f, 1.56f), new Vector3(3.2f, 1, 0.12f), Pal.WallLight).Box(new Vector3(-2.06f, 0.5f, 0), new Vector3(0.12f, 1, 3.2f), Pal.WallLight);
+            k.Box(new Vector3(2, 0.02f, -0.75f), new Vector3(0.9f, 0.05f, 0.24f), Pal.Cream).Box(new Vector3(2, 0.021f, -0.75f), new Vector3(0.24f, 0.05f, 0.9f), Pal.Cream);
+            k.Build("Espaço", t);
+        }, -25, 40, 1.15f);
+
         public VisualElement Elevator(LiftKind kind) => Picture("e" + kind, "", t => Lift.Make(kind, 2, false, t, Vector3.zero, 1), -35, 18, 1);
 
         public VisualElement Rack(RawKind kind) => Picture("s" + kind, "", t =>

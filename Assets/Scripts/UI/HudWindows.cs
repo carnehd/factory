@@ -9,7 +9,7 @@ namespace Factory
     /// <summary>Janelas grandes: pedidos, encomendar material, o que está na fábrica e adicionar máquinas.</summary>
     public sealed partial class Hud
     {
-        public enum Window { None, Orders, Material, Placed, Add }
+        public enum Window { None, Orders, Material, Placed, Add, Accounts }
 
         readonly VisualElement window;
         readonly Button addButton;
@@ -53,6 +53,7 @@ namespace Factory
                 case Window.Material: BuildMaterial(); break;
                 case Window.Placed: BuildPlaced(); break;
                 case Window.Add: BuildAdd(); break;
+                case Window.Accounts: BuildAccounts(); break;
             }
             // Refazer a lista não a faz saltar para o princípio.
             if (at != default && window.Q<ScrollView>() is ScrollView now) now.schedule.Execute(() => now.scrollOffset = at);
@@ -61,7 +62,7 @@ namespace Factory
         void TickWindow()
         {
             int bad = 0;
-            foreach (var e in game.grid.entities) if ((e is Machine m && StateOf(m).kind == "no") || (e is LiftStation l && l.Blocked >= 0)) bad++;
+            foreach (var e in game.grid.entities) if ((e is Machine m && StateOf(m).kind == "no") || (e is LiftStation l && !l.off && l.Blocked >= 0)) bad++;
             alert.text = bad.ToString();
             alert.style.display = bad > 0 ? DisplayStyle.Flex : DisplayStyle.None;
             materialAlert.style.display = Warning() != "" ? DisplayStyle.Flex : DisplayStyle.None;
@@ -74,8 +75,11 @@ namespace Factory
         /// <summary>O que obriga a refazer a janela: coisas a mais ou a menos na lista.</summary>
         string Structure()
         {
+            if (opened == Window.Accounts && tab > 0) return tab == 1 ? game.accounts.Today.day.ToString() : game.Delivered.ToString();
+            if (opened == Window.Accounts) return game.InDebt + " " + (game.orders.Current == game.orders.simple);
             if (opened != Window.Placed) return "";
             var s = new System.Text.StringBuilder();
+            foreach (var l in game.lines.all) s.Append(l.GetHashCode()).Append(' ');
             foreach (var e in game.grid.entities) if (e.Removable) s.Append(e.GetHashCode()).Append(e is Belt b ? (int)b.kind : 0).Append(' ');
             return s.ToString();
         }
@@ -212,7 +216,14 @@ namespace Factory
             }
             if (n == 0) next.Add(Ui.Text("Peças especiais, sempre diferentes.", "muted", "wrap"));
             next.Add(Ui.Box("grow"));
-            var skip = Ui.Button("Passar este pedido à frente", () => book.Skip(), "white");
+            if (o != book.simple)
+            {
+                var simple = Ui.Button($"Encomenda simples: {Ui.Euro(book.simple.price)} cada", book.TakeSimple, "white", "simple-order");
+                simple.name = "order-simple";
+                simple.tooltip = "Só precisa de uma lâmina, e o material está incluído.";
+                next.Add(simple);
+            }
+            var skip = Ui.Button(o == book.simple ? "Voltar aos outros pedidos" : "Passar este pedido à frente", () => book.Skip(), "white");
             skip.name = "order-skip";
             next.Add(skip);
             body.Add(next);
@@ -473,7 +484,7 @@ namespace Factory
                 else if (e is Shelf s) shelves.Add(s);
                 else if (e is Belt b) { belts.TryGetValue(b.kind, out int n); belts[b.kind] = n + 1; cells++; }
             }
-            var body = Frame("Na fábrica", "Máquinas  " + machines.Count, "Tapetes  " + cells, "Elevadores  " + lifts.Count, "Estantes  " + shelves.Count, "Empilhadoras  2");
+            var body = Frame("Na fábrica", "Máquinas  " + machines.Count, "Tapetes  " + cells, "Elevadores  " + lifts.Count, "Estantes  " + shelves.Count, "Empilhadoras  2", "Guardadas  " + game.lines.all.Count);
             var list = Scroll("grow");
             body.Add(list);
             void Nothing(string text) => list.Add(Ui.Text(text, "muted", "wrap"));
@@ -547,6 +558,7 @@ namespace Factory
                         list.Add(r);
                     }
                     break;
+                case 5: StoredTab(list); return;
                 default:
                     foreach (var (f, name, about) in new[] { (game.warehouse.receiver, "Empilhadora laranja", "Leva o material do camião para as estantes"), (game.warehouse.feeder, "Empilhadora amarela", "Leva o material das estantes para a linha") })
                     {
@@ -575,6 +587,73 @@ namespace Factory
             side.Add(Ui.Box("grow"));
             side.Add(Actions(chosen, false));
             body.Add(side);
+        }
+
+        /// <summary>As linhas guardadas: pôr na fábrica, dar-lhes nome ou vender.</summary>
+        void StoredTab(ScrollView list)
+        {
+            var top = Ui.Box("row", "list-row", "store-top");
+            top.Add(Names("Guardar uma linha", "Escolhes uma zona e sai tudo de uma vez. Voltar a pôr é grátis."));
+            top[0].AddToClassList("wide");
+            top.Add(Ui.Box("grow"));
+            var pick = Ui.IconButton("box", "Escolher zona", () => game.build.SetMode(BuildMode.Store), 18, "primary");
+            pick.name = "store-zone";
+            top.Add(pick);
+            list.Add(top);
+            if (game.lines.all.Count == 0) list.Add(Ui.Text("Ainda não guardaste nenhuma linha.", "muted"));
+            for (int i = 0; i < game.lines.all.Count; i++)
+            {
+                var l = game.lines.all[i];
+                var r = Row(Pic(Plan(l), null, "small-pic"), false, null);
+                var names = Ui.Box("names", "wide");
+                var name = new TextField { maxLength = 28, value = l.name };
+                name.AddToClassList("line-name");
+                name.RegisterValueChangedCallback(e => l.name = string.IsNullOrWhiteSpace(e.newValue) ? "Linha" : e.newValue);
+                names.Add(name);
+                names.Add(Ui.Text($"{l.Contents}. {l.size.x} × {l.size.y} células", "muted"));
+                r.Add(names);
+                r.Add(Ui.Box("grow"));
+                var worth = Ui.Box("price-col");
+                worth.Add(Ui.Text(Ui.Euro(l.Value), "row-name"));
+                worth.Add(Ui.Text("valor", "muted"));
+                r.Add(worth);
+                var sell = Inner(Ui.IconButton("trash", "Vender", () => { game.SellLine(l); Rebuild(); }, 17, "white"));
+                sell.name = "line-sell-" + i;
+                r.Add(sell);
+                var put = Inner(Ui.IconButton("move", "Pôr na fábrica", () => game.build.StartLine(l), 18, "blue"));
+                put.name = "line-put-" + i;
+                r.Add(put);
+                list.Add(r);
+            }
+        }
+
+        /// <summary>A linha vista de cima, em pequeno.</summary>
+        static VisualElement Plan(StoredLine l)
+        {
+            var v = Ui.Box("line-plan");
+            v.generateVisualContent += c =>
+            {
+                var r = c.visualElement.contentRect;
+                float s = Mathf.Min(r.width / l.size.x, Mathf.Min(r.height / l.size.y, 14));
+                var from = r.center - new Vector2(l.size.x, l.size.y) * s / 2;
+                var g = c.painter2D;
+                void Square(Vector2Int p, Color colour)
+                {
+                    float gap = s * 0.08f, x = from.x + p.x * s, y = from.y + (l.size.y - 1 - p.y) * s;
+                    g.fillColor = colour;
+                    g.BeginPath();
+                    g.MoveTo(new Vector2(x + gap, y + gap));
+                    g.LineTo(new Vector2(x + s - gap, y + gap));
+                    g.LineTo(new Vector2(x + s - gap, y + s - gap));
+                    g.LineTo(new Vector2(x + gap, y + s - gap));
+                    g.ClosePath();
+                    g.Fill();
+                }
+                foreach (var b in l.belts) Square(b.cell, new Color(0.24f, 0.29f, 0.35f));
+                foreach (var e in l.lifts) foreach (var p in LiftStation.Footprint((LiftKind)e.kind, e.cell, e.rot)) Square(p, new Color(0.18f, 0.48f, 0.82f));
+                foreach (var m in l.machines) foreach (var p in Machine.Footprint(m.cell, m.rot)) Square(p, new Color(0.12f, 0.64f, 0.54f));
+            };
+            return v;
         }
 
         // ---------- Adicionar máquina ----------

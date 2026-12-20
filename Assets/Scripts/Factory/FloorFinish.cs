@@ -100,14 +100,18 @@ namespace Factory
             return go;
         }
 
+        /// <summary>No mapa, uma célula onde não há fábrica.</summary>
+        internal const int None = -1;
+
         /// <summary>
         /// Faz as zonas da fábrica que têm este chão. As resinas levam faixas à volta, por dentro da zona, menos junto
         /// às paredes.
         /// </summary>
         /// <param name="map">Chão de cada célula; interessa o que for igual a mine.</param>
         /// <param name="origin">Canto da primeira célula.</param>
-        /// <param name="edge">Onde o chão acaba, um pouco para lá das últimas células.</param>
-        internal void LayZones(int[,] map, int mine, Vector2Int origin, Rect edge, List<Rect> holes, Transform parent)
+        /// <param name="edge">Onde o chão acaba.</param>
+        /// <param name="beyond">Quanto o chão sai para fora das células, à volta da fábrica toda.</param>
+        internal void LayZones(int[,] map, int mine, Vector2Int origin, Rect edge, List<Rect> holes, Transform parent, float beyond = 0)
         {
             int w = map.GetLength(0), h = map.GetLength(1);
             var m = new Builder(block, turns);
@@ -129,12 +133,25 @@ namespace Factory
                     any = true;
                 }
             if (!any) return;
+            if (beyond > 0)
+                foreach (var e in Outline.Of(c => c.x >= 0 && c.y >= 0 && c.x < w && c.y < h && map[c.x, c.y] != None, new RectInt(0, 0, w, h)))
+                    for (int u = e.from; u <= e.to; u++)
+                    {
+                        // Cada bocado da borda tem o chão da célula a que encosta. Nos cantos, quem fecha é a borda ao longo de x.
+                        if ((e.along ? map[u, e.line] : map[e.line, u]) != mine) continue;
+                        float Corner(bool open) => e.along ? open ? beyond : 0 : open ? 0 : -beyond;
+                        float a = u - (u == e.from ? Corner(e.openA) : 0), b = u + 1 + (u == e.to ? Corner(e.openB) : 0);
+                        float v0 = e.side > 0 ? e.line + 1 : e.line - beyond, v1 = v0 + beyond;
+                        var r = e.along ? Rect.MinMaxRect(a + origin.x, v0 + origin.y, b + origin.x, v1 + origin.y) : Rect.MinMaxRect(v0 + origin.x, a + origin.y, v1 + origin.x, b + origin.y);
+                        foreach (var p in Floors.Cut(r, holes)) m.Fill(p, color);
+                    }
             m.Show("Base", parent, Material);
             if (painted == 0) return;
 
             var l = new Builder(block, turns) { paint = true, y = 0.006f };
             // Para lá das paredes conta como igual: aí não há faixa.
-            bool Same(int x, int z) => x < 0 || z < 0 || x >= w || z >= h || map[x, z] == mine;
+            bool Off(int x, int z) => x < 0 || z < 0 || x >= w || z >= h || map[x, z] == None;
+            bool Same(int x, int z) => Off(x, z) || map[x, z] == mine;
             void Around(float inset, Color c)
             {
                 const float wide = 0.1f;
@@ -144,7 +161,8 @@ namespace Factory
                         // u anda ao longo da faixa e v é para onde ela está virada.
                         int us = along ? w : h, vs = along ? h : w;
                         bool At(int u, int v) => along ? Same(u, v) : Same(v, u);
-                        bool Edge(int u, int v) => u >= 0 && u < us && At(u, v) && !At(u, v + side);
+                        bool Wall(int u, int v) => along ? Off(u, v) : Off(v, u);
+                        bool Edge(int u, int v) => u >= 0 && u < us && !Wall(u, v) && At(u, v) && !At(u, v + side);
                         for (int v = 0; v < vs; v++)
                             for (int u = 0; u < us; u++)
                             {
@@ -152,7 +170,7 @@ namespace Factory
                                 int end = u;
                                 while (Edge(end + 1, v)) end++;
                                 // Num canto para fora a faixa encolhe; num canto para dentro estica até à outra.
-                                float a = At(u - 1, v) ? u - inset - wide : u + inset, b = At(end + 1, v) ? end + 1 + inset + wide : end + 1 - inset;
+                                float a = Wall(u - 1, v) ? u : At(u - 1, v) ? u - inset - wide : u + inset, b = Wall(end + 1, v) ? end + 1 : At(end + 1, v) ? end + 1 + inset + wide : end + 1 - inset;
                                 float from = side < 0 ? v + inset : v + 1 - inset - wide;
                                 var r = along ? Rect.MinMaxRect(a + origin.x, from + origin.y, b + origin.x, from + wide + origin.y)
                                     : Rect.MinMaxRect(from + origin.x, a + origin.y, from + wide + origin.x, b + origin.y);

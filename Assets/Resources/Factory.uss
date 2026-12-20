@@ -185,6 +185,8 @@
 .floor-tile .card-name { margin-top: 3px; max-width: 168px; }
 .floor-line { margin-top: 4px; width: 1076px; min-height: 50px; }
 .floor-about { margin-right: 16px; flex-basis: 0; }
+.space-about { margin-left: 12px; }
+.space-count { max-width: 560px; white-space: normal; }
 .floor-later { margin-left: 10px; }
 .floor-count { margin-right: 12px; -unity-text-align: middle-right; }
 .floor-line > .unity-button { height: 46px; margin-left: 8px; }
@@ -436,3 +438,44 @@
 .mat-exit { margin-top: 14px; }
 .mat-tag { font-size: 13px; padding: 3px 8px; }
 .mat-status { left: 366px; bottom: 18px; }
+
+/* Contas */
+.below { color: #C0402A; }
+.date { width: 92px; }
+.date .track { height: 7px; border-radius: 4px; margin-top: 4px; }
+.date .fill { height: 7px; border-radius: 4px; background-color: var(--blue); }
+.day-profit { font-size: 46px; -unity-font-style: bold; margin-top: 14px; }
+.day-gap { height: 12px; }
+.bill-row { flex-grow: 1; flex-basis: 0; margin-bottom: 9px; padding: 4px 18px 4px 12px; }
+.bill-dot { width: 50px; height: 50px; border-radius: 15px; align-items: center; justify-content: center; flex-shrink: 0; }
+.bill-in { background-color: #D5F0EA; color: #147562; }
+.bill-light { background-color: #FFEDBF; color: #B98000; }
+.bill-water { background-color: #D5E8F8; color: #2468AE; }
+.bill-upkeep { background-color: #FCDFC8; color: #C9590F; }
+.bill-rent { background-color: #E4DEF6; color: #6547B4; }
+.bill-value { font-size: 21px; -unity-font-style: bold; min-width: 110px; -unity-text-align: middle-right; }
+.product-dot { width: 100px; height: 70px; }
+.product-each { width: 110px; margin-left: 18px; -unity-text-align: middle-right; }
+.day-chart { height: 190px; flex-shrink: 0; margin-bottom: 8px; padding: 10px 14px; align-items: stretch; }
+.day-col { flex-grow: 1; flex-basis: 0; max-width: 130px; align-items: center; }
+.day-col-value { font-size: 14px; }
+.day-bars { flex-grow: 1; align-items: flex-end; }
+.day-bar { width: 22px; margin: 0 2px; border-radius: 6px; }
+.day-in { background-color: var(--green); }
+.day-out { background-color: var(--red); }
+.day-row { padding: 7px 14px; border-bottom-width: 2px; border-bottom-color: #E6EDF3; flex-shrink: 0; }
+.day-head { padding: 2px 14px 4px 14px; }
+.day-cell { flex-grow: 1; flex-basis: 0; -unity-text-align: middle-right; }
+
+/* Dívida */
+.debt-box { background-color: #FBDCD6; color: #8C2413; border-radius: 13px; padding: 10px 12px; margin-top: 14px; }
+.debt-text { font-size: 14px; margin: 4px 0 8px 0; }
+.hint.careful { background-color: #FFEDBF; border-color: #E5C46A; color: #6B4A00; }
+.unity-button.simple-order { margin-bottom: 8px; }
+
+/* Linhas guardadas */
+.store-top { padding: 12px 18px; }
+.line-plan { width: 100%; height: 100%; }
+.line-name { margin: 0 0 2px -6px; width: 260px; }
+.line-name .unity-text-field__input { background-color: rgba(255, 255, 255, 0); color: var(--text); border-width: 0; border-radius: 8px; padding: 2px 6px; font-size: 18px; -unity-font-style: bold; }
+.line-name .unity-text-field__input:hover, .line-name .unity-text-field__input:focus { background-color: #FFFFFF; }

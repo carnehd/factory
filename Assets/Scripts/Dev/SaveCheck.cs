@@ -21,12 +21,13 @@ namespace Factory.Dev
 
         static void PrepareSaving()
         {
-            if (part != "guardar" && part != "reabrir") return;
-            // As duas partes usam a mesma pasta, que é só delas.
-            Game.saveFolder = Path.Combine(Application.temporaryCachePath, "ensaio-guardar");
+            if (part != "guardar" && part != "reabrir" && part != "espaco" && part != "contas" && part != "divida" && part != "linhas") return;
+            // As duas partes de guardar usam a mesma pasta, que é só delas.
+            Game.saveFolder = Path.Combine(Application.temporaryCachePath, part == "espaco" || part == "contas" || part == "divida" || part == "linhas" ? "ensaio-" + part : "ensaio-guardar");
+            if (part == "espaco") Game.start = new Vector2Int(FactoryGrid.FirstWidth, FactoryGrid.FirstHeight);
             Directory.CreateDirectory(Game.saveFolder);
             Game.saveInTests = true;
-            if (part == "guardar") foreach (var f in Directory.GetFiles(Game.saveFolder)) File.Delete(f);
+            if (part != "reabrir") foreach (var f in Directory.GetFiles(Game.saveFolder)) File.Delete(f);
         }
 
         /// <summary>
@@ -192,7 +193,7 @@ namespace Factory.Dev
 
             // Uma versão mais nova do jogo.
             G.Save(true);
-            text = File.ReadAllText(MainFile).Replace("\"version\":1,", "\"version\":99,");
+            text = File.ReadAllText(MainFile).Replace($"\"version\":{FactoryData.Current},", "\"version\":99,");
             File.WriteAllText(MainFile, text);
             yield return Crash();
             G.Save(true);

@@ -46,16 +46,27 @@ namespace Factory
         /// <summary>Afasta a vista da fábrica até caber o armazém todo, sem mexer no ângulo.</summary>
         public void FitFactory()
         {
-            int w = FactoryGrid.Width, h = FactoryGrid.Height;
-            float k = Mathf.Max((w + 20) / (FactoryGrid.MinWidth + 20f), (h + 19) / (FactoryGrid.MinHeight + 19f));
+            float k = Limit();
+            var b = FactoryGrid.Bounds(0);
             // Deixa a entrada e a entrega fora dos painéis dos lados.
-            factory.pivot = new Vector3(7.5f + (w - FactoryGrid.MinWidth) * 0.5f, factory.pivot.y, 2.4f + (h - FactoryGrid.MinHeight) * 0.45f);
+            factory.pivot = new Vector3(7.5f + (b.xMin + b.xMax - 24) * 0.5f, factory.pivot.y, 2.4f + (b.yMin + b.yMax - 14) * 0.45f);
             factory.dist = 50 * k;
-            maxDist = 62 * k;
-            cam.farClipPlane = 150 * k;
-            // As sombras têm de chegar ao chão visto de mais longe.
-            if (GraphicsSettings.currentRenderPipeline is UniversalRenderPipelineAsset rp) rp.shadowDistance = 78 * k;
         }
+
+        /// <summary>Até onde a câmara pode ir com a fábrica deste tamanho. Não mexe na vista.</summary>
+        public float Limit()
+        {
+            var b = FactoryGrid.Bounds(0);
+            float k = Mathf.Max((b.width + 20) / 44f, (b.height + 19) / 33f);
+            maxDist = 62 * Mathf.Max(1, k);
+            cam.farClipPlane = 150 * Mathf.Max(1, k);
+            // As sombras têm de chegar ao chão visto de mais longe.
+            if (GraphicsSettings.currentRenderPipeline is UniversalRenderPipelineAsset rp) rp.shadowDistance = 78 * Mathf.Max(1, k);
+            return k;
+        }
+
+        /// <summary>Células que a câmara pode andar para lá da fábrica. Com a ferramenta do espaço vai mais longe.</summary>
+        public float beyond;
 
         /// <summary>Sobe ou desce até um nível e esconde os que ficam por cima dele.</summary>
         public void ShowLevel(int level)
@@ -145,8 +156,9 @@ namespace Factory
                 }
                 else
                 {
-                    v.pivot.x = Mathf.Clamp(v.pivot.x, -16, FactoryGrid.Width + 2);
-                    v.pivot.z = Mathf.Clamp(v.pivot.z, -13, FactoryGrid.Height + 2);
+                    var b = FactoryGrid.Bounds(0);
+                    v.pivot.x = Mathf.Clamp(v.pivot.x, Mathf.Min(0, b.xMin) - 16 - beyond, b.xMax + 2 + beyond);
+                    v.pivot.z = Mathf.Clamp(v.pivot.z, Mathf.Min(0, b.yMin) - 13 - beyond, b.yMax + 2 + beyond);
                 }
             }
             float k = 1 - Mathf.Exp(-14 * Time.unscaledDeltaTime);

@@ -12,6 +12,13 @@ namespace Factory
     public sealed class Yard
     {
         public const int Bays = 8;
+
+        /// <summary>
+        /// Onde fica o meio do pátio do jogo, em x. Se a fábrica avançar para a frente, ele chega-se para a esquerda e o
+        /// espaço fica livre.
+        /// </summary>
+        public static float X => FactoryGrid.YardInTheWay ? -18.5f : -8;
+
         const float LaneZ = 3.4f, DeckTop = 0.8f, DeckX = 0.05f, Hidden = 10.6f, Gone = -10.2f, WheelRadius = 0.29f;
         /// <summary>Altura a que a ponte leva a carga, para passar por cima das outras, e folga entre a trave e a carga.</summary>
         const float Carry = 2.25f, Slack = 0.4f, RailTop = 5.2f, HookRest = 4.5f;
@@ -487,8 +494,18 @@ namespace Factory
         /// </summary>
         public void Hold(int bay, bool on)
         {
+            held = on ? bay : -1;
             places[bay].taken = on;
             if (bay < 4) places[bay + 4].taken = on;
+        }
+
+        int held = -1;
+
+        /// <summary>O pátio mudou de sítio com tudo o que tem. A empilhadora que lá andava larga o lugar.</summary>
+        public void MoveTo(Vector3 at)
+        {
+            if (held >= 0) Hold(held, false);
+            stage.localPosition = at;
         }
 
         /// <summary>Tira a carga do lugar. Ele só fica livre com Hold(bay, false).</summary>

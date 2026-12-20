@@ -24,12 +24,14 @@ namespace Factory.Dev
             int at = Array.IndexOf(args, "-parte");
             part = at >= 0 && at + 1 < args.Length ? args[at + 1] : null;
             Game.saveFolder = System.IO.Path.Combine(Application.temporaryCachePath, "ensaio" + part);
+            Game.start = Game.testStart;
             System.IO.Directory.CreateDirectory(Game.saveFolder);
+            Game.startSpeed = 0;
             PrepareSaving();
             DontDestroyOnLoad(new GameObject("Ensaio do jogo").AddComponent<GameCheck>().gameObject);
         }
 
-        /// <summary>guardar, reabrir (só quando pedidas), chao, estantes, tapetes1, tapetes2, acaso ou o nome de um elevador. Null faz tudo.</summary>
+        /// <summary>guardar, reabrir, espaco, passos (só quando pedidas), chao, estantes, tapetes1, tapetes2, acaso1 a acaso3 ou o nome de um elevador. Null faz tudo.</summary>
         static string part;
         static bool Does(string name) => part == null || part == name;
 
@@ -108,6 +110,11 @@ namespace Factory.Dev
             G.simSpeed = 0;
             if (part == "guardar") yield return Saving();
             else if (part == "reabrir") Reopen();
+            else if (part == "espaco") yield return Space();
+            else if (part == "passos") yield return Steps();
+            else if (part == "contas") yield return Bills();
+            else if (part == "divida") yield return Debt();
+            else if (part == "linhas") yield return Stored();
             else yield return Rest();
             Debug.Log($"[Jogo] Ensaio: {(bad == 0 && checks > 0 ? "passou" : "FALHOU")}, {checks} verificações, {bad} problemas");
             Application.Quit();
@@ -117,11 +124,11 @@ namespace Factory.Dev
         {
             // A parte ao acaso também começa pela linha de exemplo, para ter dinheiro para máquinas.
             if (Does("chao")) yield return Ground();
-            if (Does("estantes") || part == "acaso") yield return Example();
+            if (Does("estantes") || (part != null && part.StartsWith("acaso"))) yield return Example();
             if (Does("estantes")) yield return Storage();
             yield return Belts();
             yield return Lifts();
-            if (Does("acaso")) yield return Everything();
+            for (int i = 1; i <= 3; i++) if (Does("acaso" + i)) yield return Everything(i);
         }
 
         // ---------- Ensaios ----------
@@ -143,11 +150,18 @@ namespace Factory.Dev
             return area;
         }
 
+        /// <summary>A área que o chão deste nível devia tapar, seja qual for a forma da fábrica.</summary>
         static float Whole(int level)
         {
-            if (level == 0) return (FactoryGrid.Width + 17.5f) * (FactoryGrid.Height + 7);
-            float a = (FactoryGrid.Width + 0.48f) * (FactoryGrid.Height + 0.48f);
-            foreach (var h in Floors.Holes(G.grid)) a -= h.width * h.height;
+            if (level == 0) { int n = 0; foreach (var c in FactoryGrid.IndoorBounds.allPositionsWithin) if (FactoryGrid.Indoor(c)) n++; return n; }
+            float a = FactoryGrid.Count(level);
+            foreach (var e in Outline.Of(c => FactoryGrid.Inside(FactoryGrid.On(level, c)), FactoryGrid.Bounds(level)))
+            {
+                a += e.Count * Floors.Out;
+                // Cada canto conta uma vez: para fora soma um quadradinho, para dentro está contado duas vezes.
+                if (e.along) a += ((e.openA ? 1 : -1) + (e.openB ? 1 : -1)) * Floors.Out * Floors.Out;
+            }
+            foreach (var h in Floors.Holes(G.grid, level)) a -= h.width * h.height;
             return a;
         }
 
@@ -402,12 +416,12 @@ namespace Factory.Dev
         }
 
         /// <summary>Construir e apagar ao acaso, com tudo a andar.</summary>
-        IEnumerator Everything()
+        IEnumerator Everything(int seed)
         {
-            var r = new System.Random(11);
+            var r = new System.Random(10 + seed);
             G.ResizeWarehouse(24, 14);
             G.warehouse.Endless = false;
-            for (int i = 0; i < 3000; i++)
+            for (int i = 0; i < 1000; i++)
             {
                 int level = r.Next(FactoryGrid.Levels);
                 Vector2Int a = C(r.Next(2, 22), r.Next(14), level), b = C(r.Next(2, 22), r.Next(14), level);
@@ -444,7 +458,7 @@ namespace Factory.Dev
             for (int i = 0; i < G.world.childCount; i++) if (G.world.GetChild(i).name == "Peça") loose++;
             Check(loose == 0, $"nem peças paradas no ar ({loose})");
             Check(G.SetLevels(1), "e a fábrica volta a um nível");
-            Check(G.warehouse.receiver.Lost < 200 && G.warehouse.feeder.Lost < 200, $"as empilhadoras não ficam presas ({G.warehouse.receiver.Lost}, {G.warehouse.feeder.Lost})");
+            Check(G.warehouse.receiver.Lost < 100 && G.warehouse.feeder.Lost < 100, $"as empilhadoras não ficam presas ({G.warehouse.receiver.Lost}, {G.warehouse.feeder.Lost})");
         }
     }
 }

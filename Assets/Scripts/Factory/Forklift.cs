@@ -21,7 +21,7 @@ namespace Factory
         readonly Warehouse store;
         readonly Dock dock;
         readonly bool receives;
-        readonly IEnumerator<bool> brain;
+        IEnumerator<bool> brain;
         public Forklift other;
         RawLoad load;
         float dt, yaw, waited, rude;
@@ -49,6 +49,17 @@ namespace Factory
             brain = (receives ? Receive() : Feed()).GetEnumerator();
         }
 
+        /// <summary>O caminho que fazia deixou de existir: volta a pensar no que fazer. Se estava lá fora, entra.</summary>
+        public void Restart()
+        {
+            if (t.localPosition.z < FactoryGrid.StoreSouth - 0.5f) t.localPosition = Home;
+            if (load != null) load.t.SetParent(forks, true);
+            route.Clear();
+            blocked = stuck = false;
+            rude = waited = 0;
+            brain = (receives ? Receive() : Feed()).GetEnumerator();
+        }
+
         public void Tick(float delta)
         {
             dt = delta;
@@ -66,6 +77,7 @@ namespace Factory
         /// <summary>Do pátio para as estantes.</summary>
         IEnumerable<bool> Receive()
         {
+            foreach (var _ in PutAway()) yield return true;
             while (true)
             {
                 int bay = store.NextBay(out var homeless);
@@ -90,6 +102,7 @@ namespace Factory
         /// <summary>Das estantes para a entrada da linha.</summary>
         IEnumerable<bool> Feed()
         {
+            foreach (var _ in PutAway()) yield return true;
             while (true)
             {
                 var from = dock.Count <= Warehouse.LoadSize / 2 ? store.StockOf(store.Wanted, t.localPosition) : null;

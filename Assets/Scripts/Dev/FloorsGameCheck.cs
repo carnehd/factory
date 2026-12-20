@@ -22,6 +22,7 @@ namespace Factory.Dev
             if (i < 0) return;
             if (i + 1 < args.Length && !args[i + 1].StartsWith("-")) Directory.CreateDirectory(folder = args[i + 1]);
             Game.saveFolder = Path.Combine(Application.temporaryCachePath, "ensaio-chao-jogo");
+            Game.start = Game.testStart;
             Directory.CreateDirectory(Game.saveFolder);
             Application.runInBackground = true;
             DontDestroyOnLoad(new GameObject("Ensaio dos chãos no jogo").AddComponent<FloorsGameCheck>().gameObject);

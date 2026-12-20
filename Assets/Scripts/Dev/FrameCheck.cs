@@ -18,6 +18,7 @@ namespace Factory.Dev
             if (Array.IndexOf(Environment.GetCommandLineArgs(), "-ensaio-ritmo") < 0) return;
             // Uma pasta à parte, para não tocar nas máquinas de quem joga.
             Game.saveFolder = Path.Combine(Application.temporaryCachePath, "ensaio-ritmo");
+            Game.start = Game.testStart;
             Directory.CreateDirectory(Game.saveFolder);
             Application.runInBackground = true;
             DontDestroyOnLoad(new GameObject("Ensaio do ritmo").AddComponent<FrameCheck>().gameObject);

@@ -19,6 +19,7 @@ namespace Factory
         /// <summary>Peças feitas antes de a máquina ser refeita ou mudada de sítio.</summary>
         int before;
         public int Made => before + core.Processed;
+        public override bool Leaving => core.ReservedAt(0) != null || core.ReservedAt(1) != null;
 
         /// <param name="cost">O que custou, quando muda de sítio ou vem de uma fábrica guardada.</param>
         /// <param name="made">Peças que já tinha feito.</param>
@@ -96,7 +97,7 @@ namespace Factory
         {
             var c = OutCell(slot);
             var e = Game.I.grid[c];
-            if (e == null || !e.CanEnter(c, OutDir(slot))) return false;
+            if (off || e == null || e.off || !e.CanEnter(c, OutDir(slot))) return false;
             e.Reserve(item, c);
             return true;
         }
@@ -216,7 +217,7 @@ namespace Factory
             {
                 if (stock.Count == 0) return;
                 var e = Game.I.grid[Out];
-                if (e == null || !e.CanEnter(Out, 1)) return;
+                if (e == null || e.off || !e.CanEnter(Out, 1)) return;
                 // Tira a última, para as outras ficarem arrumadas no sítio.
                 leaving = stock[stock.Count - 1];
                 stock.RemoveAt(stock.Count - 1);
@@ -243,36 +244,57 @@ namespace Factory
     /// <summary>Fim da linha: compara cada peça com a encomenda e paga.</summary>
     public sealed class Delivery : Entity
     {
-        /// <summary>Encostada à parede do fundo: muda de sítio com a largura do armazém.</summary>
-        public static Vector2Int In => new Vector2Int(FactoryGrid.Width - 2, 7);
+        /// <summary>Célula onde as peças entram, e para onde vão a andar. Não muda quando a fábrica cresce: só o jogador a muda.</summary>
+        public static Vector2Int In { get; private set; }
+        public static int Way { get; private set; }
+        public readonly Vector2Int cell;
+        public readonly int rot;
         readonly List<(PartItem item, float t)> arriving = new List<(PartItem, float)>();
         readonly GameObject ok, bad;
         float flash;
 
         public override bool Removable => false;
 
-        public Delivery(Transform parent)
+        /// <summary>Onde fica numa fábrica acabada de começar: encostada à parede da direita.</summary>
+        public static Vector2Int Home => new Vector2Int(FactoryGrid.Width - 2, 7);
+
+        /// <summary>Células que ocupa, com a da entrada em primeiro.</summary>
+        public static List<Vector2Int> Footprint(Vector2Int cell, int rot)
         {
-            for (int x = 0; x <= 1; x++) for (int z = 6; z <= 8; z++) cells.Add(new Vector2Int(FactoryGrid.Width - 2 + x, z));
-            float cx = FactoryGrid.Width - 1.5f;
+            var l = new List<Vector2Int> { cell };
+            for (int i = 0; i <= 1; i++)
+                for (int j = -1; j <= 1; j++) if (i != 0 || j != 0) l.Add(cell + Dir.Cell(rot) * i + Dir.Cell(rot + 1) * j);
+            return l;
+        }
+
+        public Delivery(Transform parent, Vector2Int cell, int rot)
+        {
+            In = this.cell = cell;
+            Way = this.rot = rot & 3;
+            cells.AddRange(Footprint(cell, rot));
+            // Feita a apontar para +X, com a célula da entrada no meio.
+            const float cx = 0.5f;
             var k = new Kit();
-            k.Box(new Vector3(cx, 0.12f, 7), new Vector3(1.9f, 0.24f, 2.9f), Pal.Charcoal, 0.05f);
-            k.Box(new Vector3(cx - 0.5f, 0.34f, 7), new Vector3(0.96f, 0.2f, 0.9f), Pal.SteelDark, 0.02f);
+            k.Box(new Vector3(cx, 0.12f, 0), new Vector3(1.9f, 0.24f, 2.9f), Pal.Charcoal, 0.05f);
+            k.Box(new Vector3(cx - 0.5f, 0.34f, 0), new Vector3(0.96f, 0.2f, 0.9f), Pal.SteelDark, 0.02f);
             for (int i = 0; i < 4; i++)
-                k.Rod(new Vector3(cx - 0.85f + i * 0.2f, BeltPath.Top - 0.045f, 6.62f), new Vector3(cx - 0.85f + i * 0.2f, BeltPath.Top - 0.045f, 7.38f), 0.045f, 6, Pal.Steel);
+                k.Rod(new Vector3(cx - 0.85f + i * 0.2f, BeltPath.Top - 0.045f, -0.38f), new Vector3(cx - 0.85f + i * 0.2f, BeltPath.Top - 0.045f, 0.38f), 0.045f, 6, Pal.Steel);
             // Portal com abertura para o tapete.
             foreach (int s in new[] { -1, 1 })
             {
-                k.Box(new Vector3(cx + 0.2f, 0.95f, 7 + s * 0.95f), new Vector3(1.4f, 1.5f, 0.9f), Pal.Orange, 0.06f);
-                k.Arrow(new Vector3(cx - 0.7f, 0.25f, 7 + s * 0.95f), 90, 0.4f, Pal.Green);
+                k.Box(new Vector3(cx + 0.2f, 0.95f, s * 0.95f), new Vector3(1.4f, 1.5f, 0.9f), Pal.Orange, 0.06f);
+                k.Arrow(new Vector3(cx - 0.7f, 0.25f, s * 0.95f), 90, 0.4f, Pal.Green);
             }
-            k.Box(new Vector3(cx + 0.2f, 1.75f, 7), new Vector3(1.5f, 0.5f, 2.9f), Pal.Orange, 0.06f);
-            k.Box(new Vector3(cx + 0.85f, 0.95f, 7), new Vector3(0.1f, 1.5f, 1.1f), Pal.Charcoal);
-            for (int i = 0; i < 5; i++) k.Box(new Vector3(cx - 0.48f, 1.36f, 6.58f + i * 0.21f), new Vector3(0.03f, 0.36f, 0.17f), Pal.Rubber);
-            k.Box(new Vector3(cx - 0.56f, 1.76f, 7), new Vector3(0.04f, 0.3f, 1.8f), Pal.Charcoal);
+            k.Box(new Vector3(cx + 0.2f, 1.75f, 0), new Vector3(1.5f, 0.5f, 2.9f), Pal.Orange, 0.06f);
+            k.Box(new Vector3(cx + 0.85f, 0.95f, 0), new Vector3(0.1f, 1.5f, 1.1f), Pal.Charcoal);
+            for (int i = 0; i < 5; i++) k.Box(new Vector3(cx - 0.48f, 1.36f, -0.42f + i * 0.21f), new Vector3(0.03f, 0.36f, 0.17f), Pal.Rubber);
+            k.Box(new Vector3(cx - 0.56f, 1.76f, 0), new Vector3(0.04f, 0.3f, 1.8f), Pal.Charcoal);
             go = k.Build("Entrega", parent);
-            ok = new Kit().Box(new Vector3(cx - 0.59f, 1.76f, 7), new Vector3(0.03f, 0.2f, 1.6f), Pal.GlowGreen).Build("Certo", go.transform);
-            bad = new Kit().Box(new Vector3(cx - 0.59f, 1.76f, 7), new Vector3(0.03f, 0.2f, 1.6f), Pal.GlowRed).Build("Errado", go.transform);
+            ok = new Kit().Box(new Vector3(cx - 0.59f, 1.76f, 0), new Vector3(0.03f, 0.2f, 1.6f), Pal.GlowGreen).Build("Certo", go.transform);
+            bad = new Kit().Box(new Vector3(cx - 0.59f, 1.76f, 0), new Vector3(0.03f, 0.2f, 1.6f), Pal.GlowRed).Build("Errado", go.transform);
+            go.transform.localPosition = FactoryGrid.World(cell);
+            go.transform.localRotation = Dir.Yaw(rot - 1);
+            FactoryGrid.Paint(go, FactoryGrid.Level(cell));
             ok.SetActive(false);
             bad.SetActive(false);
         }
@@ -283,7 +305,7 @@ namespace Factory
             arriving.Clear();
         }
 
-        public override bool IsInput(Vector2Int c, int d) => d == 1 && c == In;
+        public override bool IsInput(Vector2Int c, int d) => d == rot && c == cell;
         public override bool CanEnter(Vector2Int c, int d) => IsInput(c, d);
         public override void Reserve(PartItem i, Vector2Int cell) { }
         public override void Unreserve(PartItem i) { }
@@ -304,7 +326,7 @@ namespace Factory
             {
                 var (item, t) = arriving[i];
                 t += dt * 1.6f;
-                item.t.position = new Vector3(In.x - 0.5f + t, BeltPath.Top + item.HalfHeight, In.y);
+                item.t.position = FactoryGrid.World(cell) + Dir.World(rot) * (t - 0.5f) + Vector3.up * (BeltPath.Top + item.HalfHeight);
                 if (t >= 1.1f) { item.Destroy(); arriving.RemoveAt(i); }
                 else arriving[i] = (item, t);
             }

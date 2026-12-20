@@ -24,6 +24,7 @@ namespace Factory.Dev
             Directory.CreateDirectory(folder);
             // Longe das máquinas guardadas do jogador.
             Game.saveFolder = folder;
+            Game.start = Game.testStart;
             Application.runInBackground = true;
             DontDestroyOnLoad(new GameObject("Fotografias dos tapetes").AddComponent<ShowroomShots>().gameObject);
         }

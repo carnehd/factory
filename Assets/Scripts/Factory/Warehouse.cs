@@ -17,7 +17,7 @@ namespace Factory
 
         /// <summary>Portão na parede da frente e corredor lá fora, ao longo das cargas.</summary>
         public const int GateWest = -9, GateEast = -7, LaneSouth = -5;
-        const float YardX = -8, YardZ = -9.4f;
+        const float YardZ = -9.4f;
 
         readonly FactoryGrid grid;
         public readonly Yard yard;
@@ -35,11 +35,21 @@ namespace Factory
         public Warehouse(Transform world, FactoryGrid grid, Dock dock)
         {
             this.grid = grid;
-            yard = new Yard(world, new Vector3(YardX, 0, YardZ), 180);
+            yard = new Yard(world, new Vector3(Yard.X, 0, YardZ), 180);
             receiver = new Forklift(world, this, dock, true);
             feeder = new Forklift(world, this, dock, false);
             receiver.other = feeder;
             feeder.other = receiver;
+        }
+
+        /// <summary>A fábrica mudou de forma. Se o pátio estiver no caminho, muda-se, e a empilhadora de fora recomeça.</summary>
+        public void PlaceYard()
+        {
+            var at = new Vector3(Yard.X, 0, YardZ);
+            if (yard.stage.localPosition == at) return;
+            yard.MoveTo(at);
+            receiver.Restart();
+            feeder.Restart();
         }
 
         public void Tick(float dt)
@@ -175,7 +185,7 @@ namespace Factory
 
         readonly HashSet<Vector2Int> extra = new HashSet<Vector2Int>();
 
-        static bool Outdoors(Vector2Int c) => c.x >= FactoryGrid.StoreWest && c.x <= FactoryGrid.StoreEast && c.y >= LaneSouth && c.y < FactoryGrid.StoreSouth;
+        static bool Outdoors(Vector2Int c) => c.x >= Mathf.Min(FactoryGrid.StoreWest, Mathf.RoundToInt(Yard.X) - 6) && c.x <= (Yard.X < -10 ? GateEast : FactoryGrid.StoreEast) && c.y >= LaneSouth && c.y < FactoryGrid.StoreSouth;
 
         bool Walk(Vector2Int c) => ((FactoryGrid.InStore(c) && !Taken(c)) || Outdoors(c)) && !extra.Contains(c);
 

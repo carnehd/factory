@@ -72,6 +72,9 @@ namespace Factory
         /// <summary>Os pedidos fixos, pelo nome.</summary>
         readonly Dictionary<string, Order> known = new Dictionary<string, Order>();
         public Order Current { get; private set; }
+        /// <summary>Encomenda simples: faz-se só com a lâmina, traz o material e repete-se enquanto se quiser. Serve para sair da dívida.</summary>
+        public readonly Order simple;
+        public const string SimpleTitle = "Encomenda simples";
         public event Action Changed;
 
         public OrderBook(int seed) 
@@ -79,8 +82,12 @@ namespace Factory
             rng = new System.Random(seed);
             Fill();
             foreach (var o in queue) known[o.title] = o;
+            simple = Make(SimpleTitle, "Corta o cubo a meio, na horizontal. Só precisa de uma lâmina e o material está incluído. Repete-se até voltares aos outros pedidos.", RawForm.Cubo, Balance.SimpleQuantity, Balance.SimplePrice, Blade(0, 0, 0.5f));
             Next();
         }
+
+        /// <summary>Um pedido fixo pelo nome, ou null.</summary>
+        public Order Find(string title) => title == SimpleTitle ? simple : known.TryGetValue(title, out var o) ? o : null;
 
         public bool ProjectReady => projectParts.TrueForAll(o => o.delivered >= o.quantity);
 
@@ -88,8 +95,21 @@ namespace Factory
         {
             Current.delivered++;
             if (Current.delivered < Current.quantity) { Changed?.Invoke(); return; }
+            if (Current == simple) { simple.delivered = 0; Changed?.Invoke(); return; }
             done.Add(Current);
             Next();
+        }
+
+        /// <summary>Passa a fazer a encomenda simples. O pedido que estava a meio fica à espera, como estava.</summary>
+        public void TakeSimple()
+        {
+            if (Current == simple) return;
+            var rest = queue.ToArray();
+            queue.Clear();
+            queue.Enqueue(Current);
+            foreach (var o in rest) queue.Enqueue(o);
+            Current = simple;
+            Changed?.Invoke();
         }
 
         /// <summary>Uma peça de projeto saltada volta mais tarde: o objeto final precisa dela.</summary>
@@ -134,7 +154,8 @@ namespace Factory
             {
                 if (p == null || string.IsNullOrEmpty(p.title)) return null;
                 Order o;
-                if (p.special > 0) o = Special(p.special, new RawKind((RawForm)p.form, (Substance)p.substance), p.steps, p.quantity, p.price);
+                if (p.title == SimpleTitle) o = simple;
+                else if (p.special > 0) o = Special(p.special, new RawKind((RawForm)p.form, (Substance)p.substance), p.steps, p.quantity, p.price);
                 else if (!known.TryGetValue(p.title, out o)) return null;
                 o.delivered = Mathf.Clamp(p.delivered, 0, o.quantity);
                 return o;

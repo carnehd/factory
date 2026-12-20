@@ -19,8 +19,9 @@ namespace Factory
         public FloorPlan(Transform parent, FactoryGrid grid) { this.parent = parent; this.grid = grid; }
 
         /// <summary>Células que se podem mudar, sem contar o nível.</summary>
-        public static RectInt Area(int level) => level > 0 ? new RectInt(0, 0, FactoryGrid.Width, FactoryGrid.Height)
-            : new RectInt(FactoryGrid.StoreWest, FactoryGrid.StoreSouth, FactoryGrid.Width + 3 - FactoryGrid.StoreWest, FactoryGrid.Height + 4 - FactoryGrid.StoreSouth);
+        public static RectInt Area(int level) => level > 0 ? FactoryGrid.Bounds(level) : FactoryGrid.IndoorBounds;
+        /// <summary>Esta célula tem chão? A área é um retângulo, mas a fábrica pode ter outra forma.</summary>
+        public static bool Covers(int level, Vector2Int c) => level > 0 ? FactoryGrid.Inside(FactoryGrid.On(level, c)) : FactoryGrid.Indoor(c);
 
         /// <summary>Número do chão desta célula em FloorFinish.All.</summary>
         public int this[Vector2Int c] => laid.TryGetValue(c, out int f) ? f : 0;
@@ -30,7 +31,7 @@ namespace Factory
         public int Changes(int level, RectInt r, int finish)
         {
             int n = 0;
-            foreach (var c in r.allPositionsWithin) if (this[FactoryGrid.On(level, c)] != finish) n++;
+            foreach (var c in r.allPositionsWithin) if (Covers(level, c) && this[FactoryGrid.On(level, c)] != finish) n++;
             return n;
         }
 
@@ -40,6 +41,7 @@ namespace Factory
         {
             foreach (var c in r.allPositionsWithin)
             {
+                if (!Covers(level, c)) continue;
                 var at = FactoryGrid.On(level, c);
                 if (finish == 0) laid.Remove(at); else laid[at] = finish;
             }
@@ -50,7 +52,7 @@ namespace Factory
         public void Restore(List<FactoryData.FloorData> runs)
         {
             foreach (var r in runs)
-                for (int i = 0; i < r.length && i < FactoryGrid.MaxSize * 2; i++)
+                for (int i = 0; i < r.length && i < 1000; i++)
                     if (r.finish > 0 && r.finish < FloorFinish.All.Length) laid[r.cell + new Vector2Int(i, 0)] = r.finish;
         }
 
@@ -70,7 +72,7 @@ namespace Factory
             foreach (var c in laid.Keys)
             {
                 int l = FactoryGrid.Level(c);
-                if (l >= FactoryGrid.Levels || !Area(l).Contains(new Vector2Int(c.x, FactoryGrid.Z(c)))) gone.Add(c);
+                if (l >= FactoryGrid.Levels || !Covers(l, new Vector2Int(c.x, FactoryGrid.Z(c)))) gone.Add(c);
             }
             foreach (var c in gone) laid.Remove(c);
             for (int l = 0; l < shown.Length; l++) Show(l);
@@ -93,14 +95,17 @@ namespace Factory
             go.transform.localPosition = new Vector3(-0.5f, level * Lift.LevelHeight, -0.5f);
             go.layer = FactoryGrid.Layer(level);
             var area = Area(level);
-            var edge = level > 0 ? Rect.MinMaxRect(-Floors.Out, -Floors.Out, area.xMax + Floors.Out, area.yMax + Floors.Out)
-                : Rect.MinMaxRect(Hangar.West + 0.5f, Hangar.South + 0.5f, Hangar.East + 0.5f, Hangar.North + 0.5f);
+            var edge = Rect.MinMaxRect(area.xMin, area.yMin, area.xMax, area.yMax);
             var holes = new List<Rect>();
-            if (level > 0) foreach (var h in Floors.Holes(grid)) holes.Add(new Rect(h.x + 0.5f, h.y + 0.5f, h.width, h.height));
+            if (level > 0) foreach (var h in Floors.Holes(grid, level)) holes.Add(new Rect(h.x + 0.5f, h.y + 0.5f, h.width, h.height));
             var map = new int[area.width, area.height];
             for (int x = 0; x < area.width; x++)
-                for (int z = 0; z < area.height; z++) map[x, z] = this[FactoryGrid.On(level, new Vector2Int(x + area.x, z + area.y))];
-            for (int f = 0; f < FloorFinish.All.Length; f++) FloorFinish.All[f].LayZones(map, f, area.position, edge, holes, go.transform);
+                for (int z = 0; z < area.height; z++) 
+                {
+                    var c = new Vector2Int(x + area.x, z + area.y);
+                    map[x, z] = Covers(level, c) ? this[FactoryGrid.On(level, c)] : FloorFinish.None;
+                }
+            for (int f = 0; f < FloorFinish.All.Length; f++) FloorFinish.All[f].LayZones(map, f, area.position, edge, holes, go.transform, level > 0 ? Floors.Out : 0);
         }
 
         // ---------- Reflexo ----------

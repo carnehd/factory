@@ -19,15 +19,14 @@ namespace Factory
             if (built) Kit.DestroyTree(built);
             built = new GameObject("Pisos");
             built.transform.SetParent(parent, false);
-            var holes = Holes(grid);
-            for (int l = 1; l < FactoryGrid.Levels; l++) Level(l, holes);
+            for (int l = 1; l < FactoryGrid.Levels; l++) Level(l, Holes(grid, l));
         }
 
-        /// <summary>Buracos dos elevadores, iguais em todas as lajes.</summary>
-        internal static List<Rect> Holes(FactoryGrid grid)
+        /// <summary>Buracos dos elevadores que chegam a este nível.</summary>
+        internal static List<Rect> Holes(FactoryGrid grid, int level)
         {
             var holes = new List<Rect>();
-            foreach (var e in grid.entities) if (e is LiftStation s) holes.Add(s.Hole);
+            foreach (var e in grid.entities) if (e is LiftStation s && s.Levels > level) holes.Add(s.Hole);
             return holes;
         }
 
@@ -58,37 +57,51 @@ namespace Factory
             var root = new GameObject("Piso " + (l + 1));
             root.transform.SetParent(built.transform, false);
             root.layer = FactoryGrid.Layer(l);
-            float y = l * Lift.LevelHeight, x0 = -0.5f - Out, x1 = FactoryGrid.Width - 0.5f + Out, z0 = -0.5f - Out, z1 = FactoryGrid.Height - 0.5f + Out;
+            float y = l * Lift.LevelHeight;
             var k = new Kit();
             // A face de cima é feita pelo FloorPlan, com o chão de cada célula.
-            foreach (var r in Cut(Rect.MinMaxRect(x0, z0, x1, z1), holes))
-                k.Box(new Vector3(r.center.x, y - Thick / 2 - 0.003f, r.center.y), new Vector3(r.width, Thick - 0.006f, r.height), Pal.Concrete);
-
-            // Contorno da zona de construção, como no rés do chão.
-            Vector3 mid = new Vector3((x0 + x1) / 2, y, (z0 + z1) / 2);
-            float w = x1 - x0, d = z1 - z0;
-            foreach (int s in new[] { -1, 1 })
+            void Slab(Rect whole)
             {
-                k.Box(mid + new Vector3(0, 0.004f, s * (d / 2 - Out)), new Vector3(w - 2 * Out, 0.006f, 0.08f), Pal.Yellow);
-                k.Box(mid + new Vector3(s * (w / 2 - Out), 0.004f, 0), new Vector3(0.08f, 0.006f, d - 2 * Out), Pal.Yellow);
+                foreach (var r in Cut(whole, holes))
+                    k.Box(new Vector3(r.center.x, y - Thick / 2 - 0.003f, r.center.y), new Vector3(r.width, Thick - 0.006f, r.height), Pal.Concrete);
+            }
+            bool Has(Vector2Int c) => FactoryGrid.Inside(FactoryGrid.On(l, c));
+            foreach (var r in Outline.Rects(Has, FactoryGrid.Bounds(l))) Slab(new Rect(r.x - 0.5f, r.y - 0.5f, r.width, r.height));
+            foreach (var e in Outline.Of(Has, FactoryGrid.Bounds(l)))
+            {
+                // A laje sai um pouco para fora. Nos cantos, quem fecha é a borda ao longo de x.
+                Vector3 a = e.Point(e.along && e.openA ? e.Start(Out) : !e.along && !e.openA ? e.Start(Out) : e.from - 0.5f, 0, 0);
+                Vector3 b = e.Point(e.along && e.openB ? e.End(Out) : !e.along && !e.openB ? e.End(Out) : e.to + 0.5f, Out, 0);
+                Slab(Rect.MinMaxRect(Mathf.Min(a.x, b.x), Mathf.Min(a.z, b.z), Mathf.Max(a.x, b.x), Mathf.Max(a.z, b.z)));
+
+                // Contorno da zona de construção, como no rés do chão.
+                Strip(k, e, 0, 0.04f, y + 0.004f, 0.08f, 0.006f, Pal.Yellow);
                 // Vigas em I nas bordas, rodapé e guarda.
-                Beam(k, mid + new Vector3(0, -Thick, s * (d / 2 - 0.1f)), new Vector3(w, 0, 0));
-                Beam(k, mid + new Vector3(s * (w / 2 - 0.1f), -Thick, 0), new Vector3(0, 0, d));
-                Guard(k, mid + new Vector3(-w / 2 + 0.06f, 0, s * (d / 2 - 0.06f)), mid + new Vector3(w / 2 - 0.06f, 0, s * (d / 2 - 0.06f)));
-                Guard(k, mid + new Vector3(s * (w / 2 - 0.06f), 0, -d / 2 + 0.06f), mid + new Vector3(s * (w / 2 - 0.06f), 0, d / 2 - 0.06f));
-                // Pilares do piso de baixo até esta laje.
-                int bays = Mathf.Max(1, Mathf.RoundToInt(w / 6));
-                for (int i = 0; i <= bays; i++) Column(k, new Vector3(Mathf.Lerp(x0 + 0.12f, x1 - 0.12f, i / (float)bays), y - Lift.LevelHeight, s < 0 ? z0 + 0.1f : z1 - 0.1f));
+                const float beam = Out - 0.1f, rail = Out - 0.06f;
+                Strip(k, e, beam, 0.06f, y - Thick - 0.008f, 0.12f, 0.016f, Pal.Red);
+                Strip(k, e, beam, 0.06f, y - Thick - 0.08f, 0.014f, 0.13f, Pal.Red);
+                Strip(k, e, beam, 0.06f, y - Thick - 0.152f, 0.12f, 0.016f, Pal.Red);
+                Guard(k, e.Point(e.Start(rail), rail, y), e.Point(e.End(rail), rail, y));
+                // Pilares do piso de baixo até esta laje, nos cantos das células para não ficarem no meio de um tapete.
+                if (!e.along) continue;
+                int bays = Mathf.Max(1, Mathf.RoundToInt(e.Count / 6f));
+                for (int i = 0; i <= bays; i++)
+                {
+                    if ((i == 0 && !e.openA) || (i == bays && !e.openB)) continue;
+                    int at = e.from + Mathf.RoundToInt(e.Count * i / (float)bays);
+                    // Com fábrica por baixo do lado de fora, o pilar fica em cima da linha.
+                    bool built = FactoryGrid.Inside(FactoryGrid.On(l - 1, e.Beyond(Mathf.Min(at, e.to)))) || FactoryGrid.Inside(FactoryGrid.On(l - 1, e.Beyond(Mathf.Max(at - 1, e.from))));
+                    Column(k, e.Point(at - 0.5f + (built ? 0 : i == 0 ? -0.12f : i == bays ? 0.12f : 0), built ? 0 : beam, y - Lift.LevelHeight));
+                }
             }
             k.Build("Estrutura", root.transform);
         }
 
-        static void Beam(Kit k, Vector3 c, Vector3 along)
+        /// <summary>Barra direita ao longo de uma borda, far para fora dela. O meio dela encontra o da vizinha em cada canto.</summary>
+        static void Strip(Kit k, Edge e, float far, float extra, float y, float wide, float high, int color)
         {
-            Vector3 Size(float wide, float high) => along.x != 0 ? new Vector3(along.x, high, wide) : new Vector3(wide, high, along.z);
-            k.Box(c + Vector3.down * 0.008f, Size(0.12f, 0.016f), Pal.Red);
-            k.Box(c + Vector3.down * 0.08f, Size(0.014f, 0.13f), Pal.Red);
-            k.Box(c + Vector3.down * 0.152f, Size(0.12f, 0.016f), Pal.Red);
+            float a = e.Start(far) - extra, b = e.End(far) + extra;
+            k.Box(e.Point((a + b) / 2, far, y), e.along ? new Vector3(b - a, high, wide) : new Vector3(wide, high, b - a), color);
         }
 
         static void Column(Kit k, Vector3 foot)

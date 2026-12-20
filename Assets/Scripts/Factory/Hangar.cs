@@ -6,9 +6,7 @@ namespace Factory
     /// <summary>O edifício: pátio, paredes, portão e adereços. O chão de dentro é do FloorPlan.</summary>
     public static class Hangar
     {
-        internal const float West = -15f, South = -3.5f;
-        internal static float East => FactoryGrid.Width + 2.5f;
-        internal static float North => FactoryGrid.Height + 3.5f;
+        const float South = FactoryGrid.StoreSouth - 0.5f;
         static GameObject building;
 
         public static void Build(Transform parent)
@@ -31,19 +29,24 @@ namespace Factory
         static void Floor(Transform parent)
         {
             // Lá fora, o chão do pátio de descarga.
-            const float yardWest = -22, yardEast = 6, yardSouth = -15.6f;
+            float yardWest = Yard.X - 14, yardEast = Yard.X + 14;
+            const float yardSouth = -15.6f;
             Kit.Show("Chão do pátio", parent, Concrete(yardWest, yardEast, yardSouth, South - 0.3f), Mats.Floor);
 
             var k = new Kit();
-            float x0 = -0.5f, x1 = FactoryGrid.Width - 0.5f, z0 = -0.5f, z1 = FactoryGrid.Height - 0.5f;
-            Line(k, x0, z0, x1, z0); Line(k, x1, z0, x1, z1); Line(k, x1, z1, x0, z1); Line(k, x0, z1, x0, z0);
+            foreach (var e in Outline.Of(FactoryGrid.Inside, FactoryGrid.Bounds(0)))
+            {
+                Vector3 a = e.Point(e.from - 0.5f, 0, 0), b = e.Point(e.to + 0.5f, 0, 0);
+                Line(k, a.x, a.z, b.x, b.z);
+            }
             // Zona das estantes, a azul.
             float s0 = FactoryGrid.StoreWest - 0.5f, s1 = FactoryGrid.StoreEast + 0.5f, n0 = FactoryGrid.StoreSouth - 0.4f, n1 = FactoryGrid.StoreNorth + 0.5f;
             Line(k, s0, n0, s1, n0, Pal.Blue); Line(k, s1, n0, s1, n1, Pal.Blue); Line(k, s1, n1, s0, n1, Pal.Blue); Line(k, s0, n1, s0, n0, Pal.Blue);
             // Faixa de perigo no corredor da empilhadora.
-            for (int i = 0; i <= FactoryGrid.Height; i++)
+            for (int i = 0; i <= FactoryGrid.StoreNorth - 2; i++)
                 k.Face(Pal.Yellow, new Vector3(-1.1f, 0.006f, i - 0.5f), new Vector3(-1.1f, 0.006f, i), new Vector3(-0.8f, 0.006f, i + 0.3f), new Vector3(-0.8f, 0.006f, i - 0.2f));
-            k.Box(new Vector3((West + East) / 2, -0.26f, (South + North) / 2), new Vector3(East - West + 0.6f, 0.5f, North - South + 0.6f), Pal.ConcreteDark);
+            foreach (var r in Outline.Rects(FactoryGrid.Indoor, FactoryGrid.IndoorBounds))
+                k.Box(new Vector3(r.center.x - 0.5f, -0.26f, r.center.y - 0.5f), new Vector3(r.width + 0.6f, 0.5f, r.height + 0.6f), Pal.ConcreteDark);
             k.Box(new Vector3((yardWest + yardEast) / 2, -0.26f, (yardSouth + South - 0.3f) / 2), new Vector3(yardEast - yardWest, 0.5f, South - 0.3f - yardSouth), Pal.ConcreteDark);
             k.Build("Marcas", parent);
         }
@@ -105,22 +108,28 @@ namespace Factory
         {
             float h = 4.6f + (FactoryGrid.Levels - 1) * Lift.LevelHeight;
             var k = new Kit();
-            Front(k);
-            Wall(k, new Vector3(West, 0, North), Vector3.right, East - West, h, Vector3.back);
-            Wall(k, new Vector3(West, 0, South), Vector3.forward, North - South, h, Vector3.right);
+            // Paredes inteiras ao fundo e à esquerda; à frente só uma baixinha, para se ver lá para dentro; à direita nenhuma.
+            foreach (var e in Outline.Of(FactoryGrid.Indoor, FactoryGrid.IndoorBounds))
+            {
+                if (e.along && e.side < 0) Front(k, e);
+                else if (e.along || e.side < 0) Wall(k, e.Point(e.from - 0.5f, 0, 0), e.Way, e.Count, h, -e.Out);
+            }
             k.Build("Paredes", parent);
-            FloorMirror.Roof(parent, Rect.MinMaxRect(West, South, East, North), h + 2.6f);
+            var b = FactoryGrid.IndoorBounds;
+            FloorMirror.Roof(parent, new Rect(b.x - 0.5f, b.y - 0.5f, b.width, b.height), h + 2.6f);
         }
 
         /// <summary>Parede da frente cortada baixinha, para se ver lá para dentro, com o portão das empilhadoras.</summary>
-        static void Front(Kit k)
+        static void Front(Kit k, Edge e)
         {
-            float g0 = Warehouse.GateWest - 0.5f, g1 = Warehouse.GateEast + 0.5f, z = South - 0.1f;
-            foreach (var (a, b) in new[] { (West, g0), (g1, East) })
+            float g0 = Warehouse.GateWest - 0.5f, g1 = Warehouse.GateEast + 0.5f, z = e.At - 0.1f, x0 = e.from - 0.5f, x1 = e.to + 0.5f;
+            bool gate = e.line == FactoryGrid.StoreSouth && x0 <= g0 && x1 >= g1;
+            foreach (var (a, b) in gate ? new[] { (x0, g0), (g1, x1) } : new[] { (x0, x1) })
             {
                 k.Box(new Vector3((a + b) / 2, 0.22f, z), new Vector3(b - a, 0.44f, 0.2f), Pal.WallDark);
                 k.Box(new Vector3((a + b) / 2, 0.47f, z), new Vector3(b - a, 0.06f, 0.26f), Pal.Yellow);
             }
+            if (!gate) return;
             foreach (float x in new[] { g0, g1 })
             {
                 k.Box(new Vector3(x, 1.5f, z), new Vector3(0.2f, 3, 0.26f), Pal.Charcoal, 0.02f);
@@ -140,10 +149,11 @@ namespace Factory
             // Chapa ondulada, pilares e janelas.
             for (float s = 0.2f; s < length; s += 0.4f)
                 k.Box(origin + along * s + Vector3.up * (h + 1.25f) / 2 + inward * 0.02f, Size(0.14f, h - 1.3f, 0.06f), Pal.WallLight);
-            int bays = Mathf.RoundToInt(length / 5.2f);
+            int bays = Mathf.Max(1, Mathf.RoundToInt(length / 5.2f));
             for (int i = 0; i <= bays; i++)
                 k.Box(origin + along * (length * i / bays) + Vector3.up * h / 2 + inward * 0.12f, Size(0.28f, h, 0.28f), Pal.SteelDark, 0.03f);
-            for (int i = 0; i < bays * FactoryGrid.Levels; i++)
+            // Num troço curto não cabe uma janela.
+            for (int i = 0; i < bays * FactoryGrid.Levels && length / bays > 3.2f; i++)
             {
                 // Uma fila de janelas por cada nível.
                 float up = i / bays * Lift.LevelHeight, at = length * (i % bays + 0.5f) / bays;
@@ -161,23 +171,40 @@ namespace Factory
             }
         }
 
+        /// <summary>A parede do fundo, se for direita entre estas duas posições. Os adereços encostam-se a ela.</summary>
+        static bool Back(float x0, float x1, out float north)
+        {
+            north = 0;
+            int top = int.MinValue;
+            for (int x = Mathf.RoundToInt(x0); x <= Mathf.RoundToInt(x1); x++)
+            {
+                int z = FactoryGrid.IndoorBounds.yMax - 1;
+                while (z > 0 && !FactoryGrid.Indoor(new Vector2Int(x, z))) z--;
+                if (top != int.MinValue && z != top) return false;
+                top = z;
+                for (int i = 0; i < 4; i++) if (!FactoryGrid.Indoor(new Vector2Int(x, z - i)) || FactoryGrid.Inside(new Vector2Int(x, z - i))) return false;
+            }
+            north = top + 0.5f;
+            return true;
+        }
+
         static void Props(Transform parent)
         {
             var k = new Kit();
             var r = new System.Random(7);
             // Bidões ao fundo.
-            for (int i = 0; i < 7; i++)
+            if (Back(2, 5, out float north)) for (int i = 0; i < 7; i++)
             {
-                var p = new Vector3(2.5f + (i % 4) * 0.72f, 0, North - 1.6f + i / 4 * 0.7f);
+                var p = new Vector3(2.5f + (i % 4) * 0.72f, 0, north - 1.6f + i / 4 * 0.7f);
                 int c = new[] { Pal.Blue, Pal.Blue, Pal.Red, Pal.Teal, Pal.Blue, Pal.Yellow, Pal.Blue }[i];
                 k.Cyl(p, 0.3f, 0.3f, 0.86f, 12, c);
                 foreach (float y in new[] { 0.02f, 0.28f, 0.56f, 0.82f }) k.Cyl(p + Vector3.up * y, 0.32f, 0.32f, 0.04f, 12, c);
                 k.Cyl(p + new Vector3(0.13f, 0.86f, 0), 0.05f, 0.05f, 0.04f, 6, Pal.SteelLight);
             }
             // Paletes e caixas de cartão.
-            for (int s = 0; s < 3; s++)
+            if (Back(8, 13, out north)) for (int s = 0; s < 3; s++)
             {
-                var p = new Vector3(9 + s * 1.5f, 0, North - 1.3f);
+                var p = new Vector3(9 + s * 1.5f, 0, north - 1.3f);
                 for (int l = 0; l < 2 + s; l++)
                 {
                     for (int i = -1; i <= 1; i++) k.Box(p + new Vector3(i * 0.42f, 0.05f + l * 0.17f, 0), new Vector3(0.12f, 0.09f, 1.1f), Pal.WoodDark);
@@ -185,24 +212,37 @@ namespace Factory
                 }
                 if (s < 2) k.At(p + new Vector3(0, 0.17f * (2 + s) + 0.27f, 0), Quaternion.Euler(0, r.Next(-14, 14), 0)).Box(Vector3.zero, new Vector3(0.8f, 0.5f, 0.7f), Pal.Cardboard, 0.02f).Box(new Vector3(0, 0.25f, 0), new Vector3(0.12f, 0.012f, 0.71f), Pal.Cream).Reset();
             }
-            // Bancada de ferramentas.
-            var b = new Vector3(16.5f, 0, North - 1.2f);
+            if (Back(15, 18, out north)) Bench(k, new Vector3(16.5f, 0, north - 1.2f));
+            // Cones nos cantos da zona de construção que viram para fora.
+            foreach (var e in Outline.Of(FactoryGrid.Inside, FactoryGrid.Bounds(0)))
+                if (e.along)
+                    foreach (int end in new[] { -1, 1 })
+                    {
+                        if (end < 0 ? !e.openA : !e.openB) continue;
+                        float x = end < 0 ? e.from - 0.5f : e.to + 0.5f;
+                        // Junto às estantes o corredor é estreito.
+                        Cone(k, e.Point(x + end * (end < 0 && Mathf.Approximately(x, -0.5f) ? 0.4f : 0.9f), e.side < 0 ? 0.7f : 0.9f, 0));
+                    }
+            // Extintor.
+            if (Back(21, 22, out north)) k.Cyl(new Vector3(21.5f, 0.9f, north - 0.3f), 0.1f, 0.1f, 0.42f, 8, Pal.Red).Cyl(new Vector3(21.5f, 1.32f, north - 0.3f), 0.04f, 0.04f, 0.08f, 6, Pal.Charcoal);
+            k.Build("Adereços", parent);
+        }
+
+        /// <summary>Bancada de ferramentas.</summary>
+        static void Bench(Kit k, Vector3 b)
+        {
             k.Planks(b + new Vector3(0, 0.86f, 0), new Vector3(3, 0.1f, 1), 4, Pal.WoodMid, 0.01f);
             foreach (int x in new[] { -1, 1 }) k.Box(b + new Vector3(x * 1.25f, 0.4f, 0), new Vector3(0.4f, 0.82f, 0.85f), Pal.Red, 0.03f);
             for (int i = 0; i < 4; i++) k.Box(b + new Vector3(-1.25f, 0.16f + i * 0.19f, -0.44f), new Vector3(0.3f, 0.03f, 0.03f), Pal.SteelLight);
             k.Box(b + new Vector3(0, 1.7f, 0.45f), new Vector3(2.8f, 1.2f, 0.06f), Pal.Teal, 0.02f);
             for (int i = 0; i < 8; i++) k.Box(b + new Vector3(-1.2f + i * 0.34f, 1.75f, 0.39f), new Vector3(0.07f, 0.35f + 0.1f * (i % 3), 0.04f), i % 2 == 0 ? Pal.Steel : Pal.Orange, 0.01f);
             k.Box(b + new Vector3(0.5f, 1.0f, 0), new Vector3(0.3f, 0.2f, 0.2f), Pal.SteelDark, 0.03f);
-            // Cones nos cantos da zona de construção.
-            float coneX = FactoryGrid.Width + 0.4f, coneZ = FactoryGrid.Height + 0.4f;
-            foreach (var p in new[] { new Vector3(-0.9f, 0, -1.2f), new Vector3(coneX, 0, -1.2f), new Vector3(coneX, 0, coneZ), new Vector3(-0.9f, 0, coneZ) })
-            {
-                k.Box(p + Vector3.up * 0.025f, new Vector3(0.4f, 0.05f, 0.4f), Pal.Orange, 0.01f);
-                k.Cyl(p + Vector3.up * 0.05f, 0.14f, 0.09f, 0.2f, 8, Pal.Orange).Cyl(p + Vector3.up * 0.25f, 0.09f, 0.065f, 0.1f, 8, Pal.Cream).Cyl(p + Vector3.up * 0.35f, 0.065f, 0.03f, 0.13f, 8, Pal.Orange);
-            }
-            // Extintor.
-            k.Cyl(new Vector3(21.5f, 0.9f, North - 0.3f), 0.1f, 0.1f, 0.42f, 8, Pal.Red).Cyl(new Vector3(21.5f, 1.32f, North - 0.3f), 0.04f, 0.04f, 0.08f, 6, Pal.Charcoal);
-            k.Build("Adereços", parent);
+        }
+
+        static void Cone(Kit k, Vector3 p)
+        {
+            k.Box(p + Vector3.up * 0.025f, new Vector3(0.4f, 0.05f, 0.4f), Pal.Orange, 0.01f);
+            k.Cyl(p + Vector3.up * 0.05f, 0.14f, 0.09f, 0.2f, 8, Pal.Orange).Cyl(p + Vector3.up * 0.25f, 0.09f, 0.065f, 0.1f, 8, Pal.Cream).Cyl(p + Vector3.up * 0.35f, 0.065f, 0.03f, 0.13f, 8, Pal.Orange);
         }
     }
 }

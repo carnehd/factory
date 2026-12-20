@@ -20,6 +20,10 @@ namespace Factory
         public GameObject go;
         public readonly List<Vector2Int> cells = new List<Vector2Int>();
         public bool removed;
+        /// <summary>Está numa zona desligada: não anda nem recebe peças.</summary>
+        public bool off;
+        /// <summary>Tem uma peça a meio de passar para outro lado. Acaba de a passar antes de parar, para não tapar quem está ligado.</summary>
+        public virtual bool Leaving => false;
         public virtual bool Removable => true;
         public virtual int Refund => 0;
 
@@ -43,7 +47,6 @@ namespace Factory
         public const int Stride = 1000;
         /// <summary>Pisos da fábrica, de 1 a Lift.MaxLevels.</summary>
         public static int Levels { get; private set; } = 1;
-        public static void SetLevels(int n) => Levels = Mathf.Clamp(n, 1, Lift.MaxLevels);
         public static int Level(Vector2Int c) => Mathf.FloorToInt((c.y + Stride / 2) / (float)Stride);
         /// <summary>Posição da célula ao longo do comprimento, dentro do seu nível.</summary>
         public static int Z(Vector2Int c) => c.y - Level(c) * Stride;
@@ -61,24 +64,129 @@ namespace Factory
 
         /// <summary>Zona das estantes, à esquerda da zona de construção e só no rés do chão.</summary>
         public const int StoreWest = -14, StoreEast = -2, StoreSouth = -3;
-        public static int StoreNorth => Height + 2;
+        /// <summary>Até onde vai o armazém das estantes. Fica com a fábrica: não muda quando ela cresce.</summary>
+        public static int StoreNorth { get; private set; }
         public static bool InStore(Vector2Int c) => c.x >= StoreWest && c.x <= StoreEast && c.y >= StoreSouth && c.y <= StoreNorth;
 
-        public const int MinWidth = 24, MinHeight = 14, MaxSize = 100;
-        /// <summary>Tamanho da zona de construção, em células. Largura é X, comprimento é Z.</summary>
-        public static int Width { get; private set; } = MinWidth;
-        public static int Height { get; private set; } = MinHeight;
+        // ---------- O espaço da fábrica ----------
 
+        /// <summary>Tamanho com que começa uma fábrica nova.</summary>
+        public const int FirstWidth = 16, FirstHeight = 10;
+        /// <summary>Limites dos retângulos que os ensaios e as zonas de testes usam.</summary>
+        public const int MinWidth = 24, MinHeight = 14, MaxSize = 100;
+
+        /// <summary>As células onde se constrói, em todos os níveis. A fábrica pode ter qualquer forma.</summary>
+        static readonly HashSet<Vector2Int> land = new HashSet<Vector2Int>();
+        /// <summary>O que fica dentro de paredes no rés do chão: a fábrica, o corredor à volta e o armazém.</summary>
+        static readonly HashSet<Vector2Int> indoor = new HashSet<Vector2Int>();
+        static readonly RectInt[] bounds = new RectInt[Lift.MaxLevels];
+        static readonly int[] count = new int[Lift.MaxLevels];
+
+        static FactoryGrid() => SetSize(MinWidth, MinHeight);
+
+        /// <summary>O retângulo à volta das células de um nível, sem contar o nível em y.</summary>
+        public static RectInt Bounds(int level) => bounds[level];
+        public static RectInt IndoorBounds { get; private set; }
+        public static int Count(int level) => level < Lift.MaxLevels ? count[level] : 0;
+        /// <summary>A fábrica avançou para cima do sítio do pátio dos camiões.</summary>
+        public static bool YardInTheWay { get; private set; }
+        public static bool Indoor(Vector2Int c) => indoor.Contains(c);
+        public static IEnumerable<Vector2Int> AllLand => land;
+        public static List<Vector2Int> Cells(int level)
+        {
+            var l = new List<Vector2Int>();
+            foreach (var c in land) if (Level(c) == level) l.Add(c);
+            return l;
+        }
+
+        /// <summary>Onde a fábrica acaba para a direita e para o fundo, no rés do chão.</summary>
+        public static int Width => bounds[0].xMax;
+        public static int Height => bounds[0].yMax;
+
+        /// <summary>Uma fábrica retangular, com o mesmo em todos os níveis que já tem.</summary>
         public static void SetSize(int width, int height)
         {
-            Width = Mathf.Clamp(width, MinWidth, MaxSize);
-            Height = Mathf.Clamp(height, MinHeight, MaxSize);
+            land.Clear();
+            for (int l = 0; l < Levels; l++)
+                foreach (var c in new RectInt(0, 0, width, height).allPositionsWithin) land.Add(On(l, c));
+            StoreNorth = height + 2;
+            Measure();
+        }
+
+        /// <summary>Tira os níveis a mais, ou acrescenta os que faltam com a forma do rés do chão.</summary>
+        public static void SetLevels(int n)
+        {
+            n = Mathf.Clamp(n, 1, Lift.MaxLevels);
+            land.RemoveWhere(c => Level(c) >= n);
+            var ground = Cells(0);
+            for (int l = Levels; l < n; l++) foreach (var c in ground) land.Add(On(l, c));
+            Measure();
+        }
+
+        /// <summary>A forma de uma fábrica guardada. Um nível só conta onde tiver outro por baixo.</summary>
+        public static void SetLand(IEnumerable<Vector2Int> cells, int storeNorth)
+        {
+            land.Clear();
+            var all = new HashSet<Vector2Int>(cells);
+            for (int l = 0; l < Lift.MaxLevels; l++)
+                foreach (var c in all) if (Level(c) == l && (l == 0 || land.Contains(c - new Vector2Int(0, Stride)))) land.Add(c);
+            StoreNorth = storeNorth;
+            Measure();
+        }
+
+        public static void Extend(IEnumerable<Vector2Int> cells) { land.UnionWith(cells); Measure(); }
+        public static void Shrink(IEnumerable<Vector2Int> cells) { land.ExceptWith(cells); Measure(); }
+
+        static void Measure()
+        {
+            Levels = 1;
+            for (int l = 0; l < Lift.MaxLevels; l++)
+            {
+                count[l] = 0;
+                Vector2Int min = new Vector2Int(int.MaxValue, int.MaxValue), max = new Vector2Int(int.MinValue, int.MinValue);
+                foreach (var c in land)
+                {
+                    if (Level(c) != l) continue;
+                    var flat = new Vector2Int(c.x, Z(c));
+                    min = Vector2Int.Min(min, flat);
+                    max = Vector2Int.Max(max, flat);
+                    count[l]++;
+                }
+                bounds[l] = count[l] == 0 ? default : new RectInt(min, max - min + Vector2Int.one);
+                if (count[l] > 0) Levels = l + 1;
+            }
+            MeasureIndoor();
+        }
+
+        /// <summary>
+        /// À volta da fábrica há um corredor de 3 células, 4 ao fundo. Por isso as paredes entre a parte velha e a nova
+        /// desaparecem sozinhas, e um recanto onde não se passava fica para dentro.
+        /// </summary>
+        static void MeasureIndoor()
+        {
+            YardInTheWay = false;
+            indoor.Clear();
+            for (int x = StoreWest - 1; x <= -1; x++) for (int z = StoreSouth; z <= StoreNorth + 1; z++) indoor.Add(new Vector2Int(x, z));
+            foreach (var c in land)
+                if (Level(c) == 0) for (int x = -3; x <= 3; x++) for (int z = -3; z <= 4; z++) indoor.Add(new Vector2Int(c.x + x, c.y + z));
+            var b = bounds[0];
+            b.SetMinMax(Vector2Int.Min(b.min - new Vector2Int(3, 3), new Vector2Int(StoreWest - 1, StoreSouth)), Vector2Int.Max(b.max + new Vector2Int(3, 4), new Vector2Int(0, StoreNorth + 2)));
+            IndoorBounds = b;
+            // Fendas de 1 ou 2 células entre duas paredes.
+            foreach (var step in new[] { Vector2Int.right, Vector2Int.up })
+                foreach (var c in b.allPositionsWithin)
+                {
+                    if (indoor.Contains(c) || !indoor.Contains(c - step)) continue;
+                    if (indoor.Contains(c + step)) indoor.Add(c);
+                    else if (indoor.Contains(c + step * 2)) { indoor.Add(c); indoor.Add(c + step); }
+                }
+            foreach (var c in indoor) if (c.y < StoreSouth && c.x <= 7) YardInTheWay = true;
         }
 
         public readonly Dictionary<Vector2Int, Entity> map = new Dictionary<Vector2Int, Entity>();
         public readonly List<Entity> entities = new List<Entity>();
 
-        public static bool Inside(Vector2Int c) => c.x >= 0 && c.x < Width && Level(c) >= 0 && Level(c) < Levels && Z(c) >= 0 && Z(c) < Height;
+        public static bool Inside(Vector2Int c) => land.Contains(c);
         public static Vector3 World(Vector2Int c) => new Vector3(c.x, Level(c) * Lift.LevelHeight, Z(c));
         public Entity this[Vector2Int c] => map.TryGetValue(c, out var e) ? e : null;
         public bool Free(Vector2Int c) => Inside(c) && !map.ContainsKey(c);

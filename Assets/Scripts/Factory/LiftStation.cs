@@ -39,6 +39,8 @@ namespace Factory
         Transform parent;
 
         public Lift Core => lift;
+        /// <summary>Níveis a que chega: sobe enquanto houver piso para ele todo.</summary>
+        public int Levels { get; private set; }
         public string Title => "Elevador: " + Lift.Names[(int)kind].ToLower() + (Lift.OneWay(kind) ? down ? ", a descer" : ", a subir" : "");
 
         // ---------- Tamanho e células ----------
@@ -63,6 +65,15 @@ namespace Factory
                 bool end = i == 0 || i == length + 1;
                 for (int j = end ? 0 : -left; j <= (end ? 0 : right); j++) l.Add(origin + Dir.Cell(rot) * i + Dir.Cell(rot + 1) * j);
             }
+            return l;
+        }
+
+        /// <summary>Níveis seguidos, a contar do rés do chão, onde o elevador cabe inteiro.</summary>
+        public static int Reach(LiftKind k, Vector2Int origin, int rot)
+        {
+            var cells = Footprint(k, origin, rot);
+            int l = 0;
+            while (l < FactoryGrid.Levels && cells.TrueForAll(c => FactoryGrid.Inside(FactoryGrid.On(l, c)))) l++;
             return l;
         }
 
@@ -98,7 +109,7 @@ namespace Factory
 
         void Build()
         {
-            int levels = FactoryGrid.Levels;
+            int levels = Levels = Reach(kind, origin, rot);
             cells.Clear();
             for (int l = 0; l < levels; l++)
                 foreach (var c in Footprint(kind, origin, rot)) cells.Add(FactoryGrid.On(l, c));
@@ -132,11 +143,11 @@ namespace Factory
             return p;
         }
 
-        bool CanGo(int from, int to) => to >= 0 && to < FactoryGrid.Levels && Lift.CanGo(kind, down, from, to);
+        bool CanGo(int from, int to) => from < Levels && to >= 0 && to < Levels && Lift.CanGo(kind, down, from, to);
 
         bool Used(int l, bool entry)
         {
-            for (int o = 0; o < FactoryGrid.Levels; o++) if (entry ? CanGo(l, o) : CanGo(o, l)) return true;
+            for (int o = 0; o < Levels; o++) if (entry ? CanGo(l, o) : CanGo(o, l)) return true;
             return false;
         }
 
@@ -151,18 +162,20 @@ namespace Factory
         public void Resize()
         {
             OnRemoved();
+            for (int l = Levels; l < routes.Length; l++) routes[l] = -2;
             Build();
         }
 
-        public int Route(int l) => ins[l] == null ? -1 : routes[l];
+        public int Route(int l) => l >= ins.Length || ins[l] == null ? -1 : routes[l];
         /// <summary>Destinos possíveis do que entra neste nível.</summary>
         public List<int> Choices(int l)
         {
             var c = new List<int>();
-            for (int o = 0; o < FactoryGrid.Levels; o++) if (CanGo(l, o)) c.Add(o);
+            for (int o = 0; o < Levels; o++) if (CanGo(l, o)) c.Add(o);
             return c;
         }
-        public void SetRoute(int l, int to) => routes[l] = CanGo(l, to) ? to : -1;
+        /// <summary>Um nível a que ainda não chega fica com o destino de origem.</summary>
+        public void SetRoute(int l, int to) { if (l < Levels) routes[l] = CanGo(l, to) ? to : -1; }
 
         /// <summary>Nível com uma peça parada à saída por não haver lá tapete que a receba, ou -1.</summary>
         public int Blocked
@@ -212,6 +225,8 @@ namespace Factory
         }
 
         // ---------- Andamento ----------
+
+        public override bool Leaving { get { foreach (var p in outs) if (p?.next != null) return true; return false; } }
 
         public override void Tick(float dt)
         {
@@ -284,7 +299,7 @@ namespace Factory
             if (p.next == null && p.at[0] >= edge + 0.5f)
             {
                 var e = Game.I.grid[cell];
-                if (e != null && e.CanEnter(cell, rot)) { e.Reserve(p.items[0], cell); p.next = e; }
+                if (!off && e != null && !e.off && e.CanEnter(cell, rot)) { e.Reserve(p.items[0], cell); p.next = e; }
                 else p.at[0] = edge + 0.5f;
             }
             for (int i = 0; i < p.items.Count; i++) Place(p.items[i], l, p.at[i]);

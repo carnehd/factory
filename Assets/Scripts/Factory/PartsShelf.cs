@@ -29,8 +29,25 @@ namespace Factory
             k.Build("Estrutura", root);
         }
 
-        /// <summary>Fica sempre logo a seguir à zona de construção.</summary>
-        public void Place() => root.localPosition = new Vector3(FactoryGrid.Width + 1, 0, 3.4f);
+        /// <summary>
+        /// Fica sempre no corredor à direita da fábrica, o mais perto possível do sítio do costume. Tem 4 células de
+        /// comprimento e 2 de largura.
+        /// </summary>
+        public void Place()
+        {
+            Edge? best = null;
+            float Z(Edge e) => Mathf.Clamp(3.4f, e.from + 1.5f, e.to - 1.5f);
+            foreach (var e in Outline.Of(FactoryGrid.Inside, FactoryGrid.Bounds(0)))
+            {
+                if (e.along || e.side < 0 || e.Count < 4) continue;
+                bool free = true;
+                for (int z = e.from; z <= e.to; z++) free &= !FactoryGrid.Inside(new Vector2Int(e.line + 2, z));
+                if (!free) continue;
+                if (best is Edge b && (e.line < b.line || (e.line == b.line && Mathf.Abs(Z(e) - 3.4f) >= Mathf.Abs(Z(b) - 3.4f)))) continue;
+                best = e;
+            }
+            if (best is Edge to) root.localPosition = new Vector3(to.line + 2, 0, Z(to));
+        }
 
         static float StepX(int step) => step == 0 ? -0.42f : 0.42f;
         static float StepY(int step) => step == 0 ? 0.6f : 1.2f;

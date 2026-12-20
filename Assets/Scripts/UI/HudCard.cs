@@ -56,14 +56,15 @@ namespace Factory
         static string NameOf(Shelf s) => "Estante de " + RawLoad.Name(s.kind);
 
         static (string kind, string icon, string text) StateOf(Machine m) =>
-            m.Core.Problem != null ? ("no", "warn", "As peças não juntam")
+            m.off ? ("hm", "pause", "Desligada")
+            : m.Core.Problem != null ? ("no", "warn", "As peças não juntam")
             : m.Core.Blocked ? ("no", "warn", "Saída tapada")
             : m.Core.Waiting ? ("hm", "pause", "Falta a peça 2")
             : m.Core.Empty ? ("hm", "pause", "À espera de peças")
             : ("ok", "play", "A trabalhar");
 
         static (string kind, string icon, string text) StateOf(LiftStation l) =>
-            l.Blocked >= 0 ? ("no", "warn", $"Falta tapete no nível {l.Blocked + 1}") : l.Carrying > 0 ? ("ok", "play", "A trabalhar") : ("hm", "pause", "À espera de peças");
+            l.off ? ("hm", "pause", "Desligado") : l.Blocked >= 0 ? ("no", "warn", $"Falta tapete no nível {l.Blocked + 1}") : l.Carrying > 0 ? ("ok", "play", "A trabalhar") : ("hm", "pause", "À espera de peças");
 
         static VisualElement StateChip(List<Action> live, Func<(string kind, string icon, string text)> state) =>
             LiveBox(live, () => state().text, () => { var (kind, icon, text) = state(); return Ui.Chip(kind, icon, text); }, "row");
@@ -134,7 +135,7 @@ namespace Factory
                     to.Add(StateChip(live, () => StateOf(l)));
                     if (full) to.Add(LiveFact(live, "Leva agora", () => l.Carrying == 1 ? "1 peça" : l.Carrying + " peças"));
                     to.Add(Ui.Text("Para onde vai o que entra em cada nível", "section", "wrap"));
-                    for (int f = FactoryGrid.Levels - 1; f >= 0; f--)
+                    for (int f = l.Levels - 1; f >= 0; f--)
                     {
                         int ff = f;
                         var choices = l.Choices(f);
@@ -192,7 +193,7 @@ namespace Factory
             ShowCard(e);
         }
 
-        static float TallOf(Entity e) => e is Machine ? 1.75f : e is Shelf ? 3.3f : e is Belt ? 0.55f : (FactoryGrid.Levels - 1) * Lift.LevelHeight + 2;
+        static float TallOf(Entity e) => e is Machine ? 1.75f : e is Shelf ? 3.3f : e is LiftStation l ? (l.Levels - 1) * Lift.LevelHeight + 2 : 0.55f;
 
         /// <summary>O cartão e a moldura amarela acompanham a câmara.</summary>
         void TickCard()

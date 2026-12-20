@@ -28,6 +28,7 @@ namespace Factory.Dev
         {
             if (Array.IndexOf(Environment.GetCommandLineArgs(), "-ensaio-clarao") < 0) return;
             Game.saveFolder = Path.Combine(Application.temporaryCachePath, "ensaio-clarao");
+            Game.start = Game.testStart;
             Directory.CreateDirectory(Game.saveFolder);
             Application.runInBackground = true;
             DontDestroyOnLoad(new GameObject("Ensaio dos clarões").AddComponent<GlareCheck>().gameObject);

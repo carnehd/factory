@@ -68,6 +68,8 @@ namespace Factory
                 }
                 if (d != null && d.version > 0)
                 {
+                    // Vai passar a ser guardada no formato novo: fica uma cópia no antigo.
+                    if (d.version < FactoryData.Current && Refusal == null) Aside(file, "versao" + d.version, false);
                     if (Trouble != null) Trouble = "O ficheiro da fábrica estava estragado. Abri a cópia anterior.";
                     return d;
                 }
