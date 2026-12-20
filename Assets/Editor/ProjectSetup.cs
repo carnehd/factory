@@ -1174,6 +1174,7 @@ namespace Factory.EditorTools
             RealPhotos();
             RealWalls();
             RealForklifts();
+            RealFurnaces();
         }
 
         /// <summary>
@@ -1290,6 +1291,82 @@ namespace Factory.EditorTools
             Make("RealPaintGreen", paint, 0.7f, 0.8f, 0.2f, 0.08f, 0.5f, 0.16f, 0.02f, 0.2f, 0.12f);
             Make("RealVinyl", Own("RubberDetail"), 2, 0.46f, 0.7f, 0.06f, 0, 0.25f, 0.045f, 0.045f, 0.048f);
             Make("RealTan", Own("RubberDetail"), 3, 0.42f, 0.4f, 0.2f, 0, 0.3f, 0.36f, 0.17f, 0.07f);
+            // Roupa de quem anda a pé.
+            // Sarja: a diagonal fina do fio, sem quadrados, e manchas largas de uso.
+            var twill = Detail("TwillDetail", 512, 1.8f, (u, v) =>
+            {
+                float rib = Mathf.Sin((u * 40 + v * 40) * Mathf.PI * 2), yarn = Mathf.Sin((u * 40 - v * 80) * Mathf.PI * 2);
+                return (rib * 2.2f + yarn * 0.7f + Cloud(u, v, 7, 3, 148) * 9, Cloud(u, v, 3, 5, 149) * 0.85f + Cloud(u, v, 26, 3, 150) * 0.15f, 0);
+            });
+            Make("RealCloth", twill, 11, 0.1f, 0.9f, 0.35f, 0, 0.2f, 0.085f, 0.12f, 0.21f);
+            Make("RealJacket", twill, 11, 0.14f, 0.9f, 0.6f, 0, 0.2f, 0.95f, 0.33f, 0.03f);
+            // Luva: malha de agulha, com os pontos em V, e borracha enrugada.
+            var knit = Detail("KnitDetail", 512, 1.6f, (u, v) =>
+            {
+                float x = u * 16, m = Mathf.Abs(x - Mathf.Floor(x) - 0.5f) * 2, w = v * 22 + m * 0.85f;
+                int i = Mathf.FloorToInt(x), j = Mathf.FloorToInt(w);
+                float yarn = Mathf.Pow(Mathf.Sin(Mathf.PI * (w - j)), 0.7f) * (1 - 0.75f * Mathf.Pow(Mathf.Abs(m - 0.5f) * 2, 4));
+                return (yarn * 6 + Cloud(u, v, 170, 2, 141) * 2.4f, Cloud(u, v, 4, 4, 142) * 0.62f + Lattice(i, j, 16, 22, 143) * 0.2f + yarn * 0.18f, 0);
+            });
+            var latex = Detail("LatexDetail", 512, 2.2f, (u, v) =>
+            {
+                float Fold(int period, int seed) => 1 - Mathf.Abs(Cloud(u, v, period, 2, seed) * 2 - 1);
+                float fold = Mathf.Pow(Fold(9, 144), 3) * 7 + Mathf.Pow(Fold(22, 145), 2) * 3;
+                return (fold + Cloud(u, v, 120, 2, 146) * 1.1f, Cloud(u, v, 5, 4, 147), 0);
+            });
+            Make("RealKnit", knit, 26, 0.06f, 1.1f, 0.75f, 0, 0.2f, 0.4f, 0.385f, 0.35f);
+            Make("RealBoot", latex, 13, 0.34f, 0.5f, 0.6f, 0, 0.35f, 0.17f, 0.09f, 0.045f);
+            Make("RealLatex", latex, 22, 0.4f, 0.75f, 0.3f, 0, 0.35f, 0.028f, 0.028f, 0.03f);
+            Make("RealReflect", Own("FabricDetail"), 14, 0.55f, 0.5f, 0.06f, 0, 0.2f, 0.72f, 0.74f, 0.75f);
+        }
+
+        /// <summary>Barro da cuba do forno de vidro, ferro do molde e grafite do prato.</summary>
+        static void RealFurnaces()
+        {
+            Texture2D Own(string name) => AssetDatabase.LoadAssetAtPath<Texture2D>($"Assets/Art/Textures/{name}.png");
+            // Refratário claro: grão, manchas de fuligem que escorrem, e rachas finas.
+            static float Split(float u, float v)
+            {
+                float a = Cloud(u, v, 5, 4, 902), b = Cloud(u, v, 9, 3, 903);
+                return (1 - Ramp(0, 0.012f, Mathf.Abs(a - 0.5f))) * Ramp(0.5f, 0.6f, b);
+            }
+            static float Pit(float u, float v) { var (_, dome, tone) = Cells(u, v, 110, 904); return tone > 0.955f ? Ramp(0.6f, 0.95f, dome) : 0; }
+            var clay = Texture("RealClay", 1024, 1024, false, (x, y) =>
+            {
+                float u = (x + 0.5f) / 1024, v = (y + 0.5f) / 1024;
+                float wide = Cloud(u, v, 4, 5, 905), fine = Cloud(u, v, 60, 3, 906), soot = Ramp(0.5f, 0.78f, Cloud(u, v, 7, 4, 907, 0.4f));
+                var c = Color.Lerp(new Color(0.76f, 0.7f, 0.62f), new Color(0.6f, 0.52f, 0.43f), Ramp(0.3f, 0.72f, wide)) * (0.9f + fine * 0.2f);
+                c = Color.Lerp(c, new Color(0.4f, 0.31f, 0.24f), soot * 0.5f);
+                c = Color.Lerp(c, new Color(0.2f, 0.15f, 0.12f), Mathf.Max(Split(u, v) * 0.8f, Pit(u, v) * 0.55f));
+                return new Color(c.r, c.g, c.b, 1);
+            });
+            var rough = Detail("FireClayDetail", 1024, 1.6f, (u, v) => (Cloud(u, v, 90, 3, 906) * 3 + Cloud(u, v, 14, 4, 908) * 5 - Split(u, v) * 3 - Pit(u, v) * 2, Cloud(u, v, 6, 4, 909), 0));
+            var m = Coat("RealClay", clay, rough, 1, 0.12f, 0);
+            m.Set(relief: 1.1f, dirt: 0.25f, wear: 0, uneven: 0.3f, ownUv: 1);
+            m.SetTextureScale("_BaseMap", Vector2.one * 1.2904f);
+            // Ferro fundido escurecido pelo calor, e a face maquinada onde as metades se juntam.
+            var iron = Detail("MouldDetail", 512, 3, (u, v) => (Cloud(u, v, 60, 3, 911) * 3 + Cloud(u, v, 12, 4, 912) * 4, Cloud(u, v, 4, 5, 913), 0));
+            m = Coat("RealMould", null, iron, 2.2f, 0.42f, 0.62f);
+            m.Set(relief: 0.9f, dirt: 0.55f, wear: 0.5f, uneven: 0.5f);
+            m.SetColor("_BaseColor", new Color(0.2f, 0.188f, 0.18f));
+            m.SetColor("_DirtColor", new Color(0.2f, 0.115f, 0.07f));
+            m = Coat("RealMouldFace", null, Own("SteelDetail"), 2.6f, 0.56f, 0.8f);
+            m.Set(relief: 0.5f, dirt: 0.4f, wear: 0.3f, uneven: 0.5f);
+            m.SetColor("_BaseColor", new Color(0.36f, 0.35f, 0.34f));
+            m.SetColor("_DirtColor", new Color(0.2f, 0.13f, 0.09f));
+            m = Coat("RealGraphite", null, iron, 3, 0.36f, 0.3f);
+            m.Set(relief: 0.5f, dirt: 0.15f, wear: 0.3f, uneven: 0.4f);
+            m.SetColor("_BaseColor", new Color(0.075f, 0.075f, 0.08f));
+            // Acrílico da grade, mais limpo do que os outros vidros, para se ver o molde.
+            m = Make("RealGuard", Shader.Find("Factory/Glass"));
+            m.SetColor("_BaseColor", new Color(0.85f, 0.93f, 0.94f, 0.035f));
+            m.SetColor("_EdgeColor", new Color(0.3f, 0.5f, 0.48f));
+            m.SetTexture("_Detail", Own("GlassDetail"));
+            m.SetFloat("_Relief", 0.01f);
+            m.SetFloat("_Density", 0);
+            m.SetFloat("_Shine", 0.6f);
+            m.SetFloat("_Smoothness", 0.6f);
+            m.renderQueue = (int)UnityEngine.Rendering.RenderQueue.Transparent + 5;
         }
 
         /// <summary>

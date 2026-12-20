@@ -186,7 +186,8 @@ namespace Factory
     /// </summary>
     public sealed class RealTanks
     {
-        const float Rad = 0.37f, Tray = 0.005f;
+        /// <summary>More = o que os tanques cresceram em altura, sem ocuparem mais chão: 2,2 m até à tampa.</summary>
+        const float Rad = 0.37f, Tray = 0.005f, More = 0.74f, Beam = 2.42f;
         static readonly Vector3 X = Vector3.right, Y = Vector3.up, Z = Vector3.forward;
         static readonly int[] Sides = { -1, 1 };
         static readonly string[] Inks = { "RealInkRed", "RealInkYellow", "RealInkBlue", "RealInkWhite", "RealInkBlack" };
@@ -204,9 +205,9 @@ namespace Factory
             {
                 var k = new Link("Tanque " + (i + 1), t);
                 k.t.localPosition = first + X * i;
-                Tank(k, Inks[i], 1.12f - i * 37 % 5 * 0.035f, i);
+                Tank(k, Inks[i], 1.12f + More - i * 37 % 5 * 0.07f, i);
                 Triangles += RealPlumbing.Finish(k);
-                new Hose("Cabo da sonda", k.t, Mats.Sample("RealHose"), 0.005f, 0.3f, false).Set(new Vector3(-0.132f, 1.632f, 0.05f), new Vector3(-0.095f, 1.655f, 0.05f), new Vector3(-0.05f, 1.63f, 0.04f), new Vector3(-0.036f, 1.57f, 0.025f), new Vector3(-0.036f, 1.535f, 0.02f));
+                new Hose("Cabo da sonda", k.t, Mats.Sample("RealHose"), 0.005f, 0.3f, false).Set(new Vector3(-0.132f, 1.632f + More, 0.05f), new Vector3(-0.095f, 1.655f + More, 0.05f), new Vector3(-0.05f, 1.63f + More, 0.04f), new Vector3(-0.036f, 1.57f + More, 0.025f), new Vector3(-0.036f, 1.535f + More, 0.02f));
             }
             var rack = new Link("Estrutura", t);
             Rack(rack, first);
@@ -217,7 +218,7 @@ namespace Factory
         }
 
         /// <summary>Altura da tampa a uma distância do meio.</summary>
-        static float Lid(float r) => 1.345f + 0.115f * Mathf.Sqrt(Mathf.Max(0, 1 - r * r / (0.362f * 0.362f)));
+        static float Lid(float r) => 1.345f + More + 0.115f * Mathf.Sqrt(Mathf.Max(0, 1 - r * r / (0.362f * 0.362f)));
 
         static void Tank(Link k, string ink, float level, int seed)
         {
@@ -238,9 +239,9 @@ namespace Factory
 
             // Fundo copado, corpo, e a junta da tampa.
             k.On(Steel, default, X, Z, Y).Turn(72, (0.402f, 0), (0.405f, 0.08f), (0.414f, 0.16f), (0.43f, 0.23f), (0.452f, 0.29f), (0.48f, 0.334f), (0.51f, 0.358f), (0.545f, 0.3685f), (0.56f, Rad))
-                .Turn(72, (0.56f, Rad), (0.566f, Rad + 0.0018f), (0.574f, Rad + 0.0018f), (0.58f, Rad), (1.3f, Rad), (1.302f, Rad + 0.016f), (1.304f, Rad + 0.018f), (1.317f, Rad + 0.018f), (1.319f, Rad + 0.016f));
-            k.On(RealPlumbing.Rubber, default, X, Z, Y).Turn(64, (1.318f, Rad + 0.014f), (1.324f, Rad + 0.0145f), (1.33f, Rad + 0.014f));
-            var lid = new List<(float, float)> { (1.329f, Rad + 0.016f), (1.331f, Rad + 0.018f), (1.342f, Rad + 0.018f), (1.344f, Rad + 0.015f), (1.3455f, 0.362f) };
+                .Turn(72, (0.56f, Rad), (0.566f, Rad + 0.0018f), (0.574f, Rad + 0.0018f), (0.58f, Rad), (1.234f, Rad), (1.238f, Rad + 0.0018f), (1.246f, Rad + 0.0018f), (1.25f, Rad), (1.3f + More, Rad), (1.302f + More, Rad + 0.016f), (1.304f + More, Rad + 0.018f), (1.317f + More, Rad + 0.018f), (1.319f + More, Rad + 0.016f));
+            k.On(RealPlumbing.Rubber, default, X, Z, Y).Turn(64, (1.318f + More, Rad + 0.014f), (1.324f + More, Rad + 0.0145f), (1.33f + More, Rad + 0.014f));
+            var lid = new List<(float, float)> { (1.329f + More, Rad + 0.016f), (1.331f + More, Rad + 0.018f), (1.342f + More, Rad + 0.018f), (1.344f + More, Rad + 0.015f), (1.3455f + More, 0.362f) };
             for (int i = 1; i <= 14; i++) { float r = 0.362f * Mathf.Cos(i / 14f * Mathf.PI / 2); lid.Add((Lid(r), Mathf.Max(0, r))); }
             k.On(Steel, default, X, Z, Y).Turn(72, lid.ToArray());
 
@@ -248,34 +249,35 @@ namespace Factory
             for (int i = 0; i < 8; i++)
             {
                 float a = (i + 0.5f) * Mathf.PI / 4;
-                Vector3 o = new Vector3(Mathf.Cos(a), 0, Mathf.Sin(a)), w = Vector3.Cross(Y, o), c = o * (Rad + 0.018f) + Y * 1.323f;
+                Vector3 o = new Vector3(Mathf.Cos(a), 0, Mathf.Sin(a)), w = Vector3.Cross(Y, o), c = o * (Rad + 0.018f) + Y * (1.323f + More);
                 k.On(Metal, c, o, Y, w).Plate(Mold.Round(2, (-0.034f, 0.02f, 0.002f), (0.004f, 0.02f, 0.002f), (0.004f, -0.06f, 0.002f), (0.013f, -0.06f, 0.002f), (0.016f, 0.03f, 0.005f), (-0.034f, 0.03f, 0.002f)), -0.013f, 0.013f, 0.001f);
                 k.On(Metal, c + new Vector3(0, -0.045f, 0) - o * 0.016f, w, Y, o).Plate(Mold.Rect(0.034f, 0.05f, 0.004f), -0.003f, 0.018f, 0.001f);
                 k.On(Bolt, c + o * -0.022f + Y * 0.028f, o, w, Y).Thread(0, 0.032f, 0.0042f).Nut(0.003f, 0.013f, 0.008f, a).Turn(12, (0.02f, 0), (0.02f, 0.008f), (0.031f, 0.009f), (0.033f, 0.007f), (0.033f, 0));
             }
 
             // Faixa de cor.
-            k.On(ink, default, X, Z, Y).Turn(72, (0.79f, Rad), (0.79f, Rad + 0.0013f), (1.05f, Rad + 0.0013f), (1.05f, Rad));
+            k.On(ink, default, X, Z, Y).Turn(72, (1.4f, Rad), (1.4f, Rad + 0.0013f), (1.72f, Rad + 0.0013f), (1.72f, Rad));
 
             // Boca do meio, com abraçadeira, por onde entram os cabos, e a sonda de nível.
-            k.On(Steel, default, X, Z, Y).Turn(32, (1.44f, 0.052f), (1.474f, 0.052f), (1.476f, 0.064f), (1.486f, 0.067f), (1.496f, 0.064f), (1.498f, 0.055f), (1.505f, 0.05f), (1.505f, 0));
-            k.On(Metal, default, X, Z, Y).Turn(32, (1.478f, 0.067f), (1.48f, 0.071f), (1.492f, 0.071f), (1.494f, 0.067f));
-            k.On(Metal, new Vector3(0, 1.486f, -0.07f), Y, Z, X).Plate(Mold.Rect(0.02f, 0.022f, 0.004f), -0.012f, 0.012f, 0.0015f).Turn(10, (-0.026f, 0.004f), (0.026f, 0.004f));
-            k.On(Dark, new Vector3(-0.036f, 1.505f, 0.02f), X, Z, Y).Plate(Mold.Hex(0.022f, 0.2f), 0, 0.01f, 0.001f, 1).Turn(16, (0.01f, 0.0095f), (0.022f, 0.0075f), (0.022f, 0));
-            Vector3 s = new Vector3(-0.17f, 0, 0.05f);
+            Vector3 top = Y * More;
+            k.On(Steel, top, X, Z, Y).Turn(32, (1.44f, 0.052f), (1.474f, 0.052f), (1.476f, 0.064f), (1.486f, 0.067f), (1.496f, 0.064f), (1.498f, 0.055f), (1.505f, 0.05f), (1.505f, 0));
+            k.On(Metal, top, X, Z, Y).Turn(32, (1.478f, 0.067f), (1.48f, 0.071f), (1.492f, 0.071f), (1.494f, 0.067f));
+            k.On(Metal, new Vector3(0, 1.486f + More, -0.07f), Y, Z, X).Plate(Mold.Rect(0.02f, 0.022f, 0.004f), -0.012f, 0.012f, 0.0015f).Turn(10, (-0.026f, 0.004f), (0.026f, 0.004f));
+            k.On(Dark, new Vector3(-0.036f, 1.505f + More, 0.02f), X, Z, Y).Plate(Mold.Hex(0.022f, 0.2f), 0, 0.01f, 0.001f, 1).Turn(16, (0.01f, 0.0095f), (0.022f, 0.0075f), (0.022f, 0));
+            Vector3 s = new Vector3(-0.17f, More, 0.05f);
             k.On(Metal, s, X, Z, Y).Turn(24, (1.41f, 0.018f), (1.46f, 0.018f), (1.462f, 0.027f), (1.478f, 0.027f), (1.48f, 0.016f), (1.53f, 0.016f)).Plate(Mold.Hex(0.044f, 0), 1.49f, 1.51f, 0.002f, 1);
             k.On(Dark, s, X, Z, Y).Turn(28, (1.526f, 0.016f), (1.53f, 0.03f), (1.536f, 0.033f), (1.6f, 0.033f), (1.603f, 0.0355f), (1.625f, 0.0355f), (1.63f, 0.031f), (1.648f, 0.031f), (1.653f, 0.026f), (1.653f, 0));
             k.On(Dark, s + new Vector3(0.03f, 1.617f, 0), Z, Y, X).Turn(14, (0, 0.0085f), (0.012f, 0.0085f), (0.016f, 0.0065f), (0.016f, 0));
             k.On("RealLens", s + new Vector3(0, 1.585f, -0.0325f), X, Y, -Z).Turn(12, (0, 0.005f), (0.002f, 0.004f), (0.002f, 0));
             // Respiro, do outro lado da tampa.
-            k.On(Metal, new Vector3(0.13f, 0, 0.17f), X, Z, Y).Turn(20, (1.4f, 0.014f), (1.475f, 0.014f), (1.478f, 0.024f), (1.498f, 0.026f), (1.504f, 0.02f), (1.507f, 0));
+            k.On(Metal, new Vector3(0.13f, More, 0.17f), X, Z, Y).Turn(20, (1.4f, 0.014f), (1.475f, 0.014f), (1.478f, 0.024f), (1.498f, 0.026f), (1.504f, 0.02f), (1.507f, 0));
 
             // Visor de nível: placa branca com riscos, tubo de vidro e a tinta lá dentro.
-            const float low = 0.655f, high = 1.2f, reach = Rad + 0.034f;
+            const float low = 0.655f, high = 1.2f + More, reach = Rad + 0.034f;
             k.On("RealInkWhite", new Vector3(0, (low + high) / 2, -Rad - 0.004f), X, Y, -Z).Plate(Mold.Rect(0.052f, high - low - 0.03f, 0.006f), 0, 0.004f, 0.001f);
-            for (int i = 0; i <= 20; i++)
+            for (int i = 0; i <= 50; i++)
                 foreach (int e in Sides)
-                    k.On("RealInkBlack", new Vector3(e * (i % 5 == 0 ? 0.0175f : 0.0205f), low + 0.04f + i * 0.0232f, -Rad - 0.008f), X, Y, -Z).Plate(Mold.Rect(i % 5 == 0 ? 0.013f : 0.007f, 0.0018f, 0), 0, 0.0004f);
+                    k.On("RealInkBlack", new Vector3(e * (i % 5 == 0 ? 0.0175f : 0.0205f), low + 0.04f + i * 0.0241f, -Rad - 0.008f), X, Y, -Z).Plate(Mold.Rect(i % 5 == 0 ? 0.013f : 0.007f, 0.0018f, 0), 0, 0.0004f);
             foreach (float y in new[] { low, high })
             {
                 float up = y == low ? 1 : -1;
@@ -294,8 +296,8 @@ namespace Factory
             RealPlumbing.BallValve(k, exit + Y * 0.325f, Y, -Z, X, 0.019f);
             // O tubo que sobe vem preso ao tanque.
             Vector3 up2 = Riser;
-            foreach (float y in new[] { 0.68f, 1.2f }) RealPlumbing.Clamp(k, up2 + Y * y, Y, Vector3.Lerp(up2, default, 1 - Rad / up2.magnitude) + Y * y);
-            foreach (float y in new[] { 0.42f, 1.47f }) RealPlumbing.Flange(k, up2 + Y * y, Y);
+            foreach (float y in new[] { 0.68f, 1.31f, 1.94f }) RealPlumbing.Clamp(k, up2 + Y * y, Y, Vector3.Lerp(up2, default, 1 - Rad / up2.magnitude) + Y * y);
+            foreach (float y in new[] { 0.42f, 1.6f }) RealPlumbing.Flange(k, up2 + Y * y, Y);
         }
 
         /// <summary>Sítio do tubo que sobe, a contar do meio do tanque.</summary>
@@ -309,17 +311,17 @@ namespace Factory
             foreach (float x in new[] { left, (left + right) / 2, right })
             {
                 Vector3 p = new Vector3(x, 0, z);
-                k.On(Galva, p, X, Z, Y).Plate(post, 0.01f, 2.06f).Plate(Mold.Rect(0.085f, 0.085f, 0.004f), 2.06f, 2.064f, 0.0006f);
+                k.On(Galva, p, X, Z, Y).Plate(post, 0.01f, Beam + 0.14f).Plate(Mold.Rect(0.085f, 0.085f, 0.004f), Beam + 0.14f, Beam + 0.144f, 0.0006f);
                 // A sapata fica dentro da célula: só sobra para trás e para os lados.
                 k.On(Galva, p, X, Z, Y).Plate(Mold.Rect(0.1f, 0.094f, 0.006f), 0, 0.01f, 0.0015f, 1);
             }
-            foreach (float y in new[] { 1.92f, 1.2f }) RealControl.Bar(k, Galva, new Vector3(left - 0.04f, y, z - 0.06f), new Vector3(right + 0.04f, y, z - 0.06f), Y, arm, Vector2.one * 0.04f);
+            foreach (float y in new[] { Beam, 1.45f }) RealControl.Bar(k, Galva, new Vector3(left - 0.04f, y, z - 0.06f), new Vector3(right + 0.04f, y, z - 0.06f), Y, arm, Vector2.one * 0.04f);
             foreach (float x in new[] { left, (left + right) / 2, right })
-                foreach (float y in new[] { 1.92f, 1.2f }) k.On(Bolt, new Vector3(x, y, z - 0.08f), X, Y, -Z).Bolt(0.02f, x);
+                foreach (float y in new[] { Beam, 1.45f }) k.On(Bolt, new Vector3(x, y, z - 0.08f), X, Y, -Z).Bolt(0.02f, x);
             for (int i = 0; i < Inks.Length; i++)
             {
-                Vector3 p = first + X * i + Riser + Y * 1.92f;
-                RealControl.Bar(k, Galva, new Vector3(p.x + 0.05f, 1.96f, z - 0.04f), new Vector3(p.x + 0.05f, 1.96f, p.z - 0.05f), Y, arm, Vector2.one * 0.04f);
+                Vector3 p = first + X * i + Riser + Y * Beam;
+                RealControl.Bar(k, Galva, new Vector3(p.x + 0.05f, Beam + 0.04f, z - 0.04f), new Vector3(p.x + 0.05f, Beam + 0.04f, p.z - 0.05f), Y, arm, Vector2.one * 0.04f);
                 RealPlumbing.Clamp(k, p + Y * 0.04f, Y, p + new Vector3(0.032f, 0.04f, 0));
             }
         }
@@ -365,7 +367,7 @@ namespace Factory
                 path.Add(new Vector3(x, high, row));
                 path.Add(new Vector3(x, RealMixer.InY, row));
                 Steely().Pipe(r, 0.07f, path.ToArray());
-                RealPlumbing.Band(k, Inks[i], p + Y * 2.25f, Y);
+                RealPlumbing.Band(k, Inks[i], p + Y * 2.6f, Y);
                 RealPlumbing.Band(k, Inks[i], new Vector3(p.x, high, first.z - 0.9f), Z);
                 RealPlumbing.Flange(k, new Vector3(p.x, high, first.z - 0.6f), Z);
             }

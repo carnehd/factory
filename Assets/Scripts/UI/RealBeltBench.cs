@@ -24,8 +24,8 @@ namespace Factory
         /// <summary>Camada das paredes que faltam: só servem para o metal ter o que refletir.</summary>
         const int Unseen = 29;
 
-        public enum View { Entrada, Empilhadora, Pintura, Tanques, Misturadora, Controlo, Validação, Cruzamento, Máquina, Serra, Braço, Foto, Perto, Geral, Paredes, Estantes, Madeira, Ferro, Alumínio, Areia, Cobre, Plástico, Tinta }
-        static readonly string[] ViewNames = { "Entrada", "Empilhadora", "Pintura", "Tanques", "Misturadora", "Controlo", "Validação", "Cruzamento", "Máquina", "Serra", "Braço", "Tapete", "Rolo", "Geral", "Paredes", "Todas", "Madeira", "Ferro", "Alumínio", "Areia", "Cobre", "Plástico", "Tinta" };
+        public enum View { Entrada, Empilhadora, Pintura, Tanques, Misturadora, Controlo, Validação, Cruzamento, Forno, Molde, Máquina, Serra, Braço, Foto, Perto, Geral, Paredes, Estantes, Madeira, Ferro, Alumínio, Areia, Cobre, Plástico, Tinta }
+        static readonly string[] ViewNames = { "Entrada", "Empilhadora", "Pintura", "Tanques", "Misturadora", "Controlo", "Validação", "Cruzamento", "Forno", "Molde", "Máquina", "Serra", "Braço", "Tapete", "Rolo", "Geral", "Paredes", "Todas", "Madeira", "Ferro", "Alumínio", "Areia", "Cobre", "Plástico", "Tinta" };
 
         /// <summary>Barrote, ou metade dele. s é o meio da peça no percurso todo: tapete, mesa da máquina e tapete.</summary>
         sealed class Plank
@@ -65,9 +65,17 @@ namespace Factory
         RealMixer mixer;
         RealTanks tanks;
         RealStore store;
+        FurnaceBench bake;
+        /// <summary>O forno de vidro, que trabalha à parte da linha.</summary>
+        public FurnaceBench Bake => bake;
+        /// <summary>Está-se a ver o forno, ou a conduzir e a andar, e por isso que painel fica à direita.</summary>
+        bool baking, quiet;
         public RealStore Store => store;
         DriveBench drive;
         public DriveBench Drive => drive;
+        WalkBench walk;
+        /// <summary>Andar a pé pelo pavilhão.</summary>
+        public WalkBench Walk => walk;
         VisualElement side;
         RobotArm oldArm;
         ToolVisual oldTool;
@@ -247,6 +255,7 @@ namespace Factory
             sent.Set(Paints.Of(Colour));
             booth.Ink = Paints.Of(Colour);
             store = new RealStore(stage);
+            bake = new FurnaceBench(stage);
             old = new GameObject("Como é agora");
             old.transform.SetParent(stage, false);
             RealStore.Old(old.transform);
@@ -278,10 +287,21 @@ namespace Factory
         void Yard()
         {
             var still = new List<Transform> { supply.entry.t, supply.rack.t, belt.t, after.t, last.t, booth.t, mixer.t, tanks.t, saw.t, control.t, exits[0].t, exits[1].t, exits[2].t };
+            still.AddRange(bake.Solid);
             foreach (Transform p in props) if (p.name == "Máquinas" || p.name.StartsWith("Madeira")) still.Add(p);
             var yard = new ForkliftYard(stage, Room, store, still, game.GetComponent<UIDocument>().panelSettings);
+            int own = yard.walls.Count;
             yard.walls.Add(new ForkliftYard.Slab(new Vector2(-6.4f, 3.6f), new Vector2(1.85f, 2.6f), 0, 0, 3));
-            drive = new DriveBench(game, stage, yard, on => { side.style.display = on ? DisplayStyle.None : DisplayStyle.Flex; paints.Visible(!on && ShowsNew); });
+            void Quiet(bool on) { side.style.display = on ? DisplayStyle.None : DisplayStyle.Flex; quiet = on; Panels(); }
+            drive = new DriveBench(game, stage, yard, Quiet);
+            walk = new WalkBench(game, stage, drive, still, supply.truck.t, still.Count, own, Quiet);
+        }
+
+        /// <summary>À direita fica o painel das tintas, ou o do forno quando é ele que se está a ver.</summary>
+        void Panels()
+        {
+            paints.Visible(ShowsNew && !quiet && !baking);
+            bake.Panel.Visible(ShowsNew && !quiet && baking);
         }
 
         /// <summary>A máquina que o jogo tem agora, no mesmo sítio.</summary>
@@ -813,6 +833,7 @@ namespace Factory
             foreach (var p in planks) if (p.done && !p.aside && Mathf.Abs(p.s - BoothS) < 2) booth.Pass(p.s - BoothS, p.half, Wide, Tall);
             booth.Tick(dt, paint >= 0, running, chain);
             if (running) mixer.Tick(dt);
+            bake.Tick(dt, running);
             Lap(3);
             Mats.Belt.SetTextureOffset("_BaseMap", new Vector2(0, -scroll));
             Place();
@@ -821,7 +842,8 @@ namespace Factory
             bool over = Deaf || PointerOverUi();
             if (!over && UnityEngine.InputSystem.Mouse.current?.leftButton.wasPressedThisFrame == true) paints.Leave();
             drive.Tick(dt, running, over, Deaf);
-            if (!drive.Seated) game.rig.Roam(!over, !Deaf && !paints.Typing, Stage.y + BeltPath.Top);
+            walk.Tick(dt);
+            if (!drive.Seated && !walk.On) game.rig.Roam(!over, !Deaf && !paints.Typing, Stage.y + BeltPath.Top);
             Vector3 eye = game.rig.cam.transform.position - Stage;
             // De fora não se desenham, mas continuam lá para a fotografia dos reflexos.
             bool inside = eye.x > 0.4f + Left && eye.z > 0.4f + Mid - D / 2;
@@ -844,12 +866,15 @@ namespace Factory
 
         public void Show(bool real)
         {
+            walk.Leave();
             ShowsNew = real;
             foreach (var p in planks) if (p.coat) p.coat.gameObject.SetActive(real);
             supply.Show(real);
             foreach (var t in new[] { store.t, belt.t, after.t, last.t, booth.t, mixer.t, tanks.t, saw.t, control.t, exits[0].t, exits[1].t, exits[2].t }) t.gameObject.SetActive(real);
             old.SetActive(!real);
-            paints.Visible(real);
+            bake.Show(real);
+            quiet = false;
+            Panels();
             drive.Show(real);
             for (int i = 0; i < 2; i++) kindButtons[i].EnableInClassList("on", i == 0 == real);
             text.text = real
@@ -859,6 +884,7 @@ namespace Factory
 
         public void Look(View v)
         {
+            walk.Leave();
             if (drive.Seated) drive.Leave();
             drive.Forget();
             // O painel tapa a esquerda do ecrã, por isso aponta-se um pouco para esse lado.
@@ -867,6 +893,8 @@ namespace Factory
             else if (v == View.Pintura) game.rig.ShowFrom(Stage + new Vector3(0.3f, 0.98f, -3.45f), 4.3f, 68, 12);
             else if (v == View.Tanques) game.rig.ShowFrom(Stage + new Vector3(5f, 1, -1), 7f, -14, 13);
             else if (v == View.Misturadora) game.rig.ShowFrom(Stage + new Vector3(3.3f, 1.2f, -4), 3.3f, -10, 9);
+            else if (v == View.Forno) bake.Look(game.rig);
+            else if (v == View.Molde) bake.Near(game.rig);
             else if (v == View.Foto) game.rig.ShowFrom(Stage + new Vector3(0, 0.36f, CrossZ - 2.5f), 3.5f, -33, 24);
             else if (v == View.Geral) game.rig.ShowFrom(Stage + new Vector3(1.8f, 0.4f, -2.8f), 18f, -24, 34);
             else if (v == View.Controlo) game.rig.ShowFrom(Stage + new Vector3(0.12f, 0.66f, CrossZ + 0.57f), 4.2f, 155, 21);
@@ -885,6 +913,8 @@ namespace Factory
             else if (v == View.Cobre) Aisle(false, -7, 6.4f);
             else if (v == View.Plástico) Aisle(false, -4, 6.4f);
             else if (v == View.Tinta) Aisle(false, 0.5f, 8, 54);
+            baking = v is View.Forno or View.Molde;
+            Panels();
             for (int i = 0; i < viewButtons.Count; i++) viewButtons[i].EnableInClassList("on", i == (int)v);
         }
 
@@ -917,6 +947,7 @@ namespace Factory
             left.Add(row);
             left.Add(text = Ui.Text("", "muted", "wrap", "mat-sample-text"));
             left.Add(run = Ui.Button("Parar tudo", () => { running = !running; run.text = running ? "Parar tudo" : "Pôr a andar"; }, "small"));
+            left.Add(Ui.Button("Andar a pé", () => { if (!ShowsNew) Show(true); walk.Enter(); }, "small", "primary"));
             left.Add(Ui.Text("Vista", "section"));
             for (int i = 0; i < ViewNames.Length; i++)
             {
@@ -938,9 +969,11 @@ namespace Factory
             left.Add(Ui.Button("Sair", () => Application.Quit(), "mat-exit"));
             ui.Add(side = left);
             drive.BuildUi(ui);
+            walk.BuildUi(ui);
             // No ensaio as receitas não ficam em disco.
             bool check = System.Array.IndexOf(System.Environment.GetCommandLineArgs(), "-ensaio-tapete") >= 0;
             paints = new PaintPanel(ui, new PaintBook(check ? null : System.IO.Path.Combine(Application.persistentDataPath, "tintas-teste.json")), recipe, Make);
+            bake.BuildUi(ui, check ? null : System.IO.Path.Combine(Application.persistentDataPath, "maquinas.json"));
         }
     }
 }

@@ -423,7 +423,7 @@ namespace Factory.Dev
             if (folder != null) Directory.CreateDirectory(folder);
 
             var all = new System.Collections.Generic.List<MeshRenderer>();
-            foreach (var t in new[] { b.Store.t, b.Entry.t, b.Truck.t, b.Rack.t, b.Belt.t, b.After.t, b.Last.t, b.Booth.t, b.Mixer.t, b.Tanks.t, b.Saw.t, b.Control.t, b.Exits[0].t, b.Exits[1].t, b.Exits[2].t }) all.AddRange(t.GetComponentsInChildren<MeshRenderer>(true));
+            foreach (var t in new[] { b.Store.t, b.Entry.t, b.Truck.t, b.Rack.t, b.Belt.t, b.After.t, b.Last.t, b.Booth.t, b.Mixer.t, b.Tanks.t, b.Saw.t, b.Control.t, b.Exits[0].t, b.Exits[1].t, b.Exits[2].t, b.Bake.Entry.t, b.Bake.Exit.t }) all.AddRange(t.GetComponentsInChildren<MeshRenderer>(true));
             foreach (var r in all)
             {
                 if (r.name is "Luz" or "Laser" or "Ecrã" or "Névoa") continue;
@@ -486,8 +486,15 @@ namespace Factory.Dev
             if (b.Booth.Missed > 0.001f) Fail($"o robô de pintar não chega: falta {b.Booth.Missed * 100:0.0} cm");
             if (b.Saw.Missed > 0.001f) Fail($"o braço não chega: falta {b.Saw.Missed * 100:0.0} cm");
 
+            if (Array.IndexOf(Environment.GetCommandLineArgs(), "-so-empilhadoras") < 0 && Array.IndexOf(Environment.GetCommandLineArgs(), "-so-andar") < 0 && Array.IndexOf(Environment.GetCommandLineArgs(), "-so-paredes") < 0) yield return FurnaceCheck.Run(b, folder, Fail);
+            if (Array.IndexOf(Environment.GetCommandLineArgs(), "-so-forno") >= 0) { Debug.Log($"[Tapete] Só forno: {(wrong == 0 ? "passou" : "FALHOU")}, {wrong} erros"); Application.Quit(); yield break; }
+
             bool only = Array.IndexOf(Environment.GetCommandLineArgs(), "-so-empilhadoras") >= 0;
-            if (only || Array.IndexOf(Environment.GetCommandLineArgs(), "-so-paredes") < 0 && Array.IndexOf(Environment.GetCommandLineArgs(), "-peso-mapa") < 0) yield return DriveCheck.Run(b, folder, Fail);
+            // O resto do mapa, sem as empilhadoras nem o andar a pé, que têm ensaios à parte: assim correm ao mesmo tempo.
+            bool rest = Array.IndexOf(Environment.GetCommandLineArgs(), "-so-resto") >= 0;
+            if (only || !rest && Array.IndexOf(Environment.GetCommandLineArgs(), "-so-andar") < 0 && Array.IndexOf(Environment.GetCommandLineArgs(), "-so-paredes") < 0 && Array.IndexOf(Environment.GetCommandLineArgs(), "-peso-mapa") < 0) yield return DriveCheck.Run(b, folder, Fail);
+            if (!rest && Array.IndexOf(Environment.GetCommandLineArgs(), "-so-paredes") < 0 && Array.IndexOf(Environment.GetCommandLineArgs(), "-peso-mapa") < 0) yield return WalkCheck.Run(b, folder, Fail);
+            if (Array.IndexOf(Environment.GetCommandLineArgs(), "-so-andar") >= 0) { Debug.Log($"[Tapete] Só andar: {(wrong == 0 ? "passou" : "FALHOU")}, {wrong} erros"); Application.Quit(); yield break; }
             if (only) { Debug.Log($"[Tapete] Só empilhadoras: {(wrong == 0 ? "passou" : "FALHOU")}, {wrong} erros"); Application.Quit(); yield break; }
             if (Array.IndexOf(Environment.GetCommandLineArgs(), "-peso-mapa") >= 0) { yield return WeighMap(b); Application.Quit(); yield break; }
             yield return Walls(b);
