@@ -41,6 +41,13 @@ namespace Factory
             Fit();
         }
 
+        /// <summary>O mesmo para células soltas.</summary>
+        public void Switch(IEnumerable<Vector2Int> cells, bool on)
+        {
+            foreach (var c in cells) redraw |= on ? off.Remove(c) : off.Add(c);
+            Fit();
+        }
+
         public void Restore(List<FactoryData.FloorData> runs)
         {
             off.Clear();
@@ -67,6 +74,7 @@ namespace Factory
                 e.off = off.Count > 0 && e.cells.Exists(off.Contains);
                 if (e is Belt b) b.Still(e.off);
             }
+            if (game.belts != null) game.belts.Runs.Dirty = true;
             if (!redraw) return;
             redraw = false;
             foreach (var m in marks) Kit.DestroyTree(m);

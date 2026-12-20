@@ -114,6 +114,7 @@ namespace Factory
         public void ShowCard(Entity e)
         {
             if (e != null && (e.removed || opened != Window.None)) e = null;
+            if (e != null) game.build.Drop();
             shown = e;
             cardLive.Clear();
             card.Clear();
@@ -151,6 +152,7 @@ namespace Factory
                     to.Add(LiveFact(live, "Guardado", () => $"{s.Count} de {Shelf.Capacity}"));
                     to.Add(LiveFact(live, "A chegar", () => game.warehouse.Outside(s.kind).ToString()));
                     to.Add(LiveFact(live, "Na linha", () => UsedBy(s.kind) ?? "não"));
+                    if (game.Restock) Minimum(to, live, s, full);
                     break;
                 case Dock d:
                     to.Add(StateChip(live, () => StateOf(d)));
@@ -199,9 +201,29 @@ namespace Factory
                     break;
                 case Belt b:
                     to.Add(Ui.Text(Conveyor.About[(int)b.kind], "muted", "wrap"));
+                    to.Add(Ui.Fact("Nível", $"{b.level + 1} de {Balance.BeltLevels}"));
+                    to.Add(Ui.Fact("Velocidade", Pace(b.Speed)));
                     to.Add(Ui.Fact("Cantos", b.corner == CornerKind.Curva ? "Curva" : Corner.Names[(int)b.corner - 1]));
                     break;
             }
+        }
+
+        /// <summary>O mínimo de uma estante, para a reposição automática.</summary>
+        void Minimum(VisualElement to, List<Action> live, Shelf s, bool full)
+        {
+            to.Add(Ui.Text("Repor quando houver menos de", "section", "wrap"));
+            var row = Ui.Box("row", "route", "least");
+            for (int n = 0; n <= Shelf.Capacity; n += Warehouse.LoadSize)
+            {
+                int nn = n;
+                var b = Ui.Button(n == 0 ? "Não" : n.ToString(), () => { game.SetLeast(s, nn); if (full) Rebuild(); else ShowCard(s); }, "small");
+                b.name = "least-" + n;
+                b.EnableInClassList("on", s.least == n);
+                row.Add(b);
+            }
+            to.Add(row);
+            var same = game.warehouse.shelves.FindAll(o => o.kind == s.kind);
+            if (same.Count > 1) to.Add(LiveText(live, () => $"As {same.Count} estantes iguais somam {game.warehouse.Least(s.kind)}.", "muted", "wrap"));
         }
 
         VisualElement Actions(Entity e, bool details)
@@ -225,7 +247,8 @@ namespace Factory
                 Add("settings", "gear", "Definições", () => ShowEntry(n), "primary");
                 Add("halt", n.Stopped ? "play" : "pause", n.Stopped ? "Arrancar" : "Parar", () => { game.HaltEntry(n, !n.Stopped); if (details) ShowCard(n); else Rebuild(); }, "blue");
             }
-            if (e is Belt belt) Add("kind", "pen", "Mudar tipo", () => { game.build.Kind = belt.kind; game.build.Corner = belt.corner; game.build.SetMode(BuildMode.Belt); }, "blue");
+            if (e is Belt belt) Add("kind", "pen", "Mudar tipo", () => { game.build.Kind = belt.kind; game.build.Corner = belt.corner; game.build.BeltLevel = belt.level; game.build.SetMode(BuildMode.Belt); }, "blue");
+            if (e is Belt whole) Add("line", "box", "Linha toda", () => game.build.SelectLine(whole));
             else Add("move", "move", "Mover", () => game.build.StartMove(e, true));
             if (details && !(e is Belt)) Add("details", "eye", "Detalhes", () => ShowPlaced(e));
             if (!details) Add("see", "eye", "Ver no sítio", () => See(e));

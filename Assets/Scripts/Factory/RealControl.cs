@@ -300,7 +300,7 @@ namespace Factory
         // ---------- Cruzamento ----------
 
         /// <summary>Quatro postes nos cantos, onde as calhas acabam, com esquadros, travessas, motor e as chapas que levam os rolos.</summary>
-        static void Crossing(Link k)
+        internal static void Crossing(Link k)
         {
             const float at = 0.4115f, w = 0.063f;
             foreach (int a in Sides)
@@ -355,10 +355,17 @@ namespace Factory
 
         void Rollers()
         {
+            rollers.AddRange(Rollers(t, null, out var one));
+            Triangles += one.vertexCount == 0 ? 0 : (int)one.GetIndexCount(0) / 3 * rollers.Count;
+        }
+
+        /// <summary>Os rolos do cruzamento. Sem malha, faz uma, que serve para outros cruzamentos.</summary>
+        internal static List<Transform> Rollers(Transform t, Mesh mesh, out Mesh made)
+        {
+            var rollers = new List<Transform>();
             var one = new Mold();
             one.Turn(26, (-0.378f, 0), (-0.378f, 0.007f), (-0.3735f, 0.007f), (-0.3735f, RollR - 0.005f), (-0.3715f, RollR - 0.002f), (-0.3695f, RollR), (0.3695f, RollR), (0.3715f, RollR - 0.002f), (0.3735f, RollR - 0.005f),
                 (0.3735f, 0.007f), (0.378f, 0.007f), (0.378f, 0));
-            Mesh mesh = null;
             for (int i = -5; i <= 5; i++)
             {
                 var go = mesh ? Kit.Show("Rolo", t, mesh, Mats.Sample("RealRoll")) : one.Show("Rolo", t, Mats.Sample("RealRoll"));
@@ -366,8 +373,16 @@ namespace Factory
                 go.transform.localPosition = new Vector3(0, T - RollR - 0.001f, i * Pitch);
                 go.transform.localRotation = Quaternion.LookRotation(X, Y) * Quaternion.Euler(0, 0, i * 77);
                 rollers.Add(go.transform);
-                Triangles += one.Triangles;
             }
+            made = mesh;
+            return rollers;
+        }
+
+        /// <summary>Faz rodar rolos destes com o andamento do tapete.</summary>
+        internal static void Roll(List<Transform> rollers, float distance)
+        {
+            var turn = Quaternion.Euler(0, 0, distance / RollR * Mathf.Rad2Deg);
+            foreach (var r in rollers) r.localRotation *= turn;
         }
 
         // ---------- Pá ----------

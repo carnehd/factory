@@ -15,10 +15,10 @@ namespace Factory
         /// <summary>Aumenta quando um ficheiro antigo precisar de ser convertido ao abrir.</summary>
         public const int Current = 2;
 
-        [Serializable] public sealed class BeltData { public Vector2Int cell; public int outs, kind, corner, next; public bool free; public int id; }
+        [Serializable] public sealed class BeltData { public Vector2Int cell; public int outs, kind, corner, next; public bool free; public int id, group, level; }
         [Serializable] public sealed class MachineData { public Vector2Int cell; public int rot, design, paid, made, id; }
         [Serializable] public sealed class LiftData { public Vector2Int cell; public int rot, kind; public bool down; public int[] routes; public int id; }
-        [Serializable] public sealed class ShelfData { public Vector2Int cell; public int rot, form, substance; public int[] loads; public int id; }
+        [Serializable] public sealed class ShelfData { public Vector2Int cell; public int rot, form, substance; public int[] loads; public int id, least; }
         /// <summary>Uma fila de células seguidas com o mesmo chão.</summary>
         [Serializable] public sealed class FloorData { public Vector2Int cell; public int length, finish; }
         [Serializable] public sealed class LoadData { public int form, substance, count, bay, paid; }
@@ -58,11 +58,17 @@ namespace Factory
         public int special, olderDone;
         /// <summary>Cubos da encomenda simples já enviados e ainda por entregar.</summary>
         public int included;
+        /// <summary>Já se comprou a reposição automática?</summary>
+        public bool restock;
+        /// <summary>A última encomenda feita à mão. Vazio, ainda não houve.</summary>
+        public List<LoadData> repeat = new List<LoadData>();
         /// <summary>O dia de jogo e as contas. Vem vazio das fábricas guardadas antes de haver contas.</summary>
         public AccountsData accounts;
         /// <summary>Células das zonas desligadas.</summary>
         public List<FloorData> off = new List<FloorData>();
         public List<StoredLine> lines = new List<StoredLine>();
+        /// <summary>Os grupos de tapetes com nome. Vem vazio das fábricas de antes de os haver.</summary>
+        public List<BeltGroup> groups = new List<BeltGroup>();
         /// <summary>O último número dado. Vem a zero das fábricas antigas: então as coisas ganham número ao abrir.</summary>
         public int lastId;
         public List<ZoneData> zones = new List<ZoneData>();
@@ -97,7 +103,7 @@ namespace Factory
                 wantedForm = (int)w.Wanted.form, wantedSubstance = (int)w.Wanted.substance
             };
             foreach (var e in g.grid.entities)
-                if (e is Belt b) d.belts.Add(new BeltData { cell = b.cell, outs = b.outs, kind = (int)b.kind, corner = (int)b.corner, next = b.nextOut, free = b.free, id = b.id });
+                if (e is Belt b) d.belts.Add(new BeltData { cell = b.cell, outs = b.outs, kind = (int)b.kind, corner = (int)b.corner, next = b.nextOut, free = b.free, id = b.id, group = b.group, level = b.level });
                 else if (e is Machine m)
                 {
                     int i = d.designs.IndexOf(m.bp);
@@ -105,10 +111,13 @@ namespace Factory
                     d.machines.Add(new MachineData { cell = m.center, rot = m.rot, design = i, paid = m.Refund, made = m.Made, id = m.id });
                 }
                 else if (e is LiftStation l) d.lifts.Add(new LiftData { cell = l.origin, rot = l.rot, kind = (int)l.kind, down = l.down, routes = Enumerable.Range(0, l.Levels).Select(l.Route).ToArray(), id = l.id });
-                else if (e is Shelf s) d.shelves.Add(new ShelfData { cell = s.origin, rot = s.rot, form = (int)s.kind.form, substance = (int)s.kind.substance, loads = Enumerable.Range(0, Shelf.Slots).Select(i => s.LoadAt(i)?.count ?? 0).ToArray(), id = s.id });
+                else if (e is Shelf s) d.shelves.Add(new ShelfData { cell = s.origin, rot = s.rot, form = (int)s.kind.form, substance = (int)s.kind.substance, loads = Enumerable.Range(0, Shelf.Slots).Select(i => s.LoadAt(i)?.count ?? 0).ToArray(), id = s.id, least = s.least });
 
+            d.restock = g.Restock;
+            if (g.LastOrder is var (what, many)) d.repeat.Add(Load(what, many));
             d.floors = Runs(g.floors.Laid);
             d.lines = new List<StoredLine>(g.lines.all);
+            d.groups = new List<BeltGroup>(g.groups.all);
             d.zones = new List<ZoneData>(g.zones.all);
             d.marks = new List<MarkData>(g.zones.marks);
             d.lastId = g.grid.LastId;
@@ -231,13 +240,15 @@ namespace Factory
             {
                 Need(Real<ConveyorKind>(b.kind) && Real<CornerKind>(b.corner), "tipo desconhecido");
                 Room(new[] { b.cell }, FactoryGrid.Inside);
-                g.grid.Add(new Belt(b.cell, g.world) { outs = b.outs & 15, kind = (ConveyorKind)b.kind, corner = (CornerKind)b.corner, nextOut = b.next & 3, free = b.free, id = Id(b.id) });
+                g.grid.Add(new Belt(b.cell, g.world) { outs = b.outs & 15, kind = (ConveyorKind)b.kind, corner = (CornerKind)b.corner, nextOut = b.next & 3, free = b.free, id = Id(b.id), group = b.group, level = Mathf.Clamp(b.level, 0, Balance.BeltLevels - 1) });
             });
             foreach (var s in shelves) Try("estante", () =>
             {
                 var kind = Kind(s.form, s.substance);
                 Room(Shelf.Footprint(s.cell, s.rot), FactoryGrid.InStore);
-                g.warehouse.Add(kind, s.cell, s.rot, g.world, Id(s.id)).Fill(s.loads);
+                var t = g.warehouse.Add(kind, s.cell, s.rot, g.world, Id(s.id));
+                t.Fill(s.loads);
+                t.least = Mathf.Clamp(s.least, 0, Shelf.Capacity) / Warehouse.LoadSize * Warehouse.LoadSize;
             });
             Try("chão", () => g.floors.Restore(floors));
             foreach (var l in lines) Try("linha guardada", () =>
@@ -245,6 +256,7 @@ namespace Factory
                 Need(l.Sound, "não dá para ler");
                 g.lines.all.Add(l);
             });
+            Try("grupos de tapetes", () => g.groups.Load(groups));
             Try("zonas", () => g.zones.Load(zones, marks, Id));
             Try("zonas desligadas", () => g.power.Restore(off));
             Try("trajetos", () =>
@@ -293,6 +305,8 @@ namespace Factory
             });
             Try("pedidos", () => g.orders.Load(this));
             g.included = Mathf.Clamp(included, 0, Balance.SimpleCubes);
+            g.Restock = restock;
+            Try("última encomenda", () => { if (repeat != null && repeat.Count > 0 && Array.IndexOf(Warehouse.Amounts, repeat[0].count) >= 0) g.LastOrder = (Kind(repeat[0].form, repeat[0].substance), repeat[0].count); });
             Try("estante de peças", () => { foreach (var o in g.orders.projectParts) for (int i = 0; i < o.delivered; i++) g.shelf.Add(o, o.target); });
             return lost;
         }

@@ -90,9 +90,16 @@ namespace Factory
         /// <summary>Pega numa zona com nome: a zona, as marcações e tudo o que lá está montado.</summary>
         public StoredLine Store(ZoneData zone) => Store(zone.level, zone.Rect, zone);
 
-        StoredLine Store(int level, RectInt r, ZoneData zone)
+        /// <summary>O que se pode guardar com uma linha. As estantes e as entradas ficam.</summary>
+        public static bool Keeps(Entity e) => e is Machine || e is Belt || e is LiftStation;
+
+        /// <summary>Guarda só estas coisas, estejam onde estiverem neste nível.</summary>
+        public StoredLine Store(int level, IEnumerable<Entity> things) => Store(level, default, null, new HashSet<Entity>(things.Where(Keeps)));
+
+        StoredLine Store(int level, RectInt r, ZoneData zone) => Store(level, r, zone, game.power.Touched(level, r));
+
+        StoredLine Store(int level, RectInt r, ZoneData zone, HashSet<Entity> set)
         {
-            var set = game.power.Touched(level, r);
             if (set.Count == 0 && zone == null) return null;
             game.zones.CountMade();
             // Pela ordem em que estão na fábrica, para o ficheiro sair sempre igual.
@@ -102,7 +109,7 @@ namespace Factory
             var min = cells.Aggregate(Vector2Int.Min);
             var line = new StoredLine { name = zone?.name ?? NewName(), home = min, size = cells.Aggregate(Vector2Int.Max) - min + Vector2Int.one, level = level };
             foreach (var e in things)
-                if (e is Belt b) line.belts.Add(new FactoryData.BeltData { cell = Flat(b.cell) - min, outs = b.outs, kind = (int)b.kind, corner = (int)b.corner, next = b.nextOut, free = b.free, id = b.id });
+                if (e is Belt b) line.belts.Add(new FactoryData.BeltData { cell = Flat(b.cell) - min, outs = b.outs, kind = (int)b.kind, corner = (int)b.corner, next = b.nextOut, free = b.free, id = b.id, group = b.group, level = b.level });
                 else if (e is Machine m)
                 {
                     int i = line.designs.IndexOf(m.bp);
@@ -199,7 +206,7 @@ namespace Factory
                 Add(made);
             }
             foreach (var b in line.belts)
-                Add(new Belt(FactoryGrid.On(level, line.At(b.cell, spot, turn)), game.world) { outs = StoredLine.Turn(b.outs, turn), kind = (ConveyorKind)b.kind, corner = (CornerKind)b.corner, nextOut = b.next + turn & 3, free = b.free, id = b.id });
+                Add(new Belt(FactoryGrid.On(level, line.At(b.cell, spot, turn)), game.world) { outs = StoredLine.Turn(b.outs, turn), kind = (ConveyorKind)b.kind, corner = (CornerKind)b.corner, nextOut = b.next + turn & 3, free = b.free, id = b.id, group = b.group, level = Mathf.Clamp(b.level, 0, Balance.BeltLevels - 1) });
             foreach (var z in line.zones)
             {
                 z.Rect = line.ZoneAt(z, spot, turn);

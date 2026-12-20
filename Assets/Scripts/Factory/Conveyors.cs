@@ -23,8 +23,8 @@ namespace Factory
 
         public static readonly string[] About =
         {
-            "Tela lisa sobre uma estrutura baixa. É o tapete com que o jogo começa.",
-            "Tela preta com desenho em V sobre calhas amarelas, com a tela de retorno e os rolos de apoio à vista por baixo.",
+            "Tela lisa entre calhas de chapa galvanizada, com um rolo em cada ponta. É o tapete com que o jogo começa.",
+            "Tela preta com nervuras em V entre calhas amarelas, com chumaceiras verdes, pernas quadradas e motor por baixo.",
             "Rolos de aço que rodam entre duas calhas azuis. Nas curvas os rolos são cónicos, com rolos curtos do lado de fora.",
             "Filas de rodinhas cor de laranja em eixos finos. Leve e aberto: vê-se o chão por baixo.",
             "Placas de aço presas a uma corrente de cada lado. Para peças pesadas, como o ferro.",

@@ -143,13 +143,13 @@ namespace Factory
 
         public VisualElement Belt(ConveyorKind kind) => Picture("t" + kind, "", t =>
         {
+            if (RealBelt.Has(kind)) { new RealBelt(new[] { new Vector2Int(-1, 0), new Vector2Int(0, 0), new Vector2Int(1, 0) }, t, kind: kind); return; }
             for (int i = -1; i <= 1; i++)
             {
                 var cell = new GameObject("Tapete").transform;
                 cell.SetParent(t, false);
                 cell.localPosition = new Vector3(i, 0, 0);
-                if (kind == ConveyorKind.Atual) BeltModel.Create(1 << 1, 1 << 1, cell);
-                else Conveyor.Build(kind, 1, 1, cell, BeltSystem.Surface(kind), new List<Spinner>());
+                Conveyor.Build(kind, 1, 1, cell, BeltSystem.Surface(kind), new List<Spinner>());
             }
         }, -28, 34, 1.25f);
 

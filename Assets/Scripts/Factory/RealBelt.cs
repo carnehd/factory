@@ -6,15 +6,17 @@ namespace Factory
     /// <summary>
     /// Tapete de tela lisa com o pormenor de um a sério (ver Conceitos/tapete-1-simples.jpg): calhas de chapa galvanizada
     /// dobrada e furada, rolo com chumaceira e esticador em cada ponta, e pés reguláveis. É feito de uma ponta à outra,
-    /// com a tela fechada em volta dos rolos. Por agora só existe na zona de testes (Factory.exe -tapete-real).
+    /// com a tela fechada em volta dos rolos. No jogo é o tapete simples: ver BeltRuns. A tela de borracha usa o mesmo percurso,
+    /// a mesma tela e os mesmos cruzamentos, com as peças de RealRubberBelt.
     /// </summary>
-    public sealed class RealBelt
+    public sealed partial class RealBelt
     {
         const float T = BeltPath.Top, Half = 0.37f;
         /// <summary>Topo da tela, espessura dela e raio por fora na volta dos rolos.</summary>
         const float Skin = T - 0.002f, Thick = 0.007f, Wrap = 0.1f;
         /// <summary>Calha: face de fora, topo, fundo e espessura da chapa.</summary>
-        const float Face = 0.44f, Top = T + 0.008f, Low = T - 0.206f, Sheet = 0.004f;
+        internal const float Top = T + 0.008f;
+        const float Face = 0.44f, Low = T - 0.206f, Sheet = 0.004f;
         const float Axis = Skin - Wrap;
         /// <summary>Numa ponta encostada a um cruzamento: raio da volta da tela e quanto ela entra na célula dele.</summary>
         const float Nip = 0.034f;
@@ -29,7 +31,54 @@ namespace Factory
         readonly List<(Transform t, float r)> drums = new List<(Transform, float)>();
         readonly bool openStart, openEnd;
         readonly Material skin;
-        readonly Mold galva = new Mold(), bolts = new Mold(), dark = new Mold(), cast = new Mold(), steel = new Mold(), rubber = new Mold();
+        /// <summary>O que se vê a qualquer distância: calhas, mesa, chumaceiras e batente.</summary>
+        readonly Mold galva = new Mold(), dark = new Mold(), cast = new Mold(), red = new Mold(), motor = new Mold();
+        readonly bool rubber;
+        bool driven;
+        /// <summary>Material das calhas e das chapas.</summary>
+        string Metal => rubber ? "RealChip" : "RealGalva";
+        /// <summary>Os tipos de tapete que têm modelo realista.</summary>
+        public static bool Has(ConveyorKind k) => k == ConveyorKind.Atual || k == ConveyorKind.Borracha;
+
+        /// <summary>O pormenor de um bocado do tapete, que só se mostra de perto, e a chapa lisa que o substitui ao longe.</summary>
+        sealed class Set
+        {
+            public readonly Mold galva = new Mold(), bolts = new Mold(), steel = new Mold(), rubber = new Mold(), cast = new Mold(), far = new Mold();
+        }
+        const float Chunk = 4;
+        /// <summary>Até que distância da câmara se vê o pormenor. Mais longe um parafuso tem menos de dois pontos no ecrã.</summary>
+        internal const float Detail = 18;
+        internal static void Swap(LODGroup g, Renderer[] near, Renderer[] far)
+        {
+            g.SetLODs(new[] { new LOD(0.5f, near), new LOD(0, far) });
+            g.RecalculateBounds();
+            float until = g.size * QualitySettings.lodBias / (2 * Detail * Mathf.Tan(17 * Mathf.Deg2Rad));
+            g.SetLODs(new[] { new LOD(Mathf.Min(until, 0.98f), near), new LOD(0, far) });
+        }
+        readonly SortedDictionary<int, Set> sets = new SortedDictionary<int, Set>();
+        Set Near(float s)
+        {
+            int k = Mathf.FloorToInt(Mathf.Clamp(s, 0, Length - 0.01f) / Chunk);
+            if (!sets.TryGetValue(k, out var l)) sets[k] = l = new Set();
+            return l;
+        }
+
+        /// <summary>Peças que se repetem, moldadas uma vez em X, Y e Z e copiadas para cada sítio.</summary>
+        static readonly Dictionary<string, Set> pieces = new Dictionary<string, Set>();
+        static Set Piece(string name, System.Action<Set> make)
+        {
+            if (!pieces.TryGetValue(name, out var p)) { pieces[name] = p = new Set(); make(p); }
+            return p;
+        }
+        static void Stamp(Set to, Set piece, Vector3 at, Vector3 x, Vector3 y, Vector3 z)
+        {
+            to.galva.Stamp(piece.galva, at, x, y, z);
+            to.bolts.Stamp(piece.bolts, at, x, y, z);
+            to.steel.Stamp(piece.steel, at, x, y, z);
+            to.rubber.Stamp(piece.rubber, at, x, y, z);
+            to.far.Stamp(piece.far, at, x, y, z);
+        }
+        static Mesh drumMesh, noseMesh;
         float loop, repeats, moved;
         int any;
 
@@ -40,23 +89,51 @@ namespace Factory
         /// <param name="cells">Células seguidas, pela ordem em que as peças andam.</param>
         /// <param name="openStart">O princípio encosta a um cruzamento: rolo fino entre as calhas, sem chumaceiras.</param>
         /// <param name="openEnd">O mesmo no fim.</param>
-        public RealBelt(IReadOnlyList<Vector2Int> cells, Transform parent, bool openStart = false, bool openEnd = false)
+        public RealBelt(IReadOnlyList<Vector2Int> cells, Transform parent, bool openStart = false, bool openEnd = false, ConveyorKind kind = ConveyorKind.Atual) : this(Steps(cells), parent, openStart, openEnd, false, kind) { }
+
+        /// <param name="steps">Cada célula: o meio dela no chão, por onde a peça entra e por onde sai.</param>
+        /// <param name="stop">Põe um batente no fim.</param>
+        public RealBelt(IReadOnlyList<(Vector3 at, int a, int b)> steps, Transform parent, bool openStart, bool openEnd, bool stop, ConveyorKind kind = ConveyorKind.Atual)
         {
-            (this.openStart, this.openEnd) = (openStart, openEnd);
+            (this.openStart, this.openEnd, rubber) = (openStart, openEnd, kind == ConveyorKind.Borracha);
             t = new GameObject("Tapete realista").transform;
             t.SetParent(parent, false);
-            skin = Mats.Copy("RealBelt");
-            Lay(cells);
+            skin = Mats.Copy(rubber ? "RealBeltRubber" : "RealBelt");
+            Lay(steps);
             for (int i = 0; i < segs.Count; i++) Frame(i);
             Bed();
             if (openStart) Nose(0); else End(0);
             if (openEnd) Nose(1); else End(1);
+            if (stop) Stop();
             Skinned();
-            foreach (var (name, mold) in new[] { ("RealGalva", galva), ("RealBolt", bolts), ("RealBed", dark), ("RealCast", cast), ("RealSteel", steel), ("RealRubber", rubber) })
+            foreach (var (name, mold) in new[] { ("RealRed", red), (Metal, galva), ("RealBed", dark), (rubber ? "RealBearing" : "RealCast", cast), ("RealCast", motor) })
             {
+                if (mold.Triangles == 0) continue;
                 mold.Show(name.Substring(4), t, Mats.Sample(name));
                 Triangles += mold.Triangles;
             }
+            foreach (var s in sets.Values) Split(s);
+        }
+
+        void Split(Set s)
+        {
+            var root = new GameObject("Pormenor").transform;
+            root.SetParent(t, false);
+            Renderer Put(string name, Mold mold, string mat, bool shadow)
+            {
+                var r = mold.Show(name, root, Mats.Sample(mat)).GetComponent<Renderer>();
+                if (!shadow) r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                Triangles += mold.Triangles;
+                return r;
+            }
+            var near = new List<Renderer>();
+            if (s.galva.Triangles > 0) near.Add(Put("Chapa", s.galva, Metal, false));
+            if (s.bolts.Triangles > 0) near.Add(Put("Parafusos", s.bolts, "RealBolt", false));
+            if (s.steel.Triangles > 0) near.Add(Put("Roletes", s.steel, "RealSteel", false));
+            if (s.rubber.Triangles > 0) near.Add(Put("Borrachas", s.rubber, "RealRubber", false));
+            var far = s.far.Triangles > 0 ? new[] { Put("Ao longe", s.far, Metal, true) } : new Renderer[0];
+            var g = root.gameObject.AddComponent<LODGroup>();
+            Swap(g, near.ToArray(), far);
         }
 
         // ---------- Percurso ----------
@@ -67,13 +144,25 @@ namespace Factory
             throw new System.ArgumentException("As células do tapete têm de ser vizinhas.");
         }
 
-        /// <summary>Junta as células a direito num só troço; cada canto é um troço curvo.</summary>
-        void Lay(IReadOnlyList<Vector2Int> cells)
+        static List<(Vector3, int, int)> Steps(IReadOnlyList<Vector2Int> cells)
         {
+            var l = new List<(Vector3, int, int)>();
             for (int i = 0; i < cells.Count; i++)
             {
                 int b = i + 1 < cells.Count ? Way(cells[i + 1] - cells[i]) : Way(cells[i] - cells[i - 1]);
-                int a = i > 0 ? Way(cells[i] - cells[i - 1]) : b;
+                l.Add((new Vector3(cells[i].x, 0, cells[i].y), i > 0 ? Way(cells[i] - cells[i - 1]) : b, b));
+            }
+            return l;
+        }
+
+        /// <summary>Junta as células a direito num só troço; cada canto é um troço curvo.</summary>
+        void Lay(IReadOnlyList<(Vector3 at, int a, int b)> steps)
+        {
+            // Num canto encostado a um cruzamento, a ponta que entra nele é um troço a direito.
+            if (openStart && steps[0].a != steps[0].b) Nib(steps[0].at, steps[0].a, -1);
+            for (int i = 0; i < steps.Count; i++)
+            {
+                var (at, a, b) = steps[i];
                 var p = new Conveyor.Path(a, b);
                 if (!p.curve && segs.Count > 0 && !segs[segs.Count - 1].path.curve)
                 {
@@ -81,10 +170,10 @@ namespace Factory
                     last.length++;
                     segs[segs.Count - 1] = last;
                 }
-                else segs.Add(new Seg { at = new Vector3(cells[i].x, 0, cells[i].y), path = p, from = Length, length = p.Length });
+                else segs.Add(new Seg { at = at, path = p, from = Length, length = p.Length });
                 Length += p.Length;
             }
-            if (openStart)
+            if (openStart && steps[0].a == steps[0].b)
             {
                 var f = segs[0];
                 At(f, 0, out _, out _, out var fwd);
@@ -94,7 +183,9 @@ namespace Factory
                 for (int i = 1; i < segs.Count; i++) { var g = segs[i]; g.from += Reach; segs[i] = g; }
                 Length += Reach;
             }
-            if (openEnd)
+            var end = steps[steps.Count - 1];
+            if (openEnd && end.a != end.b) Nib(end.at, end.b, 1);
+            else if (openEnd)
             {
                 var l = segs[segs.Count - 1];
                 l.length += Reach;
@@ -102,6 +193,15 @@ namespace Factory
                 Length += Reach;
             }
         }
+
+        void Nib(Vector3 cell, int d, int way)
+        {
+            segs.Add(new Seg { at = cell + Dir.World(d) * (way < 0 ? -Reach : 1), path = new Conveyor.Path(d, d), from = Length, length = Reach });
+            Length += Reach;
+        }
+
+        /// <summary>Um troço a direito com comprimento para levar pés.</summary>
+        bool Stands(int i) => i >= 0 && i < segs.Count && !segs[i].path.curve && segs[i].length > 0.3f;
 
         /// <summary>Sítio no chão por baixo da tela, a uma distância do princípio.</summary>
         public void At(float s, out Vector3 p, out Vector3 side, out Vector3 fwd)
@@ -131,8 +231,6 @@ namespace Factory
             return l;
         }
 
-        float Turned() => any++ * 1.7f;
-
         // ---------- Estrutura ----------
 
         /// <summary>Chapa dobrada em C, com a aba de cima encostada à tela.</summary>
@@ -152,19 +250,26 @@ namespace Factory
             // Nas pontas a calha acaba antes do rolo; entre troços fica a junta à vista.
             // Num cruzamento a calha vai até ao poste do canto.
             float from = g.from + (first ? openStart ? 0.054f : 0.2f : 0.0012f), to = g.from + g.length - (last ? openEnd ? 0.054f : 0.2f : 0.0012f);
-            foreach (int s in Sides) galva.Sweep(Rail(s), Cuts(g, from, to), g.path.curve ? 99 : 0.1f);
+            foreach (int s in Sides) galva.Sweep(Rail(s), Cuts(g, from, to), g.path.curve ? 99 : 0.1f, rubber ? 1 : 0);
             if (g.path.curve)
             {
                 for (int i = 1; i < 4; i++) foreach (int s in Sides) if (s != g.path.inner || i == 2) BoltAt(g, g.from + g.length * i / 4, s, T - 0.12f, Face);
+                // Entre dois troços com pés um canto não precisa deles.
+                if (!Stands(index - 1) && !Stands(index + 1)) Legs(g, g.from + g.length / 2);
                 return;
             }
 
             var legs = new List<float>();
             float a = g.from + (first ? openStart ? 0.62f : 0.42f : 0.3f), b = g.from + g.length - (last ? openEnd ? 0.62f : 0.42f : 0.3f);
+            // As pernas amarelas ficam mesmo por baixo das pontas.
+            if (rubber && first && !openStart) a = g.from + 0.17f;
+            if (rubber && last && !openEnd) b = g.from + g.length - 0.17f;
             int spans = Mathf.Max(1, Mathf.CeilToInt((b - a) / 2.3f));
-            if (b - a < 0.4f) legs.Add((a + b) / 2);
+            if (!Stands(index)) { }
+            else if (b - a < 0.4f) legs.Add((a + b) / 2);
             else for (int i = 0; i <= spans; i++) legs.Add(Mathf.Lerp(a, b, i / (float)spans));
             foreach (float s in legs) Legs(g, s);
+            if (rubber && !driven && legs.Count > 1 && legs[1] - legs[0] > 0.62f) { driven = true; Motor(g, (legs[0] + legs[1]) / 2 - 0.09f); legs.Add((legs[0] + legs[1]) / 2 - 0.09f); }
 
             bool Free(float s, float room)
             {
@@ -179,19 +284,45 @@ namespace Factory
             {
                 At(g, from, out var p, out var side, out var fwd);
                 galva.Axes(p + side * (s * Face), fwd, Vector3.up, side * s);
-                var at = new List<Vector2>();
-                foreach (float h in holes) at.Add(new Vector2(h - from, T - 0.052f));
-                galva.Punched(0, to - from, Low + Sheet / 2 + 0.009f, Top - Sheet / 2 - 0.009f, Sheet, at, 0.017f, 0.0075f).Reset();
+                galva.Reset();
+                // A chapa é feita às fatias, cada uma no seu bocado: um furo já feito ou um pedaço liso.
+                const float y0 = Low + Sheet / 2 + 0.009f, y1 = Top - Sheet / 2 - 0.009f;
+                // Furos compridos na chapa galvanizada, redondos na pintada.
+                float half = rubber ? 0 : 0.017f, r = rubber ? 0.0085f : 0.0075f, wide = half + r * 1.8f;
+                var hole = Piece(rubber ? "furo redondo" : "furo", k => k.galva.Punched(-wide, wide, y0, y1, Sheet, new List<Vector2> { new Vector2(0, T - 0.052f) }, half, r, 14)).galva;
+                Vector3 wall = p + side * (s * Face), face = side * s;
+                void Flat(Mold m, float a, float b) => m.Axes(wall, fwd, Vector3.up, face).Punched(a, b, y0, y1, Sheet, none, half, r).Reset();
+                float done = 0;
+                foreach (float h in holes)
+                {
+                    var l = Near(h);
+                    Flat(l.galva, done, h - from - wide);
+                    l.galva.Stamp(hole, wall + fwd * (h - from), fwd, Vector3.up, face, new Vector2(h - from, 0));
+                    Flat(l.far, done, done = h - from + wide);
+                }
+                var last1 = Near(holes.Count > 0 ? holes[holes.Count - 1] : from);
+                Flat(last1.galva, done, to - from);
+                Flat(last1.far, done, to - from);
                 for (float q = g.from + 0.34f; q < g.from + g.length; q += 0.34f) if (Free(q, 0.02f)) BoltAt(g, q, s, T - 0.122f, Face);
                 if (!first) Splice(g, g.from, s);
                 if (!last) Splice(g, g.from + g.length, s);
             }
         }
 
+        static readonly List<Vector2> none = new List<Vector2>();
+
+        /// <summary>Um parafuso já feito, numa de cinco posições.</summary>
+        Mold Screw(float size)
+        {
+            int turn = any++ % 5;
+            return Piece("parafuso " + size + " " + turn, k =>
+                k.bolts.Turn(12, (0.0022f, size * 0.78f), (0.003f, size * 0.72f), (0.003f, 0)).Plate(Mold.Hex(size, turn * 1.7f), 0.003f, 0.003f + size * 0.5f, size * 0.07f, 1)).bolts;
+        }
+
         void BoltAt(Seg g, float s, int side, float y, float x, float size = 0.021f)
         {
             At(g, s, out var p, out var right, out var fwd);
-            bolts.Axes(p + right * (side * x) + Vector3.up * y, fwd, Vector3.up, right * side).Bolt(size, Turned()).Reset();
+            Near(s).bolts.Stamp(Screw(size), p + right * (side * x) + Vector3.up * y, fwd, Vector3.up, right * side);
         }
 
         /// <summary>Chapa que une dois troços, com quatro parafusos.</summary>
@@ -200,7 +331,7 @@ namespace Factory
             At(g, s, out var p, out var right, out var fwd);
             // Só do lado deste troço: do outro a calha já vai em curva.
             float way = s > g.from ? -1 : 1;
-            galva.Axes(p + right * (side * Face) + fwd * (way * 0.05f) + Vector3.up * (T - 0.1f), fwd, Vector3.up, right * side)
+            Near(s + way * 0.01f).galva.Axes(p + right * (side * Face) + fwd * (way * 0.05f) + Vector3.up * (T - 0.1f), fwd, Vector3.up, right * side)
                 .Plate(Mold.Rect(0.09f, 0.13f, 0.008f), 0, 0.005f, 0.0012f).Reset();
             foreach (float y in new[] { -0.14f, -0.06f }) BoltAt(g, s + way * 0.05f, side, T + y, Face + 0.005f, 0.018f);
         }
@@ -208,25 +339,41 @@ namespace Factory
         /// <summary>Par de pés: chapa aparafusada à calha, tubo, sapata de borracha em varão roscado e travessa.</summary>
         void Legs(Seg g, float s)
         {
+            if (rubber) { Posts(g, s); return; }
             At(g, s, out var p, out var right, out var fwd);
-            var post = Mold.Rect(0.056f, 0.074f, 0.009f, 4);
+            var near = Near(s);
+            var leg = Piece("pé", Leg);
             foreach (int e in Sides)
             {
-                Vector3 side = right * e, at = p + side * (Face - 0.028f);
-                galva.Axes(at, side, fwd, Vector3.up).Plate(post, 0.105f, Low, 0.001f).Plate(Mold.Rect(0.044f, 0.06f, 0.006f, 3), 0.078f, 0.12f, 0.001f);
-                galva.Axes(p + side * Face, fwd, Vector3.up, side)
-                    .Plate(Mold.Round(3, (-0.052f, 0.125f, 0.012f), (0.052f, 0.125f, 0.012f), (0.052f, T - 0.085f, 0.012f), (-0.052f, T - 0.085f, 0.012f)), 0, 0.005f, 0.0012f).Reset();
+                Stamp(near, leg, p, fwd, Vector3.up, right * e);
                 foreach (float y in new[] { 0.155f, 0.205f }) BoltAt(g, s, e, y, Face + 0.005f);
                 foreach (float x in Sides) BoltAt(g, s + x * 0.03f, e, T - 0.115f, Face + 0.005f, 0.018f);
-                bolts.Axes(at, side, fwd, Vector3.up).Thread(0.026f, 0.09f, 0.0105f).Nut(0.034f, 0.03f, 0.013f, Turned()).Nut(0.062f, 0.03f, 0.014f, Turned())
-                    .Turn(24, (0.02f, 0.034f), (0.026f, 0.034f), (0.034f, 0.02f), (0.034f, 0)).Reset();
-                rubber.Axes(at, side, fwd, Vector3.up)
-                    .Turn(28, (0, 0), (0, 0.047f), (0.003f, 0.05f), (0.013f, 0.05f), (0.02f, 0.046f), (0.023f, 0.037f), (0.023f, 0)).Reset();
             }
-            // Travessa em U, com uma chapa em cada ponta.
+            Stamp(near, Piece("travessa", Brace), p, fwd, Vector3.up, right);
+        }
+
+        /// <summary>Um pé, para o lado Z do tapete, que anda em X.</summary>
+        static void Leg(Set k)
+        {
+            Vector3 fwd = Vector3.right, side = Vector3.forward, at = side * (Face - 0.028f);
+            k.galva.Axes(at, side, fwd, Vector3.up).Plate(Mold.Rect(0.056f, 0.074f, 0.009f, 2), 0.105f, Low, 0.001f).Plate(Mold.Rect(0.044f, 0.06f, 0.006f, 1), 0.078f, 0.12f, 0.001f);
+            k.galva.Axes(side * Face, fwd, Vector3.up, side)
+                    .Plate(Mold.Round(3, (-0.052f, 0.125f, 0.012f), (0.052f, 0.125f, 0.012f), (0.052f, T - 0.085f, 0.012f), (-0.052f, T - 0.085f, 0.012f)), 0, 0.005f, 0.0012f).Reset();
+            k.bolts.Axes(at, side, fwd, Vector3.up).Thread(0.026f, 0.09f, 0.0105f, 0.007f).Nut(0.034f, 0.03f, 0.013f, 1.7f).Nut(0.062f, 0.03f, 0.014f, 3.4f)
+                    .Turn(18, (0.02f, 0.034f), (0.026f, 0.034f), (0.034f, 0.02f), (0.034f, 0)).Reset();
+            k.rubber.Axes(at, side, fwd, Vector3.up)
+                    .Turn(20, (0, 0.047f), (0.003f, 0.05f), (0.013f, 0.05f), (0.02f, 0.046f), (0.023f, 0.037f), (0.023f, 0)).Reset();
+            k.far.Axes(at, side, fwd, Vector3.up).Plate(Mold.Rect(0.056f, 0.074f, 0.009f, 1), 0, Low);
+        }
+
+        /// <summary>Travessa em U de um pé ao outro.</summary>
+        static void Brace(Set k)
+        {
+            Vector3 fwd = Vector3.right, right = Vector3.forward;
             var u = Mold.Thick(Mold.Bend(0.006f, 3, new Vector2(-0.018f, 0.148f), new Vector2(-0.018f, 0.192f), new Vector2(0.018f, 0.192f), new Vector2(0.018f, 0.148f)), 0.0035f);
             float reach = Face - 0.057f;
-            galva.Sweep(u, new List<(Vector3, Vector3, float)> { (p - right * reach, -fwd, 0), (p + right * reach, -fwd, reach * 2) });
+            k.galva.Sweep(u, new List<(Vector3, Vector3, float)> { (-right * reach, -fwd, 0), (right * reach, -fwd, reach * 2) });
+            k.far.Sweep(u, new List<(Vector3, Vector3, float)> { (-right * reach, -fwd, 0), (right * reach, -fwd, reach * 2) });
         }
 
         /// <summary>Mesa de chapa onde a tela desliza, e um rolo por baixo, de vez em quando, para a volta.</summary>
@@ -241,8 +388,7 @@ namespace Factory
                 for (float s = g.from + 0.9f; s < g.from + g.length - 0.5f; s += 1.4f)
                 {
                     At(g, s, out var p, out var right, out var fwd);
-                    steel.Axes(p + Vector3.up * (Skin - Wrap * 2 - 0.02f), fwd, Vector3.up, right)
-                        .Turn(14, (-0.43f, 0), (-0.43f, 0.007f), (-0.385f, 0.007f), (-0.385f, 0.018f), (-0.383f, 0.02f), (0.383f, 0.02f), (0.385f, 0.018f), (0.385f, 0.007f), (0.43f, 0.007f), (0.43f, 0)).Reset();
+                    Near(s).steel.Stamp(Piece("rolete", k => k.steel.Turn(14, (-0.43f, 0), (-0.43f, 0.007f), (-0.385f, 0.007f), (-0.385f, 0.018f), (-0.383f, 0.02f), (0.383f, 0.02f), (0.385f, 0.018f), (0.385f, 0.007f), (0.43f, 0.007f), (0.43f, 0))).steel, p + Vector3.up * (Skin - Wrap * 2 - 0.02f), fwd, Vector3.up, right);
                 }
             }
         }
@@ -254,16 +400,22 @@ namespace Factory
         {
             float r = Nip - Thick;
             At(which == 0 ? Nip : Length - Nip, out var p, out var right, out _);
-            var roll = new Mold();
-            roll.Turn(28, (-0.392f, 0), (-0.392f, 0.009f), (-0.3755f, 0.009f), (-0.3755f, r - 0.002f), (-0.3735f, r), (0.3735f, r), (0.3755f, r - 0.002f), (0.3755f, 0.009f), (0.392f, 0.009f), (0.392f, 0));
-            var drum = roll.Show("Rolo", t, Mats.Sample("RealSteel")).transform;
+            if (!noseMesh) noseMesh = Drum(new Mold().Turn(28, (-0.392f, 0), (-0.392f, 0.009f), (-0.3755f, 0.009f), (-0.3755f, r - 0.002f), (-0.3735f, r), (0.3735f, r), (0.3755f, r - 0.002f), (0.3755f, 0.009f), (0.392f, 0.009f), (0.392f, 0)));
+            var drum = Kit.Show("Rolo", t, noseMesh, Mats.Sample("RealSteel")).transform;
             drum.localPosition = p + Vector3.up * (Skin - Nip);
             drum.localRotation = Quaternion.LookRotation(right, Vector3.up);
             drums.Add((drum, r));
-            Triangles += roll.Triangles;
-            At(which == 0 ? Snub : Length - Snub, out p, out right, out var fwd);
-            steel.Axes(p + Vector3.up * (Skin - Wrap * 2 + Thick + 0.014f), fwd, Vector3.up, right)
-                .Turn(14, (-0.43f, 0), (-0.43f, 0.006f), (-0.385f, 0.006f), (-0.385f, 0.014f), (0.385f, 0.014f), (0.385f, 0.006f), (0.43f, 0.006f), (0.43f, 0)).Reset();
+            Triangles += (int)noseMesh.GetIndexCount(0) / 3;
+            float s = which == 0 ? Snub : Length - Snub;
+            At(s, out p, out right, out var fwd);
+            Near(s).steel.Stamp(Piece("rolete fino", k => k.steel.Turn(14, (-0.43f, 0), (-0.43f, 0.006f), (-0.385f, 0.006f), (-0.385f, 0.014f), (0.385f, 0.014f), (0.385f, 0.006f), (0.43f, 0.006f), (0.43f, 0))).steel, p + Vector3.up * (Skin - Wrap * 2 + Thick + 0.014f), fwd, Vector3.up, right);
+        }
+
+        static Mesh Drum(Mold m)
+        {
+            var mesh = m.Mesh("Rolo");
+            Kit.Share(mesh);
+            return mesh;
         }
 
         /// <summary>Onde a tela de baixo começa a subir para o rolo fino.</summary>
@@ -276,23 +428,46 @@ namespace Factory
             At(s, out var p, out var right, out var fwd);
             Vector3 outward = which == 0 ? -fwd : fwd, c = p + Vector3.up * Axis;
 
-            var roll = new Mold();
             float r = Wrap - Thick;
+            if (!drumMesh) drumMesh = Drum(Roll(r));
+            var drum = Kit.Show("Rolo", t, drumMesh, Mats.Sample("RealSteel")).transform;
+            drum.localPosition = c;
+            drum.localRotation = Quaternion.LookRotation(right, Vector3.up);
+            drums.Add((drum, r));
+            Triangles += (int)drumMesh.GetIndexCount(0) / 3;
+
+            var near = Near(s);
+            var piece = rubber ? Piece("ponta amarela", RubberEndSide) : Piece("ponta", EndSide);
+            if (rubber) Stamp(near, Piece("rolo de apoio", Support), p, outward, Vector3.up, right);
+            foreach (int e in Sides)
+            {
+                Stamp(near, piece, p, outward, Vector3.up, right * e);
+                cast.Stamp(piece.cast, p, outward, Vector3.up, right * e);
+            }
+        }
+
+        static Mold Roll(float r)
+        {
+            var roll = new Mold();
             // Tampas metidas para dentro, com o cubo soldado ao veio. O meio é um pouco mais grosso, para centrar a tela.
             roll.Turn(40, (-0.499f, 0), (-0.499f, 0.0165f), (-0.497f, 0.0185f), (-0.394f, 0.0185f), (-0.394f, 0.034f), (-0.386f, 0.036f), (-0.386f, r - 0.012f), (-0.4f, r - 0.011f), (-0.4f, r - 0.003f), (-0.398f, r - 0.001f),
                 (-0.1f, r), (0.1f, r), (0.398f, r - 0.001f), (0.4f, r - 0.003f), (0.4f, r - 0.011f), (0.386f, r - 0.012f), (0.386f, 0.036f), (0.394f, 0.034f), (0.394f, 0.0185f), (0.497f, 0.0185f), (0.499f, 0.0165f), (0.499f, 0));
             // Chaveta na ponta do veio: por ela vê-se o rolo rodar.
             roll.Axes(new Vector3(0, 0.0165f, -0.4925f), Vector3.right, Vector3.forward, Vector3.up).Plate(Mold.Rect(0.007f, 0.011f, 0.003f), 0, 0.005f, 0.0008f);
             roll.Axes(new Vector3(0, 0.0165f, 0.4925f), Vector3.right, Vector3.forward, Vector3.up).Plate(Mold.Rect(0.007f, 0.011f, 0.003f), 0, 0.005f, 0.0008f).Reset();
-            var drum = roll.Show("Rolo", t, Mats.Sample("RealSteel")).transform;
-            drum.localPosition = c;
-            drum.localRotation = Quaternion.LookRotation(right, Vector3.up);
-            drums.Add((drum, r));
-            Triangles += roll.Triangles;
+            return roll;
+        }
 
-            foreach (int e in Sides)
+        /// <summary>O lado Z de uma ponta virada para X.</summary>
+        static void EndSide(Set k)
+        {
+            Vector3 p = Vector3.zero, outward = Vector3.right, side = Vector3.forward;
+            Mold galva = k.galva, bolts = k.bolts, cast = k.cast, rubber = k.rubber, steel = k.steel;
+            int any = 0;
+            float Turned() => any++ * 1.7f;
             {
-                Vector3 side = right * e;
+                k.far.Axes(p + side * (Face - 0.002f), outward, Vector3.up, side)
+                    .Plate(Mold.Round(4, (-0.135f, Low, 0.006f), (0.078f, Low, 0.02f), (0.078f, Top, 0.075f), (-0.135f, Top, 0.006f)), 0, 0.006f);
                 // Chapa da ponta, mais grossa, com a frente redonda.
                 galva.Axes(p + side * (Face - 0.002f), outward, Vector3.up, side)
                     .Plate(Mold.Round(8, (-0.135f, Low, 0.006f), (0.078f, Low, 0.02f), (0.078f, Top, 0.075f), (-0.135f, Top, 0.006f)), 0, 0.006f, 0.0014f);
@@ -317,9 +492,21 @@ namespace Factory
 
                 // Esticador: varão roscado que empurra a chumaceira, preso a um batente na calha.
                 Vector3 pull = b - outward * 0.078f + Vector3.up * (0.01f - foot) + side * 0.02f;
-                bolts.Axes(pull, side, Vector3.up, -outward).Thread(-0.004f, 0.11f, 0.0065f).Nut(0.058f, 0.02f, 0.01f, Turned()).Nut(0.076f, 0.02f, 0.01f, Turned());
+                bolts.Axes(pull, side, Vector3.up, -outward).Thread(-0.004f, 0.11f, 0.0065f, 0.005f).Nut(0.058f, 0.02f, 0.01f, Turned()).Nut(0.076f, 0.02f, 0.01f, Turned());
                 galva.Axes(pull - outward * 0.0685f, side, Vector3.up, -outward).Plate(Mold.Round(3, (-0.02f, -0.02f, 0.003f), (0.018f, -0.02f, 0.01f), (0.018f, 0.02f, 0.01f), (-0.02f, 0.02f, 0.003f)), 0, 0.0065f, 0.001f);
                 foreach (var m in new[] { galva, bolts, cast, rubber, steel }) m.Reset();
+            }
+        }
+
+        /// <summary>Fim de linha: uma chapa vermelha de um lado ao outro, presa às calhas.</summary>
+        void Stop()
+        {
+            At(Length - 0.05f, out var p, out var right, out var fwd);
+            red.Axes(p + Vector3.up * (T + 0.07f), right, Vector3.up, fwd).Plate(Mold.Rect(0.94f, 0.12f, 0.012f), 0, 0.008f, 0.002f, 1).Reset();
+            foreach (int e in Sides)
+            {
+                galva.Axes(p + right * (e * 0.452f) + Vector3.up * (T - 0.005f), fwd, Vector3.up, right * e).Plate(Mold.Rect(0.05f, 0.22f, 0.006f), 0, 0.006f, 0.0012f).Reset();
+                Near(Length).bolts.Stamp(Screw(0.018f), p + right * (e * 0.35f) + Vector3.up * (T + 0.07f), right, Vector3.up, -fwd);
             }
         }
 
@@ -331,12 +518,16 @@ namespace Factory
             var cuts = new List<(Vector3 p, Vector3 side, Vector3 n)>();
             void Run(bool back)
             {
+                bool first = true;
                 for (int i = 0; i < segs.Count; i++)
                 {
                     var g = segs[back ? segs.Count - 1 - i : i];
                     float a = Mathf.Max(g.from, openStart ? back ? Snub : Nip : Wrap), b = Mathf.Min(g.from + g.length, Length - (openEnd ? back ? Snub : Nip : Wrap));
+                    // Um troço curto de mais, já todo na volta da tela.
+                    if (b - a < 1e-3f) continue;
                     var l = Cuts(g, back ? b : a, back ? a : b);
-                    for (int k = i == 0 ? 0 : 1; k < l.Count; k++) cuts.Add((l[k].Item1 + Vector3.up * (back ? Skin - Wrap * 2 : Skin), l[k].Item2, back ? Vector3.down : Vector3.up));
+                    for (int k = first ? 0 : 1; k < l.Count; k++) cuts.Add((l[k].Item1 + Vector3.up * (back ? Skin - Wrap * 2 : Skin), l[k].Item2, back ? Vector3.down : Vector3.up));
+                    first = false;
                 }
             }
             void Around(bool start, bool open)

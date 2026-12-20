@@ -17,6 +17,8 @@ namespace Factory
         public readonly Vector2Int origin;
         /// <summary>Para onde está virada a frente.</summary>
         public readonly int rot;
+        /// <summary>Com a reposição automática, abaixo destas peças vem mais material. A zero está desligada.</summary>
+        public int least;
         readonly RawLoad[] loads = new RawLoad[Slots];
         /// <summary>Uma empilhadora vem pôr ou tirar uma carga deste lugar.</summary>
         readonly bool[] busy = new bool[Slots];

@@ -36,13 +36,14 @@ namespace Factory
         Delivery delivery;
         public Warehouse warehouse;
         public PartsShelf shelf;
-        RoomLight room;
+        internal RoomLight room;
         public Transform world;
 
         public int Money { get; private set; } = StartMoney;
         public Accounts accounts;
         public Power power;
         public Lines lines;
+        public Groups groups;
         public Zones zones;
         public int Delivered { get; private set; }
         public int Wrong { get; private set; }
@@ -174,10 +175,12 @@ namespace Factory
             accounts = new Accounts(this);
             power = new Power(this);
             lines = new Lines(this);
+            groups = new Groups(this);
             zones = new Zones(this);
             shelf = new PartsShelf(world);
             Lighting();
             room = new RoomLight(world);
+            storeRoom = new StoreRoom(this, world);
 
             rig = new CameraRig(Camera.main, Workshop.Stage + Vector3.up * 0.45f);
             build = new BuildController(this);
@@ -367,8 +370,19 @@ namespace Factory
             // Na Oficina o tempo para: desenhar com calma não gasta o dia.
             if (workshop.IsOpen) Fx.Tick(Mathf.Min(Time.deltaTime, 0.05f)); else Simulate(Time.deltaTime);
             if (Driving) Drive(Time.deltaTime, !pointerFree);
+            storeRoom.Tick();
             TickSave();
             hud.Tick();
+        }
+
+        /// <summary>O armazém das estantes como sala fechada.</summary>
+        public StoreRoom storeRoom;
+        bool? storeOpen;
+        /// <summary>Ver as estantes e o pátio. Fica guardado neste computador; nos ensaios começa aberto.</summary>
+        public bool StoreOpen
+        {
+            get => storeOpen ??= saveFolder != null ? System.Array.IndexOf(System.Environment.GetCommandLineArgs(), "-armazem-fechado") < 0 : PlayerPrefs.GetInt("armazem", 0) != 0;
+            set { storeOpen = value; if (saveFolder == null) { PlayerPrefs.SetInt("armazem", value ? 1 : 0); PlayerPrefs.Save(); } }
         }
 
         bool? reflections;
@@ -408,7 +422,7 @@ namespace Factory
             for (int i = 0; i < grid.entities.Count; i++) if (grid.entities[i] is var e && (!e.off || e.Leaving)) e.Tick(SimStep);
             belts.Tick(SimStep);
             if (accounts.Step() is DayData day) CloseDay(day);
-            if (Steps % 50 == 0) { Include(); WatchYard(); }
+            if (Steps % 50 == 0) { Include(); Replenish(); WatchYard(); }
         }
 
         /// <summary>No fim do dia pagam-se as contas todas. Se o dinheiro não chegar, a fábrica fica em dívida e continua.</summary>
@@ -506,7 +520,82 @@ namespace Factory
             Money -= price;
             accounts.Today.material += price;
             warehouse.Order(kind, count, price);
+            LastOrder = (kind, count);
             return true;
+        }
+
+        /// <summary>A última encomenda feita à mão, para se poder repetir. A reposição automática não a muda.</summary>
+        public (RawKind kind, int count)? LastOrder { get; internal set; }
+
+        // ---------- Reposição automática ----------
+
+        /// <summary>Já se comprou: cada estante pode ter um mínimo e o material encomenda-se sozinho.</summary>
+        public bool Restock { get; internal set; }
+
+        /// <summary>O que está a impedir a reposição, ou null.</summary>
+        public string RestockNo { get; private set; }
+        bool restockTold;
+        int yardFull;
+
+        public bool BuyRestock()
+        {
+            if (Restock) return false;
+            if (Money < Balance.RestockPrice) { hud.Toast(Short(Balance.RestockPrice), true); return false; }
+            Spend(Balance.RestockPrice);
+            Restock = true;
+            hud.Toast("Reposição automática comprada. Escolhe o mínimo em cada estante.", false);
+            return true;
+        }
+
+        /// <summary>O mínimo de uma estante, em cargas inteiras. A zero, não se repõe.</summary>
+        public void SetLeast(Shelf s, int least) => s.least = Mathf.Clamp(least, 0, Shelf.Capacity) / Warehouse.LoadSize * Warehouse.LoadSize;
+
+        /// <summary>
+        /// Encomenda o que está abaixo do mínimo, o mais em falta primeiro. Vem pelo menos um camião de duas cargas, que já tem
+        /// desconto, mas nunca mais do que cabe nas estantes. Deixa sempre o dinheiro das contas de hoje, para não criar dívida.
+        /// </summary>
+        void Replenish()
+        {
+            var low = new List<(RawKind kind, float share)>();
+            if (Restock)
+                foreach (var s in warehouse.shelves)
+                {
+                    int want = warehouse.Least(s.kind);
+                    if (want == 0 || low.Exists(l => l.kind == s.kind) || warehouse.Room(s.kind) < Warehouse.LoadSize) continue;
+                    float share = warehouse.Stocked(s.kind) / (float)want;
+                    if (share < 1) low.Add((s.kind, share));
+                }
+            low.Sort((a, b) => a.share.CompareTo(b.share));
+            int spare = warehouse.yard.Spare, purse = Money - accounts.Due;
+            string no = null;
+            if (low.Count > 0 && InDebt) no = "Em dívida, a reposição automática está parada.";
+            else if (low.Count > 0 && spare <= 0)
+            {
+                // Um pátio cheio é normal por um bocado. Só se avisa se não se esvaziar.
+                if (++yardFull > 120) no = $"Reposição parada: pátio cheio, faltam {RawLoad.Name(low[0].kind)}.";
+            }
+            else
+            {
+                yardFull = 0;
+                foreach (var (kind, _) in low)
+                {
+                    int need = warehouse.Least(kind) - warehouse.Stocked(kind);
+                    int n = Mathf.Max((need + Warehouse.LoadSize - 1) / Warehouse.LoadSize, 2);
+                    n = Mathf.Min(n, Mathf.Min(spare, warehouse.Room(kind) / Warehouse.LoadSize)) * Warehouse.LoadSize;
+                    while (n > 0 && Balance.RawTotal(kind, n) > purse) n -= Warehouse.LoadSize;
+                    if (n <= 0) { no ??= $"Reposição parada: o dinheiro não chega para {RawLoad.Name(kind)} e para as contas de hoje."; continue; }
+                    int price = Balance.RawTotal(kind, n);
+                    Money -= price;
+                    accounts.Today.material += price;
+                    warehouse.Order(kind, n, price);
+                    // As outras ficam para a vez seguinte, já com as contas certas.
+                    break;
+                }
+            }
+            // Avisa uma vez. Só volta a avisar depois de ter estado tudo reposto.
+            if (low.Count == 0) (restockTold, yardFull) = (false, 0);
+            else if (no != null && !restockTold) { restockTold = true; hud.Toast(no, true); }
+            RestockNo = no;
         }
 
         /// <summary>
@@ -701,10 +790,13 @@ namespace Factory
             }
             else if (e is Shelf s)
             {
+                // Sai vazia: se não, o material ia para as outras estantes iguais e ficava a dobrar.
                 int had = s.Count;
+                for (int i = 0; i < Shelf.Slots; i++) s.Take(i)?.Destroy();
                 RemoveEntity(s);
                 var t = warehouse.Add(s.kind, c, rot, world, s.id);
                 t.Add(had);
+                t.least = s.least;
                 moved = t;
             }
             else if (e is LiftStation l)
@@ -731,7 +823,7 @@ namespace Factory
             bool poor = false;
             // Um clique num tapete, ou passar-lhe por cima, muda-o para a variante escolhida.
             for (int i = path.Count == 1 ? 0 : 1; i < Mathf.Max(1, path.Count - 1); i++)
-                if (grid[path[i]] is Belt old) { old.kind = build.Kind; old.corner = build.Corner; }
+                if (grid[path[i]] is Belt old) (old.kind, old.corner, old.level) = (build.Kind, build.Corner, build.BeltLevel);
             for (int i = 0; i < path.Count; i++)
             {
                 if (grid.Free(path[i]))
@@ -741,7 +833,7 @@ namespace Factory
                         if (Money < Belt.Price) { poor = true; break; }
                         Spend(Belt.Price);
                     }
-                    grid.Add(new Belt(path[i], world) { free = free, kind = build.Kind, corner = build.Corner });
+                    grid.Add(new Belt(path[i], world) { free = free, kind = build.Kind, corner = build.Corner, level = build.BeltLevel });
                 }
                 if (i == 0 || !(grid[path[i - 1]] is Belt from)) continue;
                 int d = Dir.From(path[i] - path[i - 1]);
@@ -762,10 +854,28 @@ namespace Factory
             RefreshBelts();
         }
 
-        public void RemoveEntity(Entity e)
+        public void RemoveEntity(Entity e) => RemoveThings(new[] { e });
+
+        /// <summary>Apaga várias coisas de uma vez e devolve o dinheiro delas.</summary>
+        public void RemoveThings(IReadOnlyList<Entity> things)
         {
-            if (!e.Removable) return;
             zones.CountMade();
+            bool any = false, lift = false;
+            foreach (var e in things)
+            {
+                if (e.removed || !e.Removable) continue;
+                any = true;
+                lift |= e is LiftStation;
+                Take(e);
+            }
+            if (!any) return;
+            if (lift) { Floors.Build(world, grid); floors.Fit(); }
+            DropLooseOuts();
+            RefreshBelts();
+        }
+
+        void Take(Entity e)
+        {
             Spend(-e.Refund);
             if (e is Dock d)
             {
@@ -780,9 +890,38 @@ namespace Factory
                 int lost = s.Count > 0 ? warehouse.Store(s.kind, s.Count) : 0;
                 if (lost > 0) hud.Toast($"Sem outra estante com lugar, {(lost == 1 ? "perdeu-se" : "perderam-se")} {RawLoad.Title(s.kind, lost)}.", true);
             }
-            if (e is LiftStation) { Floors.Build(world, grid); floors.Fit(); }
-            DropLooseOuts();
+        }
+
+        // ---------- Grupos e seleção ----------
+
+        /// <summary>Junta estes tapetes num grupo com nome. Cada tapete só pode estar num.</summary>
+        public BeltGroup GroupBelts(IReadOnlyList<Belt> belts, string name) => groups.Make(name, belts);
+        public void RenameGroup(BeltGroup g, string name) => groups.Rename(g, name);
+        public void BreakGroup(BeltGroup g) => groups.Break(g);
+
+        /// <summary>Muda o tipo, os cantos ou o nível destes tapetes todos. Null deixa como está.</summary>
+        public void ChangeBelts(IReadOnlyList<Belt> belts, ConveyorKind? kind, CornerKind? corner, int? level = null)
+        {
+            foreach (var b in belts) (b.kind, b.corner, b.level) = (kind ?? b.kind, corner ?? b.corner, Mathf.Clamp(level ?? b.level, 0, Balance.BeltLevels - 1));
             RefreshBelts();
+        }
+
+        /// <summary>Liga ou desliga estas coisas, e só estas.</summary>
+        public void SwitchThings(IReadOnlyList<Entity> things, bool on)
+        {
+            var cells = new List<Vector2Int>();
+            foreach (var e in things) cells.AddRange(e.cells);
+            power.Switch(cells, on);
+            hud.Toast(on ? "Ligado." : "Desligado. Deixa de gastar luz e água.", false);
+        }
+
+        /// <summary>Guarda estas máquinas, tapetes e elevadores, ou pega neles para os mudar de sítio.</summary>
+        public StoredLine StoreThings(int level, IReadOnlyList<Entity> things, string name)
+        {
+            var line = lines.Store(level, things);
+            if (line == null) hud.Toast("Aqui não há nada para guardar.", true);
+            else if (name != null) line.name = name;
+            return line;
         }
 
         /// <summary>Os tapetes que iam dar a uma coisa que já não está lá deixam de ter essa saída.</summary>
@@ -808,6 +947,8 @@ namespace Factory
         public void RefreshBelts()
         {
             foreach (var e in grid.entities) if (e is Belt b) b.Rebuild(grid);
+            belts.Runs.Dirty = true;
+            groups?.Tidy();
             power?.Fit();
             zones?.Fit();
             if (hud != null && shelf != null && warehouse.JustCut() is Dock cut) hud.Toast($"Isto corta o caminho da empilhadora até à {warehouse.NameOf(cut)}. Deixa-lhe uma passagem livre.", true);
@@ -875,6 +1016,7 @@ namespace Factory
         public void SellLine(StoredLine line)
         {
             if (!lines.all.Remove(line)) return;
+            groups.Tidy();
             Spend(-line.Value);
             hud.Toast(line.Value > 0 ? $"{line.name} vendida: +{Ui.Euro(line.Value)}." : $"{line.name} apagada.", false);
         }

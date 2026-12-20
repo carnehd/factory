@@ -55,6 +55,33 @@ namespace Factory
 
         internal void Quad(int a, int b, int c, int d) { Tri(a, b, c); Tri(a, c, d); }
 
+        /// <summary>
+        /// Junta uma cópia de outro molde, neste sítio e com estes eixos. É muito mais rápido do que moldar tudo outra vez.
+        /// shift anda com a textura, para ela continuar de uma cópia para a outra.
+        /// </summary>
+        public Mold Stamp(Mold o, Vector3 at, Vector3 x, Vector3 y, Vector3 z, Vector2 shift = default)
+        {
+            int start = v.Count, count = o.v.Count;
+            for (int i = 0; i < count; i++)
+            {
+                Vector3 p = o.v[i], d = o.n[i];
+                v.Add(new Vector3(at.x + x.x * p.x + y.x * p.y + z.x * p.z, at.y + x.y * p.x + y.y * p.y + z.y * p.z, at.z + x.z * p.x + y.z * p.y + z.z * p.z));
+                n.Add(new Vector3(x.x * d.x + y.x * d.y + z.x * d.z, x.y * d.x + y.y * d.y + z.y * d.z, x.z * d.x + y.z * d.y + z.z * d.z));
+                uv.Add(o.uv[i] + shift);
+                place.Add(o.place[i] + shift);
+                look.Add(o.look[i]);
+            }
+            // Num espelho as faces trocam de lado.
+            bool mirror = Vector3.Dot(Vector3.Cross(x, y), z) < 0;
+            for (int i = 0; i < o.tr.Count; i += 3)
+            {
+                tr.Add(start + o.tr[i]);
+                tr.Add(start + o.tr[i + (mirror ? 2 : 1)]);
+                tr.Add(start + o.tr[i + (mirror ? 1 : 2)]);
+            }
+            return this;
+        }
+
         // ---------- Contornos ----------
 
         /// <summary>Arredonda os cantos de uma linha aberta, como a chapa ao ser dobrada.</summary>
@@ -152,9 +179,9 @@ namespace Factory
 
         /// <summary>
         /// Perfil fechado (x para o lado, y para cima) levado ao longo de um percurso. Com cover, só as faces mais
-        /// estreitas do que isso: as largas fazem-se à parte, com furos.
+        /// estreitas do que isso: as largas fazem-se à parte, com furos. worn é o gasto da tinta nas dobras e nos cortes.
         /// </summary>
-        public Mold Sweep(Vector2[] profile, IReadOnlyList<(Vector3 p, Vector3 side, float s)> path, float cover = 99)
+        public Mold Sweep(Vector2[] profile, IReadOnlyList<(Vector3 p, Vector3 side, float s)> path, float cover = 99, float worn = 0)
         {
             var normals = Normals(profile, true);
             int c = profile.Length;
@@ -162,15 +189,15 @@ namespace Factory
             for (int i = 0; i < c; i++)
             {
                 Vector2 a = profile[i], b = profile[(i + 1) % c];
-                float wide = (b - a).magnitude;
+                float wide = (b - a).magnitude, rub = wide < 0.015f ? worn : 0;
                 if (wide < cover)
                     for (int k = 0; k < path.Count; k++)
                     {
                         var (at, side, s) = path[k];
                         Vector3 P(Vector2 q) => at + side * q.x + Vector3.up * q.y;
                         Vector3 N(Vector2 q) => side * q.x + Vector3.up * q.y;
-                        int x = Put(P(a), N(normals[i].from), new Vector2(s, around));
-                        Put(P(b), N(normals[i].to), new Vector2(s, around + wide));
+                        int x = Put(P(a), N(normals[i].from), new Vector2(s, around), rub);
+                        Put(P(b), N(normals[i].to), new Vector2(s, around + wide), rub);
                         if (k > 0) Quad(x - 2, x, x + 1, x - 1);
                     }
                 around += wide;
@@ -185,7 +212,7 @@ namespace Factory
                     int x = -1;
                     foreach (int j in new[] { i, i + 1, c - 2 - i, c - 1 - i })
                     {
-                        int q = Put(at + side * profile[j].x + Vector3.up * profile[j].y, outward, profile[j]);
+                        int q = Put(at + side * profile[j].x + Vector3.up * profile[j].y, outward, profile[j], worn);
                         if (x < 0) x = q;
                     }
                     Quad(x, x + 1, x + 2, x + 3);
@@ -492,7 +519,9 @@ namespace Factory
             }
         }
 
-        public GameObject Show(string name, Transform parent, Material mat)
+        public GameObject Show(string name, Transform parent, Material mat) => Kit.Show(name, parent, Mesh(name), mat);
+
+        public Mesh Mesh(string name)
         {
             var mesh = new Mesh { name = name };
             if (v.Count > 65000) mesh.indexFormat = UnityEngine.Rendering.IndexFormat.UInt32;
@@ -503,7 +532,7 @@ namespace Factory
             mesh.SetColors(look);
             mesh.SetTriangles(tr, 0);
             mesh.RecalculateBounds();
-            return Kit.Show(name, parent, mesh, mat);
+            return mesh;
         }
     }
 }

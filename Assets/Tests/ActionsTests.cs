@@ -10,12 +10,12 @@ namespace Factory.Tests
     /// <summary>Todas as ações do jogador passam pelo Game: os menus e o rato não mudam a fábrica diretamente.</summary>
     public class ActionsTests
     {
-        const string Parts = "warehouse|orders|zones|lines|library|grid|accounts|power|floors|dock|delivery";
+        const string Parts = "warehouse|orders|zones|lines|groups|library|grid|accounts|power|floors|dock|delivery";
         /// <summary>O que os menus podem chamar nestas partes: só perguntas e desenho.</summary>
         static readonly HashSet<string> Asks = new HashSet<string>
         {
             "Refuse", "RefuseMove", "RefuseDock", "Reaches", "NameOf", "IndexOf", "Refusal", "Fits", "Price", "Find", "FindAll", "Exists", "Contains", "Changes", "Touched", "Near", "Draw", "Show", "NewName",
-            "HasShelf", "Room", "Jam", "Landings", "Held", "Outside", "Stored", "PowerOf", "Saving", "OrderByDescending", "ToString", "About", "Floor", "Free"
+            "HasShelf", "Least", "Room", "Jam", "Landings", "Held", "Outside", "Stored", "PowerOf", "Saving", "OrderByDescending", "ToString", "About", "Floor", "Free", "Of", "Members"
         };
 
         static IEnumerable<string> Screens()

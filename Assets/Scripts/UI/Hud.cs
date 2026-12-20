@@ -80,6 +80,12 @@ namespace Factory
                 b.name = "speed-" + s;
                 speedRow.Add(b);
             }
+            clock.Add(Ui.Box("line"));
+            store = Ui.IconButton("eye", "Armazém", ToggleStore, 20);
+            store.name = "store-view";
+            store.style.height = 44;
+            (store.style.paddingLeft, store.style.paddingRight) = (12, 14);
+            clock.Add(store);
             centre.Add(clock);
             factoryUi.Add(centre);
 
@@ -98,19 +104,12 @@ namespace Factory
 
             // ---------- À esquerda ----------
             var rail = Ui.Box("panel", "rail");
-            foreach (var (w, name, icon, id) in new[] { (Window.Orders, "Pedidos", "list", "orders"), (Window.Material, "Material", "truck", "material"), (Window.Placed, "Máquinas", "arm", "machines"), (Window.Accounts, "Contas", "bars", "accounts") })
+            foreach (var (w, name, icon, id) in new[] { (Window.Orders, "Pedidos", "list", "orders"), (Window.Material, "Material", "truck", "material"), (Window.Placed, "Máquinas", "arm", "machines"), (Window.Accounts, "Contas", "bars", "accounts"), (Window.Upgrades, "Melhorias", "up", "upgrades") })
             {
                 var ww = w;
                 var b = Ui.IconButton(icon, name, () => Open(opened == ww ? Window.None : ww), 35, "big");
                 b.name = "rail-" + id;
                 railButtons[w] = b;
-                rail.Add(b);
-            }
-            foreach (var (name, icon) in new[] { ("Melhorias", "up") })
-            {
-                var b = Ui.IconButton(icon, name, () => { }, 30, "big");
-                b.Add(Ui.Text("em breve", "soon"));
-                b.SetEnabled(false);
                 rail.Add(b);
             }
             alert = Ui.Text("", "alert");
@@ -153,7 +152,7 @@ namespace Factory
             bar = barScroll.contentContainer;
             dock.Add(barScroll);
             dock.Add(Ui.Box("line"));
-            dock.Add(Tile(BuildMode.Belt, "mode-belt", thumbs.Belt(ConveyorKind.Borracha), "Tapete", Ui.Euro(Belt.Price)));
+            dock.Add(Tile(BuildMode.Belt, "mode-belt", thumbs.Belt(ConveyorKind.Atual), "Tapete", Ui.Euro(Belt.Price)));
             dock.Add(Tile(BuildMode.Lift, "mode-lift", thumbs.Elevator(LiftKind.Garfos), "Elevador", "grátis"));
             dock.Add(Tile(BuildMode.Shelf, "mode-shelf", thumbs.Rack(RawForm.Cubo), "Estante", "grátis"));
             dock.Add(Tile(BuildMode.Dock, "mode-dock", thumbs.Dock(), "Entrada", Ui.Euro(Dock.Price)));
@@ -286,6 +285,7 @@ namespace Factory
                 RefreshOptions();
                 RefreshLevels();
             };
+            game.build.SelectionChanged += RefreshOptions;
             ShowMenu(false);
             Open(Window.None);
             RefreshOrder();
@@ -402,6 +402,30 @@ namespace Factory
 
         // ---------- Nível e velocidade ----------
 
+        Button store;
+        bool? storeShown;
+
+        /// <summary>Mostra ou esconde as estantes e o pátio. Se estavam à vista por causa do que se tem na mão, larga-o.</summary>
+        void ToggleStore()
+        {
+            bool open = game.storeRoom.Open;
+            if (open)
+            {
+                game.build.SetMode(BuildMode.Select);
+                if (shown is Shelf) ShowCard(null);
+            }
+            game.StoreOpen = !open;
+        }
+
+        void TickStoreView()
+        {
+            bool open = game.storeRoom.Open;
+            if (storeShown == open) return;
+            storeShown = open;
+            store.EnableInClassList("blue", open);
+            store.tooltip = open ? "Fechar o armazém: as estantes e o pátio deixam de se ver" : "Ver o armazém por dentro e o pátio";
+        }
+
         void SetSpeed(int v) { game.SetSpeed(v); RefreshSpeed(); }
 
         int speedShown;
@@ -500,9 +524,10 @@ namespace Factory
             routeAbout = null;
             floorCount = spaceCount = powerCount = storeCount = markCount = null;
             var build = game.build;
-            bool show = build.Mode == BuildMode.Route || build.Mode == BuildMode.Mark || build.Mode == BuildMode.Floor || build.Mode == BuildMode.Space || build.Mode == BuildMode.Power || build.Mode == BuildMode.Store || build.Mode == BuildMode.Belt || build.Mode == BuildMode.Lift || build.Mode == BuildMode.Shelf || build.Mode == BuildMode.Dock;
+            bool show = build.Mode == BuildMode.Route || build.Mode == BuildMode.Mark || build.Mode == BuildMode.Floor || build.Mode == BuildMode.Space || build.Mode == BuildMode.Power || build.Mode == BuildMode.Store || build.Mode == BuildMode.Belt || build.Mode == BuildMode.Lift || build.Mode == BuildMode.Shelf || build.Mode == BuildMode.Dock || (build.Mode == BuildMode.Select && build.Selected.Count > 0);
             options.style.display = show ? DisplayStyle.Flex : DisplayStyle.None;
             if (!show) return;
+            if (build.Mode == BuildMode.Select) { SelectionOptions(); return; }
             if (build.Mode == BuildMode.Floor) { FloorOptions(); return; }
             if (build.Mode == BuildMode.Space) { SpaceOptions(); return; }
             if (build.Mode == BuildMode.Power) { PowerOptions(); return; }
@@ -526,6 +551,7 @@ namespace Factory
             if (build.Mode == BuildMode.Belt)
             {
                 Choices("Tipo", "belt-", Conveyor.Names, (int)build.Kind, i => build.Kind = (ConveyorKind)i);
+                Choices("Nível", "belt-level-", LevelNames(build.Kind), build.BeltLevel, i => build.BeltLevel = i);
                 var corners = new List<string> { "Curva" };
                 corners.AddRange(Factory.Corner.Names);
                 Choices("Cantos", "corner-", corners, (int)build.Corner, i => build.Corner = (CornerKind)i);
@@ -1014,6 +1040,7 @@ namespace Factory
                 BuildMode.Space when game.build.ZoneReady => "Enter confirma. Arrasta outra vez para mudar a área. Esc larga-a.",
                 BuildMode.Space => game.build.SpaceBack ? "Arrasta por cima do que queres tirar. Tem de estar vazio. Esc para sair." : game.build.SpaceStore ? "Arrasta a área nova, encostada às estantes, para a esquerda ou para o fundo. WASD move a câmara. Esc para sair." : "Arrasta a área nova, encostada à fábrica. WASD move a câmara. Esc para sair.",
                 BuildMode.Delete => "Clica numa máquina ou arrasta por cima dos tapetes. Devolve o dinheiro. Esc para sair.",
+                _ when opened == Window.None && game.build.Selected.Count > 0 => "Shift e arrastar ou clicar junta mais coisas. Delete apaga. Esc larga.",
                 _ => opened == Window.None ? game.build.HoverText : ""
             };
             string short_ = game.build.Price > 0 ? game.Tight(game.build.Price) : null;
@@ -1026,6 +1053,7 @@ namespace Factory
             TickSpace();
             TickPower();
             TickStore();
+            TickStoreView();
             TickMark();
             TickRoute();
             TickFps();

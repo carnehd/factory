@@ -15,6 +15,9 @@ namespace Factory
         /// <summary>Altura do teto, que só aparece nos reflexos.</summary>
         public static float Roof { get; private set; }
 
+        /// <summary>O chão do pátio, que só se vê com o armazém aberto.</summary>
+        public static GameObject Outside { get; private set; }
+
         public static void Build(Transform parent)
         {
             building = null;
@@ -37,7 +40,9 @@ namespace Factory
             // Lá fora, o chão do pátio de descarga.
             float yardWest = Yard.X - 14, yardEast = Yard.X + 14;
             const float yardSouth = -15.6f;
-            Kit.Show("Chão do pátio", parent, Concrete(yardWest, yardEast, yardSouth, South - 0.3f), Mats.Floor);
+            Outside = new GameObject("Lá fora");
+            Outside.transform.SetParent(parent, false);
+            Kit.Show("Chão do pátio", Outside.transform, Concrete(yardWest, yardEast, yardSouth, South - 0.3f), Mats.Floor);
 
             var k = new Kit();
             foreach (var e in Outline.Of(FactoryGrid.Inside, FactoryGrid.Bounds(0)))
@@ -58,8 +63,10 @@ namespace Factory
                 k.Face(Pal.Yellow, new Vector3(-1.1f, 0.006f, i - 0.5f), new Vector3(-1.1f, 0.006f, i), new Vector3(-0.8f, 0.006f, i + 0.3f), new Vector3(-0.8f, 0.006f, i - 0.2f));
             foreach (var r in Outline.Rects(FactoryGrid.Indoor, FactoryGrid.IndoorBounds))
                 k.Box(new Vector3(r.center.x - 0.5f, -0.26f, r.center.y - 0.5f), new Vector3(r.width + 0.6f, 0.5f, r.height + 0.6f), Pal.ConcreteDark);
-            k.Box(new Vector3((yardWest + yardEast) / 2, -0.26f, (yardSouth + South - 0.3f) / 2), new Vector3(yardEast - yardWest, 0.5f, South - 0.3f - yardSouth), Pal.ConcreteDark);
             k.Build("Marcas", parent);
+            k = new Kit();
+            k.Box(new Vector3((yardWest + yardEast) / 2, -0.26f, (yardSouth + South - 0.3f) / 2), new Vector3(yardEast - yardWest, 0.5f, South - 0.3f - yardSouth), Pal.ConcreteDark);
+            k.Build("Por baixo do pátio", Outside.transform);
         }
 
         /// <summary>

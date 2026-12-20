@@ -33,6 +33,8 @@ namespace Factory
         /// <summary>Variante dos tapetes que se vão desenhar, e como viram nos cantos.</summary>
         public ConveyorKind Kind;
         public CornerKind Corner;
+        /// <summary>Nível dos tapetes que se vão pôr, de 0 a 2.</summary>
+        public int BeltLevel;
         /// <summary>Elevador que se vai colocar.</summary>
         public LiftKind Lifting;
         public bool LiftDown;
@@ -58,7 +60,176 @@ namespace Factory
         bool lineMoving;
         int rotationBefore;
         GameObject lineGhost;
-        public event System.Action ModeChanged;
+        public event System.Action ModeChanged, SelectionChanged;
+
+        // ---------- Selecionar ----------
+
+        /// <summary>O que está selecionado. Arrastar com o botão esquerdo, sem nada na mão, escolhe tudo o que o retângulo apanha.</summary>
+        public readonly List<Entity> Selected = new List<Entity>();
+        /// <summary>Já se carregou uma vez em apagar: a segunda apaga mesmo.</summary>
+        public bool Armed { get; private set; }
+        readonly List<Entity> boxed = new List<Entity>();
+        static readonly Color chosenColor = new Color(0.2f, 0.55f, 1, 0.5f);
+        bool held, boxing, redrawSelection;
+        Vector2 heldAt;
+        Vector2Int boxFrom, boxTo;
+        Entity heldOn;
+
+        /// <summary>O grupo, se o que está selecionado são os tapetes todos dele e mais nada.</summary>
+        public BeltGroup SelectedGroup
+        {
+            get
+            {
+                if (Selected.Count == 0 || !(Selected[0] is Belt first) || !(game.groups.Of(first) is BeltGroup g)) return null;
+                return Selected.TrueForAll(e => e is Belt b && b.group == g.id) && game.groups.Members(g).Count == Selected.Count ? g : null;
+            }
+        }
+
+        public void Select(IEnumerable<Entity> things)
+        {
+            var now = new List<Entity>(things);
+            if (now.Count > 0) game.hud.ShowCard(null);
+            Selected.Clear();
+            Selected.AddRange(now);
+            Changed();
+        }
+
+        public void SelectGroup(BeltGroup g) => Select(game.groups.Members(g));
+
+        /// <summary>Leva a câmara até ao grupo e escolhe-o.</summary>
+        public void SeeGroup(BeltGroup g)
+        {
+            var all = game.groups.Members(g);
+            if (all.Count == 0) return;
+            int level = FactoryGrid.Level(all[0].cell);
+            game.ShowLevel(level);
+            Vector3 low = FactoryGrid.World(all[0].cell), high = low;
+            foreach (var b in all) if (FactoryGrid.Level(b.cell) == level) { low = Vector3.Min(low, FactoryGrid.World(b.cell)); high = Vector3.Max(high, FactoryGrid.World(b.cell)); }
+            game.rig.LookAt((low + high) / 2, Mathf.Max(16, (high - low).magnitude * 1.6f));
+            Select(all);
+        }
+
+        /// <summary>Todos os tapetes ligados a este, para trás e para a frente.</summary>
+        public void SelectLine(Belt from)
+        {
+            var all = new List<Belt> { from };
+            var seen = new HashSet<Belt>(all);
+            for (int i = 0; i < all.Count; i++)
+                for (int d = 0; d < 4; d++)
+                    if (grid[all[i].cell + Dir.Cell(d)] is Belt n && (all[i].HasOut(d) || n.HasOut(Dir.Opposite(d))) && seen.Add(n)) all.Add(n);
+            Select(all);
+        }
+
+        /// <summary>Larga o que está selecionado.</summary>
+        public void Drop() { if (Selected.Count > 0) Select(new Entity[0]); }
+
+        void Changed()
+        {
+            Armed = false;
+            redrawSelection = true;
+            SelectionChanged?.Invoke();
+        }
+
+        public void RemoveSelected()
+        {
+            if (!Armed) { Changed(); Armed = true; SelectionChanged?.Invoke(); return; }
+            game.RemoveThings(Selected.ToArray());
+            Drop();
+        }
+
+        /// <summary>Guarda o que está selecionado. Com move fica logo na mão, para o pôr noutro sítio.</summary>
+        public void StoreSelected(bool move)
+        {
+            var line = game.StoreThings(game.ViewLevel, Selected, SelectedGroup?.name);
+            if (line == null) return;
+            Drop();
+            if (move) { StartLine(line, true); return; }
+            game.hud.Toast($"{line.name} guardada: {line.Contents}. Está em Máquinas, em \"Guardadas\".", false);
+        }
+
+        static bool Pickable(Entity e) => e != null && (e.Removable || e is Factory.Dock);
+
+        /// <summary>A célula debaixo do rato à altura dos tapetes, mesmo fora da fábrica.</summary>
+        bool AnyCell(Vector2 at, out Vector2Int cell)
+        {
+            cell = default;
+            var ray = game.rig.cam.ScreenPointToRay(at);
+            if (Mathf.Abs(ray.direction.y) < 1e-4f) return false;
+            float d = (game.ViewLevel * Factory.Lift.LevelHeight + BeltPath.Top - ray.origin.y) / ray.direction.y;
+            if (d < 0 || d > 500) return false;
+            var p = ray.GetPoint(d);
+            cell = new Vector2Int(Mathf.RoundToInt(p.x), Mathf.RoundToInt(p.z));
+            return true;
+        }
+
+        /// <summary>Um clique abre o cartão; arrastar seleciona. Com Shift junta-se ao que já estava.</summary>
+        void TickSelect(Mouse mouse, bool pointerFree)
+        {
+            var at = mouse.position.ReadValue();
+            int level = game.ViewLevel;
+            bool over = AnyCell(at, out var cell);
+            if (mouse.leftButton.wasPressedThisFrame && pointerFree && over)
+            {
+                (held, boxing, heldAt, boxFrom) = (true, false, at, cell);
+                heldOn = MouseCell(out var c) && Pickable(grid[c]) ? grid[c] : null;
+            }
+            if (!held) return;
+            bool more = Keyboard.current != null && Keyboard.current.shiftKey.isPressed;
+            if (!boxing && (at - heldAt).magnitude > Screen.height * 0.012f)
+            {
+                boxing = true;
+                boxTo = new Vector2Int(int.MinValue, 0);
+                game.hud.ShowCard(null);
+            }
+            if (boxing && over && cell != boxTo)
+            {
+                boxTo = cell;
+                var min = Vector2Int.Min(boxFrom, boxTo);
+                var r = new RectInt(min, Vector2Int.Max(boxFrom, boxTo) - min + Vector2Int.one);
+                boxed.Clear();
+                foreach (var e in grid.entities)
+                    if (Pickable(e) && (!(e is Shelf) || game.storeRoom.Open) && e.cells.Exists(c => FactoryGrid.Level(c) == level && r.Contains(new Vector2Int(c.x, FactoryGrid.Z(c))))) boxed.Add(e);
+                ShowZone(r, level, path1, BeltPath.Top);
+                redrawSelection = true;
+            }
+            if (mouse.leftButton.isPressed) return;
+            bool dragged = boxing;
+            held = boxing = false;
+            ShowZone(null, level, path1);
+            redrawSelection = true;
+            if (dragged)
+            {
+                var all = more ? new List<Entity>(Selected) : new List<Entity>();
+                foreach (var e in boxed) if (!all.Contains(e)) all.Add(e);
+                boxed.Clear();
+                if (all.Count == 1 && !more) { Drop(); game.hud.ShowCard(all[0]); } else Select(all);
+                return;
+            }
+            var one = heldOn != null && !heldOn.removed ? heldOn : null;
+            if (more && one != null)
+            {
+                var all = new List<Entity>(Selected);
+                if (!all.Remove(one)) all.Add(one);
+                Select(all);
+            }
+            else if (one is Belt b && game.groups.Of(b) is BeltGroup g) SelectGroup(g);
+            else { Drop(); game.hud.ShowCard(one); }
+        }
+
+        /// <summary>Pinta de azul o que está selecionado, e o que o retângulo está a apanhar.</summary>
+        void ShowSelected()
+        {
+            if (Selected.RemoveAll(e => e.removed) > 0) Changed();
+            if (!redrawSelection) return;
+            redrawSelection = false;
+            tiles.Clear();
+            var done = new HashSet<Entity>();
+            foreach (var l in new[] { Selected, boxed })
+                foreach (var e in l)
+                    if (!e.removed && done.Add(e))
+                        foreach (var c in e.cells) if (FactoryGrid.Level(c) == game.ViewLevel) tiles.Add((c, chosenColor, -1));
+            ShowTiles();
+        }
 
         public BuildController(Game game)
         {
@@ -170,6 +341,10 @@ namespace Factory
             if (lineGhost) Kit.DestroyTree(lineGhost);
             lineGhost = null;
             Mode = m;
+            (held, boxing, heldOn) = (false, false, null);
+            boxed.Clear();
+            Selected.Clear();
+            Armed = false;
             Placing = m == BuildMode.Machine ? bp : null;
             Moving = m == BuildMode.Move ? moving : null;
             var body = Placing ?? (Moving as Machine)?.bp;
@@ -223,6 +398,7 @@ namespace Factory
             cell = default;
             if (Mouse.current == null) return false;
             var ray = game.rig.cam.ScreenPointToRay(Mouse.current.position.ReadValue());
+            if (Mode == BuildMode.Select && game.storeRoom.Hides(ray)) return false;
             int level = game.ViewLevel;
             float y = level * Factory.Lift.LevelHeight + (Mode == BuildMode.Select || Mode == BuildMode.Delete || (Mode == BuildMode.Move && Moving == null) ? BeltPath.Top : 0);
             if (Mathf.Abs(ray.direction.y) < 1e-4f) return false;
@@ -233,7 +409,7 @@ namespace Factory
             cell = FactoryGrid.On(level, flat);
             if (Mode == BuildMode.Route) return level == 0 && game.warehouse.Floor(flat);
             // As estantes ficam fora da zona de construção, no rés do chão.
-            if (level == 0 && (Mode == BuildMode.Select || Mode == BuildMode.Delete || Mode == BuildMode.Shelf || (Mode == BuildMode.Move && (Moving == null || Moving is Shelf))) && FactoryGrid.InStore(flat)) return true;
+            if (level == 0 && (Mode == BuildMode.Select || Mode == BuildMode.Delete || Mode == BuildMode.Shelf || (Mode == BuildMode.Move && (Moving == null || Moving is Shelf))) && FactoryGrid.InStore(flat)) return game.storeRoom.Open;
             return FactoryGrid.Inside(cell);
         }
 
@@ -248,6 +424,7 @@ namespace Factory
                 {
                     // Primeiro larga o que se está a fazer; sem nada na mão, fecha o que estiver aberto ou abre o menu.
                     if (ZoneReady) DropZone();
+                    else if (Selected.Count > 0) Drop();
                     else if (Mode != BuildMode.Select) SetMode(BuildMode.Select); else game.hud.Back();
                 }
                 if (kb.enterKey.wasPressedThisFrame && ZoneReady) ConfirmZone();
@@ -255,7 +432,7 @@ namespace Factory
                 if (kb.pageUpKey.wasPressedThisFrame) game.ShowLevel(game.ViewLevel + 1);
                 if (kb.pageDownKey.wasPressedThisFrame) game.ShowLevel(game.ViewLevel - 1);
                 if (kb.digit1Key.wasPressedThisFrame) SetMode(BuildMode.Belt);
-                if (kb.xKey.wasPressedThisFrame || kb.deleteKey.wasPressedThisFrame) SetMode(BuildMode.Delete);
+                if (kb.xKey.wasPressedThisFrame || kb.deleteKey.wasPressedThisFrame) { if (Selected.Count > 0) RemoveSelected(); else SetMode(BuildMode.Delete); }
             }
             if (mouse == null) return;
             if (Mode == BuildMode.Floor) { TickFloor(mouse, pointerFree); return; }
@@ -287,7 +464,8 @@ namespace Factory
                     break;
                 }
                 default:
-                    if (pointerFree && Touched(mouse.position.ReadValue(), out var entry) is var touch && touch != RealEntry.Touch.None)
+                    ShowSelected();
+                    if (!held && pointerFree && Touched(mouse.position.ReadValue(), out var entry) is var touch && touch != RealEntry.Touch.None)
                     {
                         bool stop = touch == RealEntry.Touch.Stop;
                         HoverText = $"{game.warehouse.NameOf(entry)}: " + (!stop ? "abrir as definições." : entry.Stopped ? "voltar a andar." : "parar.");
@@ -304,7 +482,8 @@ namespace Factory
                         }
                         break;
                     }
-                    if (on && grid[cell] is Entity { off: true }) HoverText = "Está numa zona desligada. Liga-a outra vez em Contas.";
+                    if (!on && pointerFree && game.storeRoom.Hides(game.rig.cam.ScreenPointToRay(mouse.position.ReadValue()))) HoverText = "Armazém fechado. Carrega em Armazém, lá em cima, para o veres por dentro.";
+                    else if (on && grid[cell] is Entity { off: true }) HoverText = "Está numa zona desligada. Liga-a outra vez em Contas.";
                     else if (on && grid[cell] is Machine m)
                     {
                         HoverText = m.Core.Blocked
@@ -312,6 +491,10 @@ namespace Factory
                             : m.Core.Problem != null ? $"{m.bp.name} não juntou: {m.Core.Problem}"
                             : m.Core.Waiting ? $"{m.bp.name}: à espera da peça 2, que entra pela célula do braço."
                             : $"{m.bp.name}: {(m.Made == 1 ? "1 peça feita" : m.Made + " peças feitas")}. Clica para a editar ou mover.";
+                    }
+                    else if (on && grid[cell] is Belt t && game.groups.Of(t) is BeltGroup g)
+                    {
+                        HoverText = $"{g.name}: grupo de tapetes. Clica para mudar todos de uma vez.";
                     }
                     else if (on && grid[cell] is Shelf s)
                     {
@@ -325,7 +508,7 @@ namespace Factory
                     {
                         HoverText = l.Blocked >= 0 ? $"{l.Title}. Falta um tapete à saída do nível {l.Blocked + 1}." : $"{l.Title}. Clica para escolher para onde vão as peças de cada nível.";
                     }
-                    if (press) game.hud.ShowCard(grid[cell] is Entity e2 && (e2.Removable || e2 is Dock) ? e2 : null);
+                    TickSelect(mouse, pointerFree);
                     break;
             }
         }
@@ -529,11 +712,12 @@ namespace Factory
         }
 
         /// <summary>Pinta o retângulo escolhido por cima do chão.</summary>
-        void ShowZone(RectInt? show, int level, Color color)
+        void ShowZone(RectInt? show, int level, Color color, float up = 0)
         {
             if (!zoneMark) zoneMark = Kit.Show("Zona de chão", ghostRoot, new Kit().Box(new Vector3(0, 0.03f, 0), new Vector3(1, 0.04f, 1), Pal.Cream).ToMesh("Zona", out _), Mats.Ghost(path1));
             zoneMark.SetActive(show != null);
             if (show is RectInt r) ShowBox(r.center - Vector2.one * 0.5f, new Vector2(r.width - 0.06f, r.height - 0.06f), level, color);
+            if (up > 0) zoneMark.transform.position += Vector3.up * up;
         }
 
         void ShowBox(Vector2 centre, Vector2 size, int level, Color color)

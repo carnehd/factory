@@ -324,6 +324,11 @@
 .shelf-line { margin-bottom: 10px; }
 .shelf-line .track { margin-top: 4px; }
 .way { background-color: #FFFFFF; border-radius: 13px; padding: 8px 12px; margin-bottom: 8px; }
+.unity-button.again { flex-direction: row; align-items: center; justify-content: flex-start; padding: 7px 12px; margin: 0 0 10px 0; white-space: normal; }
+.again > .names { margin-left: 10px; align-items: flex-start; -unity-text-align: middle-left; flex-shrink: 1; }
+.again-price { font-size: 15px; -unity-font-style: normal; }
+.least > .unity-button { min-width: 0; }
+.upgrade-dot { background-color: #FFF3D1; color: #17365D; }
 .yard-load { flex-direction: row; align-items: center; margin-bottom: 5px; padding: 5px 6px 5px 12px; font-size: 15px; }
 .yard-load > .unity-button { margin-left: 5px; flex-shrink: 0; }
 .way-line { margin: 5px 0 4px 0; }

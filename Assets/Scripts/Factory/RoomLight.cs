@@ -63,6 +63,8 @@ namespace Factory
             if (wait > 0 && --wait == 0)
             {
                 var b = FactoryGrid.IndoorBounds;
+                // Dentro do armazém fechado só se via o escuro.
+                if (!Game.I.storeRoom.Open && StoreRoom.Covers(new Vector2Int(Mathf.FloorToInt(b.center.x), Mathf.FloorToInt(b.center.y)))) b = FactoryGrid.Bounds(0);
                 // A dois metros e meio, por cima das máquinas, para nenhuma tapar a sala.
                 probe.transform.localPosition = new Vector3(b.center.x - 0.5f, 2.6f, b.center.y - 0.5f);
                 shot = probe.RenderProbe();

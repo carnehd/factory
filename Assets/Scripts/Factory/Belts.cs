@@ -39,6 +39,16 @@ namespace Factory
         public PartItem occupant;
         public int nextOut;
         int builtKey = -1;
+        /// <summary>O número do grupo, ou zero.</summary>
+        public int group;
+        /// <summary>De que lados chegam peças, um bit por direção.</summary>
+        public int Ins { get; private set; }
+        /// <summary>Por onde a peça entra e por onde sai, quando é uma célula só de passagem.</summary>
+        public int From { get; private set; }
+        public int To { get; private set; }
+        /// <summary>Faz parte de um tapete realista, ou é um cruzamento deles: o modelo é de BeltRuns.</summary>
+        public bool InRun { get; private set; }
+        public bool Crossing { get; private set; }
 
         /// <summary>Tapete oferecido pelo jogo: apagá-lo não dá dinheiro.</summary>
         public bool free;
@@ -58,6 +68,10 @@ namespace Factory
         /// <summary>Variante do tapete e, quando ele vira, a maneira de virar.</summary>
         public ConveyorKind kind;
         public CornerKind corner;
+        /// <summary>Nível, de 0 a 2. Cada um anda mais depressa do que o anterior.</summary>
+        public int level;
+        /// <summary>Células por segundo.</summary>
+        public float Speed => Balance.BeltSpeed(kind, level);
         /// <summary>Mecanismo do canto, ou null se a peça segue a tela.</summary>
         public CornerDevice Device { get; private set; }
         int deviceIn;
@@ -122,26 +136,33 @@ namespace Factory
                 if (e is Belt near && near.HasOut(d)) ins |= 1 << d;
                 else if (e is IEmitter m && m.EmitsTo(cell, d)) ins |= 1 << d;
             }
-            int key = ins | outs << 4 | (int)kind << 8 | (int)corner << 12;
+            int key = ins | outs << 4 | (int)kind << 8 | (int)corner << 12 | level << 16;
             if (key == builtKey) return;
             builtKey = key;
+            Ins = ins;
+            InRun = Crossing = false;
             still = false;
             for (int i = go.transform.childCount - 1; i >= 0; i--) Kit.DestroyTree(go.transform.GetChild(i).gameObject);
             spin.Clear();
             Device = null;
             int a = Only(ins), b = Only(outs);
             // Divisores e junções têm todos a mesma placa com setas.
-            if (a == -2 || b == -2 || (a >= 0 && b == Dir.Opposite(a))) { BeltModel.Create(ins, outs, go.transform); return; }
+            if (a == -2 || b == -2 || (a >= 0 && b == Dir.Opposite(a)))
+            {
+                Crossing = RealBelt.Has(kind);
+                if (!Crossing) BeltModel.Create(ins, outs, go.transform);
+                return;
+            }
             bool stop = b < 0 && a >= 0;
             if (a < 0) a = b >= 0 ? b : 1;
             if (b < 0) b = a;
-            var surface = BeltSystem.Surface(kind);
+            var surface = BeltSystem.Surface(kind, level);
             if (a != b && corner != CornerKind.Curva)
             {
                 deviceIn = a;
-                Device = CornerDevice.Make(corner, a, b, go.transform, surface ? surface : Mats.Belt);
+                Device = CornerDevice.Make(corner, a, b, go.transform, surface ? surface : BeltSystem.Surface(kind, level, true));
             }
-            else if (kind == ConveyorKind.Atual) BeltModel.Create(ins, outs, go.transform);
+            else if (RealBelt.Has(kind)) (InRun, From, To) = (true, a, b);
             else
             {
                 Conveyor.Build(kind, a, b, go.transform, surface, spin);
@@ -174,19 +195,16 @@ namespace Factory
             public Entity next;
         }
 
-        public float speed = 1.6f;
         readonly FactoryGrid grid;
         readonly List<Rider> riders = new List<Rider>();
-        float scroll;
-        static readonly Dictionary<string, Material> surfaces = new Dictionary<string, Material>();
+        static readonly Dictionary<(ConveyorKind kind, int level), Material> surfaces = new Dictionary<(ConveyorKind kind, int level), Material>();
 
-        /// <summary>Tela de uma variante, igual para todas as células, ou null se ela só tem rolos.</summary>
-        public static Material Surface(ConveyorKind k)
+        /// <summary>Tela de uma variante num nível, igual para todas as células, ou null se ela só tem rolos. Com always, dá-lhe uma de borracha.</summary>
+        public static Material Surface(ConveyorKind k, int level = 0, bool always = false)
         {
             string name = Conveyor.SurfaceMaterial(k);
-            if (name == null) return null;
-            if (name == "Belt") return Mats.Belt;
-            if (!surfaces.TryGetValue(name, out var m) || !m) surfaces[name] = m = Mats.Copy(name);
+            if (name == null && !always) return null;
+            if (!surfaces.TryGetValue((k, level), out var m) || !m) surfaces[(k, level)] = m = name == null || name == "Belt" ? new Material(Mats.Belt) : Mats.Copy(name);
             return m;
         }
 
@@ -195,12 +213,14 @@ namespace Factory
         public static Material Stopped(Material m, bool on)
         {
             if (!on) { foreach (var p in stopped) if (p.Value == m) return p.Key; return null; }
-            if (!m || (m != Mats.Belt && !surfaces.ContainsValue(m))) return null;
+            if (!m || !surfaces.ContainsValue(m)) return null;
             if (!stopped.TryGetValue(m, out var s) || !s) stopped[m] = s = new Material(m);
             return s;
         }
 
-        public BeltSystem(FactoryGrid g) { grid = g; }
+        readonly BeltRuns runs;
+        public BeltRuns Runs => runs;
+        public BeltSystem(FactoryGrid g) { grid = g; runs = new BeltRuns(g); }
         public int Count => riders.Count;
 
         public void Ride(PartItem item, Belt belt, int dir, float t)
@@ -228,18 +248,20 @@ namespace Factory
 
         public void Tick(float dt)
         {
-            for (int i = 0; i < riders.Count; i++)
+            // Quem muda de tapete passa para o fim da lista e já andou neste passo: só conta no próximo.
+            int count = riders.Count;
+            for (int i = 0; i < count; i++)
             {
                 var r = riders[i];
                 if (r.belt.off && r.outDir < 0) continue;
                 var dev = r.belt.DeviceFrom(r.inDir);
                 float wait = dev != null ? dev.Handoff : 0.5f;
-                r.t += dev != null ? dt / dev.Duration : speed * dt;
+                r.t += dev != null ? dt / dev.Duration * r.belt.Speed / CornerDevice.Speed : r.belt.Speed * dt;
 
                 // O destino foi apagado a meio do caminho: volta a esperar no centro.
                 if (r.outDir >= 0 && r.next.removed)
                 {
-                    if (r.belt.occupant != null) { Off(r); r.item.Destroy(); riders.RemoveAt(i--); continue; }
+                    if (r.belt.occupant != null) { Off(r); r.item.Destroy(); riders.RemoveAt(i--); count--; continue; }
                     r.belt.occupant = r.item;
                     r.outDir = -1;
                     r.t = wait;
@@ -250,6 +272,7 @@ namespace Factory
                 if (r.outDir >= 0 && r.t >= 1)
                 {
                     riders.RemoveAt(i--);
+                    count--;
                     r.item.offset = Vector3.zero;
                     Off(r);
                     r.item.twist = dev != null && r.next is Belt ? Leaving(r, dev) : 0;
@@ -262,17 +285,17 @@ namespace Factory
             progress.Clear();
             foreach (var r in riders) progress[r.belt] = r.t;
             foreach (var e in grid.entities)
-                if (e is Belt b && b.Device != null) b.Animate(dt, progress.TryGetValue(b, out float p) ? p : -1);
+                if (e is Belt b && b.Device != null) b.Animate(dt * b.Speed / CornerDevice.Speed, progress.TryGetValue(b, out float p) ? p : -1);
         }
 
         /// <summary>O que se vê a andar nos tapetes, uma vez por imagem, com o tempo de jogo que passou.</summary>
         public void Show(float time)
         {
+            runs.Show(time);
             if (time <= 0) return;
-            scroll = Mathf.Repeat(scroll + speed * time, 1);
-            Mats.Belt.SetTextureOffset("_BaseMap", new Vector2(0, -scroll));
-            foreach (var m in surfaces.Values) if (m) m.SetTextureOffset("_BaseMap", new Vector2(0, -scroll));
-            foreach (var e in grid.entities) if (e is Belt b && !b.off) b.Spin(speed * time);
+            foreach (var s in surfaces)
+                if (s.Value) s.Value.SetTextureOffset("_BaseMap", new Vector2(0, Mathf.Repeat(s.Value.GetTextureOffset("_BaseMap").y - Balance.BeltSpeed(s.Key.kind, s.Key.level) * time, 1)));
+            foreach (var e in grid.entities) if (e is Belt b && !b.off) b.Spin(b.Speed * time);
         }
 
         readonly Dictionary<Belt, float> progress = new Dictionary<Belt, float>();

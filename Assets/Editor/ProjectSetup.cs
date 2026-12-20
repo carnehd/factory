@@ -120,6 +120,7 @@ namespace Factory.EditorTools
             RawMaterials();
             FloorFinishes();
             RealBelts();
+            RubberBelts();
 
             // Interface
             const string tss = "Assets/UI/Factory.tss";
@@ -1790,6 +1791,81 @@ namespace Factory.EditorTools
             float col = x * 46, along = Mathf.Repeat(row, 1);
             bool gap = x > 0.44f && x < 0.5f || Lattice((int)col, line, 46, 8, 331) < 0.2f;
             return !gap && along > 0.3f && along < 0.72f && Mathf.Repeat(col, 1) < 0.7f && Lattice((int)(col * 3), (int)(row * 6), 138, 48, 332) > 0.35f ? ink : metal;
+        }
+
+        // ---------- Tela de borracha ----------
+
+        /// <summary>
+        /// Tela de borracha com nervuras em V (ver Conceitos/tapete-2-borracha.jpg) e a tinta amarela lascada das calhas.
+        /// A textura tem 4 células de comprido, como a da tela lisa. A ponta do V vai à frente.
+        /// </summary>
+        static void RubberBelts()
+        {
+            const int w = 1024, h = 4096, ribs = 34;
+            const float tall = 5.4f, wide = 0.74f, slope = 0.62f;
+            float lean = 1 / Mathf.Sqrt(1 + slope * slope);
+            var nicks = Scratches(2048, 300, 61, 1);
+            var all = new (Color color, float height, float dust)[w * h];
+            System.Threading.Tasks.Parallel.For(0, h, y =>
+            {
+                for (int x = 0; x < w; x++)
+                {
+                    float u = (x + 0.5f) / w, v = (y + 0.5f) / h;
+                    float out_ = Mathf.Abs(u - 0.5f) * wide, step = 4f / ribs;
+                    // Distância à nervura mais perto, para a frente (+) ou para trás (-) dela.
+                    float along = Mathf.Repeat(v * 4 + out_ * slope + step / 2, step) - step / 2, d = along * lean;
+                    float end = out_ - 0.335f, far = end > 0 ? Mathf.Sqrt(d * d + end * end) : Mathf.Abs(d);
+                    float wobble = (Cloud(u, v, 60, 2, 401, tall) - 0.5f) * 0.0016f;
+                    float rib = 1 - Ramp(0.0052f, 0.0088f, far + wobble), foot = (1 - Ramp(0.0075f, 0.0165f, far)) * (1 - rib);
+                    float lip = Ramp(0.0035f, 0.006f, far) * rib;
+
+                    float big = Cloud(u, v, 3, 5, 402, tall) - 0.5f, grain = Cloud(u, v, 340, 2, 403, tall) - 0.5f;
+                    float spots = Ramp(0.4f, 0.64f, Cloud(u, v, 80, 4, 404, tall));
+                    float rub = At(nicks, Mathf.Repeat(v * 5, 1), u) * (0.3f + 0.7f * spots);
+                    // O pó junta-se ao pé das nervuras, do lado de trás, e onde as peças assentam.
+                    float middle = 1 - Ramp(0.12f, 0.34f, out_), behind = d < 0 ? 1 - Ramp(0.008f, 0.045f, -d) : 0;
+                    float dust = Ramp(0.5f, 0.78f, Cloud(u, v, 7, 6, 405, tall) + middle * 0.1f + behind * 0.12f) * (0.25f + 0.75f * spots);
+
+                    float k = 0.165f + big * 0.06f + grain * 0.05f + rib * 0.075f + lip * 0.035f;
+                    var c = new Color(k, k, k * 1.02f);
+                    c = Color.Lerp(c, new Color(0.43f, 0.39f, 0.33f), dust * 0.32f * (1 - rib * 0.5f) + lip * spots * 0.16f);
+                    c = Color.Lerp(c, new Color(0.42f, 0.41f, 0.39f), rub * 0.3f);
+                    c *= 1 - foot * 0.6f;
+                    all[y * w + x] = (new Color(c.r, c.g, c.b, 1), grain * 2.2f + big * 2 - rub * 0.8f + rib * 13, Mathf.Clamp01(dust * 0.8f + foot * 0.2f));
+                }
+            });
+            float H(int x, int y) => all[(y + h) % h * w + (x + w) % w].height;
+            var skin = Texture("RealBeltRubber", w, h, false, (x, y) => all[y * w + x].color);
+            var detail = Texture("RealBeltRubberDetail", w, h, false, (x, y) =>
+            {
+                var n = new Vector3(H(x - 1, y) - H(x + 1, y), H(x, y - 1) - H(x, y + 1), 5).normalized * 0.5f;
+                return new Color(n.x + 0.5f, n.y + 0.5f, all[y * w + x].dust, 0);
+            }, linear: true);
+            foreach (var name in new[] { "RealBeltRubber", "RealBeltRubberDetail" })
+            {
+                var imp = (TextureImporter)AssetImporter.GetAtPath($"Assets/Art/Textures/{name}.png");
+                imp.maxTextureSize = h;
+                imp.SaveAndReimport();
+            }
+            Coat("RealBeltRubber", skin, detail, 1, 0.36f, 0).Set(relief: 1.2f, dirt: 0.1f, wear: 0, uneven: 0.3f, ownUv: 1);
+            var t = Coat("RealChip", null, AssetDatabase.LoadAssetAtPath<Texture2D>("Assets/Art/Textures/EnamelDetail.png"), 1.5f, 0.66f, 0);
+            t.Set(relief: 0.4f, dirt: 0.22f, wear: 0.9f, uneven: 0.35f);
+            t.SetColor("_BaseColor", new Color(0.93f, 0.62f, 0.02f));
+            t.SetColor("_WearColor", new Color(0.3f, 0.31f, 0.33f));
+            EditorUtility.SetDirty(t);
+            // Verde acinzentado das chumaceiras, de ferro fundido pintado.
+            t = Coat("RealBearing", null, AssetDatabase.LoadAssetAtPath<Texture2D>("Assets/Art/Textures/PaintDetail.png"), 3, 0.55f, 0);
+            t.Set(relief: 1.4f, dirt: 0.2f, wear: 0.5f, uneven: 0.4f);
+            t.SetColor("_BaseColor", new Color(0.13f, 0.23f, 0.18f));
+            EditorUtility.SetDirty(t);
+        }
+
+        /// <summary>Só a tela de borracha e o executável.</summary>
+        public static void RubberBeltsAndBuild()
+        {
+            RubberBelts();
+            AssetDatabase.SaveAssets();
+            BuildWindows();
         }
 
         /// <summary>Só o tapete realista e o executável.</summary>

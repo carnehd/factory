@@ -103,6 +103,10 @@ namespace Factory
             Show(0);
         }
 
+        /// <summary>Dentro do armazém fechado não se desenha. Continua a trabalhar na mesma.</summary>
+        internal void Hide(bool on) { if (t.gameObject.activeSelf == on) t.gameObject.SetActive(!on); }
+        internal bool Hidden => !t.gameObject.activeSelf;
+
         Transform Shape => small != null ? small.t : model.t;
 
         internal void Sit(Vector3 at)

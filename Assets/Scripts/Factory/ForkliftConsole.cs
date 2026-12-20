@@ -96,7 +96,8 @@ namespace Factory
             own.clearColor = true;
             own.colorClearValue = new Color(0.02f, 0.03f, 0.045f);
             doc = new GameObject("Imagem do ecrã").AddComponent<UIDocument>();
-            doc.transform.SetParent(t, false);
+            // Fora do modelo: se ficasse nele, esconder a empilhadora apagava o que está no ecrã.
+            doc.transform.SetParent(t.root, false);
             doc.panelSettings = own;
             var glass = RealControl.Glowing(Color.white * 1.1f, null);
             glass.SetTexture("_BaseMap", picture);
@@ -186,6 +187,7 @@ namespace Factory
         {
             if (doc == null) return;
             Object.Destroy(doc.panelSettings);
+            Object.Destroy(doc.gameObject);
             picture.Release();
             Object.Destroy(picture);
         }

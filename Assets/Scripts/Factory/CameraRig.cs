@@ -81,6 +81,12 @@ namespace Factory
         }
 
         /// <summary>Aproxima a vista da fábrica de um sítio.</summary>
+        public void LookAt(Vector3 point, float dist, float yaw, float pitch)
+        {
+            (factory.yaw, factory.pitch) = (yaw, pitch);
+            LookAt(point, dist);
+        }
+
         public void LookAt(Vector3 point, float dist)
         {
             factory.pivot = point;

@@ -9,7 +9,7 @@ namespace Factory
     /// <summary>Janelas grandes: pedidos, encomendar material, o que está na fábrica e adicionar máquinas.</summary>
     public sealed partial class Hud
     {
-        public enum Window { None, Orders, Material, Placed, Add, Accounts, Entry }
+        public enum Window { None, Orders, Material, Placed, Add, Accounts, Entry, Upgrades }
 
         readonly VisualElement window;
         readonly Button addButton;
@@ -31,6 +31,7 @@ namespace Factory
             toast.EnableInClassList("in-window", w != Window.None);
             window.style.display = w != Window.None ? DisplayStyle.Flex : DisplayStyle.None;
             if (w == Window.None) { window.Clear(); windowLive.Clear(); return; }
+            game.build.Drop();
             if (game.build.Mode != BuildMode.Select)
             {
                 game.build.SetMode(BuildMode.Select);
@@ -55,6 +56,7 @@ namespace Factory
                 case Window.Add: BuildAdd(); break;
                 case Window.Accounts: BuildAccounts(); break;
                 case Window.Entry: BuildEntry(); break;
+                case Window.Upgrades: BuildUpgrades(); break;
             }
             // Refazer a lista não a faz saltar para o princípio.
             if (at != default && window.Q<ScrollView>() is ScrollView now) now.schedule.Execute(() => now.scrollOffset = at);
@@ -77,6 +79,7 @@ namespace Factory
         string Structure()
         {
             if (opened == Window.Accounts && tab > 0) return tab == 1 ? game.accounts.Today.day.ToString() : game.Delivered.ToString();
+            if (opened == Window.Upgrades) return game.Restock.ToString();
             if (opened == Window.Accounts) return game.InDebt + " " + (game.orders.Current == game.orders.simple);
             if (opened == Window.Entry) return entry.removed ? "x" : entry.Wanted + " " + entry.Stopped + " " + game.warehouse.HasShelf(entry.Wanted) + " " + (entry.Count > 0);
             if (opened != Window.Placed) return "";
@@ -84,7 +87,7 @@ namespace Factory
             foreach (var l in game.lines.all) s.Append(l.GetHashCode()).Append(' ');
             foreach (var z in game.zones.all) s.Append(z.id).Append(' ');
             foreach (var f in game.warehouse.trucks) s.Append(f.type).Append(f.color).Append(' ');
-            foreach (var e in game.grid.entities) if (e.Removable || e is Dock) s.Append(e.GetHashCode()).Append(e is Belt b ? (int)b.kind : 0).Append(' ');
+            foreach (var e in game.grid.entities) if (e.Removable || e is Dock) s.Append(e.GetHashCode()).Append(e is Belt b ? (int)b.kind * 4 + b.level : 0).Append(' ');
             return s.ToString();
         }
 
@@ -318,6 +321,7 @@ namespace Factory
             // Com a fábrica parada, a empilhadora ainda não deu pela estante nova.
             if (lost != null && w.RoomFor(lost.Value, Vector3.zero) == null) return w.HasShelf(lost.Value) ? $"As estantes de {RawLoad.Name(lost.Value)} estão cheias. O resto espera no pátio." : $"Lá fora há {RawLoad.Name(lost.Value)} sem lugar. Põe uma estante desse material.";
             if (w.Unlinked() is string no) return no;
+            if (game.RestockNo is string stop) return stop;
             foreach (var d in w.docks)
             {
                 if (d.off) continue;
@@ -385,6 +389,7 @@ namespace Factory
                 t.style.display = Warning() != "" ? DisplayStyle.Flex : DisplayStyle.None;
                 return t;
             }));
+            side.Add(LiveBox(windowLive, () => game.LastOrder is var (k, n) ? $"{k}{n}{game.RefuseRaw(k, n)}{game.RefuseRaw(Picked, amount)}" : "", () => game.LastOrder is var (k, n) ? Again(k, n) : Ui.Box()));
             var lists = Scroll("grow");
             side.Add(lists);
             lists.Add(Ui.Text("A caminho", "title"));
@@ -420,6 +425,27 @@ namespace Factory
                 return box;
             }));
             body.Add(side);
+        }
+
+        /// <summary>O botão de repetir a última encomenda, com o preço de hoje ou o que a impede.</summary>
+        VisualElement Again(RawKind k, int n)
+        {
+            string no = game.RefuseRaw(k, n);
+            var b = Ui.IconButton("rot", null, () => { Pick(k); amount = n; Rebuild(); OrderRaw(); }, 26, "primary", "again");
+            b.name = "raw-again";
+            var t = Ui.Box("names", "grow");
+            t.Add(Ui.Text(RawLoad.Title(k, n), "value", "wrap"));
+            t.Add(Ui.Text("Repetir: " + Ui.Euro(Balance.RawTotal(k, n)), "again-price", "wrap"));
+            b.Add(t);
+            b.SetEnabled(no == null);
+            var box = Ui.Box();
+            box.Add(b);
+            // O mesmo motivo já está ao lado quando é este o material escolhido.
+            if (no == null || no == game.RefuseRaw(Picked, amount)) return box;
+            var why = Ui.Text(no, "below", "wrap", "raw-note");
+            why.name = "raw-again-no";
+            box.Add(why);
+            return box;
         }
 
         /// <summary>A carga do pátio que se está quase a devolver: falta dizer que sim.</summary>
@@ -555,6 +581,40 @@ namespace Factory
             b.Add(r);
             b.Add(Ui.Text(stages[stage].text, "muted"));
             return b;
+        }
+
+        // ---------- Melhorias ----------
+
+        void BuildUpgrades()
+        {
+            var body = Frame("Melhorias");
+            var list = Scroll("grow");
+            body.Add(list);
+            var dot = Ui.Box("fork-dot", "upgrade-dot");
+            dot.Add(new Icon("truck", 34));
+            var r = Row(dot, false, null);
+            var about = Names("Reposição automática", "Cada estante tem um mínimo. Abaixo dele, o material encomenda-se sozinho.");
+            about.AddToClassList("wide");
+            r.Add(about);
+            r.Add(Ui.Box("grow"));
+            if (game.Restock)
+            {
+                r.Add(Ui.Chip("ok", "check", "Comprada"));
+                var shelves = Ui.IconButton("pen", "Escolher mínimos", () => Open(Window.Placed, 3), 18, "blue");
+                shelves.name = "upgrade-shelves";
+                r.Add(shelves);
+            }
+            else
+            {
+                r.Add(LiveBox(windowLive, () => game.Money < Balance.RestockPrice ? game.Short(Balance.RestockPrice) : "", () => Ui.Text(game.Money < Balance.RestockPrice ? game.Short(Balance.RestockPrice) : "", "below")));
+                var buy = Ui.IconButton("coin", Ui.Euro(Balance.RestockPrice), () => { if (game.BuyRestock()) Rebuild(); }, 20, "primary");
+                buy.name = "upgrade-restock";
+                void Allow() => buy.SetEnabled(game.Money >= Balance.RestockPrice);
+                Allow();
+                windowLive.Add(Allow);
+                r.Add(buy);
+            }
+            list.Add(r);
         }
 
         // ---------- Definições de uma entrada ----------
@@ -703,6 +763,7 @@ namespace Factory
                     break;
                 case 1:
                     if (cells == 0) Nothing("Ainda não há tapetes. Carrega em \"Tapete\", em baixo, e arrasta no chão.");
+                    GroupRows(list);
                     foreach (var b in belts)
                     {
                         var r = Row(Pic(thumbs.Belt(b.Key), null, "small-pic"), false, null);
@@ -710,6 +771,14 @@ namespace Factory
                         about.AddToClassList("wide");
                         r.Add(about);
                         r.Add(Ui.Box("grow"));
+                        for (int l = 0; l < Balance.BeltLevels; l++)
+                        {
+                            int ll = l, has = game.grid.entities.FindAll(e => e is Belt t && t.kind == b.Key && t.level == ll).Count;
+                            var c = Ui.Box("price-col", "zone-stat");
+                            c.Add(Ui.Text(Pace(Balance.BeltSpeed(b.Key, l)), "row-name"));
+                            c.Add(Ui.Text($"nível {l + 1}: {has}", "muted"));
+                            r.Add(c);
+                        }
                         var n = Ui.Box("price-col");
                         n.Add(Ui.Text(b.Value.ToString(), "row-name"));
                         n.Add(Ui.Text("células", "muted"));
@@ -738,7 +807,7 @@ namespace Factory
                         var r = Row(Pic(thumbs.Rack(s.kind), null, "small-pic"), chosen == s, Choose(s));
                         r.Add(Names(Capital(RawLoad.Name(s.kind)), UsedBy(s.kind) is string at ? Capital(at) : null));
                         var b = Ui.Box("grow", "order-progress");
-                        b.Add(LiveText(windowLive, () => $"{ss.Count} de {Shelf.Capacity}", "value"));
+                        b.Add(LiveText(windowLive, () => $"{ss.Count} de {Shelf.Capacity}{(game.Restock && ss.least > 0 ? $", mínimo {ss.least}" : "")}", "value"));
                         b.Add(LiveBox(windowLive, () => ss.Count.ToString(), () => Ui.Bar(ss.Count / (float)Shelf.Capacity)));
                         r.Add(b);
                         list.Add(r);

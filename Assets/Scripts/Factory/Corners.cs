@@ -29,7 +29,7 @@ namespace Factory
     {
         protected const float T = BeltPath.Top;
         /// <summary>Células por segundo à velocidade normal.</summary>
-        protected const float Speed = 1.6f;
+        public const float Speed = 1.6f;
         protected static readonly int[] Sides = { -1, 1 };
         protected readonly int a, b;
         /// <summary>1 se a saída fica à direita de quem entra, -1 se fica à esquerda.</summary>

@@ -31,6 +31,8 @@ namespace Factory
             /// <summary>Meio da primeira célula, a contar do meio do palco.</summary>
             public Vector3 origin;
             public Material surface;
+            /// <summary>O tapete simples é um só modelo, com as pontas encostadas uma à outra.</summary>
+            public RealBelt real;
             public readonly List<Spinner> spin = new List<Spinner>();
             public readonly List<PartItem> items = new List<PartItem>();
             /// <summary>Onde vai cada peça: número da célula mais o caminho andado nela (0 a 1).</summary>
@@ -109,6 +111,12 @@ namespace Factory
                 var root = new GameObject(l.name).transform;
                 root.SetParent(stage, false);
                 root.localPosition = l.origin;
+                if (RealBelt.Has(l.kind) && l.corner == CornerKind.Curva)
+                {
+                    var cells = new List<(Vector3, int, int)>();
+                    for (int n = 0; n < Ring.Length; n++) { var c = Ring[(n + 8) % Ring.Length]; cells.Add((new Vector3(c.x, 0, c.z), c.a, c.b)); }
+                    l.real = new RealBelt(cells, root, false, false, false, l.kind);
+                }
                 l.devices = new CornerDevice[Ring.Length];
                 l.inside = new int[Ring.Length];
                 for (int n = 0; n < Ring.Length; n++)
@@ -119,7 +127,7 @@ namespace Factory
                     cell.localPosition = new Vector3(c.x, 0, c.z);
                     l.inside[n] = -1;
                     if (c.a != c.b && l.corner != CornerKind.Curva) l.devices[n] = CornerDevice.Make(l.corner, c.a, c.b, cell, l.surface);
-                    else Conveyor.Build(l.kind, c.a, c.b, cell, l.surface, l.spin);
+                    else if (l.real == null) Conveyor.Build(l.kind, c.a, c.b, cell, l.surface, l.spin);
                 }
                 for (int n = 0; n < shapes.Length; n++)
                 {
@@ -242,6 +250,7 @@ namespace Factory
             foreach (var l in loops)
             {
                 if (l.surface) l.surface.SetTextureOffset("_BaseMap", new Vector2(0, -scroll));
+                l.real?.Move(move);
                 foreach (var s in l.spin)
                 {
                     s.angle = Mathf.Repeat(s.angle + move * s.degrees, 360);

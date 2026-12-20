@@ -2,6 +2,7 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using UnityEngine;
 using UnityEngine.InputSystem;
 using UnityEngine.InputSystem.LowLevel;
@@ -676,6 +677,69 @@ namespace Factory
         }
 
         /// <summary>Encomendar material com o rato: preços, quantidades, avisos e dívida.</summary>
+        /// <summary>O botão Armazém: fecha e abre a sala das estantes e o pátio.</summary>
+        IEnumerator StoreRoomClicks()
+        {
+            var g = Game.I;
+            g.simSpeed = 0;
+            Dev.GameCheck.SetMoney(60000);
+            var w = g.warehouse;
+            for (int i = 0; i < 7 && w.FindSpot(out var at, out int rot); i++) g.PlaceShelf(i % 2 == 0 ? RawKind.Sand : (RawKind)RawForm.Cubo, at, rot);
+            w.Store(RawKind.Sand, 96);
+            w.Store(RawForm.Cubo, 60);
+            g.rig.FitFactory();
+            yield return Wait(0.6f);
+            Check(g.storeRoom.Open, "nos ensaios começa aberto");
+            Shot("sala_aberta");
+            yield return Wait(0.3f);
+            g.AddForklift(Forklift.Small);
+            yield return ClickUi("store-view");
+            yield return Wait(0.6f);
+            Check(!g.storeRoom.Open && !w.shelves[0].go.activeSelf && g.storeRoom.Shell.activeSelf, "o botão Armazém fecha a sala");
+            Shot("sala_fechada");
+            yield return Wait(0.3f);
+            var shelf = w.shelves[0];
+            yield return Click(ScreenOf(shelf.origin, BeltPath.Top));
+            Check(g.hud.Shown == null && !g.storeRoom.Open, "clicar no teto não escolhe a estante que está por baixo");
+            Check(Root.Query<Label>().ToList().Exists(l => l.text.StartsWith("Armazém fechado")), "e a ajuda diz como abrir");
+            g.rig.LookAt(new Vector3(-2, 0, 8), 13, 30, 38);
+            yield return Wait(0.5f);
+            Shot("sala_perto");
+            yield return Wait(0.3f);
+            g.rig.LookAt(new Vector3(-1, 0, 7), 7, -20, 25);
+            yield return Wait(0.5f);
+            Shot("sala_porta");
+            yield return Wait(0.3f);
+            g.rig.LookAt(new Vector3(-6, 0, -3), 14, 10, 35);
+            yield return Wait(0.5f);
+            Shot("sala_portao");
+            yield return Wait(0.3f);
+            // Uma empilhadora a passar a porta.
+            var deep = g.PlaceDock(RawKind.Sand, C(9, 11), 1);
+            g.rig.LookAt(new Vector3(0, 0, 10), 14, -35, 35);
+            g.SetSpeed(1);
+            yield return Until(() => w.trucks.Exists(f => !f.Hidden && Mathf.Abs(f.Position.x + 1.5f) < 0.6f && f.Load != null && Mathf.Abs(f.Position.z - 7) > 2), 40);
+            g.SetSpeed(0);
+            yield return Wait(0.2f);
+            Shot("sala_empilhadora");
+            Check(w.trucks.Exists(f => !f.Hidden), "vê-se a empilhadora a sair da sala");
+            yield return Wait(0.3f);
+            g.rig.FitFactory();
+            yield return Wait(0.4f);
+            yield return ClickUi("store-view");
+            yield return Wait(0.3f);
+            Check(g.storeRoom.Open && shelf.go.activeSelf, "outro clique abre-a");
+            var screens = FindObjectsByType<UIDocument>().Where(d => d.name == "Imagem do ecrã").ToList();
+            Check(SystemInfo.graphicsDeviceType == UnityEngine.Rendering.GraphicsDeviceType.Null || (screens.Count > 0 && screens.TrueForAll(d => d.rootVisualElement.childCount > 5)), $"o ecrã da empilhadora não se apagou por ter estado escondida ({screens.Count})");
+            yield return Click(ScreenOf(shelf.origin, BeltPath.Top));
+            Check(g.hud.Shown == shelf, "e já se pode clicar na estante");
+            yield return ClickUi("store-view");
+            yield return Wait(0.3f);
+            Check(!g.storeRoom.Open && g.hud.Shown == null, "fechar larga a estante que estava escolhida");
+            Shot("sala_fim");
+            yield return Wait(0.3f);
+        }
+
         IEnumerator MaterialClicks()
         {
             var g = Game.I;
@@ -766,6 +830,265 @@ namespace Factory
             yield return ClickUi("tab-1");
             yield return Wait(0.4f);
             Shot("material_dias");
+            yield return Wait(0.3f);
+        }
+
+        /// <summary>O tapete realista visto de perto, com curvas, divisores e fim de linha, e as imagens por segundo com muitos.</summary>
+        IEnumerator RealBeltLooks()
+        {
+            var g = Game.I;
+            g.build.Kind = default;
+            Vector2Int C(int x, int z) => new Vector2Int(x, z);
+            void Line(params Vector2Int[] c)
+            {
+                var l = new List<Vector2Int> { c[0] };
+                for (int i = 1; i < c.Length; i++)
+                    while (l[l.Count - 1] != c[i]) { var d = c[i] - l[l.Count - 1]; l.Add(l[l.Count - 1] + (d.x != 0 ? C(Math.Sign(d.x), 0) : C(0, Math.Sign(d.y)))); }
+                g.PlaceBelts(l.ToArray(), true);
+            }
+            IEnumerator See(string name, Vector3 at, float dist, float yaw, float pitch)
+            {
+                g.rig.LookAt(at, dist, yaw, pitch);
+                yield return Wait(0.5f);
+                Shot(name);
+                yield return Wait(0.2f);
+            }
+            var machine = g.grid.entities.Find(e => e is Machine);
+            yield return See("exemplo", FactoryGrid.World(machine.cells[0]), 14, 30, 35);
+            yield return See("maquina", FactoryGrid.World(machine.cells[0]), 5, 20, 30);
+            foreach (var e in g.grid.entities.ToArray()) g.RemoveEntity(e);
+            g.build.Kind = ConveyorKind.Borracha;
+            Line(C(2, 8), C(12, 8));
+            Line(C(6, 8), C(6, 4), C(9, 4), C(9, 8));
+            Line(C(3, 3), C(4, 3), C(4, 2), C(5, 2));
+            g.PlaceBelts(new[] { C(11, 5) }, true);
+            Line(C(3, 11), C(7, 11));
+            g.build.Kind = default;
+            Line(C(8, 11), C(12, 11));
+            Line(C(3, 12), C(7, 12));
+            yield return See("ponta", new Vector3(7.2f, 0.35f, 8), 2.6f, 40, 25);
+            yield return See("imagem", new Vector3(2.4f, 0.35f, 8), 2.6f, 60, 28);
+            yield return See("motor", new Vector3(4, 0.2f, 8), 2.2f, 10, 12);
+            yield return See("motor2", new Vector3(4, 0.2f, 8), 2.2f, 190, 12);
+            yield return See("dois", new Vector3(7.5f, 0.3f, 11.5f), 5, 20, 35);
+            yield return See("tudo", new Vector3(7, 0, 6), 15, 25, 40);
+            yield return See("divisor", new Vector3(6, 0.4f, 8), 3.5f, 30, 40);
+            yield return See("juncao", new Vector3(9, 0.4f, 8), 3.5f, 210, 25);
+            yield return See("batente", new Vector3(12, 0.4f, 8), 2.8f, -120, 25);
+            yield return See("cantos", new Vector3(4, 0.4f, 2.5f), 4, 20, 45);
+            yield return See("frente", new Vector3(11, 0.3f, 5), 1.7f, -60, 22);
+            yield return See("uma", new Vector3(11, 0.4f, 5), 3, 30, 25);
+            foreach (var e in g.grid.entities.ToArray()) g.RemoveEntity(e);
+            g.ResizeWarehouse(40, 40);
+            // Sem tapetes, com os de borracha e com os simples, à vez: outras coisas a correr contam para todos.
+            var sums = new Dictionary<string, float>();
+            for (int i = 0; i < 6; i++)
+            {
+                foreach (var e in g.grid.entities.ToArray()) g.RemoveEntity(e);
+                g.build.Kind = i % 3 == 1 ? ConveyorKind.Borracha : default;
+                if (i % 3 > 0)
+                {
+                    for (int z = 2; z < 38; z += 2) Line(C(2, z), C(37, z));
+                    for (int x = 10; x < 36; x += 8) Line(C(x, 2), C(x, 8));
+                }
+                foreach (float dist in new[] { 8f, 20, 45 })
+                {
+                    g.rig.LookAt(new Vector3(20, 0, 20), dist, 30, 40);
+                    Application.targetFrameRate = -1;
+                    yield return Wait(0.4f);
+                    int frames = Time.frameCount;
+                    float from = Time.realtimeSinceStartup;
+                    yield return new WaitForSecondsRealtime(1.5f);
+                    string name = $"{(i % 3 == 0 ? "sem tapetes" : i % 3 == 1 ? "de borracha" : "simples")}, câmara a {dist}";
+                    sums[name] = (sums.TryGetValue(name, out float sum) ? sum : 0) + (Time.realtimeSinceStartup - from) * 1000 / (Time.frameCount - frames) / 2;
+                    if (i == 4) Shot("muitos_" + dist);
+                }
+            }
+            foreach (var p in sums) log.Add($"{p.Key}: {p.Value:0.0} ms por imagem");
+        }
+
+        /// <summary>Repetir a última encomenda, comprar a reposição automática e escolher o mínimo, com o rato.</summary>
+        /// <summary>Arrastar para selecionar, dar nome a um grupo de tapetes e mudar as definições dele.</summary>
+        IEnumerator GroupClicks()
+        {
+            var g = Game.I;
+            g.simSpeed = 0;
+            g.rig.LookAt(FactoryGrid.World(C(9, 7)), 24);
+            yield return Wait(1);
+            List<Belt> Belts() => g.grid.entities.OfType<Belt>().ToList();
+            bool Bar() => Root.Q("group-name") != null;
+            int all = Belts().Count;
+
+            // Um clique continua a abrir o cartão.
+            yield return Click(ScreenOf(C(6, 7)));
+            yield return Wait(0.3f);
+            Check(g.hud.Shown is Belt && g.build.Selected.Count == 0 && !Bar(), "um clique num tapete abre o cartão dele");
+            Shot("cartao");
+            yield return Wait(0.2f);
+            yield return ClickUi("card-line");
+            yield return Wait(0.3f);
+            int before = g.build.Selected.Count;
+            Check(before == Belts().Count(b => b.cell.x < 9) && before > 2 && g.hud.Shown == null, $"\"Linha toda\" escolhe os tapetes ligados a ele ({before})");
+
+            // Arrastar por cima de tudo, a começar fora das coisas.
+            yield return ClickUi("select-drop");
+            yield return DragCells(C(13, 4), C(5, 9));
+            yield return Wait(0.3f);
+            int most = g.build.Selected.Count;
+            Check(g.build.Selected.OfType<Machine>().Count() == 1 && g.build.Selected.OfType<Belt>().Count() == Belts().Count(b => b.cell.x >= 5 && b.cell.x <= 13), $"arrastar escolhe a máquina e os tapetes do retângulo ({most})");
+            Shot("selecao");
+            yield return Wait(0.2f);
+            yield return Click(ScreenOf(C(9, 3)));
+            yield return Wait(0.2f);
+            Check(g.build.Selected.Count == 0 && !Bar(), "clicar no chão vazio larga tudo");
+
+            // Agrupar.
+            yield return DragCells(C(4, 6), C(7, 8));
+            yield return Wait(0.3f);
+            var chosen = g.build.Selected.OfType<Belt>().ToList();
+            Check(chosen.Count == 4 && g.build.Selected.Count == 4, $"arrastar só por cima dos tapetes ({g.build.Selected.Count})");
+            var name = Root.Q<TextField>("group-name");
+            yield return Click(ScreenOf(name));
+            Check(g.hud.Typing, "o nome escreve-se no campo");
+            name.value = "Linha azul";
+            yield return Wait(0.2f);
+            yield return ClickUi("group-make");
+            yield return Wait(0.3f);
+            Check(g.groups.all.Count == 1 && g.groups.all[0].name == "Linha azul" && chosen.TrueForAll(b => b.group == g.groups.all[0].id) && g.build.SelectedGroup == g.groups.all[0], "ficam num grupo com o nome escrito");
+            Shot("grupo");
+            yield return Wait(0.2f);
+
+            // Mudar tudo a partir de um só.
+            yield return Click(ScreenOf(C(9, 3)));
+            yield return Click(ScreenOf(C(5, 7)));
+            yield return Wait(0.3f);
+            Check(g.build.Selected.Count == 4 && g.hud.Shown == null, "clicar num tapete do grupo escolhe o grupo todo");
+            yield return ClickUi("group-kind-" + (int)ConveyorKind.Modular);
+            yield return Wait(0.3f);
+            Check(chosen.TrueForAll(b => b.kind == ConveyorKind.Modular) && Belts().Count(b => b.kind == ConveyorKind.Modular) == 4 && Root.Q("group-kind-" + (int)ConveyorKind.Modular).ClassListContains("on"), "mudar o tipo muda os quatro e mais nenhum");
+            yield return ClickUi("group-level-2");
+            yield return Wait(0.3f);
+            Check(chosen.TrueForAll(b => b.level == 2 && b.Speed == 3.2f) && Belts().FindAll(b => b.level == 2).Count == 4 && Root.Q<Button>("group-level-2").text == "Nível 3: 3,2 células/s", "o nível 3 põe os quatro a 3,2 células por segundo");
+            yield return ClickUi("select-power");
+            yield return Wait(0.3f);
+            Check(chosen.TrueForAll(b => b.off) && Belts().Count(b => b.off) == 4, "desliga o grupo");
+            Shot("grupo_mudado");
+            yield return Wait(0.2f);
+            yield return ClickUi("select-power");
+            yield return Wait(0.2f);
+            Check(!Belts().Exists(b => b.off), "e volta a ligá-lo");
+
+            // Pela lista.
+            yield return ClickUi("select-drop");
+            yield return ClickUi("rail-machines");
+            yield return Wait(0.3f);
+            yield return ClickText("Tapetes  " + all);
+            yield return Wait(0.3f);
+            Shot("lista");
+            yield return Wait(0.2f);
+            yield return ClickUi("group-see-0");
+            yield return Wait(1);
+            Check(g.build.SelectedGroup != null && Root.Q("group-break") != null, "a lista dos tapetes também abre o grupo");
+
+            // Pôr um tapete novo já no nível 2.
+            yield return ClickUi("select-drop");
+            yield return ClickUi("mode-belt");
+            yield return Wait(0.3f);
+            yield return ClickUi("belt-level-1");
+            yield return Wait(0.2f);
+            Shot("construir");
+            yield return Wait(0.2f);
+            var fresh = C(6, 9);
+            yield return Click(ScreenOf(fresh));
+            yield return Wait(0.2f);
+            Check(g.grid[fresh] is Belt { level: 1 } one && one.Speed == 2.4f, "o nível escolhido ao construir fica no tapete");
+            g.build.BeltLevel = 0;
+            g.build.SetMode(BuildMode.Select);
+            if (g.grid[fresh] is Belt extra) g.RemoveEntity(extra);
+            g.build.SeeGroup(g.groups.all[0]);
+            yield return Wait(0.5f);
+
+            // Mudar de sítio e apagar.
+            yield return ClickUi("select-move");
+            yield return Wait(0.3f);
+            Check(g.build.Mode == BuildMode.Put && Belts().Count == all - 4, "mudar de sítio põe o grupo na mão");
+            yield return Click(ScreenOf(C(6, 9)));
+            yield return Wait(0.3f);
+            Check(Belts().Count == all && g.groups.all.Count == 1 && g.groups.Members(g.groups.all[0]).Count == 4 && g.groups.Members(g.groups.all[0]).TrueForAll(b => b.cell.y == 9), "e pousa-o noutro lado, ainda agrupado");
+            g.build.SetMode(BuildMode.Select);
+            yield return Wait(0.2f);
+            yield return Click(ScreenOf(g.groups.Members(g.groups.all[0])[0].cell));
+            yield return Wait(0.2f);
+            yield return ClickUi("select-delete");
+            yield return Wait(0.2f);
+            Check(Belts().Count == all, "apagar pede para carregar outra vez");
+            yield return ClickUi("select-delete");
+            yield return Wait(0.3f);
+            Check(Belts().Count == all - 4 && g.groups.all.Count == 0 && !Bar(), "à segunda apaga o grupo, que deixa de existir");
+        }
+
+        IEnumerator RestockClicks()
+        {
+            var g = Game.I;
+            g.simSpeed = 0;
+            var iron = new RawKind(RawForm.Cubo, Substance.Ferro);
+            g.warehouse.FindSpot(out var at, out int rot);
+            var rack = g.PlaceShelf(iron, at, rot);
+            yield return Pass(() => g.warehouse.yard.Spare == 8);
+            Dev.GameCheck.SetMoney(1500);
+            Button Again() => Root.Q<Button>("raw-again");
+            yield return ClickUi("rail-material");
+            yield return Wait(0.3f);
+            Check(Again() == null, "antes da primeira encomenda não há nada para repetir");
+            yield return ClickUi("raw-Ferro");
+            yield return ClickUi("raw-Cubo");
+            yield return ClickUi("raw-order");
+            yield return Wait(0.5f);
+            int bill = Balance.RawTotal(iron, 12);
+            Check(g.Money == 1500 - bill && Again() != null && Again().enabledSelf && Again().Query<Label>().ToList().Exists(l => l.text.Contains(Ui.Euro(bill))), "depois aparece o botão de repetir, com o preço");
+            yield return ClickUi("raw-Areia");
+            yield return ClickUi("amount-more");
+            yield return Wait(0.3f);
+            Shot("repetir");
+            yield return Wait(0.2f);
+            yield return ClickUi("raw-again");
+            yield return Wait(0.5f);
+            Check(g.Money == 1500 - 2 * bill && g.warehouse.Outside(iron) == 24 && g.hud.Picked == iron, "repetir encomenda o mesmo outra vez, seja qual for o material que se está a ver");
+            yield return ClickUi("raw-again");
+            yield return ClickUi("raw-again");
+            yield return Wait(0.5f);
+            Check(g.warehouse.Outside(iron) == 48 && !Again().enabledSelf && Root.Q<Label>("raw-again-no") == null, "sem lugar no pátio não repete");
+            yield return ClickUi("raw-Areia");
+            yield return Wait(0.3f);
+            Check(Root.Q<Label>("raw-again-no") != null && Root.Q<Label>("raw-again-no").text.StartsWith("Pátio cheio"), "e diz porquê");
+            Shot("repetir_cheio");
+            yield return Wait(0.2f);
+
+            yield return ClickUi("rail-upgrades");
+            yield return Wait(0.4f);
+            Check(!Root.Q<Button>("upgrade-restock").enabledSelf && !g.Restock, "com menos de 2 000 € a melhoria não se compra");
+            Shot("melhorias_sem_dinheiro");
+            Dev.GameCheck.SetMoney(60000);
+            yield return Wait(0.4f);
+            Shot("melhorias");
+            yield return Wait(0.2f);
+            yield return ClickUi("upgrade-restock");
+            yield return Wait(0.4f);
+            Check(g.Restock && g.Money == 58000, "compra-se por 2 000 €");
+            Shot("melhorias_comprada");
+            yield return Wait(0.2f);
+            yield return ClickUi("upgrade-shelves");
+            yield return Wait(0.4f);
+            g.hud.ShowCard(null);
+            Shot("minimo_janela");
+            yield return Wait(0.2f);
+            yield return ClickUi("window-close");
+            g.hud.ShowCard(rack);
+            yield return Wait(0.4f);
+            yield return ClickUi("least-12");
+            yield return Wait(0.4f);
+            Check(rack.least == 12 && Root.Q<Button>("least-12").ClassListContains("on"), "o mínimo escolhe-se no cartão da estante");
+            Shot("minimo_cartao");
             yield return Wait(0.3f);
         }
 
@@ -963,6 +1286,9 @@ namespace Factory
             yield return Wait(0.8f);
             yield return ClickUi("mode-dock");
             while (g.build.Rotation != 1) g.build.Turn();
+            // Com o tempo parado, para nenhuma empilhadora passar por lá antes do clique.
+            int pace = g.simSpeed;
+            g.simSpeed = 0;
             var spots = new List<Vector2Int>();
             for (int x = 6; x < 18; x++) for (int z = 2; z < 13; z++) if (w.RefuseDock(C(x, z), 1) == null) spots.Add(C(x, z));
             Check(spots.Count > 0, "há sítio para outra entrada");
@@ -974,7 +1300,8 @@ namespace Factory
             yield return Wait(0.2f);
             int money = g.Money;
             yield return Click(ScreenOf(spot));
-            Check(w.docks.Count == 2 && g.Money == money - Dock.Price, "clicar no chão compra a entrada");
+            Check(w.docks.Count == 2 && g.Money == money - Dock.Price, "clicar no chão compra a entrada. " + w.RefuseDock(spot, 1));
+            g.simSpeed = pace;
             if (w.docks.Count < 2) { g.build.SetMode(BuildMode.Select); yield break; }
             var d = w.docks[1];
             g.build.SetMode(BuildMode.Select);
@@ -1068,6 +1395,30 @@ namespace Factory
                 End();
                 yield break;
             }
+            if (part == "tapetereal")
+            {
+                yield return RealBeltLooks();
+                End();
+                yield break;
+            }
+            if (part == "grupos")
+            {
+                yield return GroupClicks();
+                End();
+                yield break;
+            }
+            if (part == "sala")
+            {
+                yield return StoreRoomClicks();
+                End();
+                yield break;
+            }
+            if (part == "repor")
+            {
+                yield return RestockClicks();
+                End();
+                yield break;
+            }
             if (part == "material")
             {
                 yield return MaterialClicks();
@@ -1100,10 +1451,14 @@ namespace Factory
             Check(!Root.Q<Button>("raw-order").enabledSelf && Root.Q<Label>(className: "raw-note").text.StartsWith("Falta uma estante"), "sem estante de areia ainda não se pode encomendar");
             yield return ClickUi("raw-shelf");
             Check(g.build.Mode == BuildMode.Shelf && g.warehouse.FindSpot(out var spot, out int turn), "há sítio para outra estante");
+            // Com o tempo parado: senão, até ao clique, uma empilhadora pode decidir passar por ali e o jogo recusa o sítio.
+            int pace = g.simSpeed;
+            g.simSpeed = 0;
             g.warehouse.FindSpot(out spot, out turn);
             while (g.build.Rotation != turn) g.build.Turn();
             yield return Click(ScreenOf(spot));
-            Check(g.warehouse.HasShelf(RawKind.Sand), "clicar na zona azul põe a estante");
+            Check(g.warehouse.HasShelf(RawKind.Sand), "clicar na zona azul põe a estante. " + g.warehouse.Refuse(spot, turn));
+            g.simSpeed = pace;
             g.build.SetMode(BuildMode.Select);
             while (g.build.Rotation != 1) g.build.Turn();
             yield return ClickUi("rail-material");

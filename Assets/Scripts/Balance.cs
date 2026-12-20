@@ -31,6 +31,18 @@ namespace Factory
         public const double MachineLight = 30, OvenLight = 80, MachineIdle = 3;
         /// <summary>Luz de um tapete e de um elevador, com peças e sem peças.</summary>
         public const double BeltLight = 1, BeltIdle = 0.2, LiftLight = 20, LiftIdle = 3;
+        // ---------- Tapetes ----------
+
+        public const int BeltLevels = 3;
+        /// <summary>Células por segundo em cada nível, pela ordem de ConveyorKind. O simples anda como o de borracha.</summary>
+        static readonly float[][] beltSpeed =
+        {
+            new[] { 1.6f, 2.4f, 3.2f }, new[] { 1.6f, 2.4f, 3.2f }, new[] { 2.0f, 3.0f, 4.0f }, new[] { 1.0f, 1.5f, 2.0f },
+            new[] { 0.8f, 1.2f, 1.6f }, new[] { 1.2f, 1.8f, 2.4f }, new[] { 1.6f, 2.4f, 3.2f }
+        };
+        /// <param name="level">De 0 a 2.</param>
+        public static float BeltSpeed(ConveyorKind kind, int level) => beltSpeed[(int)kind][level];
+
         /// <summary>Água: o que se paga sempre, e o que gasta um forno sempre a trabalhar.</summary>
         public const double BaseWater = 20, OvenWater = 30;
         /// <summary>Manutenção de cada coisa, mesmo parada.</summary>
@@ -56,6 +68,11 @@ namespace Factory
         /// <summary>O que se recebe, em percentagem do que se pagou, ao devolver uma carga parada no pátio.</summary>
         public const int RawReturn = 50;
         public const int SimpleCubes = 24;
+
+        // ---------- Melhorias ----------
+
+        /// <summary>Reposição automática, para a fábrica toda. O plano pede também 15 pontos, que ainda não existem no jogo.</summary>
+        public const int RestockPrice = 2000;
 
         // ---------- Zonas e marcações, em euros ----------
 

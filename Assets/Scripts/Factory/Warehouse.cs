@@ -161,6 +161,16 @@ namespace Factory
             return Mathf.Max(0, n);
         }
 
+        /// <summary>O mínimo deste material: o das estantes dele, somado.</summary>
+        public int Least(RawKind kind) { int n = 0; foreach (var s in shelves) if (s.kind == kind) n += s.least; return n; }
+        /// <summary>O que há deste material nas estantes e o que ainda vem para elas: camiões, pátio e empilhadoras que o vão arrumar.</summary>
+        public int Stocked(RawKind kind)
+        {
+            int n = Stored(kind) + Outside(kind);
+            foreach (var f in trucks) if (f.Load != null && f.Load.kind == kind && f.Serving == null) n += f.Load.count;
+            return n;
+        }
+
         /// <summary>Põe peças diretamente nas estantes deste material. Devolve as que não couberam.</summary>
         public int Store(RawKind kind, int n)
         {
@@ -262,6 +272,9 @@ namespace Factory
         }
 
         // ---------- Pôr estantes ----------
+
+        /// <summary>Do portão até à entrada, pelo caminho mais curto. Null se não há.</summary>
+        internal List<Vector2Int> WayIn(Dock d) => Route(GateInside, d.Stand);
 
         static readonly Vector2Int GateInside = new Vector2Int(-8, FactoryGrid.StoreSouth);
 
@@ -605,7 +618,8 @@ namespace Factory
         /// <summary>Daqui já não se volta ao armazém: montaram coisas a toda a volta.</summary>
         public bool Trapped(Vector2Int c) => Route(c, GateInside) == null;
 
-        static bool Outdoors(Vector2Int c) => c.x >= Mathf.Min(FactoryGrid.StoreWest, Mathf.RoundToInt(Yard.X) - 6) && c.x <= (Yard.X < -10 ? GateEast : FactoryGrid.StoreEast) && c.y >= LaneSouth && c.y < FactoryGrid.StoreSouth;
+        /// <summary>Células do corredor do pátio, por onde as empilhadoras andam lá fora.</summary>
+        internal static bool Outdoors(Vector2Int c) => c.x >= Mathf.Min(FactoryGrid.StoreWest, Mathf.RoundToInt(Yard.X) - 6) && c.x <= (Yard.X < -10 ? GateEast : FactoryGrid.StoreEast) && c.y >= LaneSouth && c.y < FactoryGrid.StoreSouth;
 
         bool Walk(Vector2Int c) => (((FactoryGrid.InStore(c) || Ground.Contains(c)) && !Taken(c)) || Outdoors(c)) && !extra.Contains(c);
 

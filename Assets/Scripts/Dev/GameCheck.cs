@@ -21,6 +21,8 @@ namespace Factory.Dev
             Application.runInBackground = true;
             // Não mexe nas máquinas guardadas do jogador.
             var args = Environment.GetCommandLineArgs();
+            int nv = Array.IndexOf(args, "-nivel");
+            if (nv >= 0) beltLevel = int.Parse(args[nv + 1]);
             int at = Array.IndexOf(args, "-parte");
             part = at >= 0 && at + 1 < args.Length ? args[at + 1] : null;
             Game.saveFolder = System.IO.Path.Combine(Application.temporaryCachePath, "ensaio" + part);
@@ -33,6 +35,8 @@ namespace Factory.Dev
 
         /// <summary>guardar, reabrir, espaco, passos (só quando pedidas), chao, estantes, tapetes1, tapetes2, acaso1 a acaso3 ou o nome de um elevador. Null faz tudo.</summary>
         static string part;
+        /// <summary>Com -nivel 2, os tapetes de todas as variantes são do último nível.</summary>
+        static int beltLevel;
         static bool Does(string name) => part == null || part == name;
 
         int checks, bad;
@@ -67,6 +71,7 @@ namespace Factory.Dev
         {
             foreach (var e in G.grid.entities.ToArray()) G.RemoveEntity(e);
             G.build.Kind = default;
+            G.build.BeltLevel = 0;
             G.build.Corner = default;
         }
 
@@ -124,6 +129,10 @@ namespace Factory.Dev
             else if (part == "armazem") yield return StoreSpace();
             else if (part == "material") yield return PaidMaterial();
             else if (part == "patio") yield return YardRules();
+            else if (part == "repor") yield return Restocking();
+            else if (part == "grupos") yield return Grouped();
+            else if (part == "sala") yield return ClosedStore();
+            else if (part == "tapetereal") yield return RealBelts();
             else yield return Rest();
             Debug.Log($"[Jogo] Ensaio: {(bad == 0 && checks > 0 ? "passou" : "FALHOU")}, {checks} verificações, {bad} problemas");
             Application.Quit();
@@ -348,17 +357,21 @@ namespace Factory.Dev
                         if (!Does(shape == RawForm.Cubo && (int)kind < 5 ? "tapetes1" : "tapetes2")) continue;
                         G.build.Kind = kind;
                         G.build.Corner = corner;
+                        G.build.BeltLevel = beltLevel;
                         var line = Way(Dock.Out, C(5, 7), C(5, 11), C(9, 11), C(9, 3), C(14, 3), C(14, 7), Delivery.In);
                         G.PlaceBelts(line, true);
                         jumps = 0;
                         last.Clear();
+                        // Um tapete mais lento do que o simples leva mais tempo a encher, e depois entrega na mesma proporção.
+                        float pace = Mathf.Min(1, Balance.BeltSpeed(kind, beltLevel) / CornerDevice.Speed);
+                        yield return Run(60 / pace - 60);
                         int before = Got;
                         float time = 0;
                         yield return Run(60);
                         yield return Run(60, null, () => time += Step);
                         int n = Got - before;
                         // O canto mais lento leva uma peça de cada vez em pouco mais de 2 s.
-                        if (n < 25 || jumps > 0) Check(false, $"tapete {kind}, canto {corner}, {RawLoad.Name(shape)}: {n} peças em 2 min, {jumps} saltos {jump}");
+                        if (n < 25 * pace || jumps > 0) Check(false, $"tapete {kind}, canto {corner}, {RawLoad.Name(shape)}: {n} peças em 2 min, {jumps} saltos {jump}");
                         else { checks++; Debug.Log($"[Jogo] tapete {kind}, canto {corner}, {RawLoad.Name(shape)}: {n} peças em 2 min"); }
                         foreach (var c in line) if (G.grid[c] is Belt b) G.RemoveEntity(b);
                         Check0(G.belts.Count == 0, "ficaram peças soltas sem tapete");
@@ -439,6 +452,7 @@ namespace Factory.Dev
                 {
                     case 0: case 1: case 2:
                         G.build.Kind = (ConveyorKind)r.Next(7);
+                        G.build.BeltLevel = r.Next(Balance.BeltLevels);
                         G.build.Corner = (CornerKind)r.Next(5);
                         G.PlaceBelts(Way(a, b), true);
                         break;
