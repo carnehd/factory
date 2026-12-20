@@ -509,6 +509,24 @@ namespace Factory
         }
 
         /// <summary>Tira a carga do lugar. Ele só fica livre com Hold(bay, false).</summary>
+        /// <summary>Um lugar vazio onde uma empilhadora consegue pousar uma carga, ou -1.</summary>
+        public int Spot()
+        {
+            for (int i = Bays - 1; i >= 0; i--)
+                if (places[i].load == null && !places[i].taken && (i >= 4 || (places[i + 4].load == null && !places[i + 4].taken))) return i;
+            return -1;
+        }
+
+        /// <summary>A empilhadora devolve uma carga ao pátio. Conta como a mais antiga.</summary>
+        public void Put(int bay, RawLoad l)
+        {
+            int first = 0;
+            foreach (var p in places) if (p.load != null) first = Mathf.Min(first, p.order);
+            places[bay].load = l;
+            places[bay].order = first - 1;
+            l.t.SetParent(stage, true);
+        }
+
         public RawLoad Take(int bay)
         {
             var l = places[bay].load;

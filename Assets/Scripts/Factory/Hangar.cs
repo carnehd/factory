@@ -9,6 +9,12 @@ namespace Factory
         const float South = FactoryGrid.StoreSouth - 0.5f;
         static GameObject building;
 
+        /// <summary>Os tipos de parede à escolha: os realistas e, no fim, a de sempre.</summary>
+        public static readonly string[] Kinds = { "Antracite", "Chapa", "Tijolo", "Betão", "Blocos", "Preta", "Simples" };
+        public static int Kind { get; set; }
+        /// <summary>Altura do teto, que só aparece nos reflexos.</summary>
+        public static float Roof { get; private set; }
+
         public static void Build(Transform parent)
         {
             building = null;
@@ -108,15 +114,20 @@ namespace Factory
         {
             float h = 4.6f + (FactoryGrid.Levels - 1) * Lift.LevelHeight;
             var k = new Kit();
+            bool real = Kind < RealWall.Names.Length;
+            var full = new List<Edge>();
             // Paredes inteiras ao fundo e à esquerda; à frente só uma baixinha, para se ver lá para dentro; à direita nenhuma.
             foreach (var e in Outline.Of(FactoryGrid.Indoor, FactoryGrid.IndoorBounds))
             {
                 if (e.along && e.side < 0) Front(k, e);
-                else if (e.along || e.side < 0) Wall(k, e.Point(e.from - 0.5f, 0, 0), e.Way, e.Count, h, -e.Out);
+                else if (!e.along && e.side > 0) continue;
+                else if (real) full.Add(e);
+                else Wall(k, e.Point(e.from - 0.5f, 0, 0), e.Way, e.Count, h, -e.Out);
             }
+            if (real) RealWall.Around(parent, Kind, full, h, out h);
             k.Build("Paredes", parent);
             var b = FactoryGrid.IndoorBounds;
-            FloorMirror.Roof(parent, new Rect(b.x - 0.5f, b.y - 0.5f, b.width, b.height), h + 2.6f);
+            FloorMirror.Roof(parent, new Rect(b.x - 0.5f, b.y - 0.5f, b.width, b.height), Roof = h + 2.6f);
         }
 
         /// <summary>Parede da frente cortada baixinha, para se ver lá para dentro, com o portão das empilhadoras.</summary>
@@ -224,7 +235,7 @@ namespace Factory
                         Cone(k, e.Point(x + end * (end < 0 && Mathf.Approximately(x, -0.5f) ? 0.4f : 0.9f), e.side < 0 ? 0.7f : 0.9f, 0));
                     }
             // Extintor.
-            if (Back(21, 22, out north)) k.Cyl(new Vector3(21.5f, 0.9f, north - 0.3f), 0.1f, 0.1f, 0.42f, 8, Pal.Red).Cyl(new Vector3(21.5f, 1.32f, north - 0.3f), 0.04f, 0.04f, 0.08f, 6, Pal.Charcoal);
+            if (Back(21, 22, out north)) k.Cyl(new Vector3(21.5f, 0.9f, north - 0.14f), 0.1f, 0.1f, 0.42f, 8, Pal.Red).Cyl(new Vector3(21.5f, 1.32f, north - 0.14f), 0.04f, 0.04f, 0.08f, 6, Pal.Charcoal);
             k.Build("Adereços", parent);
         }
 

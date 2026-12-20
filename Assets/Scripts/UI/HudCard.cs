@@ -66,6 +66,19 @@ namespace Factory
         static (string kind, string icon, string text) StateOf(LiftStation l) =>
             l.off ? ("hm", "pause", "Desligado") : l.Blocked >= 0 ? ("no", "warn", $"Falta tapete no nível {l.Blocked + 1}") : l.Carrying > 0 ? ("ok", "play", "A trabalhar") : ("hm", "pause", "À espera de peças");
 
+        (string kind, string icon, string text) StateOf(Dock d)
+        {
+            var w = game.warehouse;
+            return d.off ? ("hm", "pause", "Desligada")
+                : d.Stopped ? ("no", "pause", "Parada no botão de stop")
+                : !w.Reaches(d) ? ("no", "warn", "A empilhadora não passa")
+                : game.grid[d.OutCell] == null ? ("no", "warn", "Falta um tapete à saída")
+                : d.Count > 0 ? ("ok", "play", "A trabalhar")
+                : !w.HasShelf(d.Wanted) ? ("no", "warn", "Falta uma estante")
+                : w.Stored(d.Wanted) == 0 ? ("no", "warn", "Acabou o material")
+                : ("hm", "pause", "À espera da empilhadora");
+        }
+
         static VisualElement StateChip(List<Action> live, Func<(string kind, string icon, string text)> state) =>
             LiveBox(live, () => state().text, () => { var (kind, icon, text) = state(); return Ui.Chip(kind, icon, text); }, "row");
 
@@ -78,6 +91,14 @@ namespace Factory
         }
 
         static string StepsOf(MachineBlueprint bp) => bp.steps.Count == 0 ? "Sem ferramentas" : string.Join(", ", bp.steps.ConvertAll(Workshop.Describe));
+
+        /// <summary>As entradas que recebem este material, ou null.</summary>
+        string UsedBy(RawKind k)
+        {
+            var docks = game.warehouse.docks;
+            var all = docks.FindAll(d => d.Wanted == k);
+            return all.Count == 0 ? null : docks.Count == 1 ? "em uso" : (all.Count == 1 ? "entrada " : "entradas ") + string.Join(", ", all.ConvertAll(d => docks.IndexOf(d) + 1));
+        }
 
         void Remove(Entity e)
         {
@@ -102,7 +123,7 @@ namespace Factory
             card.style.visibility = Visibility.Hidden;
 
             var head = Ui.Box("row", "between", "card-head");
-            string title = e switch { Machine m => NameOf(m), Shelf s => NameOf(s), LiftStation l => l.Title, Belt b => "Tapete: " + Conveyor.Names[(int)b.kind].ToLower(), _ => "" };
+            string title = e switch { Machine m => NameOf(m), Shelf s => NameOf(s), Dock d => game.warehouse.NameOf(d), LiftStation l => l.Title, Belt b => "Tapete: " + Conveyor.Names[(int)b.kind].ToLower(), _ => "" };
             head.Add(Ui.Text(title, "title", "wrap", "grow"));
             var close = Ui.IconButton("x", null, () => ShowCard(null), 15, "square", "plain");
             close.name = "card-close";
@@ -129,7 +150,29 @@ namespace Factory
                     to.Add(LiveBox(live, () => s.Count.ToString(), () => Ui.Bar(s.Count / (float)Shelf.Capacity)));
                     to.Add(LiveFact(live, "Guardado", () => $"{s.Count} de {Shelf.Capacity}"));
                     to.Add(LiveFact(live, "A chegar", () => game.warehouse.Outside(s.kind).ToString()));
-                    to.Add(LiveFact(live, "Na linha", () => game.warehouse.Wanted == s.kind ? "em uso" : "não"));
+                    to.Add(LiveFact(live, "Na linha", () => UsedBy(s.kind) ?? "não"));
+                    break;
+                case Dock d:
+                    to.Add(StateChip(live, () => StateOf(d)));
+                    to.Add(LiveFact(live, "Recebe", () => RawLoad.Name(d.Wanted)));
+                    to.Add(LiveFact(live, "Na mesa", () => d.Count == 1 ? "1 peça" : d.Count + " peças"));
+                    to.Add(LiveFact(live, "Nas estantes", () => game.warehouse.Stored(d.Wanted).ToString()));
+                    to.Add(Ui.Text("Material", "section", "wrap"));
+                    var pick = Ui.Box("row", "entry-kinds");
+                    var kinds = new List<RawKind>();
+                    foreach (var s in game.warehouse.shelves) if (!kinds.Contains(s.kind)) kinds.Add(s.kind);
+                    for (int i = 0; i < kinds.Count; i++)
+                    {
+                        var k = kinds[i];
+                        var b = Ui.Button(Capital(RawLoad.Name(k)), () => { game.SetRaw(k, d); if (full) Rebuild(); else ShowCard(d); }, "small");
+                        b.name = "entry-kind-" + i;
+                        b.EnableInClassList("on", d.Wanted == k);
+                        pick.Add(b);
+                    }
+                    var more = Ui.Button("Outro...", () => ShowEntry(d), "small");
+                    more.name = "entry-other";
+                    pick.Add(more);
+                    to.Add(pick);
                     break;
                 case LiftStation l:
                     to.Add(StateChip(live, () => StateOf(l)));
@@ -174,13 +217,19 @@ namespace Factory
             if (e is Shelf s)
             {
                 Add("order", "truck", "Encomendar", () => { Pick(s.kind); Open(Window.Material); }, "primary");
-                Add("use", "check", "Usar na linha", () => { Pick(s.kind); game.SetRaw(s.kind); }, "blue");
+                // Com várias entradas, escolhe-se qual na janela do material.
+                Add("use", "check", "Usar na linha", () => { Pick(s.kind); if (game.warehouse.docks.Count > 1) Open(Window.Material); else game.SetRaw(s.kind); }, "blue");
+            }
+            if (e is Dock n)
+            {
+                Add("settings", "gear", "Definições", () => ShowEntry(n), "primary");
+                Add("halt", n.Stopped ? "play" : "pause", n.Stopped ? "Arrancar" : "Parar", () => { game.HaltEntry(n, !n.Stopped); if (details) ShowCard(n); else Rebuild(); }, "blue");
             }
             if (e is Belt belt) Add("kind", "pen", "Mudar tipo", () => { game.build.Kind = belt.kind; game.build.Corner = belt.corner; game.build.SetMode(BuildMode.Belt); }, "blue");
             else Add("move", "move", "Mover", () => game.build.StartMove(e, true));
             if (details && !(e is Belt)) Add("details", "eye", "Detalhes", () => ShowPlaced(e));
             if (!details) Add("see", "eye", "Ver no sítio", () => See(e));
-            Add("delete", "trash", "Apagar", () => Remove(e), "red");
+            if (e.Removable) Add("delete", "trash", "Apagar", () => Remove(e), "red");
             return box;
         }
 
@@ -193,7 +242,7 @@ namespace Factory
             ShowCard(e);
         }
 
-        static float TallOf(Entity e) => e is Machine ? 1.75f : e is Shelf ? 3.3f : e is LiftStation l ? (l.Levels - 1) * Lift.LevelHeight + 2 : 0.55f;
+        static float TallOf(Entity e) => e is Machine ? 1.75f : e is Shelf ? 3.3f : e is Dock ? 2 : e is LiftStation l ? (l.Levels - 1) * Lift.LevelHeight + 2 : 0.55f;
 
         /// <summary>O cartão e a moldura amarela acompanham a câmara.</summary>
         void TickCard()

@@ -4,7 +4,7 @@ using UnityEngine.InputSystem;
 
 namespace Factory
 {
-    public enum BuildMode { Select, Belt, Machine, Delete, Lift, Shelf, Move, Floor, Space, Power, Store, Put, Mark }
+    public enum BuildMode { Select, Belt, Machine, Delete, Lift, Shelf, Move, Floor, Space, Power, Store, Put, Mark, Dock, Route }
 
     /// <summary>O que se está a marcar no chão.</summary>
     public enum MarkTool { Zona, Faixa, Seta, Simbolo, Placa, Apagar }
@@ -17,12 +17,12 @@ namespace Factory
         readonly List<Vector2Int> path = new List<Vector2Int>();
         readonly List<GameObject> marks = new List<GameObject>();
         readonly Transform ghostRoot;
-        GameObject machineGhost, shelfGhost;
+        GameObject machineGhost, shelfGhost, dockGhost;
         MeshRenderer footprint;
         Mesh cellMesh, arrowMesh;
         bool dragging;
 
-        static readonly Color good = new Color(0.39f, 0.88f, 0.5f, 0.45f), bad = new Color(1, 0.33f, 0.25f, 0.45f), path1 = new Color(0.95f, 0.7f, 0.2f, 0.5f);
+        static readonly Color good = new Color(0.39f, 0.88f, 0.5f, 0.45f), bad = new Color(1, 0.33f, 0.25f, 0.45f), path1 = new Color(0.95f, 0.7f, 0.2f, 0.5f), orange = new Color(1, 0.42f, 0.1f, 0.55f);
 
         public BuildMode Mode { get; private set; }
         public MachineBlueprint Placing { get; private set; }
@@ -76,6 +76,34 @@ namespace Factory
             game.ShowLevel(Mathf.Min(SpaceLevel, FactoryGrid.Levels - 1));
         }
 
+        /// <summary>A empilhadora cujo trajeto se desenha: 0 a amarela, 1 a laranja. E se se está a apagar.</summary>
+        public int RouteOf { get; private set; }
+        public bool RouteErase { get; private set; }
+
+        public void StartRoute(int who, bool erase)
+        {
+            (RouteOf, RouteErase) = (who, erase);
+            if (game.ViewLevel != 0) game.ShowLevel(0);
+            SetMode(BuildMode.Route);
+        }
+
+        void TickRoute(Mouse mouse, bool on, bool press, Vector2Int cell)
+        {
+            if (press) { dragging = true; path.Clear(); path.Add(cell); }
+            else if (dragging && on) Extend(cell);
+            if (!dragging) { path.Clear(); if (on) path.Add(cell); }
+            // Uma célula ocupada fica de fora: o trajeto passa a ter aí um corte.
+            path.RemoveAll(c => !game.warehouse.Floor(c));
+            tiles.Clear();
+            foreach (var c in path) tiles.Add((c, RouteErase || !game.warehouse.Free(c) ? bad : RouteOf == 0 ? path1 : orange, -1));
+            ShowTiles();
+            if (!dragging || mouse.leftButton.isPressed) return;
+            dragging = false;
+            if (!RouteErase) path.RemoveAll(c => !game.warehouse.Free(c));
+            game.PaintTrack(RouteOf, path, RouteErase);
+            path.Clear();
+        }
+
         /// <summary>Pega numa linha guardada para a pôr na fábrica.</summary>
         public void StartLine(StoredLine line, bool moving = false)
         {
@@ -119,6 +147,7 @@ namespace Factory
             else if (e is Shelf s) Rotation = s.rot;
             else if (e is LiftStation l) Rotation = l.rot;
             else if (e is Delivery d) Rotation = d.rot;
+            else if (e is Dock n) Rotation = n.rot;
             moveOnce = once;
             SetMode(BuildMode.Move, null, e);
         }
@@ -158,6 +187,9 @@ namespace Factory
                 Shelf.Frame(shelfGhost.transform, Moving is Shelf old ? old.kind : game.hud.Picked);
                 shelfGhost.SetActive(false);
             }
+            // O modelo da entrada demora a fazer: faz-se uma vez e fica escondido.
+            if ((m == BuildMode.Dock || Moving is Dock) && !dockGhost) new RealEntry((dockGhost = new GameObject("Entrada a colocar")).transform).t.parent.SetParent(ghostRoot, false);
+            if (dockGhost) dockGhost.SetActive(false);
             if (m == BuildMode.Put)
             {
                 lineGhost = new GameObject("Linha a colocar");
@@ -193,6 +225,7 @@ namespace Factory
             Vector3 p = ray.GetPoint(d);
             var flat = new Vector2Int(Mathf.RoundToInt(p.x), Mathf.RoundToInt(p.z));
             cell = FactoryGrid.On(level, flat);
+            if (Mode == BuildMode.Route) return level == 0 && game.warehouse.Floor(flat);
             // As estantes ficam fora da zona de construção, no rés do chão.
             if (level == 0 && (Mode == BuildMode.Select || Mode == BuildMode.Delete || Mode == BuildMode.Shelf || (Mode == BuildMode.Move && (Moving == null || Moving is Shelf))) && FactoryGrid.InStore(flat)) return true;
             return FactoryGrid.Inside(cell);
@@ -228,9 +261,11 @@ namespace Factory
             switch (Mode)
             {
                 case BuildMode.Belt: TickBelt(mouse, on, press, cell); break;
+                case BuildMode.Route: TickRoute(mouse, on, press, cell); break;
                 case BuildMode.Machine: TickMachine(on, press, cell); break;
                 case BuildMode.Lift: TickLift(on, press, cell); break;
                 case BuildMode.Shelf: TickShelf(on, press, cell); break;
+                case BuildMode.Dock: TickDock(on, press, cell); break;
                 case BuildMode.Move: TickMove(on, press, cell); break;
                 case BuildMode.Put: TickPut(on, press, cell); break;
                 case BuildMode.Delete:
@@ -246,6 +281,23 @@ namespace Factory
                     break;
                 }
                 default:
+                    if (pointerFree && Touched(mouse.position.ReadValue(), out var entry) is var touch && touch != RealEntry.Touch.None)
+                    {
+                        bool stop = touch == RealEntry.Touch.Stop;
+                        HoverText = $"{game.warehouse.NameOf(entry)}: " + (!stop ? "abrir as definições." : entry.Stopped ? "voltar a andar." : "parar.");
+                        // O menu só abre ao largar: se abrisse logo, o mesmo clique carregava no que aparecesse debaixo do rato.
+                        if (mouse.leftButton.wasPressedThisFrame)
+                        {
+                            if (stop) game.HaltEntry(entry, !entry.Stopped);
+                            touched = stop ? null : entry;
+                        }
+                        else if (mouse.leftButton.wasReleasedThisFrame && touched != null)
+                        {
+                            if (touched == entry && !stop) game.hud.ShowEntry(entry);
+                            touched = null;
+                        }
+                        break;
+                    }
                     if (on && grid[cell] is Entity { off: true }) HoverText = "Está numa zona desligada. Liga-a outra vez em Contas.";
                     else if (on && grid[cell] is Machine m)
                     {
@@ -259,13 +311,34 @@ namespace Factory
                     {
                         HoverText = $"Estante de {RawLoad.Name(s.kind)}: {s.Count} de {Shelf.Capacity}.";
                     }
+                    else if (on && grid[cell] is Dock n)
+                    {
+                        HoverText = $"{game.warehouse.NameOf(n)}: recebe {RawLoad.Name(n.Wanted)}. Clica para escolher outro material ou mudá-la de sítio.";
+                    }
                     else if (on && grid[cell] is LiftStation l)
                     {
                         HoverText = l.Blocked >= 0 ? $"{l.Title}. Falta um tapete à saída do nível {l.Blocked + 1}." : $"{l.Title}. Clica para escolher para onde vão as peças de cada nível.";
                     }
-                    if (press) game.hud.ShowCard(grid[cell] is Entity e2 && e2.Removable ? e2 : null);
+                    if (press) game.hud.ShowCard(grid[cell] is Entity e2 && (e2.Removable || e2 is Dock) ? e2 : null);
                     break;
             }
+        }
+
+        /// <summary>O ecrã em que se carregou, até se largar.</summary>
+        Dock touched;
+
+        /// <summary>O botão de stop ou o ecrã de uma entrada que está debaixo do rato. Ganha a mais perto da câmara.</summary>
+        RealEntry.Touch Touched(Vector2 at, out Dock dock)
+        {
+            dock = null;
+            var best = RealEntry.Touch.None;
+            if (game.ViewLevel != 0) return best;
+            var cam = game.rig.cam;
+            var ray = cam.ScreenPointToRay(at);
+            float near = float.MaxValue, slack = 9 * 2 * Mathf.Tan(cam.fieldOfView * Mathf.Deg2Rad / 2) / Screen.height;
+            foreach (var d in game.warehouse.docks)
+                if (d.Hit(ray, slack, out float far) is var hit && hit != RealEntry.Touch.None && far < near) (near, best, dock) = (far, hit, d);
+            return best;
         }
 
         // ---------- Tapetes ----------
@@ -276,6 +349,7 @@ namespace Factory
             get
             {
                 if (Mode == BuildMode.Machine) return Placing.Cost;
+                if (Mode == BuildMode.Dock) return Factory.Dock.Price;
                 if (Mode == BuildMode.Mark) return Marking == MarkTool.Zona ? Zone != null ? Balance.ZonePrice : 0 : mark?.Price ?? 0;
                 if (Mode != BuildMode.Belt) return 0;
                 int n = 0;
@@ -407,6 +481,34 @@ namespace Factory
             }
             ShowTiles();
             if (press && Mode == BuildMode.Shelf) game.PlaceShelf(game.hud.Picked, cell, Rotation);
+        }
+
+        Vector2Int dockCell = new Vector2Int(-99, 0);
+        int dockRot;
+        string dockNo;
+        float dockAt;
+
+        void TickDock(bool on, bool press, Vector2Int cell)
+        {
+            tiles.Clear();
+            dockGhost.SetActive(on);
+            if (on)
+            {
+                // Tal como nas estantes, procurar o caminho só quando muda alguma coisa.
+                if (cell != dockCell || Rotation != dockRot || press || Time.unscaledTime > dockAt)
+                {
+                    (dockCell, dockRot, dockAt) = (cell, Rotation, Time.unscaledTime + 0.5f);
+                    dockNo = game.warehouse.RefuseDock(cell, Rotation, Moving as Dock);
+                }
+                HoverText = dockNo ?? "";
+                foreach (var c in Factory.Dock.Footprint(cell, Rotation)) tiles.Add((c, dockNo == null ? good : bad, -1));
+                foreach (var c in Factory.Dock.Aisle(cell, Rotation)) tiles.Add((c, path1, -1));
+                // Por aqui saem as peças.
+                tiles.Add((cell + Dir.Cell(Rotation), dockNo == null ? good : bad, Rotation));
+                Factory.Dock.Place(dockGhost.transform, cell, Rotation);
+            }
+            ShowTiles();
+            if (press && Mode == BuildMode.Dock) game.PlaceDock(game.hud.Picked, cell, Rotation);
         }
 
         // ---------- Chão ----------
@@ -682,7 +784,7 @@ namespace Factory
                 // Ainda a escolher: pinta o que se pode pegar.
                 tiles.Clear();
                 var e = on ? grid[cell] : null;
-                if (e is Machine || e is Shelf || e is LiftStation || e is Delivery)
+                if (e is Machine || e is Shelf || e is LiftStation || e is Delivery || e is Dock)
                 {
                     foreach (var c in e.cells) if (FactoryGrid.Level(c) == game.ViewLevel) tiles.Add((c, good, -1));
                     HoverText = "Clica para pegar. Depois clica no sítio novo.";
@@ -695,6 +797,7 @@ namespace Factory
             }
             var held = Moving;
             if (held is Shelf) TickShelf(on, press, cell);
+            else if (held is Dock) TickDock(on, press, cell);
             else if (held is LiftStation l) ShowLiftCells(on, cell, l.kind, game.CanMove(l, cell, Rotation));
             else if (held is Delivery)
             {

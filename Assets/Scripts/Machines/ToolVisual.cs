@@ -101,7 +101,7 @@ namespace Factory
                 }
                 default:
                 {
-                    var c = FaceTag.PaintColors[step.color];
+                    var c = Paints.Of(step.color);
                     new Kit().Cyl(new Vector3(0, 0.5f, 0), 0.02f, 0.05f, 0.08f, 10, Pal.Steel)
                         .Cyl(new Vector3(0, 0.58f, 0), 0.05f, 0.05f, 0.12f, 10, Pal.Orange)
                         .Cyl(new Vector3(0.11f, 0.55f, 0), 0.06f, 0.06f, 0.15f, 10, PaintColor(step.color))
@@ -119,7 +119,7 @@ namespace Factory
             Hold(Quaternion.identity, Vector3.up);
         }
 
-        static int PaintColor(int c) => new[] { Pal.Red, Pal.Blue, Pal.Yellow, Pal.Green, Pal.Cream, Pal.Charcoal }[c];
+        static int PaintColor(int c) => new[] { Pal.Red, Pal.Blue, Pal.Yellow, Pal.Green, Pal.Cream, Pal.Charcoal }[c < 6 ? c : 4];
 
         static float Ease(float a, float b, float u) => Mathf.SmoothStep(0, 1, Mathf.InverseLerp(a, b, u));
 

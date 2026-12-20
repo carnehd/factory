@@ -12,6 +12,17 @@ struct Surface
     half metallic, smoothness, occlusion;
 };
 
+// Sala fechada, fotografada por RoomLight no jogo e por RealBeltBench na zona de testes. Com _RoomProbe.w a zero não conta.
+float4 _RoomProbe, _RoomMin, _RoomMax;
+
+/// O reflexo do URP trata a sala como se estivesse infinitamente longe, e cada face plana ficava de uma só cor. Aqui
+/// procura-se o sítio da parede para onde o reflexo aponta.
+float3 RoomReflection(float3 r, float3 positionWS)
+{
+    float3 far = (lerp(_RoomMin.xyz, _RoomMax.xyz, step(0, r)) - positionWS) / (abs(r) < 1e-4 ? 1e-4 : r);
+    return positionWS + r * max(0, min(far.x, min(far.y, far.z))) - _RoomProbe.xyz;
+}
+
 /// Luz do URP para uma superfície opaca: sol, luzes extra, sombras, oclusão, reflexos e nevoeiro.
 half4 Shade(Surface s, float3 n, float3 positionWS, float4 positionCS, half4 fogAndLight)
 {
@@ -34,7 +45,22 @@ half4 Shade(Surface s, float3 n, float3 positionWS, float4 positionCS, half4 fog
     i.normalizedScreenSpaceUV = GetNormalizedScreenSpaceUV(positionCS);
     i.shadowMask = half4(1, 1, 1, 1);
 
+    // As miniaturas e a Oficina são fotografadas longe da sala: lá, o reflexo fica como estava.
+    bool room = _RoomProbe.w > 0 && all(positionWS > _RoomMin.xyz - 1) && all(positionWS < _RoomMax.xyz + 1);
+    // Perto do chão chega menos luz aos lados e às faces viradas para baixo.
+    if (room) d.occlusion *= 1 - 0.45 * saturate(1 - (positionWS.y - _RoomMin.y) * 0.9) * saturate(1 - n.y);
+
     half4 c = UniversalFragmentPBR(i, d);
+    if (room)
+    {
+        BRDFData brdf;
+        half alpha = 1;
+        InitializeBRDFData(d.albedo, d.metallic, half3(0, 0, 0), d.smoothness, alpha, brdf);
+        float3 r = reflect(-i.viewDirectionWS, n);
+        half grazing = Pow4(1 - saturate(dot(n, i.viewDirectionWS)));
+        half3 change = GlossyEnvironmentReflection(half3(normalize(RoomReflection(r, positionWS))), brdf.perceptualRoughness, 1) - GlossyEnvironmentReflection(half3(r), brdf.perceptualRoughness, 1);
+        c.rgb += change * EnvironmentBRDFSpecular(brdf, grazing) * CreateAmbientOcclusionFactor(i, d).indirectAmbientOcclusion;
+    }
     // Um só píxel inválido, ou com o sol em cheio num metal, fazia um clarão no brilho e no reflexo do chão.
     // max tem de vir primeiro: é ele que troca o inválido por preto. 12 já é branco no ecrã.
     return half4(min(max(0, MixFog(c.rgb, i.fogCoord)), 12), 1);

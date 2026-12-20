@@ -1,0 +1,7 @@
+Fotografias de materiais usadas nos modelos realistas. Com licença CC0: uso livre, sem obrigação de nomear.
+
+ambientCG.com: Wood096, TreeEnd001, Metal009, Metal050C, Plastic018B
+
+ProjectSetup.RealPhotos transforma-as nas texturas do jogo. Não entram no executável.
+
+betao.jpg e tijolo.jpg são imagens geradas por IA para este jogo: a superfície do betão e do tijolo das paredes.

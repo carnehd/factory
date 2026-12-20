@@ -88,7 +88,8 @@ Shader "Factory/Surface"
             {
                 float4 positionCS : SV_POSITION;
                 float3 positionWS : TEXCOORD0;
-                float3 normalWS : TEXCOORD1;
+                // centroid: nas arestas muito finas a normal era tirada de fora da face e saíam pontos pretos.
+                centroid float3 normalWS : TEXCOORD1;
                 float4 uv : TEXCOORD2;
                 half2 edgeAndHeight : TEXCOORD3;
                 half4 fogAndLight : TEXCOORD4;

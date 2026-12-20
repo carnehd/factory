@@ -23,6 +23,8 @@ namespace Factory
         [Serializable] public sealed class FloorData { public Vector2Int cell; public int length, finish; }
         [Serializable] public sealed class LoadData { public int form, substance, count, bay; }
         [Serializable] public sealed class TruckData { public List<LoadData> loads = new List<LoadData>(); }
+        /// <summary>Na primeira entrada, o que está na mesa vai em "dock", como antes.</summary>
+        [Serializable] public sealed class EntryData { public Vector2Int cell; public int rot, form, substance, paid, id, sent; public bool stopped; public List<LoadData> table = new List<LoadData>(); }
         [Serializable] public sealed class OrderData { public string title; public int delivered, special, form, substance, quantity, price; public List<ToolStep> steps; }
 
         public int version;
@@ -59,6 +61,12 @@ namespace Factory
         public int lastId;
         public List<ZoneData> zones = new List<ZoneData>();
         public List<MarkData> marks = new List<MarkData>();
+        /// <summary>As entradas das linhas, a primeira incluída. Vem vazio das fábricas guardadas quando só havia uma.</summary>
+        public List<EntryData> entries = new List<EntryData>();
+        /// <summary>O tipo de parede. A zero, que é o das fábricas antigas, é o primeiro.</summary>
+        public int wall;
+        /// <summary>O trajeto de cada empilhadora, em filas de células. Vazio, anda por onde quiser.</summary>
+        public List<FloorData> trackYellow = new List<FloorData>(), trackOrange = new List<FloorData>();
 
         static LoadData Load(RawKind k, int count, int bay = -1) => new LoadData { form = (int)k.form, substance = (int)k.substance, count = count, bay = bay };
         static bool Real<T>(int v) where T : Enum => Enum.IsDefined(typeof(T), v);
@@ -77,7 +85,7 @@ namespace Factory
             var d = new FactoryData
             {
                 version = Current, level = g.ViewLevel, storeNorth = FactoryGrid.StoreNorth, exit = Delivery.In, exitWay = Delivery.Way,
-                money = g.Money, delivered = g.Delivered, wrong = g.Wrong, accounts = g.accounts.Save(),
+                money = g.Money, delivered = g.Delivered, wrong = g.Wrong, accounts = g.accounts.Save(), wall = Hangar.Kind,
                 wantedForm = (int)w.Wanted.form, wantedSubstance = (int)w.Wanted.substance
             };
             foreach (var e in g.grid.entities)
@@ -97,9 +105,17 @@ namespace Factory
             d.marks = new List<MarkData>(g.zones.marks);
             d.lastId = g.grid.LastId;
             d.off = Runs(g.power.Cells.Select(c => new KeyValuePair<Vector2Int, int>(c, 0)));
+            d.trackYellow = Runs(w.feeder.track.Cells.Select(c => new KeyValuePair<Vector2Int, int>(c, 0)));
+            d.trackOrange = Runs(w.receiver.track.Cells.Select(c => new KeyValuePair<Vector2Int, int>(c, 0)));
             d.land = Runs(FactoryGrid.AllLand.Select(c => new KeyValuePair<Vector2Int, int>(c, 0)));
 
             foreach (var s in g.dock.Stock()) d.dock.Add(Load(s.Key, s.Value));
+            foreach (var e in w.docks)
+            {
+                var n = new EntryData { cell = e.cell, rot = e.rot, form = (int)e.Wanted.form, substance = (int)e.Wanted.substance, paid = e.Refund, id = e.id, sent = e.Sent, stopped = e.Stopped };
+                if (e != g.dock) foreach (var s in e.Stock()) n.table.Add(Load(s.Key, s.Value));
+                d.entries.Add(n);
+            }
             foreach (var f in new[] { w.feeder, w.receiver }) if (f.Load != null) d.carried.Add(Load(f.Load.kind, f.Load.count));
             foreach (var (bay, load) in w.yard.Landings()) d.yard.Add(Load(load.kind, load.count, bay));
             foreach (var t in w.yard.Trucks()) d.trucks.Add(new TruckData { loads = t.ConvertAll(l => Load(l.kind, l.count)) });
@@ -136,11 +152,16 @@ namespace Factory
             var cells = new HashSet<Vector2Int>();
             foreach (var r in land) for (int i = 0; i < r.length && i < 1000; i++) cells.Add(r.cell + new Vector2Int(i, 0));
             // A entrada e a entrega têm sempre de ter chão.
-            foreach (var c in new RectInt(0, 6, 3, 3).allPositionsWithin) cells.Add(c);
+            var (entry, into) = FirstEntry();
+            foreach (var c in Dock.Footprint(entry, into)) cells.Add(c);
+            cells.Add(entry + Dir.Cell(into));
             foreach (var c in Delivery.Footprint(exit, exitWay)) for (int l = FactoryGrid.Level(c); l >= 0; l--) cells.Add(FactoryGrid.On(l - FactoryGrid.Level(c), c));
             FactoryGrid.SetLand(cells, Mathf.Clamp(storeNorth, 12, 200));
             return (exit, exitWay & 3);
         }
+
+        /// <summary>Onde fica a primeira entrada. Uma entrada fora do rés do chão não faz sentido: volta ao sítio do costume.</summary>
+        public (Vector2Int cell, int rot) FirstEntry() => version > 1 && entries != null && entries.Count > 0 && FactoryGrid.Level(entries[0].cell) == 0 ? (entries[0].cell, entries[0].rot & 3) : (Dock.Home, 1);
 
         /// <summary>
         /// Monta tudo outra vez numa fábrica acabada de criar, já com o tamanho certo. O que não fizer sentido fica de
@@ -158,6 +179,10 @@ namespace Factory
             void Room(IEnumerable<Vector2Int> cells, Predicate<Vector2Int> inside) =>
                 Need(cells.All(c => inside(c) && g.grid[c] == null), "não cabe no sítio onde estava");
 
+            // Peças que já não cabem onde estavam: vão para a estante ou vêm outra vez de camião, no fim.
+            var loose = new List<(RawKind kind, int count)>();
+            void Over(RawKind kind, int n) { if (n > 0) loose.Add((kind, n)); }
+
             g.grid.Seen(lastId);
             var used = new HashSet<int>(g.grid.entities.Select(e => e.id));
             // Um número repetido ou em falta é trocado por um novo.
@@ -173,6 +198,16 @@ namespace Factory
                 var s = new LiftStation((LiftKind)l.kind, l.down, l.cell, l.rot, g.world) { id = Id(l.id) };
                 for (int i = 0; i < tall && i < l.routes.Length; i++) s.SetRoute(i, l.routes[i]);
                 g.grid.Add(s);
+            });
+            foreach (var e in (entries ?? new List<EntryData>()).Skip(1)) Try("entrada", () =>
+            {
+                var kind = Kind(e.form, e.substance);
+                Need(FactoryGrid.Level(e.cell) == 0, "só há entradas no rés do chão");
+                Room(Dock.Footprint(e.cell, e.rot), FactoryGrid.Inside);
+                var made = g.PutDock(kind, e.cell, e.rot, Mathf.Max(1, e.paid), Id(e.id));
+                made.Sent = e.sent;
+                made.Halt(e.stopped);
+                foreach (var s in e.table ?? new List<LoadData>()) if (s.count > 0) Over(Kind(s.form, s.substance), made.Unload(Kind(s.form, s.substance), s.count));
             });
             // As máquinas continuam ligadas aos desenhos do jogador. Os que ele já apagou vêm do ficheiro.
             var mine = designs.ConvertAll(b => g.library.Find(b.id) ?? b);
@@ -203,11 +238,19 @@ namespace Factory
             });
             Try("zonas", () => g.zones.Load(zones, marks, Id));
             Try("zonas desligadas", () => g.power.Restore(off));
+            Try("trajetos", () =>
+            {
+                foreach (var (f, runs) in new[] { (g.warehouse.feeder, trackYellow), (g.warehouse.receiver, trackOrange) })
+                    if (runs != null && runs.Count > 0) f.track.Paint(runs.SelectMany(r => Enumerable.Range(0, Mathf.Clamp(r.length, 0, 1000)).Select(i => r.cell + new Vector2Int(i, 0))).ToList(), false);
+            });
             Try("contas", () => g.accounts.Load(accounts));
 
+            if (entries != null && entries.Count > 0) { g.dock.Sent = entries[0].sent; g.dock.Halt(entries[0].stopped); }
             Try("material em uso", () => g.warehouse.Wanted = Kind(wantedForm, wantedSubstance));
-            foreach (var s in dock) Try("entrada", () => { if (s.count > 0) g.dock.Unload(Kind(s.form, s.substance), s.count); });
+            foreach (var s in dock) Try("entrada", () => { if (s.count > 0) Over(Kind(s.form, s.substance), g.dock.Unload(Kind(s.form, s.substance), s.count)); });
             var again = new List<(RawKind kind, int count)>();
+            foreach (var l in loose)
+                for (int n = g.warehouse.Store(l.kind, l.count); n > 0; n -= Warehouse.LoadSize) again.Add((l.kind, Mathf.Min(n, Warehouse.LoadSize)));
             // O que ia nos garfos volta para a estante. Se ela já estiver cheia, vem outra vez de camião.
             foreach (var s in carried) Try("empilhadora", () =>
             {

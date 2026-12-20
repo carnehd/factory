@@ -13,6 +13,11 @@ Shader "Factory/Wood"
         _Bump("Relevo", Range(0, 0.02)) = 0.004
         _Rough("Serrado em bruto", Range(0, 1)) = 1
         _Paint("Tinta", Range(0, 1)) = 0
+        [Toggle(_PHOTO)] _Photo("Cor de uma fotografia", Float) = 0
+        [NoScaleOffset] _Side("Fotografia ao longo do veio", 2D) = "white" {}
+        [NoScaleOffset] _End("Fotografia do topo", 2D) = "white" {}
+        _SideScale("Repetições por unidade", Float) = 1
+        _EndScale("Topos por unidade", Float) = 0.5
     }
 
     HLSLINCLUDE
@@ -26,6 +31,8 @@ Shader "Factory/Wood"
         float _Bump;
         half _Rough;
         half _Paint;
+        float _SideScale;
+        float _EndScale;
     CBUFFER_END
     ENDHLSL
 
@@ -51,6 +58,7 @@ Shader "Factory/Wood"
             #pragma multi_compile_instancing
             #pragma instancing_options renderinglayer
             #include_with_pragmas "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Fog.hlsl"
+            #pragma shader_feature_local_fragment _ _PHOTO
             #define FACTORY_FORWARD
             #include "FactoryPasses.hlsl"
             #include "WoodGrain.hlsl"
@@ -90,10 +98,50 @@ Shader "Factory/Wood"
                 return o;
             }
 
+            #if defined(_PHOTO)
+            TEXTURE2D(_Side); SAMPLER(sampler_Side);
+            TEXTURE2D(_End); SAMPLER(sampler_End);
+
+            /// A mesma madeira, com a cor tirada de fotografias em vez de calculada: uma ao longo do veio, outra nos topos.
+            WoodSample PhotoWood(float3 p, half end)
+            {
+                WoodSample o = (WoodSample)0;
+                // Para que lado do tronco está virada a face. Nas peças redondas passa de um lado para o outro aos poucos.
+                float3 face = abs(normalize(cross(ddx(p), ddy(p)) + 1e-12));
+                half turn = smoothstep(0.35, 0.65, face.x / max(face.x + face.y, 1e-4));
+                half3 x = SAMPLE_TEXTURE2D(_Side, sampler_Side, float2(p.y + 0.37, p.z) * _SideScale).rgb;
+                half3 y = SAMPLE_TEXTURE2D(_Side, sampler_Side, float2(p.x, p.z + 0.43) * _SideScale).rgb;
+                half3 side = lerp(y, x, turn);
+
+                // Topo: a cor serrada da fotografia, com anéis finos à volta da medula e fendas de secagem.
+                float2 q = p.xy + (float2(Noise(p.z * 0.6, 1), Noise(p.z * 0.6, 2)) - 0.5) * 0.1;
+                float far = length(q), r = far + (Noise(float3(q * 2.2, 5)) - 0.5) * 0.07;
+                float t = r * 34 + Noise(r * 5, 4) * 3, w = fwidth(t), f = frac(t);
+                half late = smoothstep(0.2, 0.9, f) * (1 - smoothstep(1 - clamp(w, 0.08, 0.5), 1, f));
+                late = lerp(0.33, late * (0.5 + 0.5 * Hash(float3(floor(t), 2, 2))), saturate(1.5 - 1.5 * w));
+                float2 ray = q / max(far, 1e-3);
+                float wide = fwidth(far), at = abs(Noise(float3(ray * 3.2, 3)) - 0.5) * far * 0.16;
+                half crack = (1 - smoothstep(0.3, 1, at / max(0.003, wide))) * smoothstep(0.45, 0.75, Noise(float3(ray * 3, r * 2.2) + 9)) * smoothstep(0.02, 0.1, far) * saturate(1.3 - wide * 50);
+                half3 top = SAMPLE_TEXTURE2D(_End, sampler_End, p.xy * _EndScale).rgb * (1.08 - 0.34 * late) * (1 - 0.55 * crack);
+
+                o.color = lerp(side, top, smoothstep(0.4, 0.8, end));
+                o.late = late * end;
+                o.fibre = 0.5;
+                o.pore = crack * end;
+                o.blotch = 0.5;
+                o.height = Luminance(o.color);
+                return o;
+            }
+            #endif
+
             half4 Frag(Varyings i) : SV_Target
             {
                 UNITY_SETUP_INSTANCE_ID(i);
+                #if defined(_PHOTO)
+                WoodSample w = PhotoWood(i.trunk, i.color.r);
+                #else
                 WoodSample w = SampleWood(i.trunk, i.color.r, _Rough, _Early.rgb, _Late.rgb);
+                #endif
 
                 // Madeira velha das paletes e prateleiras: mais escura e acinzentada.
                 half3 wood = w.color * lerp(half3(1, 1, 1), half3(0.42, 0.36, 0.31), i.color.g);

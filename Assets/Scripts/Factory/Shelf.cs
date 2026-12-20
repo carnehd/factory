@@ -10,7 +10,7 @@ namespace Factory
     public sealed class Shelf : Entity
     {
         public const int Slots = 4, Capacity = Slots * Warehouse.LoadSize;
-        const float SlotX = 0.75f;
+        const float SlotX = 0.7f;
         static readonly float[] Decks = { 0.16f, 1.8f };
 
         public readonly RawKind kind;
@@ -126,8 +126,34 @@ namespace Factory
 
         // ---------- Modelo ----------
 
-        /// <summary>Estrutura com dois andares e, no topo, uma amostra do que guarda. A frente é +z.</summary>
+        /// <summary>Estante de paletes e, no topo, uma amostra do que guarda. A frente é +z.</summary>
         public static void Frame(Transform root, RawKind kind)
+        {
+            const float top = 3.14f, back = -0.55f;
+            RealShelf.Make(root);
+            // Placa pousada nos montantes de trás, com a amostra em cima.
+            var m = new Mold();
+            m.Axes(new Vector3(0, top, back), Vector3.forward, Vector3.up, Vector3.right).Plate(Mold.Rect(0.06f, 0.06f, 0.006f, 1), -1.48f, 1.48f, 0.002f, 1);
+            m.Show("Travessa", root, Mats.Sample("RealRackBlue"));
+            m = new Mold();
+            m.Axes(new Vector3(0, top + 0.03f, back), Vector3.right, Vector3.forward, Vector3.up).Plate(Mold.Rect(0.6f, 0.5f, 0.03f, 3), 0, 0.03f, 0.004f, 1);
+            m.Show("Placa", root, Mats.Sample("RealYellow"));
+            Sample(root, kind, top + 0.06f, back);
+        }
+
+        static void Sample(Transform root, RawKind kind, float y, float z)
+        {
+            var s = PartShape.Raw(kind);
+            Kit.Share(s.Mesh);
+            float big = 0.42f / Mathf.Max(s.size.x, Mathf.Max(s.size.y, s.size.z));
+            var t = Kit.Show("Amostra", root, s.Mesh, Mats.ForShape(s)).transform;
+            t.localScale = Vector3.one * big;
+            t.localPosition = new Vector3(0, y + s.size.y * big / 2, z);
+            t.localRotation = Quaternion.Euler(0, 35, 0);
+        }
+
+        /// <summary>A estante como era antes, para comparar na zona de testes.</summary>
+        public static void OldFrame(Transform root, RawKind kind)
         {
             const float w = 1.46f, d = 0.6f, top = 3.1f;
             var k = new Kit();
@@ -150,13 +176,7 @@ namespace Factory
             k.Box(new Vector3(0, top, -d), new Vector3(w * 2 + 0.07f, 0.07f, 0.07f), Pal.Blue, 0.01f);
             k.Box(new Vector3(0, top + 0.06f, -d), new Vector3(0.6f, 0.05f, 0.5f), Pal.Yellow, 0.01f);
             k.Build("Estrutura", root);
-            var s = PartShape.Raw(kind);
-            Kit.Share(s.Mesh);
-            float big = 0.42f / Mathf.Max(s.size.x, Mathf.Max(s.size.y, s.size.z));
-            var t = Kit.Show("Amostra", root, s.Mesh, Mats.ForShape(s)).transform;
-            t.localScale = Vector3.one * big;
-            t.localPosition = new Vector3(0, top + 0.085f + s.size.y * big / 2, -d);
-            t.localRotation = Quaternion.Euler(0, 35, 0);
+            Sample(root, kind, top + 0.085f, -d);
         }
     }
 }

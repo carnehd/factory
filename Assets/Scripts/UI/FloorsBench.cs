@@ -61,7 +61,7 @@ namespace Factory
             stage.position = Stage;
             props = new GameObject("Pavilhão").transform;
             props.SetParent(stage, false);
-            Walls();
+            Walls(props, W, D);
             FloorMirror.Roof(props, new Rect(-W / 2, -D / 2, W, D), 7.6f);
             Machines();
             // Madeira e chapa a sério, tal como chegam nas encomendas.
@@ -80,7 +80,7 @@ namespace Factory
         }
 
         /// <summary>Parede do fundo e da esquerda; as outras faltam, para se ver lá para dentro.</summary>
-        void Walls()
+        internal static void Walls(Transform props, float W, float D)
         {
             var k = new Kit();
             const float h = 5;
@@ -129,7 +129,7 @@ namespace Factory
         }
 
         /// <summary>Centro de maquinação fechado, com janela, painel de comando e luz de estado.</summary>
-        static void Mill(Kit k, Vector3 p, int color)
+        internal static void Mill(Kit k, Vector3 p, int color)
         {
             foreach (int x in new[] { -1, 1 }) foreach (int z in new[] { -1, 1 }) k.Cyl(p + new Vector3(x * 1.15f, 0, z * 0.65f), 0.09f, 0.07f, 0.1f, 12, Pal.SteelDark);
             k.Box(p + new Vector3(0, 0.45f, 0), new Vector3(2.7f, 0.7f, 1.7f), Pal.Charcoal, 0.04f);

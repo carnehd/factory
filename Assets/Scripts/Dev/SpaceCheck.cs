@@ -165,21 +165,22 @@ namespace Factory.Dev
             // Para a frente: o pátio dos camiões sai do caminho, com tudo o que lá está.
             G.warehouse.Endless = false;
             G.warehouse.Order(RawForm.Cubo, 24);
-            yield return Run(200, () => G.warehouse.receiver.Position.z < FactoryGrid.StoreSouth - 1);
-            Check(G.warehouse.receiver.Position.z < FactoryGrid.StoreSouth - 1, "a empilhadora anda lá fora");
+            bool Out() => Mathf.Min(G.warehouse.receiver.Position.z, G.warehouse.feeder.Position.z) < FactoryGrid.StoreSouth - 1;
+            yield return Run(200, Out);
+            Check(Out(), "a empilhadora anda lá fora");
             string stuff = Stuff();
             float yard = Yard.X;
             SetMoney(90000);
             Check(G.BuySpace(0, R(0, -10, 16, 10)) && Yard.X < yard - 5 && Stuff() == stuff, $"aumentar para a frente muda o pátio de sítio sem perder nada ({yard} para {Yard.X}). {Difference(stuff, Stuff())}");
             Covers("para a frente");
             yield return null;
-            int trips = G.warehouse.receiver.Trips;
-            yield return Run(400, () => G.warehouse.receiver.Trips >= trips + 2);
-            Check(G.warehouse.receiver.Trips >= trips + 2, $"e as empilhadoras continuam a arrumar as cargas ({G.warehouse.receiver.Trips - trips})");
-            trips = G.warehouse.feeder.Trips;
+            int trips = G.warehouse.Stowed;
+            yield return Run(400, () => G.warehouse.Stowed >= trips + 2);
+            Check(G.warehouse.Stowed >= trips + 2, $"e as empilhadoras continuam a arrumar as cargas ({G.warehouse.Stowed - trips})");
+            trips = G.warehouse.Fed;
             G.warehouse.Order(RawForm.Cubo, 12);
-            yield return Run(400, () => G.warehouse.feeder.Trips >= trips + 2);
-            Check(G.warehouse.feeder.Trips >= trips + 2, "e a levar material à linha");
+            yield return Run(400, () => G.warehouse.Fed >= trips + 2);
+            Check(G.warehouse.Fed >= trips + 2, "e a levar material à linha");
 
             G.warehouse.Endless = true;
 

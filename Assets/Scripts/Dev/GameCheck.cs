@@ -116,6 +116,9 @@ namespace Factory.Dev
             else if (part == "divida") yield return Debt();
             else if (part == "linhas") yield return Stored();
             else if (part == "zonas") yield return Named();
+            else if (part == "entradas") yield return Entries();
+            else if (part == "empilhadoras") yield return Forklifts();
+            else if (part == "trajetos") yield return Tracks();
             else yield return Rest();
             Debug.Log($"[Jogo] Ensaio: {(bad == 0 && checks > 0 ? "passou" : "FALHOU")}, {checks} verificações, {bad} problemas");
             Application.Quit();
@@ -223,14 +226,14 @@ namespace Factory.Dev
                 if (k > 0) G.LayFloor(0, FloorPlan.Area(0), kinds[k]);
                 yield return Run(30);
                 w.Order(kind, Warehouse.LoadSize);
-                int trips = w.receiver.Trips;
-                var was = w.receiver.Position;
-                yield return Run(200, () => w.receiver.Load != null);
-                was = w.receiver.Position;
-                yield return Run(200, () => w.receiver.Trips > trips, () =>
+                int trips = w.Stowed;
+                yield return Run(200, () => System.Array.Exists(w.Both, f => f.InYard && f.Load != null));
+                var one = w.receiver.InYard ? w.receiver : w.feeder;
+                var was = one.Position;
+                yield return Run(200, () => w.Stowed > trips, () =>
                 {
-                    top[k] = Mathf.Max(top[k], (w.receiver.Position - was).magnitude / Step);
-                    was = w.receiver.Position;
+                    top[k] = Mathf.Max(top[k], (one.Position - was).magnitude / Step);
+                    was = one.Position;
                     time[k] += Step;
                 });
             }
@@ -315,13 +318,14 @@ namespace Factory.Dev
                 foreach (var k in now) total += w.Stored(k) + (w.receiver.Load != null && w.receiver.Load.kind == k ? w.receiver.Load.count : 0) + (w.feeder.Load != null && w.feeder.Load.kind == k ? w.feeder.Load.count : 0);
                 Check(total + G.dock.Count == now.Count * 12, $"mudar de material não perde peças ({total} guardadas, {G.dock.Count} na entrada)");
                 Clear();
-                G.dock.ClearStock();
+                // O que ainda ia nos garfos pode chegar à mesa já depois.
                 yield return Run(30);
+                G.dock.ClearStock();
             }
             Check(w.receiver.Lost == 0 && w.feeder.Lost == 0, $"as empilhadoras têm sempre caminho ({w.receiver.Lost}, {w.feeder.Lost})");
             Check(nearest >= 0, "as empilhadoras nunca passam por dentro de uma estante");
             Check(close < ticks / 500, $"as empilhadoras não se atravessam ({close * Step:0.0} s em {ticks * Step:0} s)");
-            Debug.Log($"[Jogo] distância mínima entre as empilhadoras: {nearest:0.0}; viagens: {w.receiver.Trips} e {w.feeder.Trips}");
+            Debug.Log($"[Jogo] distância mínima entre as empilhadoras: {nearest:0.0}; arrumaram {w.receiver.Stowed} e {w.feeder.Stowed}, abasteceram {w.receiver.Fed} e {w.feeder.Fed}");
         }
 
         /// <summary>Todas as variantes de tapete com todas as maneiras de virar, para os dois lados.</summary>

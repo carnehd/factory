@@ -94,7 +94,7 @@ namespace Factory
                 // Só por baixo da tinta da madeira é que se nota o veio.
                 p = new Material(m == Substance.Madeira ? Paint : PaintMetal);
                 if (m == Substance.Vidro) p.SetFloat("_Smoothness", 0.85f);
-                p.SetColor("_BaseColor", FaceTag.PaintColors[tag - FaceTag.FirstPaint]);
+                p.SetColor("_BaseColor", Paints.Of(tag - FaceTag.FirstPaint));
                 tags[(tag, m)] = p;
             }
             return p;

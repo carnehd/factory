@@ -84,6 +84,9 @@ namespace Factory
         static readonly RectInt[] bounds = new RectInt[Lift.MaxLevels];
         static readonly int[] count = new int[Lift.MaxLevels];
 
+        /// <summary>Muda sempre que a fábrica muda de forma.</summary>
+        public static int Shape { get; private set; }
+
         static FactoryGrid() => SetSize(MinWidth, MinHeight);
 
         /// <summary>O retângulo à volta das células de um nível, sem contar o nível em y.</summary>
@@ -141,6 +144,7 @@ namespace Factory
 
         static void Measure()
         {
+            Shape++;
             Levels = 1;
             for (int l = 0; l < Lift.MaxLevels; l++)
             {
@@ -199,8 +203,21 @@ namespace Factory
         /// <summary>Este número já tem dono, por isso os novos vêm depois.</summary>
         public void Seen(int id) => LastId = Mathf.Max(LastId, id);
 
+        /// <summary>Muda sempre que se põe, tira ou muda alguma coisa de sítio.</summary>
+        public int Version { get; private set; }
+
+        /// <summary>Muda de sítio uma coisa que continua a mesma.</summary>
+        public void Shift(Entity e, System.Action move)
+        {
+            Version++;
+            foreach (var c in e.cells) map.Remove(c);
+            move();
+            foreach (var c in e.cells) map[c] = e;
+        }
+
         public void Add(Entity e)
         {
+            Version++;
             if (e.id <= 0) e.id = NewId(); else Seen(e.id);
             entities.Add(e);
             foreach (var c in e.cells) map[c] = e;
@@ -209,6 +226,7 @@ namespace Factory
         public void Remove(Entity e)
         {
             e.removed = true;
+            Version++;
             entities.Remove(e);
             foreach (var c in e.cells) map.Remove(c);
             e.OnRemoved();

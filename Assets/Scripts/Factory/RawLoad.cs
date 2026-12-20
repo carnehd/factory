@@ -27,12 +27,22 @@ namespace Factory
         readonly List<Vector2> round = new List<Vector2>();
         static uint made;
 
-        public RawLoad(RawKind kind, int count, Transform parent)
+        /// <param name="old">Com o aspeto antigo, para comparar na zona de testes.</param>
+        public RawLoad(RawKind kind, int count, Transform parent, bool old = false)
         {
             this.kind = kind;
             this.count = count;
             t = new GameObject(Title(kind, count)).transform;
             t.SetParent(parent, false);
+            if (parent) t.gameObject.layer = parent.gameObject.layer;
+            // As encomendas do jogo são cargas de seis; as maiores só existem nas zonas de testes.
+            if (!old && count <= Warehouse.LoadSize)
+            {
+                RealLoad.Make(kind.substance.ToString(), Pack(kind), count, t, out var mould);
+                Placed = mould.Pieces;
+                Size(mould.Size.x, mould.Size.z, mould.Size.y);
+                return;
+            }
             if (kind.substance == Substance.Areia) Pallets();
             else switch (kind.form)
             {
@@ -46,11 +56,22 @@ namespace Factory
             wrapping = k.Build("Embalagem", t).GetComponent<MeshFilter>().sharedMesh;
         }
 
+        static string Pack(RawKind kind) => kind.substance == Substance.Areia ? RealLoad.Caixas : kind.form switch
+        {
+            RawForm.Rolo => RealLoad.Rolos,
+            RawForm.Varão => RealLoad.Varões,
+            RawForm.Barra => RealLoad.Barras,
+            RawForm.Tábua => RealLoad.Tábuas,
+            RawForm.Chapa => RealLoad.Chapas,
+            RawForm.Cilindro => RealLoad.Cilindros,
+            _ => RealLoad.Cubos
+        };
+
         /// <summary>As malhas das peças são partilhadas com o jogo: só se apaga a da embalagem.</summary>
         public void Destroy()
         {
             t.SetParent(null, false);
-            Object.Destroy(wrapping);
+            if (wrapping) Object.Destroy(wrapping);
             Object.Destroy(t.gameObject);
         }
 

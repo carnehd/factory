@@ -21,9 +21,9 @@ namespace Factory.Dev
 
         static void PrepareSaving()
         {
-            if (part != "guardar" && part != "reabrir" && part != "espaco" && part != "contas" && part != "divida" && part != "linhas" && part != "zonas") return;
+            if (part != "guardar" && part != "reabrir" && part != "espaco" && part != "contas" && part != "divida" && part != "linhas" && part != "zonas" && part != "entradas") return;
             // As duas partes de guardar usam a mesma pasta, que é só delas.
-            Game.saveFolder = Path.Combine(Application.temporaryCachePath, part == "espaco" || part == "contas" || part == "divida" || part == "linhas" || part == "zonas" ? "ensaio-" + part : "ensaio-guardar");
+            Game.saveFolder = Path.Combine(Application.temporaryCachePath, part == "espaco" || part == "contas" || part == "divida" || part == "linhas" || part == "zonas" || part == "entradas" ? "ensaio-" + part : "ensaio-guardar");
             if (part == "espaco") Game.start = new Vector2Int(FactoryGrid.FirstWidth, FactoryGrid.FirstHeight);
             Directory.CreateDirectory(Game.saveFolder);
             Game.saveInTests = true;
@@ -38,9 +38,10 @@ namespace Factory.Dev
             var d = JsonUtility.FromJson<FactoryData>(JsonUtility.ToJson(FactoryData.From(G)));
             var stock = new SortedDictionary<string, int>();
             void Count(int form, int substance, int n) { string k = $"{(RawForm)form} {(Substance)substance}"; stock[k] = (stock.TryGetValue(k, out int had) ? had : 0) + n; }
-            foreach (var l in d.dock.Concat(d.carried).Concat(d.yard).Concat(d.trucks.SelectMany(t => t.loads))) Count(l.form, l.substance, l.count);
+            foreach (var l in d.dock.Concat(d.entries.SelectMany(e => e.table)).Concat(d.carried).Concat(d.yard).Concat(d.trucks.SelectMany(t => t.loads))) Count(l.form, l.substance, l.count);
             foreach (var s in d.shelves) { Count(s.form, s.substance, s.loads.Sum()); s.loads = new int[0]; }
             d.dock.Clear();
+            foreach (var e in d.entries) e.table.Clear();
             d.carried.Clear();
             d.yard.Clear();
             d.trucks.Clear();
@@ -82,6 +83,7 @@ namespace Factory.Dev
             Earn(9000);
             G.ResizeWarehouse(34, 24);
             G.SetLevels(3);
+            G.PaintTrack(1, Way(C(-8, -2), C(-8, 7), C(-3, 7)).ToList(), false);
             G.build.Kind = ConveyorKind.Rolos;
             G.PlaceBelts(Way(C(12, 7), C(12, 3), C(18, 3)));
             var r = new System.Random(3);
@@ -124,6 +126,7 @@ namespace Factory.Dev
         {
             Check(G.Money == Game.StartMoney && G.grid.entities.Count == 2, "sem nada guardado começa uma fábrica nova");
             yield return Variety();
+            G.SetWalls(3);
             var d = FactoryData.From(G);
             Check(d.belts.Count > 40 && d.machines.Count > 8 && d.shelves.Count == 3 && d.done.Count > 0 && d.order.delivered > 0 && d.trucks.Count + d.yard.Count > 0 && d.machines.Exists(m => m.made > 0),
                 $"a fábrica do ensaio tem de tudo: {d.belts.Count} tapetes, {d.machines.Count} máquinas, {d.shelves.Count} estantes, {d.lifts.Count} elevadores, {d.trucks.Count} camiões, {d.yard.Count} cargas lá fora, {d.carried.Count} nos garfos");
@@ -207,6 +210,7 @@ namespace Factory.Dev
 
             // Começar do zero de propósito.
             yield return Variety();
+            G.SetWalls(3);
             int designs = G.library.items.Count;
             var old = G;
             G.NewFactory();

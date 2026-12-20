@@ -145,6 +145,7 @@ namespace Factory
             return new Vector2(c.x / size.x * Screen.width, (1 - c.y / size.y) * Screen.height);
         }
 
+        static Vector2 At(Vector3 p) => Game.I.rig.cam.WorldToScreenPoint(p);
         static Vector2 ScreenOf(Vector2Int cell, float y = 0) => Game.I.rig.cam.WorldToScreenPoint(FactoryGrid.World(cell) + Vector3.up * y);
 
         RawKind wanted;
@@ -295,7 +296,7 @@ namespace Factory
             yield return Wait(0.3f);
             g.simSpeed = 4;
             yield return Until(() => g.Delivered >= d0 + 2, 60);
-            Check(g.Delivered >= d0 + 2, $"os foguetões montados são aceites ({g.Delivered - d0} certos, {g.Wrong - w0} errados)");
+            Check(g.Delivered >= d0 + 2, $"os foguetões montados são aceites ({g.Delivered - d0} certos, {g.Wrong - w0} errados; {m.Core.Processed} montados; mesa {g.dock.Count} de {g.dock.Wanted}; {g.warehouse.feeder.Trace} | {g.warehouse.receiver.Trace}; {g.Delivered})");
 
             // A mesma linha com outras formas: um cilindro furado e um pino fino, numa máquina acabada de criar.
             foreach (var e in g.grid.entities.ToArray()) g.RemoveEntity(e);
@@ -535,6 +536,29 @@ namespace Factory
             yield return Press(false);
             yield return Wait(0.2f);
             Check(g.zones.marks.Count == 8, "Apagar tira a marcação em que se clica");
+            // O trajeto da empilhadora laranja, do portão para dentro.
+            yield return ClickUi("mode-floor");
+            yield return Wait(0.2f);
+            yield return ClickUi("floor-routes");
+            yield return ClickUi("route-1");
+            yield return DragCells(C(-8, 0), C(-8, 5), C(-5, 5));
+            yield return Wait(0.3f);
+            Shot("trajeto");
+            yield return Wait(0.2f);
+            var way = g.warehouse.receiver.track;
+            // O que estiver ocupado fica de fora.
+            var drawn = new List<Vector2Int>();
+            for (int z = 0; z <= 5; z++) drawn.Add(C(-8, z));
+            for (int x = -7; x <= -5; x++) drawn.Add(C(x, 5));
+            drawn.RemoveAll(c => !g.warehouse.Free(c));
+            Check(drawn.Count >= 6 && new List<Vector2Int>(way.Cells).Count == drawn.Count && drawn.TrueForAll(way.Has) && !g.warehouse.feeder.track.Any, $"arrastar desenha o trajeto da empilhadora escolhida ({new List<Vector2Int>(way.Cells).Count} de {drawn.Count} células)");
+            yield return ClickUi("route-erase");
+            yield return DragCells(C(-8, 1), C(-8, 0));
+            yield return Wait(0.2f);
+            Check(new System.Collections.Generic.List<Vector2Int>(way.Cells).Count == drawn.Count - 2 && !way.Has(C(-8, 0)), "Apagar tira só as células por onde se passa");
+            yield return ClickUi("route-free");
+            yield return Wait(0.2f);
+            Check(!way.Any, "e andar livre apaga o trajeto todo");
             g.build.SetMode(BuildMode.Select);
             foreach (var zn in g.zones.all.ToArray()) g.zones.Remove(zn);
             foreach (var mk in g.zones.marks.ToArray()) g.zones.Remove(mk);
@@ -647,6 +671,94 @@ namespace Factory
                 yield return Wait(0.2f);
             }
             g.build.SetMode(BuildMode.Select);
+            yield return SecondEntry();
+        }
+
+        /// <summary>Comprar outra entrada com o rato, escolher o material dela, mudá-la de sítio e apagá-la.</summary>
+        IEnumerator SecondEntry()
+        {
+            var g = Game.I;
+            var w = g.warehouse;
+            g.ShowLevel(0);
+            g.rig.FitFactory();
+            yield return Wait(0.8f);
+            yield return ClickUi("mode-dock");
+            while (g.build.Rotation != 1) g.build.Turn();
+            var spots = new List<Vector2Int>();
+            for (int x = 6; x < 18; x++) for (int z = 2; z < 13; z++) if (w.RefuseDock(C(x, z), 1) == null) spots.Add(C(x, z));
+            Check(spots.Count > 0, "há sítio para outra entrada");
+            if (spots.Count == 0) yield break;
+            var spot = spots[spots.Count / 2];
+            yield return MoveTo(ScreenOf(spot));
+            yield return Wait(0.3f);
+            Shot("mode-dock");
+            yield return Wait(0.2f);
+            int money = g.Money;
+            yield return Click(ScreenOf(spot));
+            Check(w.docks.Count == 2 && g.Money == money - Dock.Price, "clicar no chão compra a entrada");
+            if (w.docks.Count < 2) { g.build.SetMode(BuildMode.Select); yield break; }
+            var d = w.docks[1];
+            g.build.SetMode(BuildMode.Select);
+            yield return Click(ScreenOf(d.cells[4], BeltPath.Top));
+            yield return Wait(0.4f);
+            Shot("cartao_entrada");
+            yield return Wait(0.2f);
+            yield return ClickUi("entry-other");
+            yield return Wait(0.4f);
+            Check(g.hud.Opened == Hud.Window.Entry, "\"Outro...\" abre as definições da entrada");
+            yield return ClickUi("entry-Ferro");
+            yield return Wait(0.2f);
+            yield return ClickUi("entry-form-Barra");
+            yield return Wait(0.3f);
+            Check(d.Wanted == new RawKind(RawForm.Barra, Substance.Ferro), "lá escolhe-se o material e a forma");
+            Shot("definicoes_entrada");
+            yield return Wait(0.2f);
+            yield return ClickUi("entry-order");
+            yield return Wait(0.2f);
+            yield return ClickUi("raw-Alumínio");
+            yield return ClickUi("raw-use-1");
+            yield return Wait(0.3f);
+            Check(d.Wanted.substance == Substance.Alumínio, "e também na janela do material, entrada a entrada");
+            Shot("janela_material_entradas");
+            yield return Wait(0.2f);
+            yield return ClickUi("rail-machines");
+            yield return Wait(0.2f);
+            yield return ClickUi("tab-7");
+            yield return Wait(0.5f);
+            Shot("entradas");
+            yield return Wait(0.2f);
+            yield return ClickUi("window-close");
+            g.rig.LookAt(FactoryGrid.World(g.dock.cell), 8);
+            yield return Wait(1);
+            Shot("entrada_perto");
+            yield return Wait(0.2f);
+            foreach (string at in new[] { "perto", "de longe" })
+            {
+                yield return Click(At(g.dock.StopWorld));
+                yield return Wait(0.2f);
+                Check(g.dock.Stopped, $"carregar no botão de stop pára a entrada, {at}");
+                if (at == "perto") Shot("entrada_parada");
+                yield return Wait(0.2f);
+                yield return Click(At(g.dock.StopWorld));
+                Check(!g.dock.Stopped, "e outra vez põe-na a andar");
+                yield return Click(At(g.dock.ScreenWorld));
+                yield return Wait(0.3f);
+                Check(g.hud.Opened == Hud.Window.Entry && !g.dock.Stopped, $"o ecrã abre as definições, {at}");
+                yield return ClickUi("window-close");
+                g.rig.FitFactory();
+                yield return Wait(1);
+            }
+            g.rig.LookAt(g.dock.ScreenWorld, 3);
+            yield return Wait(1);
+            Shot("entrada_quadro");
+            yield return Wait(0.2f);
+            g.rig.FitFactory();
+            yield return Wait(0.8f);
+            yield return Click(ScreenOf(d.cells[4], BeltPath.Top));
+            yield return Wait(0.2f);
+            money = g.Money;
+            yield return ClickUi("card-delete");
+            Check(w.docks.Count == 1 && g.Money >= money + Dock.Price, "apagar a entrada devolve o dinheiro");
         }
 
         // ---------- Guião ----------
@@ -939,6 +1051,11 @@ namespace Factory
             yield return ClickUi("menu-reflections");
             yield return Wait(0.1f);
             Check(g.Reflections && g.floors.Reflecting, "e volta a ligá-los");
+            yield return ClickUi("menu-wall-2");
+            yield return Wait(0.1f);
+            Check(Hangar.Kind == 2 && FactoryData.From(g).wall == 2 && Root.Q("menu-wall-2").ClassListContains("on"), "o Menu troca as paredes e a escolha guarda-se");
+            Shot("menu_paredes");
+            yield return Wait(0.2f);
             g.hud.ShowMenu(false);
             g.simSpeed = 1;
 
@@ -1114,8 +1231,9 @@ namespace Factory
             yield return Wait(0.2f);
             g.simSpeed = 4;
             int got = g.Delivered + g.Wrong;
+            var w2 = g.warehouse;
             yield return Until(() => g.Delivered + g.Wrong >= got + 4, 30);
-            Check(g.Delivered + g.Wrong >= got + 4, "a linha continua a chegar à entrega");
+            Check(g.Delivered + g.Wrong >= got + 4, $"a linha continua a chegar à entrega ({g.Delivered + g.Wrong - got}; {g.dock.Count} na mesa, {w2.docks.Count} entradas, recebe {g.dock.Wanted}, {w2.Stored(g.dock.Wanted)} guardadas, parada {g.dock.Stopped}, caminho {w2.Reaches(g.dock)}, leva {w2.feeder.Load?.count} em {w2.feeder.Position})");
             Shot("espaco_a_andar");
             yield return Wait(0.3f);
             // Mais formas, só para se verem: para a frente e com andares.

@@ -86,6 +86,15 @@ namespace Factory
             var gear = Ui.IconButton("gear", null, () => ShowMenu(!MenuOpen), 32, "blue", "gear");
             gear.name = "menu-open";
             factoryUi.Add(gear);
+            // Ao lado da roda dentada, encostado à direita para os números não mexerem o resto.
+            var rate = Ui.Box("panel", "pill");
+            rate.name = "fps";
+            rate.pickingMode = PickingMode.Ignore;
+            (rate.style.right, rate.style.top, rate.style.height) = (108, 36, 44);
+            (rate.style.paddingLeft, rate.style.paddingRight) = (14, 14);
+            rate.style.borderBottomWidth = 4;
+            rate.Add(fps = Ui.Text("– FPS", "value"));
+            factoryUi.Add(rate);
 
             // ---------- À esquerda ----------
             var rail = Ui.Box("panel", "rail");
@@ -147,6 +156,7 @@ namespace Factory
             dock.Add(Tile(BuildMode.Belt, "mode-belt", thumbs.Belt(ConveyorKind.Borracha), "Tapete", Ui.Euro(Belt.Price)));
             dock.Add(Tile(BuildMode.Lift, "mode-lift", thumbs.Elevator(LiftKind.Garfos), "Elevador", "grátis"));
             dock.Add(Tile(BuildMode.Shelf, "mode-shelf", thumbs.Rack(RawForm.Cubo), "Estante", "grátis"));
+            dock.Add(Tile(BuildMode.Dock, "mode-dock", thumbs.Dock(), "Entrada", Ui.Euro(Dock.Price)));
             dock.Add(Tile(BuildMode.Floor, "mode-floor", thumbs.Floor(1), "Chão", "por célula"));
             dock.Add(Tile(BuildMode.Space, "mode-space", thumbs.Space(), "Espaço", "por célula"));
             dock.Add(Ui.Box("line"));
@@ -215,6 +225,16 @@ namespace Factory
             answers.Add(sure);
             newAsk.Add(answers);
             menu.Add(menuRest = Ui.Box("menu"));
+            menuRest.Add(Ui.Text("Paredes", "section"));
+            menuRest.Add(wallRow = Ui.Box("row", "entry-kinds"));
+            for (int i = 0; i < Hangar.Kinds.Length; i++)
+            {
+                int kind = i;
+                var wall = Ui.Button(Hangar.Kinds[i], () => { game.SetWalls(kind); ShowWalls(); }, "small");
+                wall.name = "menu-wall-" + i;
+                wallRow.Add(wall);
+            }
+            ShowWalls();
             menuRest.Add(Ui.Text("Imagem", "section"));
             var mirrorRow = Ui.Box("row", "between", "size-row");
             mirrorRow.Add(Ui.Text("Reflexos no chão"));
@@ -285,6 +305,12 @@ namespace Factory
         }
 
         readonly Button reflections;
+        readonly VisualElement wallRow;
+        void ShowWalls()
+        {
+            for (int i = 0; i < wallRow.childCount; i++) wallRow[i].EnableInClassList("on", i == Hangar.Kind);
+        }
+
         void ShowReflections()
         {
             reflections.text = game.Reflections ? "Ligados" : "Desligados";
@@ -471,9 +497,10 @@ namespace Factory
         void RefreshOptions()
         {
             options.Clear();
+            routeAbout = null;
             floorCount = spaceCount = powerCount = storeCount = markCount = null;
             var build = game.build;
-            bool show = build.Mode == BuildMode.Mark || build.Mode == BuildMode.Floor || build.Mode == BuildMode.Space || build.Mode == BuildMode.Power || build.Mode == BuildMode.Store || build.Mode == BuildMode.Belt || build.Mode == BuildMode.Lift || build.Mode == BuildMode.Shelf;
+            bool show = build.Mode == BuildMode.Route || build.Mode == BuildMode.Mark || build.Mode == BuildMode.Floor || build.Mode == BuildMode.Space || build.Mode == BuildMode.Power || build.Mode == BuildMode.Store || build.Mode == BuildMode.Belt || build.Mode == BuildMode.Lift || build.Mode == BuildMode.Shelf || build.Mode == BuildMode.Dock;
             options.style.display = show ? DisplayStyle.Flex : DisplayStyle.None;
             if (!show) return;
             if (build.Mode == BuildMode.Floor) { FloorOptions(); return; }
@@ -481,6 +508,7 @@ namespace Factory
             if (build.Mode == BuildMode.Power) { PowerOptions(); return; }
             if (build.Mode == BuildMode.Store) { StoreOptions(); return; }
             if (build.Mode == BuildMode.Mark) { MarkOptions(); return; }
+            if (build.Mode == BuildMode.Route) { RouteOptions(); return; }
             void Choices(string label, string name, IReadOnlyList<string> texts, int now, Action<int> pick)
             {
                 var row = Ui.Box("row", "option-row");
@@ -504,9 +532,9 @@ namespace Factory
                 options.Add(Ui.Text(build.Corner == CornerKind.Curva ? Conveyor.About[(int)build.Kind] : Factory.Corner.About[(int)build.Corner - 1], "muted", "wrap"));
                 return;
             }
-            if (build.Mode == BuildMode.Shelf)
+            if (build.Mode == BuildMode.Shelf || build.Mode == BuildMode.Dock)
             {
-                Choices("Para", "shelf-material-", Array.ConvertAll(Warehouse.Materials, m => m.ToString()), Array.IndexOf(Warehouse.Materials, Picked.substance), i => PickMaterial(Warehouse.Materials[i]));
+                Choices(build.Mode == BuildMode.Dock ? "Recebe" : "Para", "shelf-material-", Array.ConvertAll(Warehouse.Materials, m => m.ToString()), Array.IndexOf(Warehouse.Materials, Picked.substance), i => PickMaterial(Warehouse.Materials[i]));
                 if (Picked.substance != Substance.Areia)
                     Choices("Forma", "shelf-form-", Array.ConvertAll(Warehouse.Forms, f => RawLoad.FormName(f, Picked.substance)), Array.IndexOf(Warehouse.Forms, Picked.form), i => Pick(new RawKind(Warehouse.Forms[i], Picked.substance)));
                 return;
@@ -514,6 +542,56 @@ namespace Factory
             Choices("Tipo", "lift-", Lift.Names, (int)build.Lifting, i => build.Lifting = (LiftKind)i);
             if (Lift.OneWay(build.Lifting)) Choices("Sentido", "liftway-", new[] { "A subir", "A descer" }, build.LiftDown ? 1 : 0, i => build.LiftDown = i == 1);
             options.Add(Ui.Text(Lift.About[(int)build.Lifting], "muted", "wrap"));
+        }
+
+        Label fps;
+        int frames;
+        float framesFrom;
+
+        /// <summary>Imagens por segundo, contadas em cada meio segundo.</summary>
+        void TickFps()
+        {
+            frames++;
+            float time = Time.unscaledTime - framesFrom;
+            if (time < 0.5f) return;
+            // A primeira conta, com o jogo ainda a abrir, não diz nada.
+            if (framesFrom > 0) fps.text = $"{frames / time:0} FPS";
+            (frames, framesFrom) = (0, Time.unscaledTime);
+        }
+
+        Label routeAbout;
+
+        /// <summary>De que empilhadora é o trajeto, desenhar ou apagar, e a que é que ele chega.</summary>
+        void RouteOptions()
+        {
+            var build = game.build;
+            var row = Ui.Box("row", "option-row");
+            void Pick(string text, string name, bool on, Action click)
+            {
+                var b = Ui.Button(text, click, "small");
+                b.name = name;
+                b.EnableInClassList("on", on);
+                row.Add(b);
+            }
+            row.Add(Ui.Text("Trajeto", "option-name"));
+            Pick("Empilhadora amarela", "route-0", build.RouteOf == 0, () => build.StartRoute(0, false));
+            Pick("Empilhadora laranja", "route-1", build.RouteOf == 1, () => build.StartRoute(1, false));
+            options.Add(row);
+            row = Ui.Box("row", "option-row");
+            row.Add(Ui.Text("No chão", "option-name"));
+            Pick("Desenhar", "route-draw", !build.RouteErase, () => build.StartRoute(build.RouteOf, false));
+            Pick("Apagar", "route-erase", build.RouteErase, () => build.StartRoute(build.RouteOf, true));
+            Pick("Apagar tudo e andar livre", "route-free", false, () => { game.ClearTrack(build.RouteOf); build.StartRoute(build.RouteOf, false); });
+            options.Add(row);
+            options.Add(routeAbout = Ui.Text("", "muted", "wrap"));
+            TickRoute();
+        }
+
+        void TickRoute()
+        {
+            if (routeAbout == null) return;
+            string say = game.warehouse.About(game.warehouse.Both[game.build.RouteOf]);
+            if (routeAbout.text != say) routeAbout.text = say;
         }
 
         Label floorCount;
@@ -539,6 +617,9 @@ namespace Factory
             var marks = Ui.Button("Zonas e marcações", () => build.StartMark(MarkTool.Zona), "blue", "floor-marks");
             marks.name = "floor-marks";
             line.Add(marks);
+            var routes = Ui.Button("Trajetos das empilhadoras", () => build.StartRoute(0, false), "blue", "floor-marks");
+            routes.name = "floor-routes";
+            line.Add(routes);
             var about = Ui.Box("grow", "floor-about");
             var gains = Ui.Box("row");
             gains.Add(rule.Now != null ? Ui.Chip("ok", "check", rule.Now) : Ui.Text(rule.later == null ? "Sem vantagens." : "Por agora só muda o aspeto.", "value"));
@@ -897,8 +978,9 @@ namespace Factory
                 BuildMode.Belt => "Arrasta para desenhar o tapete. Clica num que já exista para lhe mudar o tipo. Esc para sair.",
                 BuildMode.Lift => "Clica para colocar. R roda. As setas mostram por onde as peças entram e saem em cada nível. Esc para sair.",
                 BuildMode.Shelf => game.build.HoverText != "" ? game.build.HoverText : "Clica dentro da zona azul, à esquerda. R roda. A frente precisa de espaço para a empilhadora. Esc para sair.",
+                BuildMode.Dock => game.build.HoverText != "" ? game.build.HoverText : "Clica para colocar. R roda. A seta é por onde saem as peças. A amarelo, o espaço da empilhadora. Esc para sair.",
                 BuildMode.Move when game.build.Moving != null => game.build.HoverText != "" ? game.build.HoverText : "Clica no sítio novo. R roda. Esc deixa tudo como estava.",
-                BuildMode.Move => game.build.HoverText != "" ? game.build.HoverText : "Clica na máquina, elevador, estante ou entrega que queres mudar de sítio. Esc para sair.",
+                BuildMode.Move => game.build.HoverText != "" ? game.build.HoverText : "Clica na máquina, elevador, estante, entrada ou entrega que queres mudar de sítio. Esc para sair.",
                 BuildMode.Machine when game.build.HoverText != "" => game.build.HoverText,
                 BuildMode.Machine when game.build.Placing.IsAssembler => "Clica para colocar. R roda. A peça 1 entra na célula da frente. A peça 2 entra na do braço, por trás ou pelo lado.",
                 BuildMode.Machine => "Clica para colocar. R roda. Verde é a entrada, laranja a saída. Esc para sair.",
@@ -911,6 +993,7 @@ namespace Factory
                     MarkTool.Apagar => "Clica numa faixa, seta, símbolo ou placa de pé. As zonas apagam-se em Máquinas, em \"Zonas\". Esc para sair.",
                     _ => "Clica para colocar. R roda. Esc para sair."
                 },
+                BuildMode.Route => game.build.RouteErase ? "Arrasta por cima do que queres apagar do trajeto. Esc para sair." : "Arrasta no chão por onde ela deve andar: passa à frente das estantes, das entradas ou do portão. Esc para sair.",
                 BuildMode.Put when game.build.HoverText != "" => game.build.HoverText,
                 BuildMode.Put => "Clica no sítio novo. R roda. As células têm de estar todas livres. Esc larga-a.",
                 BuildMode.Power => game.build.ZoneReady ? "Escolhe se a zona fica ligada ou desligada. Arrasta outra vez para a mudar. Esc larga-a." : "Arrasta por cima do que queres desligar ou voltar a ligar. Esc para sair.",
@@ -930,6 +1013,8 @@ namespace Factory
             TickPower();
             TickStore();
             TickMark();
+            TickRoute();
+            TickFps();
             orderMesh.transform.localRotation = Quaternion.Euler(0, Time.unscaledTime * 32, 0);
             if (toastLeft > 0 && (toastLeft -= Time.unscaledDeltaTime) <= 0) toast.style.display = DisplayStyle.None;
             TickCard();

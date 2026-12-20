@@ -119,6 +119,7 @@ namespace Factory.EditorTools
             ghost.SetColor("_BaseColor", new Color(1, 1, 1, 0.4f));
             RawMaterials();
             FloorFinishes();
+            RealBelts();
 
             // Interface
             const string tss = "Assets/UI/Factory.tss";
@@ -1060,6 +1061,670 @@ namespace Factory.EditorTools
             BuildWindows();
         }
 
+        // ---------- Tapete realista ----------
+
+        /// <summary>
+        /// Texturas e materiais do tapete realista (Factory.exe -tapete-real). A tela tem a textura dela, com 4 células de
+        /// comprido; o resto são metais e borracha do shader Factory/Surface.
+        /// </summary>
+        static void RealBelts()
+        {
+            const int w = 1024, h = 4096;
+            // Para as manchas não ficarem esticadas: 4 células de comprido para 0,74 de largo.
+            const float tall = 5.4f;
+            var drags = Scratches(2048, 420, 51, 0.1f);
+            var nicks = Scratches(2048, 260, 52, 1);
+            var all = new (Color color, float height, float dust)[w * h];
+            System.Threading.Tasks.Parallel.For(0, h, y =>
+            {
+                for (int x = 0; x < w; x++)
+                {
+                    float u = (x + 0.5f) / w, v = (y + 0.5f) / h;
+                    float wide = Cloud(u, v, 3, 5, 301, tall) - 0.5f, streak = Cloud(u, v, 22, 3, 302, 0.2f) - 0.5f, grain = Cloud(u, v, 380, 2, 303, tall) - 0.5f;
+                    float spots = Ramp(0.38f, 0.62f, Cloud(u, v, 90, 4, 304, tall));
+                    // O pó agarra-se às manchas mais gastas e ao sítio onde as peças arrastam.
+                    float dust = Ramp(0.46f, 0.72f, Cloud(u, v, 6, 6, 305, tall) + streak * 0.35f) * (0.3f + 0.7f * spots);
+                    float rub = Mathf.Max(At(drags, Mathf.Repeat(v * 2, 1), u), At(nicks, Mathf.Repeat(v * 5, 1), u) * 0.8f) * (0.35f + 0.65f * spots);
+                    // Emenda da tela, cortada um pouco de viés: um vinco e, mais à frente, a ponta da sobreposição.
+                    float seam = (v - 0.37f - (u - 0.5f) * 0.014f) * 4 + (Cloud(u, 0.5f, 40, 2, 306) - 0.5f) * 0.002f;
+                    float cut = 1 - Ramp(0.0008f, 0.0026f, Mathf.Abs(seam)), lip = 1 - Ramp(0.0004f, 0.0018f, Mathf.Abs(seam - 0.055f));
+                    float rim = Ramp(0.001f, 0.012f, Mathf.Abs(seam)) < 1 && cut < 1 ? 1 - Ramp(0.001f, 0.012f, Mathf.Abs(seam)) : 0;
+                    float edge = 1 - Ramp(0, 0.03f, Mathf.Min(u, 1 - u));
+
+                    float k = 0.215f + wide * 0.07f + streak * 0.055f + grain * 0.045f - edge * 0.03f;
+                    Color c = new Color(k, k, k * 1.025f);
+                    c = Color.Lerp(c, new Color(0.46f, 0.445f, 0.42f), dust * 0.24f + rim * 0.22f * spots);
+                    c = Color.Lerp(c, new Color(0.5f, 0.49f, 0.47f), rub * 0.4f);
+                    c = Color.Lerp(c, new Color(0.05f, 0.05f, 0.05f), cut * 0.85f + lip * 0.45f);
+                    all[y * w + x] = (new Color(c.r, c.g, c.b, 1), grain * 2.4f + wide * 3 - rub * 0.9f - cut * 7 + (seam > 0 && seam < 0.055f ? 1.6f : 0), Mathf.Clamp01(dust + rub * 0.4f));
+                }
+            });
+            float H(int x, int y) => all[(y + h) % h * w + (x + w) % w].height;
+            var skin = Texture("RealBelt", w, h, false, (x, y) => all[y * w + x].color);
+            var skinDetail = Texture("RealBeltDetail", w, h, false, (x, y) =>
+            {
+                var n = new Vector3(H(x - 1, y) - H(x + 1, y), H(x, y - 1) - H(x, y + 1), 5).normalized * 0.5f;
+                return new Color(n.x + 0.5f, n.y + 0.5f, all[y * w + x].dust, 0);
+            }, linear: true);
+            foreach (var name in new[] { "RealBelt", "RealBeltDetail" })
+            {
+                var imp = (TextureImporter)AssetImporter.GetAtPath($"Assets/Art/Textures/{name}.png");
+                imp.maxTextureSize = h;
+                imp.SaveAndReimport();
+            }
+
+            // Zinco: cristais de tons diferentes, como gelo num vidro, e riscos para todos os lados.
+            var marks = Scratches(1024, 150, 53, 1);
+            var galva = Detail("GalvaDetail", 1024, 6, (u, v) =>
+            {
+                var (_, _, tone) = Cells(u + (Cloud(u, v, 30, 3, 311) - 0.5f) * 0.03f, v + (Cloud(u, v, 30, 3, 312) - 0.5f) * 0.03f, 30, 313);
+                return (Cloud(u, v, 160, 2, 314) * 0.9f + Cloud(u, v, 5, 3, 315) * 2 - At(marks, u, v) * 0.7f, tone * 0.5f + Cloud(u, v, 60, 4, 317) * 0.35f + Cloud(u, v, 5, 5, 316) * 0.6f, At(marks, u, v));
+            });
+            Texture2D Own(string name) => AssetDatabase.LoadAssetAtPath<Texture2D>($"Assets/Art/Textures/{name}.png");
+            void Tint(Material m, float r, float g, float b) => m.SetColor("_BaseColor", new Color(r, g, b));
+
+            Material t;
+            Coat("RealBelt", skin, skinDetail, 1, 0.4f, 0).Set(relief: 1, dirt: 0.1f, wear: 0, uneven: 0.35f, ownUv: 1);
+            (t = Coat("RealGalva", null, galva, 1.6f, 0.62f, 0.85f)).Set(relief: 0.6f, dirt: 0.14f, wear: 0.3f, uneven: 0.5f);
+            Tint(t, 0.8f, 0.82f, 0.83f);
+            (t = Coat("RealBolt", null, Own("SteelDetail"), 5, 0.68f, 0.9f)).Set(relief: 0.6f, dirt: 0.15f, wear: 0.2f, uneven: 0.5f);
+            Tint(t, 0.78f, 0.785f, 0.78f);
+            (t = Coat("RealSteel", null, Own("SteelDetail"), 2.2f, 0.7f, 0.9f)).Set(relief: 0.8f, dirt: 0.12f, wear: 0.2f, uneven: 0.5f);
+            Tint(t, 0.72f, 0.715f, 0.7f);
+            (t = Coat("RealCast", null, Own("PaintDetail"), 3, 0.45f, 0)).Set(relief: 1.8f, dirt: 0.25f, wear: 0.55f, uneven: 0.5f);
+            Tint(t, 0.3f, 0.355f, 0.39f);
+            (t = Coat("RealRubber", null, Own("RubberDetail"), 3, 0.3f, 0)).Set(relief: 0.8f, dirt: 0.2f, wear: 0, uneven: 0.4f);
+            Tint(t, 0.16f, 0.16f, 0.165f);
+            (t = Coat("RealBed", null, Own("SteelDetail"), 1.5f, 0.4f, 0.5f)).Set(relief: 0.8f, dirt: 0.5f, wear: 0.2f, uneven: 0.5f);
+            Tint(t, 0.3f, 0.3f, 0.31f);
+
+            // Máquina da mesma zona. A tinta tem casca de laranja, lascas nas arestas, riscos e manchas de óleo.
+            var rubs = Scratches(1024, 110, 54, 1);
+            var enamel = Detail("EnamelDetail", 1024, 6, (u, v) =>
+                (Cloud(u, v, 240, 2, 321) * 0.8f + Cloud(u, v, 6, 3, 322) * 1.4f - At(rubs, u, v) * 0.8f, Cloud(u, v, 7, 6, 323) * 0.7f + Cloud(u, v, 70, 3, 324) * 0.3f, At(rubs, u, v)));
+            var sign = Texture("RealLabel", 1024, 512, false, (x, y) => Sticker((x + 0.5f) / 512, (y + 0.5f) / 512));
+            foreach (var (name, smooth, c, dirt, wear) in new[]
+            {
+                ("RealYellow", 0.76f, new Color(0.96f, 0.71f, 0.02f), 0.2f, 0.75f), ("RealFrame", 0.46f, new Color(0.17f, 0.18f, 0.195f), 0.22f, 0.8f),
+                ("RealCabinet", 0.5f, new Color(0.66f, 0.665f, 0.65f), 0.2f, 0.6f), ("RealRed", 0.72f, new Color(0.74f, 0.05f, 0.035f), 0.08f, 0.1f),
+                ("RealLens", 0.8f, new Color(0.04f, 0.16f, 0.08f), 0.05f, 0), ("RealHose", 0.48f, new Color(0.055f, 0.055f, 0.06f), 0.12f, 0),
+                ("RealAir", 0.7f, new Color(0.03f, 0.2f, 0.62f), 0.06f, 0), ("RealDust", 0.1f, new Color(0.82f, 0.64f, 0.42f), 0, 0)
+            })
+            {
+                (t = Coat(name, null, enamel, 1.5f, smooth, 0)).Set(relief: 0.45f, dirt: dirt, wear: wear, uneven: 0.35f);
+                Tint(t, c.r, c.g, c.b);
+            }
+            (t = Coat("RealLabel", sign, enamel, 1.5f, 0.5f, 0)).Set(relief: 0.3f, dirt: 0.25f, wear: 0.5f, uneven: 0.4f);
+            t.SetFloat("_Cutout", 0.5f);
+            (t = Coat("RealBlade", null, Own("SteelDetail"), 3, 0.74f, 0.92f)).Set(relief: 0.7f, dirt: 0.12f, wear: 0.2f, uneven: 0.5f);
+            Tint(t, 0.68f, 0.68f, 0.68f);
+            (t = Coat("RealRoll", null, Own("SteelDetail"), 1.1f, 0.72f, 0.92f)).Set(relief: 0.3f, dirt: 0.12f, wear: 0.12f, uneven: 0.22f);
+            Tint(t, 0.74f, 0.74f, 0.73f);
+            Wood("RealPine", new Color(0.95f, 0.8f, 0.58f), new Color(0.8f, 0.58f, 0.34f), 0.24f, 0.0035f, 0.4f, 0);
+            // Controlo final: perfis de alumínio, pretos no pórtico e à cor natural na calha da pá.
+            (t = Coat("RealBlack", null, Own("SteelDetail"), 1.6f, 0.56f, 0.55f)).Set(relief: 0.35f, dirt: 0.2f, wear: 0.3f, uneven: 0.4f);
+            Tint(t, 0.075f, 0.077f, 0.083f);
+            (t = Coat("RealAlu", null, Own("SteelDetail"), 1.6f, 0.6f, 0.88f)).Set(relief: 0.35f, dirt: 0.12f, wear: 0.2f, uneven: 0.35f);
+            Tint(t, 0.8f, 0.805f, 0.815f);
+            RealPaints(enamel, Own("SteelDetail"), Own("GlassDetail"));
+            // Verde-petróleo da estação de entrada e da estante.
+            (t = Coat("RealTeal", null, enamel, 1.5f, 0.66f, 0)).Set(relief: 0.45f, dirt: 0.2f, wear: 0.7f, uneven: 0.35f);
+            Tint(t, 0.03f, 0.235f, 0.245f);
+            RealStore(enamel);
+            RealPhotos();
+            RealWalls();
+            RealForklifts();
+        }
+
+        /// <summary>
+        /// Troca o desenho feito por código por fotografias de materiais verdadeiros, guardadas em Fotos/. Vem no fim, por
+        /// cima do que está feito atrás: primeiro os materiais da estação de entrada.
+        /// </summary>
+        static void RealPhotos()
+        {
+            if (!File.Exists("Fotos/Wood096_Color.jpg")) { Debug.LogWarning("[Factory] Falta a pasta Fotos: ficam os materiais feitos por código."); return; }
+            Color[] Read(string name, out int size)
+            {
+                var t = new Texture2D(2, 2, TextureFormat.RGBA32, false);
+                t.LoadImage(File.ReadAllBytes($"Fotos/{name}.jpg"));
+                size = t.width;
+                var all = t.GetPixels();
+                Object.DestroyImmediate(t);
+                return all;
+            }
+            // Pormenor para o shader Surface: relevo em RG e, em B, o que a fotografia tem de mais e menos baço.
+            Texture2D Bumps(string name, string from, float contrast)
+            {
+                var n = Read(from + "_NormalGL", out int size);
+                var rough = Read(from + "_Roughness", out _);
+                float mean = 0, vary = 0;
+                foreach (var c in rough) mean += c.r / rough.Length;
+                foreach (var c in rough) vary += (c.r - mean) * (c.r - mean) / rough.Length;
+                float k = contrast / Mathf.Max(Mathf.Sqrt(vary), 0.004f);
+                return Texture(name, size, size, false, (x, y) => new Color(n[y * size + x].r, n[y * size + x].g, Mathf.Clamp01(0.5f + (rough[y * size + x].r - mean) * k), 0), linear: true);
+            }
+            Material Mat(string name) => AssetDatabase.LoadAssetAtPath<Material>($"Assets/Resources/Mats/{name}.mat");
+            void Use(string name, Texture2D detail, float scale, float smooth, float relief, float dirt, float uneven)
+            {
+                var m = Mat(name);
+                m.SetTexture("_Detail", detail);
+                m.SetFloat("_Scale", scale);
+                m.SetFloat("_Smoothness", smooth);
+                m.SetFloat("_Relief", relief);
+                m.SetFloat("_Dirt", dirt);
+                m.SetFloat("_Uneven", uneven);
+                EditorUtility.SetDirty(m);
+            }
+            void Tint(string name, float r, float g, float b) => Mat(name).SetColor("_BaseColor", new Color(r, g, b));
+
+            // Madeira clara. Os nós quase pretos da fotografia passam a castanhos, e a cor aquece um pouco.
+            var wood = Read("Wood096_Color", out int wide);
+            var side = Texture("RealPineSide", wide, wide, false, (x, y) =>
+            {
+                var c = wood[y * wide + x];
+                float l = c.grayscale;
+                c = Color.Lerp(new Color(0.44f, 0.3f, 0.19f), c, Ramp(0.12f, 0.5f, l));
+                // Com o veio mais marcado: visto de longe, o da fotografia quase desaparecia.
+                float Grain(float v, float mean, float tone) => Mathf.Clamp01((mean + (v - mean) * 1.55f) * tone);
+                return new Color(Grain(c.r, 0.72f, 1.17f), Grain(c.g, 0.62f, 1.07f), Grain(c.b, 0.5f, 0.93f));
+            });
+            // Do topo só serve o meio, onde não há casca. Repete-se ao contrário, para não se ver a emenda.
+            var sawn = Read("TreeEnd001_Color", out int full);
+            var end = Texture("RealPineEnd", 512, 512, false, (x, y) =>
+            {
+                int u = 300 + (x < 256 ? x : 511 - x), v = 330 + (y < 256 ? y : 511 - y);
+                var c = sawn[v * full + u];
+                return Color.Lerp(new Color(0.8f, 0.64f, 0.46f), c, Ramp(0.35f, 0.62f, c.grayscale) * 0.85f);
+            });
+            var pine = Mat("RealPine");
+            pine.SetFloat("_Photo", 1);
+            pine.EnableKeyword("_PHOTO");
+            pine.SetTexture("_Side", side);
+            pine.SetTexture("_End", end);
+            pine.SetFloat("_SideScale", 1);
+            pine.SetFloat("_EndScale", 1.2f);
+            pine.SetFloat("_Smoothness", 0.22f);
+            pine.SetFloat("_Bump", 0.006f);
+            EditorUtility.SetDirty(pine);
+
+            var paint = Bumps("PhotoPaintDetail", "Plastic018B", 0.17f);
+            var brushed = Bumps("PhotoBrushedDetail", "Metal009", 0.16f);
+            var alu = Bumps("PhotoAluDetail", "Metal050C", 0.17f);
+            foreach (var (name, smooth) in new[] { ("RealTeal", 0.7f), ("RealYellow", 0.72f), ("RealCabinet", 0.56f), ("RealFrame", 0.5f), ("RealRed", 0.74f) }) Use(name, paint, 0.7f, smooth, 0.5f, 0.08f, 0.3f);
+            Tint("RealTeal", 0.02f, 0.225f, 0.235f);
+            Tint("RealCabinet", 0.74f, 0.745f, 0.735f);
+            // Rolos de aço polido: quase sem relevo, senão os riscos de luz desfazem-se.
+            Use("RealRoll", brushed, 1.1f, 0.93f, 0.05f, 0.03f, 0.05f);
+            Tint("RealRoll", 0.9f, 0.905f, 0.91f);
+            // Tinta envernizada, mais escura e mais lisa.
+            Use("RealTeal", paint, 0.7f, 0.87f, 0.16f, 0.06f, 0.14f);
+            Use("RealYellow", paint, 0.7f, 0.82f, 0.2f, 0.08f, 0.16f);
+            Use("RealCabinet", paint, 0.7f, 0.68f, 0.25f, 0.06f, 0.16f);
+            Use("RealSteel", brushed, 1.8f, 0.76f, 0.4f, 0.06f, 0.2f);
+            Tint("RealSteel", 0.82f, 0.82f, 0.815f);
+            Use("RealBolt", alu, 4, 0.78f, 0.4f, 0.06f, 0.25f);
+            Tint("RealBolt", 0.85f, 0.855f, 0.855f);
+            Use("RealAlu", alu, 1.4f, 0.7f, 0.4f, 0.05f, 0.25f);
+            Tint("RealAlu", 0.87f, 0.875f, 0.885f);
+            var galva = Mat("RealGalva");
+            galva.SetFloat("_Dirt", 0.06f);
+            galva.SetFloat("_Smoothness", 0.66f);
+            Tint("RealGalva", 0.87f, 0.885f, 0.895f);
+        }
+
+        /// <summary>Tintas, pele dos bancos e rodas de poliuretano das empilhadoras.</summary>
+        static void RealForklifts()
+        {
+            Texture2D Own(string name) => AssetDatabase.LoadAssetAtPath<Texture2D>($"Assets/Art/Textures/{name}.png");
+            var paint = Own("PhotoPaintDetail") ? Own("PhotoPaintDetail") : Own("PaintDetail");
+            void Make(string name, Texture2D detail, float scale, float smooth, float relief, float dirt, float wear, float uneven, float r, float g, float b)
+            {
+                var m = Coat(name, null, detail, scale, smooth, 0);
+                m.Set(relief: relief, dirt: dirt, wear: wear, uneven: uneven);
+                m.SetColor("_BaseColor", new Color(r, g, b));
+                EditorUtility.SetDirty(m);
+            }
+            Make("RealPaintOrange", paint, 0.7f, 0.82f, 0.2f, 0.08f, 0.5f, 0.16f, 0.93f, 0.27f, 0.02f);
+            Make("RealPaintBlue", paint, 0.7f, 0.84f, 0.2f, 0.08f, 0.5f, 0.16f, 0.02f, 0.16f, 0.52f);
+            Make("RealPaintWhite", paint, 0.7f, 0.76f, 0.2f, 0.08f, 0.4f, 0.16f, 0.78f, 0.785f, 0.78f);
+            Make("RealPaintGreen", paint, 0.7f, 0.8f, 0.2f, 0.08f, 0.5f, 0.16f, 0.02f, 0.2f, 0.12f);
+            Make("RealVinyl", Own("RubberDetail"), 2, 0.46f, 0.7f, 0.06f, 0, 0.25f, 0.045f, 0.045f, 0.048f);
+            Make("RealTan", Own("RubberDetail"), 3, 0.42f, 0.4f, 0.2f, 0, 0.3f, 0.36f, 0.17f, 0.07f);
+        }
+
+        /// <summary>
+        /// Paredes da mesma zona. O tijolo e os blocos são assentes por código, para fecharem nas bordas, mas a superfície de
+        /// cada um é um bocado diferente de uma fotografia.
+        /// </summary>
+        static void RealWalls()
+        {
+            if (!File.Exists("Fotos/betao.jpg") || !File.Exists("Fotos/tijolo.jpg")) { Debug.LogWarning("[Factory] Faltam as fotografias das paredes."); return; }
+            const int side = 1024;
+            Color[] Read(string name)
+            {
+                var t = new Texture2D(2, 2, TextureFormat.RGBA32, false);
+                t.LoadImage(File.ReadAllBytes($"Fotos/{name}.jpg"));
+                var all = t.GetPixels();
+                Object.DestroyImmediate(t);
+                return all;
+            }
+            Color[] clay = Read("tijolo"), raw = Read("betao");
+            static int Wrap(int i) => (i % side + side) % side;
+            // O betão repete-se sem emenda: nas bordas passa para a mesma fotografia deslocada meia volta.
+            Color Cement(int x, int y)
+            {
+                x = Wrap(x);
+                y = Wrap(y);
+                float u = Mathf.Abs(x - side / 2) * 2f / side, v = Mathf.Abs(y - side / 2) * 2f / side;
+                float k = Ramp(0.72f, 0.96f, Mathf.Max(u, v) + (Cloud(x / (float)side, y / (float)side, 24, 3, 601) - 0.5f) * 0.2f);
+                return Color.Lerp(raw[y * side + x], raw[Wrap(y + side / 2) * side + Wrap(x + side / 2)], k);
+            }
+            float Clay(int x, int y) => clay[Wrap(y) * side + Wrap(x)].grayscale;
+
+            // Faz a cor e o pormenor (relevo em RG, manchas em B) de uma só vez. A altura é em píxeis.
+            (Texture2D color, Texture2D detail) Skin(string name, int size, float flat, System.Func<int, int, (Color color, float height, float spots)> draw)
+            {
+                var all = new (Color color, float height, float spots)[size * size];
+                System.Threading.Tasks.Parallel.For(0, size, y => { for (int x = 0; x < size; x++) all[y * size + x] = draw(x, y); });
+                float H(int x, int y) => all[(y + size) % size * size + (x + size) % size].height;
+                var a = Texture(name, size, size, false, (x, y) => { var c = all[y * size + x].color; return new Color(c.r, c.g, c.b, 1); });
+                var b = Texture(name + "Detail", size, size, false, (x, y) =>
+                {
+                    var n = new Vector3(H(x - 1, y) - H(x + 1, y), H(x, y - 1) - H(x, y + 1), flat).normalized * 0.5f;
+                    return new Color(n.x + 0.5f, n.y + 0.5f, Mathf.Clamp01(all[y * size + x].spots), 0);
+                }, linear: true);
+                return (a, b);
+            }
+            Material Wall(string name, (Texture2D color, Texture2D detail) skin, bool colour, float metres, Color tint, float smooth, float relief, float dirt, float foot)
+            {
+                var m = Coat(name, colour ? skin.color : null, skin.detail, 1, smooth, 0);
+                m.Set(relief: relief, dirt: dirt, wear: 0, uneven: 0.35f, foot: foot, ownUv: 1);
+                m.SetTextureScale("_BaseMap", Vector2.one / metres);
+                m.SetColor("_BaseColor", tint);
+                EditorUtility.SetDirty(m);
+                return m;
+            }
+
+            // Assenta peças às fiadas, com meia peça de desvio. Diz a distância à borda, em metros, e o número da peça.
+            (float inside, int i, int j) Laid(float u, float v, int across, int rows, float wide, float tall, float joint, float round, float rough, int seed)
+            {
+                float y = v * rows;
+                int j = Mathf.FloorToInt(y);
+                float x = u * across + (j % 2) * 0.5f;
+                int i = Mathf.FloorToInt(x);
+                float px = Mathf.Abs(x - i - 0.5f) * wide, py = Mathf.Abs(y - j - 0.5f) * tall;
+                float qx = px - (wide - joint) / 2 + round, qy = py - (tall - joint) / 2 + round;
+                float d = round - new Vector2(Mathf.Max(qx, 0), Mathf.Max(qy, 0)).magnitude - Mathf.Min(Mathf.Max(qx, qy), 0);
+                return (d + (Cloud(u, v, 220, 3, seed) - 0.5f) * rough, i % across, j);
+            }
+
+            // Tijolo: 16 por 48 fiadas em 3,84 m.
+            const int big = 2048;
+            var brick = Skin("RealWallBrick", big, 1.3f, (x, y) =>
+            {
+                float u = (x + 0.5f) / big, v = (y + 0.5f) / big;
+                var (inside, i, j) = Laid(u, v, 16, 48, 0.24f, 0.08f, 0.011f, 0.006f, 0.007f, 611);
+                float tone = Lattice(i, j, 16, 48, 612), hue = Lattice(i, j, 16, 48, 613);
+                int ox = (int)(Lattice(i, j, 16, 48, 614) * 4096), oy = (int)(Lattice(i, j, 16, 48, 615) * 4096);
+                int a = Mathf.RoundToInt(x * 1.5f) + ox, b = Mathf.RoundToInt(y * 1.5f) + oy;
+                Color c = default;
+                for (int k = 0; k < 4; k++) c += clay[Wrap(b + k / 2) * side + Wrap(a + k % 2)] * 0.25f;
+                // Um em cada cinco ficou queimado no forno.
+                bool burnt = tone > 0.8f;
+                float bright = burnt ? 0.5f + hue * 0.15f : Mathf.Lerp(0.74f, 1.22f, tone / 0.8f);
+                c = Color.Lerp(c, new Color(c.grayscale, c.grayscale * 0.95f, c.grayscale * 0.93f), burnt ? 0.6f : 0.14f + hue * 0.3f) * bright;
+                c = Color.Lerp(c, c * new Color(1.16f, 1.02f, 0.86f), hue);
+                var mortar = Cement(x, y) * new Color(0.8f, 0.77f, 0.73f);
+                float face = Ramp(-0.0012f, 0.0016f, inside), soot = Cloud(u, v, 5, 4, 616);
+                c = Color.Lerp(mortar, c, face) * Mathf.Lerp(1.12f, 0.82f, soot);
+                // Sombra na borda, onde a junta é funda.
+                c *= 1 - 0.28f * (1 - Ramp(0, 0.004f, Mathf.Abs(inside + 0.0012f)));
+                float height = Ramp(-0.002f, 0.004f, inside) * 2.6f + Lattice(i, j, 16, 48, 617) * 0.7f * face + Clay(a, b) * 2.4f * face + raw[Wrap(y) * side + Wrap(x)].grayscale * 1.4f * (1 - face);
+                return (c, height, 0.25f + soot * 0.5f);
+            });
+            Wall("RealWallBrick", brick, true, 3.84f, new Color(1.12f, 1.12f, 1.1f), 0.18f, 0.9f, 0.25f, 0);
+            Wall("RealWallBrickDark", brick, false, 3.84f, new Color(0.135f, 0.145f, 0.16f), 0.42f, 0.55f, 0.2f, 0.35f);
+
+            // Betão à vista: 5 m, com a fotografia a repetir-se duas vezes e manchas largas por cima, para não se notar.
+            var cement = Skin("RealWallConcrete", big, 2.2f, (x, y) =>
+            {
+                float u = (x + 0.5f) / big, v = (y + 0.5f) / big;
+                var c = Cement(x, y);
+                float broad = Cloud(u, v, 4, 5, 621), run = Cloud(u, v, 46, 3, 622, 0.07f), l = c.grayscale;
+                float k = Mathf.Lerp(0.8f, 1.16f, broad) * Mathf.Lerp(0.9f, 1.07f, run);
+                return (c * k * new Color(1, 0.99f, 0.965f), Mathf.Min(l, 0.62f) * 7, 0.5f + (0.5f - broad) * 0.7f);
+            });
+            Wall("RealWallConcrete", cement, true, 5, new Color(1.08f, 1.08f, 1.08f), 0.26f, 0.6f, 0.2f, 0.3f);
+            Wall("RealWallDark", cement, false, 5, new Color(0.205f, 0.22f, 0.235f), 0.36f, 0.45f, 0.25f, 0.3f);
+
+            // Blocos de 40 por 20 cm já pintados: a tinta tapa a cor mas não as juntas nem os poros. São 3,2 m.
+            var block = Skin("RealWallBlock", big, 1.5f, (x, y) =>
+            {
+                float u = (x + 0.5f) / big, v = (y + 0.5f) / big;
+                var (inside, i, j) = Laid(u, v, 8, 16, 0.4f, 0.2f, 0.01f, 0.004f, 0.004f, 631);
+                float face = Ramp(-0.002f, 0.004f, inside), tone = Lattice(i, j, 8, 16, 632), pores = Clay(x + i * 331, y + j * 197), broad = Cloud(u, v, 5, 4, 633), roll = Cloud(u, v, 60, 3, 634, 0.2f);
+                float k = Mathf.Lerp(0.95f, 1.03f, tone) * Mathf.Lerp(0.93f, 1.05f, broad) * Mathf.Lerp(0.97f, 1.03f, roll) * (0.9f + pores * 0.3f) * Mathf.Lerp(0.8f, 1, face);
+                return (new Color(k, k, k) * 0.94f, face * 2.2f + pores * 2.6f + roll * 0.5f + tone * 0.4f, 0.25f + broad * 0.5f);
+            });
+            Wall("RealWallGreen", block, true, 3.2f, new Color(0.06f, 0.3f, 0.285f), 0.5f, 0.6f, 0.15f, 0.4f);
+            Wall("RealWallGrey", block, true, 3.2f, new Color(0.7f, 0.695f, 0.68f), 0.22f, 0.6f, 0.2f, 0);
+            Wall("RealWallLine", block, true, 3.2f, new Color(0.93f, 0.66f, 0.06f), 0.45f, 0.5f, 0.15f, 0);
+
+            // Painel isolado: um vinco fino a cada 5 cm.
+            var rib = Skin("RealWallRib", 1024, 2, (x, y) =>
+            {
+                float u = (x + 0.5f) / 1024, v = (y + 0.5f) / 1024;
+                float at = Mathf.Abs(Mathf.Repeat(v * 20, 1) - 0.5f) * 0.05f, groove = 1 - Ramp(0.0012f, 0.0034f, at), broad = Cloud(u, v, 3, 5, 641);
+                float k = Mathf.Lerp(0.93f, 1.05f, broad) * (1 - groove * 0.5f);
+                return (new Color(k, k, k) * 0.94f, -groove * 3.2f + Cloud(u, v, 200, 2, 642) * 0.5f, 0.3f + broad * 0.4f);
+            });
+            Wall("RealWallRib", rib, true, 1, new Color(0.26f, 0.285f, 0.31f), 0.42f, 0.8f, 0.12f, 0);
+
+            // Chapa lisa pintada, com o mesmo pormenor das máquinas.
+            var paint = AssetDatabase.LoadAssetAtPath<Texture2D>("Assets/Art/Textures/PhotoPaintDetail.png");
+            foreach (var (name, c, smooth) in new[] { ("RealWallSlate", new Color(0.28f, 0.355f, 0.415f), 0.52f), ("RealWallNight", new Color(0.105f, 0.112f, 0.122f), 0.44f), ("RealWallSteel", new Color(0.1f, 0.107f, 0.118f), 0.46f) })
+            {
+                var m = Coat(name, null, paint, 0.5f, smooth, 0);
+                m.Set(relief: 0.35f, dirt: 0.12f, wear: 0.15f, uneven: 0.25f);
+                m.SetColor("_BaseColor", c);
+                EditorUtility.SetDirty(m);
+            }
+
+            // Vidros com o céu enevoado por trás, e placas translúcidas.
+            var day = Texture("RealWallDay", 512, 512, false, (x, y) => { float k = Mathf.Lerp(0.84f, 1, Cloud((x + 0.5f) / 512, (y + 0.5f) / 512, 3, 4, 651)); return new Color(k, k, k, 1); });
+            var milk = Texture("RealWallMilk", 512, 512, false, (x, y) =>
+            {
+                float u = (x + 0.5f) / 512, at = Mathf.Abs(Mathf.Repeat(u * 4, 1) - 0.5f) * 2;
+                float k = 0.82f + 0.1f * Cloud(u, (y + 0.5f) / 512, 4, 3, 652) - 0.2f * Ramp(0.95f, 0.985f, at) - 0.025f * Mathf.Sin(u * 2 * Mathf.PI * 64);
+                return new Color(k, k, k, 1);
+            });
+            foreach (var (name, tex, glow, metres) in new[] { ("RealWallDay", day, new Color(0.9f, 0.96f, 1) * 1.6f, 6f), ("RealWallMilk", milk, new Color(0.88f, 0.94f, 0.98f) * 1.25f, 1.6f) })
+            {
+                var m = Lit(name, null, 0.7f, 0);
+                m.SetColor("_BaseColor", new Color(0.03f, 0.03f, 0.03f));
+                m.EnableKeyword("_EMISSION");
+                m.SetTexture("_EmissionMap", tex);
+                m.SetColor("_EmissionColor", glow);
+                m.SetTextureScale("_BaseMap", Vector2.one / metres);
+                m.globalIlluminationFlags = MaterialGlobalIlluminationFlags.RealtimeEmissive;
+                EditorUtility.SetDirty(m);
+            }
+        }
+
+        /// <summary>Estantes e matérias-primas da mesma zona: cada material bruto tem a sua cor e o seu relevo, e outro nos topos cortados.</summary>
+        static void RealStore(Texture2D enamel)
+        {
+            Texture2D Own(string name) => AssetDatabase.LoadAssetAtPath<Texture2D>($"Assets/Art/Textures/{name}.png");
+            Material t;
+            void Tint(float r, float g, float b) => t.SetColor("_BaseColor", new Color(r, g, b));
+            void Tile(float k) => t.SetTextureScale("_BaseMap", Vector2.one * k);
+            (Texture2D, Texture2D) Skin(string name, float flat, System.Func<float, float, (Color color, float height, float spots, float marks)> draw)
+            {
+                const int size = 1024;
+                var all = new (Color color, float height, float spots, float marks)[size * size];
+                System.Threading.Tasks.Parallel.For(0, size, y => { for (int x = 0; x < size; x++) all[y * size + x] = draw((x + 0.5f) / size, (y + 0.5f) / size); });
+                float H(int x, int y) => all[(y + size) % size * size + (x + size) % size].height;
+                return (Texture(name, size, size, false, (x, y) => all[y * size + x].color), Texture(name + "Detail", size, size, false, (x, y) =>
+                {
+                    var n = new Vector3(H(x - 1, y) - H(x + 1, y), H(x, y - 1) - H(x, y + 1), flat).normalized * 0.5f;
+                    var p = all[y * size + x];
+                    return new Color(n.x + 0.5f, n.y + 0.5f, Mathf.Clamp01(p.spots), Mathf.Clamp01(p.marks));
+                }, linear: true));
+            }
+            Color C(float r, float g, float b) => new Color(r, g, b, 1);
+
+            foreach (var (name, r, g, b, smooth, metal, dirt, wear) in new[]
+            {
+                ("RealRackBlue", 0.045f, 0.2f, 0.53f, 0.66f, 0f, 0.2f, 0.75f), ("RealRackOrange", 0.95f, 0.34f, 0.05f, 0.66f, 0f, 0.2f, 0.75f), ("RealDrum", 0.6f, 0.61f, 0.62f, 0.64f, 0.25f, 0.22f, 0.5f)
+            })
+            {
+                (t = Coat(name, null, enamel, 1.5f, smooth, metal)).Set(relief: 0.45f, dirt: dirt, wear: wear, uneven: 0.35f);
+                Tint(r, g, b);
+            }
+            (t = Coat("RealStrap", null, Own("FabricDetail"), 14, 0.22f, 0)).Set(relief: 1.2f, dirt: 0.2f, wear: 0, uneven: 0.4f);
+            Tint(0.97f, 0.36f, 0.06f);
+            (t = Coat("RealCard", null, Own("PaperDetail"), 1.6f, 0.12f, 0)).Set(relief: 0.8f, dirt: 0.3f, wear: 0, uneven: 0.3f);
+            Tint(0.72f, 0.56f, 0.38f);
+
+            // Ferro laminado: casca escura de cinza-azulado, aos bocados, com ferrugem por cima.
+            var rubs = Scratches(1024, 200, 61, 1);
+            var (skin, bumps) = Skin("RealIron", 5, (u, v) =>
+            {
+                float bend = (Cloud(u, v, 11, 4, 501) - 0.5f) * 0.12f, broad = Cloud(u, v, 4, 5, 502), fine = Cloud(u, v, 70, 3, 503);
+                var (_, _, tone) = Cells(u + bend, v - bend, 17, 504);
+                float rust = Ramp(0.53f, 0.7f, Cloud(u, v, 5, 6, 505) + (fine - 0.5f) * 0.28f), mark = At(rubs, u, v);
+                Color c = Color.Lerp(C(0.25f, 0.255f, 0.275f), C(0.47f, 0.475f, 0.49f), broad * 0.5f + tone * 0.3f + fine * 0.2f);
+                c = Color.Lerp(c, Color.Lerp(C(0.34f, 0.17f, 0.08f), C(0.6f, 0.36f, 0.19f), fine), rust * 0.78f);
+                return (Color.Lerp(c, C(0.66f, 0.66f, 0.66f), mark * 0.35f), fine * 1.8f + tone * 1.2f + rust * fine * 3 - mark * 0.8f, 0.25f + rust * 0.65f, mark * 0.4f);
+            });
+            (t = Coat("RealIron", skin, bumps, 1.5f, 0.56f, 0.62f)).Set(relief: 0.9f, dirt: 0.6f, wear: 0.4f, uneven: 0.4f);
+            t.SetColor("_DirtColor", C(0.8f, 0.78f, 0.76f));
+            Tile(1.5f);
+            (t = Coat("RealIronCut", null, Own("IronCutDetail"), 1.8f, 0.58f, 0.8f)).Set(relief: 0.8f, dirt: 0.75f, wear: 0.4f, uneven: 0.5f);
+            t.SetColor("_DirtColor", C(0.62f, 0.42f, 0.27f));
+            Tint(0.46f, 0.46f, 0.465f);
+
+            (t = Coat("RealAluRaw", null, Own("AluminiumDetail"), 1.6f, 0.62f, 0.9f)).Set(relief: 0.5f, dirt: 0.12f, wear: 0.15f, uneven: 0.45f);
+            Tint(0.86f, 0.865f, 0.875f);
+            (t = Coat("RealAluCut", null, Own("AluminiumCutDetail"), 1.8f, 0.6f, 0.88f)).Set(relief: 0.7f, dirt: 0.08f, wear: 0.1f, uneven: 0.35f);
+            Tint(0.83f, 0.835f, 0.845f);
+
+            // Cobre: rosado onde foi mexido, castanho onde oxidou, com dedadas escuras.
+            (skin, bumps) = Skin("RealCopper", 6, (u, v) =>
+            {
+                float broad = Cloud(u, v, 4, 5, 511), fine = Cloud(u, v, 60, 3, 512), stain = Ramp(0.55f, 0.74f, Cloud(u, v, 7, 5, 513) + (fine - 0.5f) * 0.2f), mark = At(rubs, v, u);
+                Color c = Color.Lerp(C(0.95f, 0.63f, 0.47f), C(0.8f, 0.44f, 0.3f), Ramp(0.3f, 0.7f, broad));
+                c = Color.Lerp(c, C(0.5f, 0.28f, 0.21f), stain * 0.6f);
+                return (Color.Lerp(c, C(1, 0.76f, 0.62f), mark * 0.5f), fine * 0.9f + broad * 2 - mark * 0.7f, 0.2f + stain * 0.6f, 0);
+            });
+            (t = Coat("RealCopper", skin, bumps, 1.6f, 0.68f, 0.95f)).Set(relief: 0.6f, dirt: 0.2f, wear: 0, uneven: 0.45f);
+            Tile(1.6f);
+            (t = Coat("RealCopperCut", null, Own("AluminiumCutDetail"), 1.8f, 0.64f, 0.93f)).Set(relief: 0.7f, dirt: 0.12f, wear: 0, uneven: 0.35f);
+            Tint(0.95f, 0.62f, 0.46f);
+
+            // Casca de pinheiro: placas compridas com fendas fundas, avermelhadas por dentro.
+            (skin, bumps) = Skin("RealBark", 2.4f, (u, v) =>
+            {
+                float bend = (Cloud(u, v, 9, 3, 521) - 0.5f) * 0.11f, slide = (Cloud(u, v, 7, 3, 522) - 0.5f) * 0.16f;
+                var (edge, dome, tone) = Cells(u + bend, v + slide, 13, 523, 0.5f);
+                float plate = Ramp(0, 0.4f, edge), crack = Ramp(0, 0.2f, Cells(u + slide, v + bend, 30, 524, 0.4f).edge), fibre = Cloud(v, u, 5, 4, 525, 16), flake = Cloud(u, v, 40, 4, 526);
+                Color c = Color.Lerp(C(0.44f, 0.31f, 0.22f), C(0.6f, 0.52f, 0.44f), tone * 0.5f + flake * 0.5f);
+                c = Color.Lerp(C(0.17f, 0.1f, 0.065f), c, plate * (0.45f + 0.55f * crack)) * (0.72f + 0.56f * fibre);
+                c = Color.Lerp(c, C(0.5f, 0.54f, 0.42f), Ramp(0.68f, 0.85f, Cloud(u, v, 6, 4, 527)) * plate * flake * 0.7f);
+                return (new Color(c.r, c.g, c.b, 1), plate * (7 + 5 * tone) + dome * 2 + crack * 2 * plate + fibre * 3 + flake * 3, 0.4f, 0);
+            });
+            (t = Coat("RealBark", skin, bumps, 1, 0.1f, 0)).Set(relief: 1.2f, dirt: 0.1f, wear: 0, uneven: 0.1f, ownUv: 1);
+
+            (skin, bumps) = Skin("RealSand", 3, (u, v) =>
+            {
+                var (edge, dome, tone) = Cells(u, v, 110, 531);
+                float wave = Cloud(u, v, 6, 4, 532), damp = Ramp(0.45f, 0.75f, Cloud(u, v, 3, 4, 533));
+                Color c = Color.Lerp(C(0.78f, 0.63f, 0.42f), C(0.93f, 0.82f, 0.62f), tone);
+                c = Color.Lerp(tone > 0.94f ? C(0.4f, 0.32f, 0.25f) : c, C(0.6f, 0.45f, 0.28f), (1 - Ramp(0, 0.2f, edge)) * 0.4f + damp * 0.25f);
+                return (c, dome * 2.2f + wave * 9, 0.4f, 0);
+            });
+            (t = Coat("RealSand", skin, bumps, 3, 0.1f, 0)).Set(relief: 1, dirt: 0, wear: 0, uneven: 0.1f);
+            Tile(3);
+
+            // Saco de plástico transparente: vê-se o grão branco e azul lá dentro, e as rugas do plástico por cima.
+            (skin, bumps) = Skin("RealGrain", 4, (u, v) =>
+            {
+                var (edge, dome, tone) = Cells(u, v, 40, 541);
+                var fold = Mathf.Pow(1 - Mathf.Abs(2 * Cloud(u, v, 4, 4, 542, 1.6f) - 1), 9) + 0.7f * Mathf.Pow(1 - Mathf.Abs(2 * Cloud(u, v, 7, 3, 543, 0.5f) - 1), 12);
+                Color c = tone > 0.74f ? Color.Lerp(C(0.5f, 0.68f, 0.87f), C(0.72f, 0.83f, 0.94f), dome) : Color.Lerp(C(0.8f, 0.82f, 0.84f), C(0.97f, 0.975f, 0.98f), dome);
+                c = Color.Lerp(C(0.52f, 0.57f, 0.62f), c, Ramp(0, 0.22f, edge));
+                return (Color.Lerp(c, C(0.93f, 0.95f, 0.97f), 0.16f + 0.5f * Mathf.Clamp01(fold)), dome * 1.2f + fold * 16 + Cloud(u, v, 9, 3, 544) * 7, 0.35f, 0);
+            });
+            (t = Coat("RealGrain", skin, bumps, 2.2f, 0.84f, 0)).Set(relief: 0.9f, dirt: 0.05f, wear: 0, uneven: 0.15f);
+            Tile(2.2f);
+
+            // Topos dos troncos: serrados em bruto, com anéis e fendas.
+            Wood("RealLog", new Color(0.9f, 0.71f, 0.47f), new Color(0.56f, 0.33f, 0.16f), 0.16f, 0.004f, 1, 0);
+        }
+
+        /// <summary>Tintas da mesma zona: cores dos tanques, tinta a misturar, borrifos, névoa, filtro e vidros da cabine.</summary>
+        static void RealPaints(Texture2D enamel, Texture2D steel, Texture2D glassy)
+        {
+            Material t;
+            void Tint(float r, float g, float b) => t.SetColor("_BaseColor", new Color(r, g, b));
+            var orange = new Color(0.93f, 0.27f, 0.015f);
+            foreach (var (name, c) in new[]
+            {
+                ("Red", Paints.Of(Paints.BaseId(Paints.Red))), ("Yellow", Paints.Of(Paints.BaseId(Paints.Yellow))), ("Blue", Paints.Of(Paints.BaseId(Paints.Blue))),
+                ("White", Paints.Of(Paints.BaseId(Paints.White))), ("Black", new Color(0.03f, 0.03f, 0.034f)), ("Orange", orange)
+            })
+            {
+                (t = Coat("RealInk" + name, null, enamel, 1.5f, 0.86f, 0)).Set(relief: 0.12f, dirt: 0.04f, wear: 0.05f, uneven: 0.12f);
+                Tint(c.r, c.g, c.b);
+            }
+            (t = Coat("RealBrass", null, steel, 5, 0.68f, 0.9f)).Set(relief: 0.5f, dirt: 0.15f, wear: 0, uneven: 0.4f);
+            Tint(0.8f, 0.56f, 0.2f);
+
+            // Tinta às voltas. Só diz onde está cada coisa: em R o tom, em G e B os fios das cores. A misturadora é que a pinta.
+            const int size = 1024;
+            float Mix(float a, float b, float x) => Ramp(a, b, x);
+            var swirl = Texture("RealSwirl", size, size / 2, false, (x, y) =>
+            {
+                float u = (x + 0.5f) / size, v = (y + 0.5f) / (size / 2), warp = (Cloud(u, v, 4, 3, 402) - 0.5f) * 0.12f;
+                float s = Cloud(u, v + warp, 2, 5, 401, 9), s2 = Cloud(u, v + warp, 3, 5, 403, 12);
+                return new Color(Cloud(u, v, 3, 4, 404, 6), Mix(0.56f, 0.68f, s), Mix(0.57f, 0.7f, s2));
+            });
+            Readable("RealSwirl");
+            (t = Coat("RealSwirl", swirl, enamel, 1.2f, 0.9f, 0)).Set(relief: 0.06f, dirt: 0, wear: 0, uneven: 0.05f);
+
+            // Borda da pintura: de nada, à esquerda, a tudo pintado, à direita, com gotas cada vez mais juntas.
+            float Drops(float u, float v, int period, int seed) { var (_, dome, tone) = Cells(u, v, period, seed); return dome * (0.55f + 0.45f * tone); }
+            var spray = Texture("RealSpray", 256, 512, false, (x, y) =>
+            {
+                if (x < 2) return new Color(1, 1, 1, 0);
+                if (x > 253) return Color.white;
+                float u = x / 255f, v = (y + 0.5f) / 512, n = Mathf.Max(Drops(u * 0.5f, v, 64, 411), Drops(u * 0.5f, v, 30, 412) * 0.9f) * 0.75f + Cloud(u * 0.5f, v, 90, 2, 413) * 0.25f;
+                return new Color(1, 1, 1, Mathf.Clamp01(0.5f + (u * 1.15f - 1 + n * 0.95f) * 4));
+            });
+            WrapU("RealSpray");
+            (t = Coat("RealCoat", spray, enamel, 1.5f, 0.9f, 0)).Set(relief: 0.25f, dirt: 0, wear: 0, uneven: 0.12f);
+            t.SetFloat("_Cutout", 0.5f);
+            Tint(orange.r, orange.g, orange.b);
+
+            // Salpicos secos: muitos em baixo, quase nenhuns em cima.
+            var speck = Texture("RealSpeck", size, size, false, (x, y) =>
+            {
+                float u = (x + 0.5f) / size, v = (y + 0.5f) / size, much = Mathf.Pow(1 - v, 2.1f) * (0.2f + Cloud(u, v, 4, 4, 421) * 0.85f);
+                float n = Mathf.Max(Drops(u, v, 230, 422), Mathf.Max(Drops(u, v, 131, 423) * 0.9f, Drops(u, v, 59, 424) * 0.74f));
+                float side = Ramp(0, 0.08f, Mathf.Min(u, 1 - u)) * Ramp(0, 0.04f, 1 - v);
+                return new Color(1, 1, 1, Mathf.Clamp01(0.5f + (n - 1 + much * side * 0.75f) * 5));
+            });
+            (t = Coat("RealSpeck", speck, enamel, 1.5f, 0.55f, 0)).Set(relief: 0.3f, dirt: 0.1f, wear: 0, uneven: 0.3f);
+            t.SetFloat("_Cutout", 0.5f);
+            Tint(0.8f, 0.24f, 0.03f);
+
+            var cloth = Texture("RealFilter", 512, 512, false, (x, y) =>
+            {
+                float u = (x + 0.5f) / 512, v = (y + 0.5f) / 512, grain = Cloud(u, v, 120, 2, 431) - 0.5f;
+                float stain = Ramp(0.25f, 0.95f, 1.15f - new Vector2((u - 0.45f) * 1.7f, (v - 0.36f) * 1.5f).magnitude * 1.25f + (Cloud(u, v, 7, 5, 432) - 0.5f) * 0.9f);
+                // Em R a mancha de tinta, em G o grão do pano. A cabine é que a pinta.
+                return new Color(stain, 0.5f + grain, 0);
+            });
+            Readable("RealFilter");
+            (t = Coat("RealFilter", cloth, enamel, 4, 0.12f, 0)).Set(relief: 0.8f, dirt: 0.1f, wear: 0, uneven: 0.2f);
+
+            foreach (var (name, c, shine) in new[] { ("RealPane", new Color(0.8f, 0.9f, 0.91f, 0.16f), 1.1f), ("RealStrip", new Color(0.8f, 0.88f, 0.88f, 0.62f), 1.4f) })
+            {
+                t = Make(name, Shader.Find("Factory/Glass"));
+                t.SetColor("_BaseColor", c);
+                t.SetColor("_EdgeColor", new Color(0.2f, 0.42f, 0.4f));
+                t.SetTexture("_Detail", glassy);
+                t.SetFloat("_Relief", 0.02f);
+                t.SetFloat("_Density", 0);
+                t.SetFloat("_Shine", shine);
+            }
+
+            var puff = Texture("RealMist", 128, 128, false, (x, y) =>
+            {
+                float u = (x + 0.5f) / 128, v = (y + 0.5f) / 128, r = new Vector2(u - 0.5f, v - 0.5f).magnitude * 2;
+                return new Color(1, 1, 1, Mathf.Pow(Mathf.Clamp01(1 - r), 1.6f) * (0.55f + 0.45f * Ramp(0.3f, 0.7f, Cloud(u, v, 14, 4, 441))));
+            });
+            t = Make("RealMist", Shader.Find("Universal Render Pipeline/Particles/Unlit"));
+            t.SetTexture("_BaseMap", puff);
+            t.SetColor("_BaseColor", Color.white);
+            t.SetFloat("_Surface", 1);
+            t.SetFloat("_Blend", 0);
+            t.SetFloat("_SrcBlend", (float)UnityEngine.Rendering.BlendMode.SrcAlpha);
+            t.SetFloat("_DstBlend", (float)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
+            t.SetFloat("_ZWrite", 0);
+            t.SetOverrideTag("RenderType", "Transparent");
+            t.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
+            t.renderQueue = (int)UnityEngine.Rendering.RenderQueue.Transparent + 10;
+        }
+
+        /// <summary>Deixa o jogo ler os pontos da textura.</summary>
+        static void Readable(string name)
+        {
+            var imp = (TextureImporter)AssetImporter.GetAtPath($"Assets/Art/Textures/{name}.png");
+            imp.isReadable = true;
+            imp.sRGBTexture = false;
+            imp.SaveAndReimport();
+        }
+
+        /// <summary>A textura repete-se para cima, mas não para os lados.</summary>
+        static void WrapU(string name)
+        {
+            var imp = (TextureImporter)AssetImporter.GetAtPath($"Assets/Art/Textures/{name}.png");
+            imp.wrapModeU = TextureWrapMode.Clamp;
+            imp.wrapModeV = TextureWrapMode.Repeat;
+            imp.SaveAndReimport();
+        }
+
+        /// <summary>
+        /// Autocolantes da máquina: à esquerda o triângulo de perigo, em baixo à direita a chapa com as características.
+        /// Recebe a posição com a altura de 0 a 1 e a largura de 0 a 2.
+        /// </summary>
+        static Color Sticker(float u, float v)
+        {
+            var none = new Color(0.1f, 0.1f, 0.1f, 0);
+            var ink = new Color(0.045f, 0.045f, 0.05f, 1);
+            if (u < 1)
+            {
+                // Distância à borda de um triângulo de cantos redondos.
+                var p = new Vector2(u - 0.5f, v - 0.36f);
+                float d = -99;
+                for (int i = 0; i < 3; i++)
+                {
+                    float a = (-90 + i * 120) * Mathf.Deg2Rad;
+                    d = Mathf.Max(d, p.x * Mathf.Cos(a) + p.y * Mathf.Sin(a));
+                }
+                if (d > 0.27f || p.magnitude > 0.5f) return none;
+                var bolt = new[] { new Vector2(0.06f, 0.29f), new Vector2(-0.085f, 0.03f), new Vector2(-0.005f, 0.03f), new Vector2(-0.04f, -0.17f), new Vector2(0.095f, 0.095f), new Vector2(0.015f, 0.095f) };
+                bool inside = false;
+                for (int i = 0, j = bolt.Length - 1; i < bolt.Length; j = i++)
+                    if (bolt[i].y > p.y != bolt[j].y > p.y && p.x < (bolt[j].x - bolt[i].x) * (p.y - bolt[i].y) / (bolt[j].y - bolt[i].y) + bolt[i].x) inside = !inside;
+                return inside || (d > 0.205f && d < 0.252f) ? ink : new Color(0.96f, 0.72f, 0.04f, 1);
+            }
+            float x = u - 1, y = v * 2;
+            if (y > 1) return none;
+            var metal = new Color(0.66f, 0.67f, 0.68f, 1);
+            if (Mathf.Min(x, 1 - x) < 0.015f || Mathf.Min(y, 1 - y) < 0.03f) return ink;
+            foreach (float a in new[] { 0.045f, 0.955f }) foreach (float b in new[] { 0.09f, 0.91f }) if (new Vector2(x - a, (y - b) * 0.5f).magnitude < 0.013f) return ink;
+            if (y > 0.72f && y < 0.88f && x > 0.08f && x < 0.92f) return Mathf.Repeat(x * 11, 1) < 0.72f && x > 0.12f && x < 0.56f && y > 0.76f && y < 0.84f ? metal : ink;
+            // Linhas de letras miúdas: de perto parecem escritas, mas não dizem nada.
+            float row = y / 0.105f;
+            int line = (int)row;
+            if (line < 1 || line > 5 || x < 0.08f || x > 0.92f) return metal;
+            float col = x * 46, along = Mathf.Repeat(row, 1);
+            bool gap = x > 0.44f && x < 0.5f || Lattice((int)col, line, 46, 8, 331) < 0.2f;
+            return !gap && along > 0.3f && along < 0.72f && Mathf.Repeat(col, 1) < 0.7f && Lattice((int)(col * 3), (int)(row * 6), 138, 48, 332) > 0.35f ? ink : metal;
+        }
+
+        /// <summary>Só o tapete realista e o executável.</summary>
+        public static void RealBeltsAndBuild()
+        {
+            foreach (var d in new[] { "Assets/Art/Textures", "Assets/Resources/Mats" }) Directory.CreateDirectory(d);
+            AssetDatabase.Refresh();
+            RealBelts();
+            AssetDatabase.SaveAssets();
+            BuildWindows();
+        }
+
         [MenuItem("Factory/Criar executável Windows")]
         public static void BuildWindows()
         {
@@ -1083,6 +1748,7 @@ namespace Factory.EditorTools
                 File.WriteAllText(Path.Combine(folder, "Ver elevador.bat"), "@echo off\r\nstart \"\" \"%~dp0Factory.exe\" -elevador\r\n");
                 File.WriteAllText(Path.Combine(folder, "Ver materiais.bat"), "@echo off\r\nstart \"\" \"%~dp0Factory.exe\" -materiais\r\n");
                 File.WriteAllText(Path.Combine(folder, "Ver chao.bat"), "@echo off\r\nstart \"\" \"%~dp0Factory.exe\" -chao\r\n");
+                File.WriteAllText(Path.Combine(folder, "Ver tapete realista.bat"), "@echo off\r\nstart \"\" \"%~dp0Factory.exe\" -tapete-real\r\n");
             }
             Debug.Log("[Factory] Build: " + report.summary.result + " " + report.summary.totalErrors);
             if (Application.isBatchMode && report.summary.result != BuildResult.Succeeded) EditorApplication.Exit(1);

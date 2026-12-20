@@ -33,6 +33,10 @@ namespace Factory
         /// Fica sempre no corredor à direita da fábrica, o mais perto possível do sítio do costume. Tem 4 células de
         /// comprimento e 2 de largura.
         /// </summary>
+        public Vector3 At => root.localPosition;
+        /// <summary>Ocupa esta célula do corredor?</summary>
+        public bool Covers(Vector2Int c) => Mathf.Abs(c.x - At.x) < 1.3f && Mathf.Abs(c.y - At.z) < 2.4f;
+
         public void Place()
         {
             Edge? best = null;

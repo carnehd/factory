@@ -169,6 +169,96 @@ namespace Factory
             Apply();
         }
 
+        // ---------- Mostruário com o rato todo ----------
+
+        const float Nearest = 0.9f, Farthest = 34;
+        /// <summary>Botão que começou fora dos painéis: 0 = nenhum, 1 = arrasta o chão, 2 = roda a vista.</summary>
+        int held;
+
+        /// <summary>
+        /// No mostruário: a roda aproxima o sítio onde o rato está, o botão esquerdo ou o do meio arrasta, o direito roda,
+        /// W A S D andam e Q e E descem e sobem. ground é a altura das coisas que se querem ver.
+        /// </summary>
+        public void Roam(bool pointerFree, bool keysFree, float ground)
+        {
+            var mouse = Mouse.current;
+            if (mouse != null)
+            {
+                bool turn = mouse.rightButton.isPressed, pull = mouse.leftButton.isPressed || mouse.middleButton.isPressed;
+                bool began = mouse.rightButton.wasPressedThisFrame || mouse.leftButton.wasPressedThisFrame || mouse.middleButton.wasPressedThisFrame;
+                if (began) held = !pointerFree ? 0 : turn ? 2 : 1;
+                else if (held == 2 && turn) Orbit(mouse.delta.ReadValue());
+                else if (held == 1 && pull) Drag(mouse.delta.ReadValue());
+                else if (!turn && !pull) held = 0;
+                float wheel = mouse.scroll.ReadValue().y;
+                // Um clique da roda vale 1 ou 120, conforme o rato.
+                if (Mathf.Abs(wheel) > 20) wheel /= 120;
+                if (pointerFree && wheel != 0) Zoom(mouse.position.ReadValue(), Mathf.Clamp(wheel, -4, 4), ground);
+            }
+            var kb = Keyboard.current;
+            if (kb != null && keysFree)
+            {
+                Vector3 m = default;
+                if (kb.wKey.isPressed || kb.upArrowKey.isPressed) m.z++;
+                if (kb.sKey.isPressed || kb.downArrowKey.isPressed) m.z--;
+                if (kb.dKey.isPressed || kb.rightArrowKey.isPressed) m.x++;
+                if (kb.aKey.isPressed || kb.leftArrowKey.isPressed) m.x--;
+                if (kb.eKey.isPressed) m.y++;
+                if (kb.qKey.isPressed) m.y--;
+                // De perto não fica lenta demais.
+                showroom.pivot += Quaternion.Euler(0, showroom.yaw, 0) * m * (Mathf.Max(2.5f, showroom.dist * 0.7f) * (kb.shiftKey.isPressed ? 2 : 1) * Mathf.Min(Time.unscaledDeltaTime, 0.1f));
+            }
+            Hold(ground);
+            Smooth(20);
+        }
+
+        /// <summary>Arrasta o chão com o rato: o que está debaixo dele acompanha-o.</summary>
+        public void Drag(Vector2 pixels)
+        {
+            float unit = 2 * showroom.dist * Mathf.Tan(cam.fieldOfView * 0.5f * Mathf.Deg2Rad) / Screen.height;
+            var q = Quaternion.Euler(0, showroom.yaw, 0);
+            showroom.pivot -= q * new Vector3(pixels.x * unit, 0, pixels.y * unit / Mathf.Max(0.35f, Mathf.Sin(showroom.pitch * Mathf.Deg2Rad)));
+        }
+
+        /// <summary>Aproxima ou afasta, e o sítio por baixo do rato não sai do lugar.</summary>
+        public void Zoom(Vector2 at, float clicks, float ground)
+        {
+            ref var v = ref showroom;
+            float to = Mathf.Clamp(v.dist * Mathf.Pow(0.86f, clicks), Nearest, Farthest), k = to / v.dist;
+            var q = Quaternion.Euler(v.pitch, v.yaw, 0);
+            Vector3 eye = v.pivot - q * Vector3.forward * v.dist;
+            float tall = Mathf.Tan(cam.fieldOfView * 0.5f * Mathf.Deg2Rad);
+            Vector3 ray = q * new Vector3((at.x / Screen.width * 2 - 1) * tall * cam.aspect, (at.y / Screen.height * 2 - 1) * tall, 1);
+            // Acima do horizonte, ou longe demais, conta a distância a que já se estava a olhar.
+            float far = ray.y < -0.01f ? (ground - eye.y) / ray.y : v.dist;
+            if (far <= 0 || far > v.dist * 2.5f) far = v.dist;
+            Vector3 p = eye + ray * far;
+            v.pivot = p + (v.pivot - p) * k;
+            v.dist = to;
+        }
+
+        /// <summary>Não deixa sair do mostruário, nem ir para baixo do chão.</summary>
+        void Hold(float ground)
+        {
+            showroom.pivot.x = Mathf.Clamp(showroom.pivot.x, showCentre.x - showReach.x, showCentre.x + showReach.x);
+            showroom.pivot.z = Mathf.Clamp(showroom.pivot.z, showCentre.z - showReach.z, showCentre.z + showReach.z);
+            showroom.pivot.y = Mathf.Clamp(showroom.pivot.y, ground - 0.4f, ground + 2.4f);
+        }
+
+        /// <summary>O sítio para onde se olha e a distância, para os ensaios.</summary>
+        public (Vector3 pivot, float dist) Seen => (showroom.pivot, showroom.dist);
+
+        void Smooth(float speed)
+        {
+            ref var v = ref Current;
+            float k = 1 - Mathf.Exp(-speed * Time.unscaledDeltaTime);
+            now.pivot = Vector3.Lerp(now.pivot, v.pivot, k);
+            now.yaw = Mathf.Lerp(now.yaw, v.yaw, k);
+            now.pitch = Mathf.Lerp(now.pitch, v.pitch, k);
+            now.dist = Mathf.Lerp(now.dist, v.dist, k);
+            Apply();
+        }
+
         void Apply()
         {
             var q = Quaternion.Euler(now.pitch, now.yaw, 0);

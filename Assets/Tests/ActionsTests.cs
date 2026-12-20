@@ -14,8 +14,8 @@ namespace Factory.Tests
         /// <summary>O que os menus podem chamar nestas partes: só perguntas e desenho.</summary>
         static readonly HashSet<string> Asks = new HashSet<string>
         {
-            "Refuse", "RefuseMove", "Refusal", "Fits", "Price", "Find", "FindAll", "Exists", "Contains", "Changes", "Touched", "Near", "Draw", "Show", "NewName",
-            "HasShelf", "Outside", "Stored", "PowerOf", "Saving", "OrderByDescending", "ToString"
+            "Refuse", "RefuseMove", "RefuseDock", "Reaches", "NameOf", "IndexOf", "Refusal", "Fits", "Price", "Find", "FindAll", "Exists", "Contains", "Changes", "Touched", "Near", "Draw", "Show", "NewName",
+            "HasShelf", "Outside", "Stored", "PowerOf", "Saving", "OrderByDescending", "ToString", "About", "Floor", "Free"
         };
 
         static IEnumerable<string> Screens()
@@ -30,7 +30,7 @@ namespace Factory.Tests
             foreach (Match m in Regex.Matches(code, $@"\bgame\.(?:{Parts})(?:\.\w+)*\.(\w+)\(")) if (!Asks.Contains(m.Groups[1].Value)) bad.Add(m.Value);
             foreach (Match m in Regex.Matches(code, $@"\bgame\.(?:(?:{Parts})\.[\w.]+|simSpeed|Money)\s*(?:[-+*/]?=(?![=>])|\+\+|--)")) if (!m.Value.Contains(".Changed ")) bad.Add(m.Value);
             // As mesmas mudanças, feitas através de outro nome.
-            foreach (Match m in Regex.Matches(code, @"(?<!\bgame)\.(?:SetRoute|TakeSimple|ClearStock|SwitchPower)\b|\bbook\.Skip\b|\b(?:w|warehouse)\.(?:Order|Store|Add|Remove|Wanted\s*=(?!=))\b|\b[zl]\.(?:name|color|level)\s*=(?![=>])")) bad.Add(m.Value);
+            foreach (Match m in Regex.Matches(code, @"(?<!\bgame|\bKeyCode|\bKey)\.(?:SetRoute|TakeSimple|ClearStock|Unload|Sit|Halt|Return|SwitchPower)\b|\bbook\.Skip\b|\b(?:w|warehouse)\.(?:Order|Store|Add|Remove|Wanted\s*=(?!=))\b|\b[zl]\.(?:name|color|level)\s*=(?![=>])")) bad.Add(m.Value);
             return bad;
         }
 
@@ -53,6 +53,9 @@ namespace Factory.Tests
         [TestCase("e => l.name = e.newValue")]
         [TestCase("game.simSpeed = v;")]
         [TestCase("game.warehouse.Wanted = k;")]
+        [TestCase("game.warehouse.docks[0].Unload(k, 6);")]
+        [TestCase("d.Sit(c, 1);")]
+        [TestCase("d.Halt(true);")]
         [TestCase("game.library.Remove(Draft);")]
         [TestCase("game.lines.all.Remove(l);")]
         public void CatchesDirectChanges(string code) => Assert.IsNotEmpty(Wrong(code));

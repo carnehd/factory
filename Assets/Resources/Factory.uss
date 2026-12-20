@@ -248,6 +248,8 @@
 .route { margin-bottom: 5px; }
 .route > .unity-button { margin-right: 5px; padding: 5px 10px; }
 .route-name { width: 62px; }
+.entry-kinds { flex-wrap: wrap; }
+.entry-kinds > .unity-button { margin-right: 5px; margin-bottom: 5px; padding: 5px 10px; }
 .action-grid { flex-direction: row; flex-wrap: wrap; justify-content: space-between; margin-top: 12px; }
 .action-grid > .unity-button { width: 48.5%; height: 44px; padding: 0; margin-bottom: 8px; font-size: 15px; -unity-font-style: bold; }
 .action-grid > .unity-button > .icon-name { margin-left: 6px; }
@@ -479,6 +481,27 @@
 .debt-text { font-size: 14px; margin: 4px 0 8px 0; }
 .hint.careful { background-color: #FFEDBF; border-color: #E5C46A; color: #6B4A00; }
 .unity-button.simple-order { margin-bottom: 8px; }
+
+/* Misturar cores */
+.paint-panel { right: 18px; top: 18px; width: 330px; padding: 15px; }
+.paint-base { height: 36px; }
+.paint-spot { width: 24px; height: 24px; border-radius: 12px; border-width: 2px; border-color: var(--track); margin-right: 10px; flex-shrink: 0; }
+.unity-button.paint-step { width: 34px; height: 30px; padding: 0; margin: 0; font-size: 18px; }
+.paint-count { width: 34px; -unity-text-align: middle-center; }
+.paint-result { margin-top: 8px; padding: 10px; min-height: 76px; }
+.paint-big { width: 54px; height: 54px; border-radius: 14px; border-width: 3px; border-color: #FFFFFF; margin-right: 12px; flex-shrink: 0; }
+.paint-panel .unity-button.primary { margin-top: 10px; }
+.paint-status { margin: 5px 0 8px 0; min-height: 40px; }
+.paint-name { margin: 0 8px 0 0; }
+.paint-name .unity-text-field__input { background-color: var(--inner); color: var(--text); border-width: 0; border-radius: 10px; padding: 5px 9px; font-size: 15px; }
+.paint-help { margin-top: 8px; }
+.paint-list { height: 206px; }
+.paint-row { min-height: 42px; }
+.paint-called { font-size: 15px; -unity-font-style: bold; }
+.paint-mix { font-size: 13px; color: var(--muted); margin-top: -2px; }
+.unity-button.paint-use { padding: 4px 10px; margin: 0; flex-shrink: 0; }
+.unity-button.paint-drop { width: 28px; padding: 3px 0; margin: 0 6px 0 0; flex-shrink: 0; }
+.unity-button.paint-pass { margin-top: 8px; }
 
 /* Zonas */
 .unity-button.zone-colour, .unity-button.zone-colour:hover:enabled { width: 52px; height: 52px; border-radius: 15px; border-width: 4px; border-color: #FFFFFF; margin: 0 8px 0 4px; }

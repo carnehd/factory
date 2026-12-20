@@ -8,10 +8,11 @@ namespace Factory.Dev
     public sealed partial class GameCheck
     {
         /// <summary>O que está montado, sem contar com a ordem por que foi posto.</summary>
+        // A vez de cada saída de um divisor muda com cada peça que passa, por isso não conta.
         static string Built()
         {
             var d = FactoryData.From(G);
-            return string.Join("\n", d.belts.Select(b => "tapete " + JsonUtility.ToJson(b))
+            return string.Join("\n", d.belts.Select(b => "tapete " + System.Text.RegularExpressions.Regex.Replace(JsonUtility.ToJson(b), "\"next\":\\d+,", ""))
                 .Concat(d.machines.Select(m => $"máquina {m.cell} {m.rot} {d.designs[m.design].id} {m.paid} {m.made}"))
                 .Concat(d.lifts.Select(l => "elevador " + JsonUtility.ToJson(l))).OrderBy(t => t, System.StringComparer.Ordinal));
         }
@@ -41,6 +42,8 @@ namespace Factory.Dev
             Check(Near(before.upkeep - after.upkeep, 20 + line.belts.Count * 0.4) && after.light < before.light && Near(after.rent, before.rent), "guardada, não gasta luz nem manutenção");
             int got = G.Delivered + G.Wrong;
             yield return Pass(10);
+            // As peças que já iam no tapete ainda se venderam.
+            money = G.Money;
             got = G.Delivered + G.Wrong;
             yield return Pass(60);
             Check(G.Delivered + G.Wrong == got, "nem produz");
@@ -52,7 +55,7 @@ namespace Factory.Dev
             // Voltar ao mesmo sítio.
             Check(G.PutLine(line, 0, line.HomeSpot, 0) && G.lines.all.Count == 0, "volta ao mesmo sítio");
             Check(Built() == was, "e fica tudo igual, com as ligações de fora. " + Difference(was, Built()));
-            Check(G.Money == money && G.accounts.Today.built == built, "sem custos");
+            Check(G.Money == money && G.accounts.Today.built == built, $"sem custos ({G.Money} de {money}; obras {G.accounts.Today.built} de {built}; entregues {G.Delivered + G.Wrong - got})");
             yield return Pass(20);
             got = G.Delivered + G.Wrong;
             yield return Pass(60);

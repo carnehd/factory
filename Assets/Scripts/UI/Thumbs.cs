@@ -165,6 +165,8 @@ namespace Factory
 
         public VisualElement Elevator(LiftKind kind) => Picture("e" + kind, "", t => Lift.Make(kind, 2, false, t, Vector3.zero, 1), -35, 18, 1);
 
+        public VisualElement Dock() => Picture("entrada", "", t => new RealEntry(t), 35, 28, 1);
+
         public VisualElement Rack(RawKind kind) => Picture("s" + kind, "", t =>
         {
             Shelf.Frame(t, kind);

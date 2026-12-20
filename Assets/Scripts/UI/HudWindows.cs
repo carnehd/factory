@@ -9,7 +9,7 @@ namespace Factory
     /// <summary>Janelas grandes: pedidos, encomendar material, o que está na fábrica e adicionar máquinas.</summary>
     public sealed partial class Hud
     {
-        public enum Window { None, Orders, Material, Placed, Add, Accounts }
+        public enum Window { None, Orders, Material, Placed, Add, Accounts, Entry }
 
         readonly VisualElement window;
         readonly Button addButton;
@@ -54,6 +54,7 @@ namespace Factory
                 case Window.Placed: BuildPlaced(); break;
                 case Window.Add: BuildAdd(); break;
                 case Window.Accounts: BuildAccounts(); break;
+                case Window.Entry: BuildEntry(); break;
             }
             // Refazer a lista não a faz saltar para o princípio.
             if (at != default && window.Q<ScrollView>() is ScrollView now) now.schedule.Execute(() => now.scrollOffset = at);
@@ -62,7 +63,7 @@ namespace Factory
         void TickWindow()
         {
             int bad = 0;
-            foreach (var e in game.grid.entities) if ((e is Machine m && StateOf(m).kind == "no") || (e is LiftStation l && !l.off && l.Blocked >= 0)) bad++;
+            foreach (var e in game.grid.entities) if ((e is Machine m && StateOf(m).kind == "no") || (e is Dock d && !d.off && !game.warehouse.Reaches(d)) || (e is LiftStation l && !l.off && l.Blocked >= 0)) bad++;
             alert.text = bad.ToString();
             alert.style.display = bad > 0 ? DisplayStyle.Flex : DisplayStyle.None;
             materialAlert.style.display = Warning() != "" ? DisplayStyle.Flex : DisplayStyle.None;
@@ -77,11 +78,12 @@ namespace Factory
         {
             if (opened == Window.Accounts && tab > 0) return tab == 1 ? game.accounts.Today.day.ToString() : game.Delivered.ToString();
             if (opened == Window.Accounts) return game.InDebt + " " + (game.orders.Current == game.orders.simple);
+            if (opened == Window.Entry) return entry.removed ? "x" : entry.Wanted + " " + entry.Stopped + " " + game.warehouse.HasShelf(entry.Wanted) + " " + (entry.Count > 0);
             if (opened != Window.Placed) return "";
             var s = new System.Text.StringBuilder();
             foreach (var l in game.lines.all) s.Append(l.GetHashCode()).Append(' ');
             foreach (var z in game.zones.all) s.Append(z.id).Append(' ');
-            foreach (var e in game.grid.entities) if (e.Removable) s.Append(e.GetHashCode()).Append(e is Belt b ? (int)b.kind : 0).Append(' ');
+            foreach (var e in game.grid.entities) if (e.Removable || e is Dock) s.Append(e.GetHashCode()).Append(e is Belt b ? (int)b.kind : 0).Append(' ');
             return s.ToString();
         }
 
@@ -300,9 +302,15 @@ namespace Factory
         {
             var w = game.warehouse;
             var lost = w.Homeless;
-            return lost != null ? $"Lá fora há {RawLoad.Name(lost.Value)} sem lugar. Põe uma estante desse material."
-                : !w.HasShelf(w.Wanted) ? $"A linha precisa de uma estante de {RawLoad.Name(w.Wanted)}."
-                : w.Stored(w.Wanted) + w.Outside(w.Wanted) == 0 ? $"Acabaram: {RawLoad.Name(w.Wanted)}. Encomenda mais." : "";
+            if (lost != null) return $"Lá fora há {RawLoad.Name(lost.Value)} sem lugar. Põe uma estante desse material.";
+            if (w.Unlinked() is string no) return no;
+            foreach (var d in w.docks)
+            {
+                if (d.off) continue;
+                if (!w.HasShelf(d.Wanted)) return $"A {w.NameOf(d).ToLower()} precisa de uma estante de {RawLoad.Name(d.Wanted)}.";
+                if (w.Stored(d.Wanted) + w.Outside(d.Wanted) == 0) return $"Acabaram: {RawLoad.Name(d.Wanted)}. Encomenda mais.";
+            }
+            return "";
         }
 
         static RawKind Typical(Substance m) => m switch
@@ -430,10 +438,15 @@ namespace Factory
             var place = Ui.IconButton("plus", "Pôr estante", () => game.build.SetMode(BuildMode.Shelf), 15, "white");
             place.name = "raw-shelf";
             second.Add(place);
-            bool used = w.Wanted == Picked;
-            var use = Ui.IconButton(used ? "check" : "play", used ? "Em uso na linha" : "Usar na linha", () => game.SetRaw(Picked), 15, used ? "on" : "white");
-            use.name = "raw-use";
-            second.Add(use);
+            for (int i = 0; i < w.docks.Count; i++)
+            {
+                var d = w.docks[i];
+                bool used = d.Wanted == Picked;
+                string text = w.docks.Count == 1 ? used ? "Em uso na linha" : "Usar na linha" : w.NameOf(d);
+                var use = Ui.IconButton(used ? "check" : "play", text, () => game.SetRaw(Picked, d), 15, used ? "on" : "white");
+                use.name = i == 0 ? "raw-use" : "raw-use-" + i;
+                second.Add(use);
+            }
             second.Add(Ui.Box("grow"));
             second.Add(Ui.Text("Para já sem custos", "muted"));
             buy.Add(second);
@@ -460,6 +473,94 @@ namespace Factory
             return b;
         }
 
+        // ---------- Definições de uma entrada ----------
+
+        Dock entry;
+
+        /// <summary>O menu que se abre no ecrã de uma entrada.</summary>
+        public void ShowEntry(Dock d)
+        {
+            entry = d;
+            Open(Window.Entry);
+        }
+
+        void BuildEntry()
+        {
+            var d = entry;
+            if (d == null || d.removed) { window.schedule.Execute(() => Open(Window.None)); return; }
+            var w = game.warehouse;
+            var now = d.Wanted;
+            var body = Frame("Definições: " + w.NameOf(d).ToLower());
+
+            // O que recebe: carregar num material ou numa forma muda logo.
+            var materials = Ui.Box("materials-col");
+            foreach (var m in Warehouse.Materials)
+            {
+                var mm = m;
+                var b = Ui.Button("", () => { game.SetRaw(mm == Substance.Areia ? RawKind.Sand : new RawKind(now.substance == Substance.Areia ? Typical(mm).form : now.form, mm), d); Rebuild(); }, "material");
+                b.name = "entry-" + m;
+                b.Add(thumbs.Load(Typical(m)));
+                b.Add(Ui.Text(m.ToString(), "icon-name"));
+                b.EnableInClassList("on", now.substance == m);
+                materials.Add(b);
+            }
+            body.Add(materials);
+
+            var middle = Ui.Box("column", "grow", "forms-col");
+            middle.Add(Ui.Text("O que esta entrada recebe", "title"));
+            if (now.substance == Substance.Areia)
+            {
+                var sand = Ui.Box("inner", "grow", "sand");
+                sand.Add(thumbs.Load(RawKind.Sand));
+                sand.Add(Ui.Text("A areia chega em caixas.", "wrap"));
+                middle.Add(sand);
+            }
+            else
+            {
+                var forms = new List<VisualElement>();
+                foreach (var f in Warehouse.Forms)
+                {
+                    var k = new RawKind(f, now.substance);
+                    var b = Ui.Button("", () => { game.SetRaw(k, d); Rebuild(); }, "form");
+                    b.name = "entry-form-" + f;
+                    b.Add(thumbs.Raw(k));
+                    b.Add(Ui.Text(RawLoad.FormName(f, k.substance), "icon-name"));
+                    b.EnableInClassList("on", now.form == f);
+                    forms.Add(b);
+                }
+                var grid = Ui.Box("grow", "forms");
+                Grid(grid, 4, forms, "fill-row");
+                middle.Add(grid);
+            }
+            body.Add(middle);
+
+            var side = Ui.Box("inner", "placed-side");
+            var head = Ui.Box("row", "placed-head");
+            head.Add(Pic(thumbs.Dock(), null, "mid-pic"));
+            head.Add(Ui.Text(w.NameOf(d), "title", "wrap", "grow"));
+            side.Add(head);
+            side.Add(StateChip(windowLive, () => StateOf(d)));
+            side.Add(LiveFact(windowLive, "Recebe", () => RawLoad.Name(d.Wanted)));
+            side.Add(LiveFact(windowLive, "Na mesa", () => d.Count == 1 ? "1 peça" : d.Count + " peças"));
+            side.Add(LiveFact(windowLive, "Nas estantes", () => w.Stored(d.Wanted).ToString()));
+            side.Add(LiveFact(windowLive, "Já mandou para a linha", () => d.Sent.ToString()));
+            side.Add(Ui.Box("grow"));
+            var box = Ui.Box("action-grid");
+            void Add(string name, string icon, string text, Action click, string colour, bool on = true)
+            {
+                var b = Ui.IconButton(icon, text, click, 17, colour);
+                b.name = "entry-" + name;
+                b.SetEnabled(on);
+                box.Add(b);
+            }
+            Add("halt", d.Stopped ? "play" : "pause", d.Stopped ? "Arrancar" : "Parar", () => { game.HaltEntry(d, !d.Stopped); Rebuild(); }, d.Stopped ? "primary" : "red");
+            Add("empty", "back", "Esvaziar mesa", () => { game.EmptyEntry(d); Rebuild(); }, "blue", d.Stopped && d.Count > 0);
+            Add("order", "truck", "Encomendar", () => { Pick(d.Wanted); Open(Window.Material); }, "blue");
+            Add("move", "move", "Mover", () => game.build.StartMove(d, true), "blue");
+            side.Add(box);
+            body.Add(side);
+        }
+
         // ---------- O que está na fábrica ----------
 
         Entity chosen;
@@ -468,7 +569,7 @@ namespace Factory
         void ShowPlaced(Entity e)
         {
             chosen = e;
-            Open(Window.Placed, e is LiftStation ? 2 : e is Shelf ? 3 : 0);
+            Open(Window.Placed, e is LiftStation ? 2 : e is Shelf ? 3 : e is Dock ? 7 : 0);
         }
 
         void BuildPlaced()
@@ -485,13 +586,13 @@ namespace Factory
                 else if (e is Shelf s) shelves.Add(s);
                 else if (e is Belt b) { belts.TryGetValue(b.kind, out int n); belts[b.kind] = n + 1; cells++; }
             }
-            var body = Frame("Na fábrica", "Máquinas  " + machines.Count, "Tapetes  " + cells, "Elevadores  " + lifts.Count, "Estantes  " + shelves.Count, "Empilhadoras  2", "Guardadas  " + game.lines.all.Count, "Zonas  " + game.zones.all.Count);
+            var body = Frame("Na fábrica", "Máquinas  " + machines.Count, "Tapetes  " + cells, "Elevadores  " + lifts.Count, "Estantes  " + shelves.Count, "Empilhadoras  2", "Guardadas  " + game.lines.all.Count, "Zonas  " + game.zones.all.Count, "Entradas  " + game.warehouse.docks.Count);
             var list = Scroll("grow");
             body.Add(list);
             void Nothing(string text) => list.Add(Ui.Text(text, "muted", "wrap"));
             Action Choose(Entity e) => () => { chosen = e; Rebuild(); };
             if (chosen == null || chosen.removed)
-                chosen = tab == 0 && machines.Count > 0 ? machines[0] : tab == 2 && lifts.Count > 0 ? lifts[0] : tab == 3 && shelves.Count > 0 ? shelves[0] : null;
+                chosen = tab == 0 && machines.Count > 0 ? machines[0] : tab == 2 && lifts.Count > 0 ? lifts[0] : tab == 3 && shelves.Count > 0 ? shelves[0] : tab == 7 ? game.dock : null;
 
             switch (tab)
             {
@@ -551,7 +652,7 @@ namespace Factory
                     {
                         var ss = s;
                         var r = Row(Pic(thumbs.Rack(s.kind), null, "small-pic"), chosen == s, Choose(s));
-                        r.Add(Names(Capital(RawLoad.Name(s.kind)), game.warehouse.Wanted == s.kind ? "Em uso na linha" : null));
+                        r.Add(Names(Capital(RawLoad.Name(s.kind)), UsedBy(s.kind) is string at ? Capital(at) : null));
                         var b = Ui.Box("grow", "order-progress");
                         b.Add(LiveText(windowLive, () => $"{ss.Count} de {Shelf.Capacity}", "value"));
                         b.Add(LiveBox(windowLive, () => ss.Count.ToString(), () => Ui.Bar(ss.Count / (float)Shelf.Capacity)));
@@ -559,10 +660,22 @@ namespace Factory
                         list.Add(r);
                     }
                     break;
+                case 7:
+                    foreach (var d in game.warehouse.docks)
+                    {
+                        var dd = d;
+                        var r = Row(Pic(thumbs.Dock(), null, "small-pic"), chosen == d, Choose(d));
+                        r.Add(Names(game.warehouse.NameOf(d), Capital(RawLoad.Name(d.Wanted))));
+                        var state = StateChip(windowLive, () => StateOf(dd));
+                        state.AddToClassList("state-col");
+                        r.Add(state);
+                        list.Add(r);
+                    }
+                    break;
                 case 5: StoredTab(list); return;
                 case 6: ZonesTab(list); return;
                 default:
-                    foreach (var (f, name, about) in new[] { (game.warehouse.receiver, "Empilhadora laranja", "Leva o material do camião para as estantes"), (game.warehouse.feeder, "Empilhadora amarela", "Leva o material das estantes para a linha") })
+                    foreach (var (f, name, about) in new[] { (game.warehouse.receiver, "Empilhadora laranja", "Faz de tudo, primeiro o mais urgente"), (game.warehouse.feeder, "Empilhadora amarela", "Faz de tudo, primeiro o mais urgente") })
                     {
                         var ff = f;
                         var dot = Ui.Box("fork-dot");
@@ -571,8 +684,12 @@ namespace Factory
                         var r = Row(dot, false, null);
                         r.Add(Names(name, about));
                         r.Add(Ui.Box("grow"));
-                        string Has() => ff.Load == null ? "Sem carga" : "Leva " + RawLoad.Title(ff.Load.kind, ff.Load.count).ToLower();
-                        r.Add(LiveBox(windowLive, Has, () => ff.Load == null ? Ui.Chip("hm", "pause", Has()) : Ui.Chip("ok", "play", Has())));
+                        int who = f == game.warehouse.receiver ? 1 : 0;
+                        var pen = Ui.IconButton("pen", "Trajeto", () => game.build.StartRoute(who, false), 18, "white");
+                        pen.name = "forklift-route-" + who;
+                        pen.tooltip = game.warehouse.About(f);
+                        r.Add(LiveBox(windowLive, () => ff.Doing, () => ff.Doing == "À espera" ? Ui.Chip("hm", "pause", ff.Doing) : Ui.Chip("ok", "play", ff.Doing)));
+                        r.Add(pen);
                         list.Add(r);
                     }
                     list.Add(LiveText(windowLive, () => "Cais: " + game.warehouse.yard.Doing, "muted", "wrap"));
@@ -582,8 +699,8 @@ namespace Factory
 
             var side = Ui.Box("inner", "placed-side");
             var head = Ui.Box("row", "placed-head");
-            head.Add(chosen is Machine pm ? Pic(thumbs.Machine(pm.bp), IconOf(pm.bp), "mid-pic") : Pic(chosen is LiftStation pl ? thumbs.Elevator(pl.kind) : thumbs.Rack(((Shelf)chosen).kind), null, "mid-pic"));
-            head.Add(Ui.Text(chosen is Machine hm ? NameOf(hm) : chosen is Shelf hs ? NameOf(hs) : ((LiftStation)chosen).Title, "title", "wrap", "grow"));
+            head.Add(chosen is Machine pm ? Pic(thumbs.Machine(pm.bp), IconOf(pm.bp), "mid-pic") : Pic(chosen is Dock ? thumbs.Dock() : chosen is LiftStation pl ? thumbs.Elevator(pl.kind) : thumbs.Rack(((Shelf)chosen).kind), null, "mid-pic"));
+            head.Add(Ui.Text(chosen is Machine hm ? NameOf(hm) : chosen is Shelf hs ? NameOf(hs) : chosen is Dock hd ? game.warehouse.NameOf(hd) : ((LiftStation)chosen).Title, "title", "wrap", "grow"));
             side.Add(head);
             Describe(side, windowLive, chosen, true);
             side.Add(Ui.Box("grow"));

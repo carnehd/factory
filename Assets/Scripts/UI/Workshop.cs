@@ -914,7 +914,7 @@ namespace Factory
             ToolType.Prensa => $"Baixa até {s.amount * 100:0}%",
             ToolType.Junta => "Com " + s.fixing.ToString().ToLower(),
             ToolType.Rotador => $"Roda {s.angle:0}° em {"XYZ"[s.axis]}",
-            _ => "Pinta de " + FaceTag.PaintNames[s.color].ToLower()
+            _ => "Pinta de " + Paints.Name(s.color).ToLower()
         };
 
         internal static string Describe(ToolStep s) => s.type switch
@@ -926,7 +926,7 @@ namespace Factory
             ToolType.Molde => "Forno: " + s.profile.ToString().ToLower(),
             ToolType.Junta => "Juntar: " + s.fixing.ToString().ToLower(),
             ToolType.Rotador => $"Rodar {s.angle:0}° {"XYZ"[s.axis]}",
-            _ => "Tinta: " + FaceTag.PaintNames[s.color].ToLower()
+            _ => "Tinta: " + Paints.Name(s.color).ToLower()
         };
 
         // Cada linha sabe ler o valor atual, para acompanhar o que se arrasta em 3D.
