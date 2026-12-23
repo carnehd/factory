@@ -14,7 +14,7 @@ namespace Factory
     /// Joga sozinho com um rato simulado e guarda imagens: Factory.exe -autotest pasta
     /// Sem esse argumento não faz nada.
     /// </summary>
-    public sealed class AutoTest : MonoBehaviour
+    public sealed partial class AutoTest : MonoBehaviour
     {
         /// <summary>Com -parte juntar ou -parte resto, dois ensaios fazem o trabalho ao mesmo tempo.</summary>
         static string folder, part;
@@ -37,6 +37,7 @@ namespace Factory
             foreach (var f in Directory.GetFiles(folder, "maquinas.json*")) File.Delete(f);
             Game.saveFolder = folder;
             Game.start = Game.testStart;
+            Lantern.forced = part == "lampiao";
             // O ensaio continua mesmo que se use o computador para outra coisa.
             Application.runInBackground = true;
             InputSystem.settings.backgroundBehavior = InputSettings.BackgroundBehavior.IgnoreFocus;
@@ -120,6 +121,13 @@ namespace Factory
             tree.SendEvent(p);
         }
 
+        static ToolStep Drawn(float tilt, float yaw, MillTip form, float wide, int repeat, params (float x, float y)[] line)
+        {
+            var s = new ToolStep { type = ToolType.Fresa, path = MillPath.Desenho, tilt = tilt, yaw = yaw, form = form, diameter = wide, depth = wide / 2, repeat = repeat };
+            foreach (var (x, y) in line) s.pts.Add(new Vector3(x, y, s.pts.Count == 0 ? 1 : 0));
+            return s;
+        }
+
         IEnumerator MoveTo(Vector2 p, int frames = 4)
         {
             Vector2 from = at;
@@ -155,24 +163,70 @@ namespace Factory
 
         IEnumerator ClickUi(string name)
         {
+            // A meio de um teste da Oficina só há o botão Parar.
+            if (name != "ws-test" && !name.StartsWith("ws-rate") && Game.I.workshop.Testing) { yield return ClickUi("ws-test"); yield return Wait(0.1f); }
             lastClick = name;
+            name = name switch { "mode-belt" => "bar-belts", "mode-floor" => "bar-space", "rail-orders" => "order-card", _ => name };
+            if (!Seen(Root.Q(name)) && BarOf(name) is string bar)
+            {
+                // Está numa faixa fechada: abre-se como quem joga, a passar o rato pela barra.
+                yield return MoveTo(ScreenOf(Root.Q(bar)));
+                yield return Wait(0.3f);
+                if (!Seen(Root.Q(name))) { yield return Click(ScreenOf(Root.Q(bar))); yield return Wait(0.1f); }
+            }
             var e = Root.Q(name);
-            if (e == null) { Check(false, "não encontrei o botão " + name); yield break; }
+            // Acabado de fazer, um botão ainda não tem tamanho.
+            if (!Seen(e)) { yield return Wait(0.1f); e = Root.Q(name); }
+            if (!Seen(e)) { Check(false, "não encontrei o botão " + name); yield break; }
+            if (e.GetFirstAncestorOfType<ScrollView>() is ScrollView list)
+            {
+                list.ScrollTo(e);
+                yield return Wait(0.05f);
+                // A página pode ter-se refeito entretanto: conta o botão que lá está agora.
+                e = Root.Q(name) ?? e;
+                if (!Seen(e)) { Check(false, "o botão desapareceu: " + name); yield break; }
+            }
             yield return Click(ScreenOf(e));
+        }
+
+        static bool Seen(VisualElement e)
+        {
+            if (e == null || !(e.worldBound.width > 1)) return false;
+            for (; e != null; e = e.parent) if (e.resolvedStyle.display == DisplayStyle.None) return false;
+            return true;
+        }
+
+        /// <summary>O botão da barra que abre a faixa onde isto está, ou null.</summary>
+        static string BarOf(string name)
+        {
+            bool In(params string[] all) => Array.Exists(all, name.StartsWith);
+            return In("open-workshop", "machine-", "add-machine", "tube-") ? "bar-machines"
+                : In("belt-level-", "belt-new-", "corner-", "mode-lift") || (name.StartsWith("belt-") && name.Length == 6) ? "bar-belts"
+                : In("rail-material", "mode-shelf", "mode-dock", "forklift-add-", "floor-routes", "store-view") ? "bar-store"
+                : In("mark-zona", "mark-faixa", "mark-seta", "mark-simbolo", "mark-placa", "mode-space") || (name.StartsWith("floor-") && name.Length == 7) ? "bar-space" : null;
+        }
+
+        /// <summary>Abre a página Fábrica neste separador: 0 Problemas, 1 Máquinas, 2 Tapetes, 3 Armazém, 4 Espaço.</summary>
+        IEnumerator Drawer(int tab)
+        {
+            if (!Game.I.hud.DrawerOpen) yield return ClickUi("bar-factory");
+            yield return Wait(0.2f);
+            if (Game.I.hud.DrawerTab != tab) yield return ClickUi("drawer-tab-" + tab);
+            yield return Wait(0.2f);
         }
 
         IEnumerator ClickText(string text)
         {
-            var e = Root.Query<Button>().Where(b => b.text == text && b.resolvedStyle.display != DisplayStyle.None && b.worldBound.width > 1).First();
+            if (Game.I.workshop.Testing) { yield return ClickUi("ws-test"); yield return Wait(0.1f); }
+            var e = Root.Query<Button>().Where(b => Seen(b) && (b.text == text || b.Children().Any(c => c is Label l && l.text == text))).First();
             if (e == null) { Check(false, "não encontrei o botão \"" + text + "\""); yield break; }
+            if (e.GetFirstAncestorOfType<ScrollView>() is ScrollView list) { list.ScrollTo(e); yield return Wait(0.05f); }
             yield return Click(ScreenOf(e));
         }
 
         /// <summary>Adicionar máquina, Desenhar máquina nova.</summary>
         IEnumerator NewDesign()
         {
-            yield return ClickUi("add-machine");
-            yield return Wait(0.2f);
             yield return ClickUi("open-workshop");
         }
 
@@ -204,8 +258,8 @@ namespace Factory
 
         static Vector2Int C(int x, int y) => new Vector2Int(x, y);
         /// <summary>Numa montagem: o movimento dá para as peças da encomenda.</summary>
-        static bool Serves => Root.Query<Label>(className: "match").First().text == "Serve para a encomenda";
-        static bool Good => Root.Query<Label>(className: "match").First().ClassListContains("good");
+        static bool Serves => Game.I.workshop.Serves;
+        static bool Good => Game.I.workshop.Joins;
 
         /// <summary>Imagens seguidas do braço a trabalhar na Oficina.</summary>
         IEnumerator FilmTest(string name, int count, float every)
@@ -248,7 +302,7 @@ namespace Factory
             yield return FilmTest("juntar_cola", 12, 0.5f);
             yield return ClickText("Encaixe");
             yield return Wait(0.2f);
-            Check(Good && !Serves, "com encaixe continua pronta para outras peças");
+            Check(!Good && !Serves && Seen(Root.Q(className: "bad")), "com encaixe, estas duas não ficam presas, e a Oficina avisa");
             yield return FilmTest("juntar_encaixe", 10, 0.42f);
             yield return ClickText("À frente");
             yield return Wait(0.2f);
@@ -336,6 +390,782 @@ namespace Factory
             g.simSpeed = 1;
         }
 
+        IEnumerator Drag(Vector2 from, Vector2 by, int frames = 12)
+        {
+            yield return MoveTo(from);
+            yield return Press(true);
+            yield return MoveTo(at + by, frames);
+            yield return Press(false);
+            yield return Wait(0.1f);
+        }
+
+        /// <summary>A página da Oficina: passos, números, voltar atrás, copiar, cadeados e guardar só uma ou todas.</summary>
+        IEnumerator WorkshopClicks()
+        {
+            var g = Game.I;
+            var w = g.workshop;
+            string Order() => string.Join(" ", w.Draft.steps.ConvertAll(s => s.type.ToString()));
+            g.simSpeed = 0;
+            g.orders.Bring("Rampa");
+            yield return NewDesign();
+            yield return Wait(0.8f);
+            Check(w.IsOpen && w.Selected == -1 && Seen(Root.Q("ws-material-Madeira")) && Root.Q("ws-material-Madeira").ClassListContains("on") && Root.Q("ws-form-Cubo").ClassListContains("on"), "uma máquina nova abre no material e na forma do pedido");
+            Shot("of_entrada");
+            yield return Wait(0.3f);
+            yield return ClickUi("ws-save");
+            Check(w.IsOpen, "sem passos não se coloca");
+            yield return ClickUi("ws-material-Ferro");
+            yield return Wait(0.1f);
+            Check(Root.Query<Label>(className: "match").First().text == "Pede madeira" && Seen(Root.Q("closed-Calandra")), "com ferro o pedido diz que pede madeira, e a barra muda com o material");
+            yield return ClickUi("ws-material-Madeira");
+            yield return ClickUi("closed-Lixar");
+            Check(w.Draft.steps.Count == 0 && Root.Q("closed-Lixar").ClassListContains("closed"), "a lixadeira está fechada e não junta nada");
+            yield return ClickText("Plástico");
+            Check(Root.Q("ws-material-Madeira").ClassListContains("on"), "o plástico também está fechado");
+
+            yield return ClickUi("tool-Lamina");
+            yield return Wait(0.3f);
+            var s = w.Draft.steps[0];
+            Shot("of_lamina");
+            yield return Wait(0.3f);
+            yield return Drag(ScreenOf(Root.Q("ws-number-Inclinar")), new Vector2(65, 0));
+            s = w.Draft.steps[0];
+            Check(Mathf.Abs(s.tilt - 45) < 3, $"arrastar um número muda-o ({s.tilt:0}°)");
+            Check(Serves, "o pedido fica a dizer que serve");
+            Shot("of_serve");
+            yield return Wait(0.3f);
+            yield return ClickUi("ws-undo");
+            Check(w.Draft.steps.Count == 1 && w.Draft.steps[0].tilt == 0, "voltar atrás desfaz o arrasto de uma vez");
+            yield return ClickUi("ws-redo");
+            Check(Mathf.Abs(w.Draft.steps[0].tilt - 45) < 3, "refazer volta a pô-lo");
+            yield return ClickUi("ws-number-Virar");
+            yield return Wait(0.2f);
+            var f = Root.Q("ws-number-Virar").Q<TextField>();
+            Check(f != null, "um clique num número deixa escrever");
+            if (f != null) { f.value = "90"; f.Blur(); }
+            yield return Wait(0.2f);
+            Check(Mathf.Approximately(w.Draft.steps[0].yaw, 90) && Root.Q("ws-number-Virar").Q<TextField>() == null, $"e o que se escreve fica ({w.Draft.steps[0].yaw:0}°)");
+
+            yield return ClickUi("tool-Broca");
+            yield return ClickUi("tool-Rotador");
+            yield return Wait(0.3f);
+            Check(Order() == "Lamina Broca Rotador" && w.Selected == 2, "cada ferramenta entra a seguir ao passo escolhido: " + Order());
+            Shot("of_passos");
+            yield return Wait(0.3f);
+            yield return Drag(ScreenOf(Root.Q("ws-frame-2")), ScreenOf(Root.Q("ws-frame-0")) - ScreenOf(Root.Q("ws-frame-2")), 20);
+            Check(Order() == "Rotador Lamina Broca" && w.Selected == 0, "arrastar um quadro troca a ordem: " + Order());
+            yield return ClickUi("ws-undo");
+            Check(Order() == "Lamina Broca Rotador", "e voltar atrás repõe-na: " + Order());
+            yield return ClickUi("ws-frame-0");
+            Check(w.Selected == 0 && Seen(Root.Q("ws-number-Virar")), $"clicar num quadro escolhe o passo ({w.Selected})");
+            Check(!Seen(Root.Q("ws-off-1")), "o X só está no passo escolhido");
+            yield return ClickUi("ws-frame-1");
+            yield return MoveTo(ScreenOf(Root.Q("ws-frame-1")));
+            yield return ClickUi("ws-off-1");
+            Check(Order() == "Lamina Rotador", "o X de um quadro tira o passo: " + Order());
+            yield return ClickUi("ws-order");
+            yield return Wait(0.5f);
+            Check(Seen(Root.Q("ws-look")) && !Seen(Root.Q("ws-want")), "um pedido de uma peça só abre logo em grande");
+            Shot("of_tecnico");
+            yield return Wait(0.3f);
+            yield return ClickUi("ws-look-close");
+
+            // Um passo que não toca na peça fica a vermelho, e guardar pede um segundo clique.
+            yield return ClickUi("ws-frame-0");
+            w.Draft.steps[0].tilt = 0;
+            w.Draft.steps[0].pos = Vector3.one;
+            yield return Drag(ScreenOf(Root.Q("ws-number-Altura")), new Vector2(30, 0));
+            yield return Wait(0.2f);
+            Check(Root.Q("ws-frame-0").ClassListContains("wrong"), "um passo que não toca na peça fica a vermelho");
+            Shot("of_erro");
+            yield return Wait(0.3f);
+            yield return ClickUi("ws-save");
+            Check(w.IsOpen, "com um erro, o primeiro clique em Colocar só avisa");
+            yield return Drag(ScreenOf(Root.Q("ws-number-Altura")), new Vector2(-130, 0));
+
+            // Cópia para outro material: a primeira máquina não muda.
+            string id = w.Draft.id;
+            Root.Q<TextField>("ws-name").value = "Ensaio da página";
+            yield return ClickUi("ws-colour");
+            yield return ClickUi("ws-colour-3");
+            Check(w.Draft.color == 3, "a cor da máquina escolhe-se em cima");
+            yield return ClickUi("ws-copy");
+            yield return Wait(0.1f);
+            yield return ClickUi("ws-copy-Ferro");
+            Check(w.Draft.id != id && w.Draft.name == "Ensaio da página (ferro)" && w.Draft.steps.Count == 2, "copiar faz outra máquina noutro material: " + w.Draft.name);
+            yield return ClickUi("ws-undo");
+            Check(w.Draft.id == id && w.Draft.name == "Ensaio da página", "voltar atrás volta à máquina de antes");
+
+            // Guardar, pôr duas e mudar só uma.
+            yield return ClickUi("ws-save");
+            yield return Wait(0.4f);
+            var saved = g.library.items.Find(b => b.id == id);
+            Check(!w.IsOpen && saved != null && saved.steps.Count == 2 && g.build.Mode == BuildMode.Machine, "Colocar guarda o desenho e volta à fábrica com a máquina na mão");
+            foreach (var e in g.grid.entities.ToArray()) if (e is Machine) g.RemoveEntity(e);
+            g.build.SetMode(BuildMode.Select);
+            var one = g.PlaceMachine(saved, C(9, 7), 1);
+            Machine two = null;
+            for (int i = 0; i < 400 && two == null; i++) two = g.PlaceMachine(saved, C(5 + i % 20, 1 + i / 20), 1);
+            Check(one != null && two != null, "duas máquinas iguais na linha");
+            IEnumerator Edit(Machine m)
+            {
+                g.OpenWorkshop(m.bp, m);
+                yield return Wait(0.5f);
+            }
+            yield return Edit(one);
+            yield return ClickUi("tool-Broca");
+            yield return ClickUi("ws-save");
+            yield return Wait(0.1f);
+            Check(w.IsOpen && Seen(Root.Q("ws-one")) && Seen(Root.Q("ws-all")), "com duas iguais, Guardar pergunta se é só esta");
+            Shot("of_pergunta");
+            yield return Wait(0.3f);
+            yield return ClickUi("ws-back");
+            Check(w.IsOpen && Seen(Root.Q("ws-save")), "Voltar continua no desenho");
+            yield return ClickUi("ws-save");
+            yield return ClickUi("ws-one");
+            yield return Wait(0.3f);
+            Check(one.bp.steps.Count == 3 && two.bp.steps.Count == 2 && one.bp.id != two.bp.id && one.bp.name == "Ensaio da página 2", "Só esta muda uma e deixa a outra: " + one.bp.name);
+            g.RemoveEntity(one);
+            one = g.PlaceMachine(saved, C(9, 7), 1);
+            yield return Edit(two);
+            yield return ClickUi("tool-Broca");
+            yield return ClickUi("ws-save");
+            yield return ClickUi("ws-all");
+            yield return Wait(0.3f);
+            Check(one.bp.steps.Count == 3 && two.bp.steps.Count == 3 && one.bp.id == id && two.bp.id == id, "As 2 iguais muda as duas");
+            g.RemoveEntity(one);
+            g.RemoveEntity(two);
+
+            // Apagar um desenho guardado só com dois cliques.
+            g.OpenWorkshop(g.library.items.Find(b => b.id == id));
+            yield return Wait(0.4f);
+            yield return ClickUi("ws-delete");
+            Check(w.IsOpen && g.library.items.Exists(b => b.id == id), "o primeiro clique no lixo só avisa");
+            yield return ClickUi("ws-delete");
+            yield return Wait(0.2f);
+            Check(!w.IsOpen && !g.library.items.Exists(b => b.id == id), "o segundo apaga o desenho");
+
+            // Todos os desenhos guardados abrem, passo a passo, e guardam-se como estavam.
+            var args = Environment.GetCommandLineArgs();
+            int own = Array.IndexOf(args, "-desenhos");
+            var all = new List<MachineBlueprint>(g.library.items);
+            if (own >= 0) all.AddRange(JsonUtility.FromJson<Drawings>(File.ReadAllText(args[own + 1])).items);
+            var bad = new List<string>();
+            foreach (var bp in all)
+            {
+                string before = JsonUtility.ToJson(bp);
+                g.OpenWorkshop(bp);
+                yield return null;
+                for (int i = -1; i < bp.steps.Count; i++) { w.Select(i); yield return null; yield return null; }
+                yield return Wait(0.15f);
+                if (own >= 0) Shot("of_guardada");
+                if (JsonUtility.ToJson(w.Draft) != before || w.Draft.steps.Count != bp.steps.Count) bad.Add(bp.name);
+                g.CloseWorkshop(null);
+                yield return null;
+            }
+            Check(bad.Count == 0, $"os {all.Count} desenhos guardados abrem como estavam. " + string.Join(", ", bad));
+
+            // As faixas dos outros passos.
+            g.OpenWorkshop(null);
+            yield return Wait(0.6f);
+            foreach (var t in new[] { "Broca", "Torno", "Prensa", "Rotador", "Fresa" }) { yield return ClickUi("tool-" + t); yield return Wait(0.5f); Shot("of_" + t); yield return Wait(0.3f); }
+            {
+                var m = w.Draft.steps[w.Selected];
+                float full = PartShape.Raw(RawForm.Cubo).volume;
+                Check(m.type == ToolType.Fresa && m.diameter == 0.1f && m.depth == 0.1f, "a Fresa entra com ponta de 10 cm e 10 cm de fundo");
+                foreach (var side in new[] { 0, 90 })
+                    foreach (MillPath path in new[] { MillPath.Reta, MillPath.Retangulo, MillPath.Circulo })
+                        foreach (MillMode mode in System.Enum.GetValues(typeof(MillMode)))
+                            foreach (int n in new[] { 1, 5 })
+                            {
+                                (m.tilt, m.yaw, m.path, m.mill, m.repeat, m.depth) = (side, 180, path, mode, n, 0.12f);
+                                var r = Processor.Apply(PartShape.Raw(RawForm.Cubo), m);
+                                float sum = r.main.volume + (r.offcut?.volume ?? 0);
+                                if (r.missed || sum >= full || sum < full * 0.3f || (r.offcut != null) != (mode == MillMode.Recorte)) Check(false, $"fresa {side}° {path} {mode} ×{n}: {sum:0.000} de {full:0.000}");
+                            }
+                (m.tilt, m.yaw, m.path, m.mill, m.repeat, m.depth) = (90, 180, MillPath.Reta, MillMode.Rasgo, 8, 0.1f);
+                w.Select(w.Selected - 1);
+                yield return Wait(0.4f);
+                Check(GameObject.Find("Mesa rotativa") && GameObject.Find("Braços do torno"), "com outro passo escolhido, a mesa rotativa e os braços do torno continuam à vista");
+                w.Select(w.Selected + 1);
+                yield return Wait(0.5f);
+                Shot("of_fresa_lado");
+                yield return Wait(0.3f);
+                // Arredondar as arestas só com cliques: Contorno, Curva e 20 cm.
+                g.OpenWorkshop(null);
+                yield return Wait(0.6f);
+                yield return ClickUi("tool-Fresa");
+                yield return ClickText("Caixa");
+                Check(w.Draft.steps[w.Selected].mill == MillMode.Rasgo, "numa reta, Caixa está apagada");
+                yield return ClickText("Retângulo");
+                yield return ClickText("Caixa");
+                Check(w.Draft.steps[w.Selected].mill == MillMode.Caixa, "num retângulo já se escolhe");
+                yield return ClickText("Contorno");
+                yield return ClickText("Curva");
+                yield return ClickText("20 cm");
+                yield return Wait(0.4f);
+                m = w.Draft.steps[w.Selected];
+                Check(m.path == MillPath.Contorno && m.mill == MillMode.Rasgo && m.form == MillTip.Curva && Mathf.Abs(m.depth - 0.1f) < 1e-4f, $"Contorno, Curva e 20 cm: a profundidade acerta-se a 10 cm ({m.path}, {m.mill}, {m.form}, {m.depth})");
+                Shot("of_fresa_contorno");
+                yield return Wait(0.3f);
+                // Quanto demora o mais pesado.
+                var watch = System.Diagnostics.Stopwatch.StartNew();
+                Processor.Apply(PartShape.Raw(RawForm.Cilindro), new ToolStep { type = ToolType.Fresa, path = MillPath.Contorno, form = MillTip.Curva, diameter = 0.1f, depth = 0.05f });
+                long rim = watch.ElapsedMilliseconds;
+                watch.Restart();
+                Processor.Apply(PartShape.Raw(RawForm.Cubo), new ToolStep { type = ToolType.Fresa, path = MillPath.Circulo, form = MillTip.Curva, tilt = 90, yaw = 180, diameter = 0.05f, depth = 0.05f, size = Vector3.one * 0.6f, repeat = 24 });
+                Check(rim < 200, $"o contorno de um cilindro calcula-se em {rim} ms; o pior caso, em {watch.ElapsedMilliseconds} ms");
+            }
+            yield return DrawingClicks();
+            yield return MillingInView();
+            yield return ClickUi("kind-join");
+            yield return ClickUi("kind-join");
+            yield return Wait(0.5f);
+            Check(w.Draft.IsAssembler, "Juntar troca de máquina ao segundo clique");
+            Shot("of_juntar");
+            yield return Wait(0.3f);
+            yield return ClickUi("ws-material");
+            yield return Wait(0.1f);
+            Check(w.Picking == 1 && Seen(Root.Q("ws-pick-close")), "na de juntar, o botão da Peça abre a escolha das duas");
+            yield return ClickUi("tool-Broca");
+            yield return ClickUi("tool-Broca");
+            yield return ClickUi("ws-material");
+            yield return ClickUi("ws-material-Vidro");
+            yield return Wait(0.2f);
+            yield return ClickUi("kind-furnace");
+            yield return ClickUi("kind-furnace");
+            yield return ClickText("Desenho");
+            yield return Wait(0.5f);
+            Check(w.Draft.IsFurnace && Seen(Root.Q<ProfileCanvas>()), "o forno desenha-se com o perfil à direita");
+            Shot("of_forno");
+            yield return Wait(0.3f);
+            yield return ClickUi("ws-test");
+            yield return Wait(1);
+            Check(w.Testing && !Seen(Root.Q("ws-name")) && Seen(Root.Q("ws-test")), "Testar esconde os menus e deixa só Parar");
+            Shot("of_testar");
+            yield return Wait(0.3f);
+            yield return ClickUi("ws-rate-10");
+            Check(w.Testing && Root.Q("ws-rate-10").ClassListContains("on") && !Root.Q("ws-rate-100").ClassListContains("on"), "Muito lenta fica escolhida, com o teste a andar");
+            yield return ClickUi("ws-rate-100");
+            yield return ClickUi("ws-test");
+            Check(!w.Testing && Seen(Root.Q("ws-name")), "Parar volta ao desenho");
+            yield return ClickUi("ws-exit");
+            yield return Wait(0.2f);
+            Check(!w.IsOpen, "o X sai sem guardar");
+        }
+
+        /// <summary>Ver a fresa a abrir uma caixa: a peça vai mudando durante o corte, e devagar leva mais tempo.</summary>
+        IEnumerator MillingInView()
+        {
+            var w = Game.I.workshop;
+            w.Draft.steps.Clear();
+            w.Draft.steps.Add(new ToolStep { type = ToolType.Fresa, mill = MillMode.Caixa, path = MillPath.Retangulo, diameter = 0.1f, depth = 0.3f, size = new Vector3(0.8f, 1, 0.6f) });
+            var took = new List<float>();
+            foreach (string rate in new[] { "100", "10" })
+            {
+                w.StartTest();
+                yield return Wait(0.1f);
+                yield return ClickUi("ws-rate-" + rate);
+                var seen = new List<Mesh>();
+                float first = 0, end = 0, longest = 0;
+                for (float from = Time.unscaledTime; Time.unscaledTime - from < (rate == "10" ? 24 : 4);)
+                {
+                    yield return null;
+                    longest = Mathf.Max(longest, Time.unscaledDeltaTime);
+                    var piece = UnityEngine.Object.FindObjectsByType<MeshFilter>().FirstOrDefault(f => f.name == "Peça" && f.GetComponentInParent<Transform>().parent && f.transform.parent.name.StartsWith("Máquina"));
+                    if (!piece || seen.Contains(piece.sharedMesh)) continue;
+                    if (seen.Count > 0 && first == 0) first = Time.unscaledTime;
+                    seen.Add(piece.sharedMesh);
+                    end = Time.unscaledTime;
+                    if (seen.Count == (rate == "10" ? 120 : 8)) Shot("of_fresa_" + rate);
+                }
+                took.Add(end - first);
+                Check(seen.Count > (rate == "10" ? 100 : 6), $"a {rate}% da velocidade, a peça mostrou {seen.Count} momentos do corte em {end - first:0.0} s; imagem mais demorada, {longest * 1000:0} ms");
+                yield return ClickUi("ws-test");
+                yield return Wait(0.2f);
+            }
+            Check(took[1] > took[0] * 3, "Muito lenta demora mais do que Normal");
+        }
+
+        /// <summary>Desenhar o caminho da fresa em cima da peça: as doze arestas do cubo, uma a uma, e as outras formas de desenhar.</summary>
+        IEnumerator DrawingClicks()
+        {
+            var g = Game.I;
+            var w = g.workshop;
+            g.OpenWorkshop(null);
+            yield return Wait(0.6f);
+            yield return ClickUi("tool-Fresa");
+            yield return ClickText("Desenho");
+            yield return ClickText("Curva");
+            yield return Wait(0.8f);
+            ToolStep Now() => w.Draft.steps[w.Selected];
+            Check(Now().path == MillPath.Desenho && Now().pts.Count == 0 && Mathf.Abs(Now().depth - 0.05f) < 1e-4f, "o Desenho começa vazio, com a profundidade da ponta");
+            Shot("of_desenho_vazio");
+            yield return Wait(0.3f);
+            var cube = PartShape.Raw(RawForm.Cubo);
+            float edge = 0.05f * 0.05f * (1 - Mathf.PI / 4);
+            var done = new HashSet<string>();
+            foreach (var side in new[] { "De cima", "Do lado", "De frente", "Outro lado", "De trás" })
+            {
+                yield return ClickText(side);
+                yield return Wait(0.8f);
+                foreach (var (a, b) in new[] { (new Vector2(-1, -1), new Vector2(1, -1)), (new Vector2(1, -1), new Vector2(1, 1)), (new Vector2(1, 1), new Vector2(-1, 1)), (new Vector2(-1, 1), new Vector2(-1, -1)) })
+                {
+                    yield return ClickText("Limpar");
+                    // Ao lado do canto, para confirmar que encosta.
+                    yield return Click(w.DrawSpot(a * 0.985f));
+                    yield return Click(w.DrawSpot(b * 0.985f));
+                    yield return Wait(0.1f);
+                    var s = Now();
+                    var f = Mill.FrameOf(cube, s);
+                    var r = Processor.Apply(cube, s);
+                    float lost = cube.volume - r.main.volume;
+                    bool ok = s.pts.Count == 2 && !r.missed && Mathf.Abs(lost - edge) < 1e-4f;
+                    if (!ok) { Check(false, $"{side}, aresta de {a} a {b}: {s.pts.Count} pontos {string.Join(" ", s.pts)}, tirou {lost:0.00000} de {edge:0.00000}"); Shot("of_desenho_falha_" + done.Count); yield return Wait(0.3f); continue; }
+                    Vector3 mid = f.At(Vector2.Scale(s.pts[0] + s.pts[1], new Vector2(f.eu, f.ew)) * 0.5f, f.top);
+                    done.Add($"{Mathf.Round(mid.x * 2)} {Mathf.Round(mid.y * 2)} {Mathf.Round(mid.z * 2)}");
+                }
+                Shot("of_desenho_" + side.Replace(" ", "_"));
+                yield return Wait(0.3f);
+            }
+            Check(done.Count == 12, $"arredondar as doze arestas do cubo, cada uma com dois cliques ({done.Count} de 12)");
+
+            yield return ClickText("De cima");
+            yield return ClickText("Direita");
+            yield return ClickText("Limpar");
+            yield return Wait(0.8f);
+            foreach (var p in new[] { new Vector2(-0.6f, -0.6f), new Vector2(0.6f, -0.6f), new Vector2(0.6f, 0.2f) }) yield return Click(w.DrawSpot(p));
+            yield return Click(w.DrawSpot(new Vector2(-0.6f, -0.6f)));
+            Check(Now().pts.Count == 4 && MillDrawing.Closed(Now().pts, 0, 3), $"clicar no primeiro ponto fecha a linha ({string.Join(" ", Now().pts)})");
+            yield return Drag(w.DrawSpot(new Vector2(0.6f, 0.2f)), w.DrawSpot(new Vector2(0.4f, 0.6f)) - w.DrawSpot(new Vector2(0.6f, 0.2f)));
+            Check(Now().pts.Count == 4 && Vector2.Distance(Now().pts[2], new Vector2(0.4f, 0.6f)) < 0.03f, $"puxar um ponto muda-o de sítio ({Now().pts[2]})");
+            float groove = Processor.Apply(cube, Now()).main.volume;
+            yield return ClickText("Caixa");
+            float pocket = Processor.Apply(cube, Now()).main.volume;
+            yield return ClickText("Recorte");
+            var piece = Processor.Apply(cube, Now());
+            Check(groove < 1 && pocket < groove && !piece.missed && piece.offcut != null, $"a mesma linha serve para rasgo, caixa e recorte ({groove:0.000}, {pocket:0.000}, {piece.main.volume:0.000})");
+            Shot("of_desenho_recorte");
+            yield return Wait(0.3f);
+            yield return ClickText("Rasgo");
+            yield return ClickText("Limpar");
+            // À mão: uma onda de um lado ao outro.
+            Vector2 Wave(float t) => new Vector2(Mathf.Lerp(-0.8f, 0.8f, t), 0.4f * Mathf.Sin(t * Mathf.PI * 2));
+            float yaw = g.rig.cam.transform.eulerAngles.y;
+            yield return MoveTo(w.DrawSpot(Wave(0)));
+            yield return Press(true);
+            for (int i = 1; i <= 40; i++) yield return MoveTo(w.DrawSpot(Wave(i / 40f)), 1);
+            yield return Press(false);
+            yield return Wait(0.2f);
+            int hand = Now().pts.Count;
+            Check(hand >= 6 && hand <= 40 && Mathf.Abs(Mathf.DeltaAngle(yaw, g.rig.cam.transform.eulerAngles.y)) < 0.5f && !Processor.Apply(cube, Now()).missed, $"arrastar em cima da peça desenha à mão, sem rodar a vista ({hand} pontos)");
+            yield return ClickText("Nova linha");
+            yield return Click(w.DrawSpot(new Vector2(0, 0.8f)));
+            Check(Now().pts.Count == hand + 1 && Now().pts[hand].z > 0.5f, "Nova linha começa outra");
+            Shot("of_desenho_mao");
+            yield return Wait(0.3f);
+            // Fora da peça, arrastar continua a rodar a vista.
+            yield return Drag(new Vector2(Screen.width * 0.22f, Screen.height * 0.45f), new Vector2(60, 0));
+            yield return Wait(0.5f);
+            Check(Mathf.Abs(Mathf.DeltaAngle(yaw, g.rig.cam.transform.eulerAngles.y)) > 3 && Now().pts.Count == hand + 1, "fora da peça, arrastar roda a vista");
+        }
+
+        [Serializable] sealed class Drawings { public List<MachineBlueprint> items = new List<MachineBlueprint>(); }
+
+        /// <summary>Escolher as duas peças da máquina de juntar, das estantes e das formas genéricas.</summary>
+        IEnumerator PairClicks()
+        {
+            var g = Game.I;
+            var w = g.workshop;
+            g.simSpeed = 0;
+            g.orders.Bring("Rampa");
+            yield return NewDesign();
+            yield return Wait(0.6f);
+            yield return ClickUi("kind-join");
+            yield return Wait(0.6f);
+            PairPart P(int i) => w.PartAt(i);
+            Check(w.Draft.IsAssembler && P(0).from == PairFrom.Genérica && P(0).form == RawForm.Tábua && P(1).form == RawForm.Cubo && Good && Seen(Root.Q("ws-seal-1")) && Seen(Root.Q("ws-seal-2")), "sem pedido de duas peças, abre com uma tábua e um cubo de madeira que se juntam, com os números 1 e 2 por cima");
+            Check(w.Draft.pair.Count == 0, "enquanto não se escolhe, o desenho não guarda peças");
+            Shot("par_novo");
+            yield return Wait(0.3f);
+
+            // Das estantes: põe a peça e não gasta nada.
+            foreach (var s in g.warehouse.shelves) if (s.Count == 0) s.Add(6);
+            yield return ClickUi("ws-pair-1");
+            yield return Wait(0.3f);
+            var kind = g.warehouse.shelves.Find(s => s.Count > 0 && s.kind.substance != Substance.Areia).kind;
+            int Has() => g.warehouse.shelves.Where(s => s.kind == kind).Sum(s => s.Count);
+            int had = Has(), money = g.Money;
+            var tile = Root.Q("ws-shelf-" + kind);
+            Check(w.Picking == 1 && Seen(tile) && tile.Q<Label>(className: "ws-tile-count").text == had.ToString(), $"clicar no quadro 1 abre o Armazém, com o que há nas estantes ({kind}: {had})");
+            Shot("par_armazem");
+            yield return Wait(0.3f);
+            yield return ClickUi("ws-shelf-" + kind);
+            yield return Wait(0.3f);
+            Check(P(0).from == PairFrom.Estante && P(0).form == kind.form && Has() == had && g.Money == money && w.Picking == 1, "escolher uma peça das estantes põe-na, não a gasta e deixa a caixa aberta");
+
+            // Genéricas, com material e medidas, para a peça 2.
+            yield return ClickUi("ws-pair-2");
+            Check(w.Picking == 2, "o outro quadro passa para a peça 2");
+            yield return ClickUi("ws-pick-generic");
+            yield return ClickUi("ws-generic-Varão");
+            yield return Wait(0.2f);
+            yield return ClickUi("ws-generic-Alumínio");
+            yield return Wait(0.2f);
+            Check(P(1).form == RawForm.Varão && P(1).material == Substance.Alumínio, "forma e material genéricos escolhem-se em separado");
+            Shot("par_genericas");
+            yield return Wait(0.3f);
+            float was = P(1).size.x;
+            yield return Drag(ScreenOf(Root.Q("ws-picker-numbers") ?? Root.Q("ws-number-Comprido")), new Vector2(-60, 0));
+            Check(P(1).size.x < was - 0.1f && Seen(Root.Q("ws-pick-close")), $"arrastar uma medida muda-a, com a caixa aberta ({was * 100:0} para {P(1).size.x * 100:0} cm)");
+            yield return ClickUi("ws-pick-flip");
+            yield return Wait(0.2f);
+            Check(P(1).turn == 1, "Virar põe o varão de pé");
+            yield return ClickUi("ws-undo");
+            Check(P(1).turn == 0 && P(1).form == RawForm.Varão, "voltar atrás desfaz só o último clique");
+            yield return ClickUi("ws-pair-swap");
+            yield return Wait(0.2f);
+            Check(P(0).form == RawForm.Varão && P(1).from == PairFrom.Estante, "o botão do meio troca a 1 com a 2");
+            yield return ClickUi("ws-pair-swap");
+
+            // Fechar: Esc, o X, o mesmo quadro ou um clique na vista.
+            yield return Click(new Vector2(Screen.width * 0.62f, Screen.height * 0.62f));
+            yield return Wait(0.1f);
+            Check(w.Picking == 0 && !Seen(Root.Q("ws-pick-close")), "um clique na vista fecha a escolha");
+            yield return ClickUi("ws-frame--1");
+            yield return Wait(0.1f);
+            Check(w.Picking == 1, "o primeiro quadro da fila de passos abre a peça 1");
+            yield return ClickUi("ws-pick-close");
+            yield return Wait(0.1f);
+            Check(w.Picking == 0, $"e o X fecha ({w.Picking})");
+
+            // Fica no desenho e volta com ele.
+            string id = w.Draft.id;
+            var chosen = P(1).Key();
+            yield return ClickUi("ws-save");
+            if (w.IsOpen) yield return ClickUi("ws-save");
+            yield return Wait(0.4f);
+            var kept = g.library.items.Find(b => b.id == id);
+            Check(kept != null && kept.pair.Count == 2, "as peças escolhidas ficam guardadas no desenho");
+            g.build.SetMode(BuildMode.Select);
+            if (kept != null) g.OpenWorkshop(kept);
+            yield return Wait(0.4f);
+            Check(P(1).Key() == chosen && P(0).from == PairFrom.Estante, "e voltam quando se abre outra vez");
+            yield return ClickUi("ws-test");
+            yield return Wait(1.5f);
+            Check(w.Testing && !Seen(Root.Q("ws-seal-1")), "Testar usa as peças escolhidas e esconde os números");
+            yield return ClickUi("ws-test");
+            yield return ClickUi("ws-exit");
+            yield return Wait(0.3f);
+
+            // Peças que saem das máquinas já desenhadas.
+            string Line() => string.Join(" | ", Root.Q("ws-accepts").Query<Label>().ToList().Select(l => l.text));
+            var cutter = new MachineBlueprint { id = "ensaio-corte", name = "Corte de ferro", rawForm = RawForm.Barra, rawOf = Substance.Ferro, steps = { new ToolStep { type = ToolType.Lamina } } };
+            g.library.Save(cutter);
+            yield return NewDesign();
+            yield return Wait(0.5f);
+            yield return ClickUi("kind-join");
+            yield return Wait(0.4f);
+            Check(Line() == "Aceita só madeira", "uma máquina nova diz o que aceita: " + Line());
+            string mine = w.Draft.id;
+            yield return ClickUi("ws-pair-2");
+            yield return ClickUi("ws-pick-machines");
+            yield return Wait(0.3f);
+            Check(Seen(Root.Q("ws-from-ensaio-corte")) && Seen(Root.Q("ws-from-modelo-forno")), "o separador Máquinas mostra o que sai de cada uma");
+            Shot("par_maquinas");
+            yield return Wait(0.3f);
+            yield return ClickUi("ws-from-ensaio-corte");
+            yield return Wait(0.3f);
+            Check(P(1).from == PairFrom.Máquina && P(1).material == Substance.Ferro && Line() == "Aceita madeira com ferro", "escolher a peça de uma máquina põe-na e muda o par: " + Line());
+            Shot("par_maquina_escolhida");
+            yield return Wait(0.3f);
+            yield return ClickUi("ws-undo");
+            Check(Line() == "Aceita só madeira", "voltar atrás repõe o par");
+            yield return ClickUi("ws-save");
+            if (w.IsOpen) yield return ClickUi("ws-save");
+            yield return Wait(0.3f);
+            var joiner = g.library.items.Find(b => b.id == mine);
+            Check(joiner != null && joiner.Accepts == "madeira", "guardada sem escolher, fica com o par que estava à vista: " + joiner?.Accepts);
+            g.build.SetMode(BuildMode.Select);
+
+            // Mudar o par de máquinas que já estão na fábrica.
+            var spots = new List<Machine>();
+            for (int y = 2; y < 14 && spots.Count < 2; y++) for (int x = 6; x < 24 && spots.Count < 2; x += 3) if (g.grid[C(x, y)] == null && g.grid[C(x, y + 1)] == null && g.PlaceMachine(joiner, C(x, y), 1) is Machine put) spots.Add(put);
+            Check(spots.Count == 2, "duas máquinas iguais na fábrica");
+            IEnumerator Edit(Machine only)
+            {
+                g.OpenWorkshop(only.bp, only);
+                yield return Wait(0.4f);
+                yield return ClickUi("ws-pair-2");
+                yield return ClickUi("ws-pick-machines");
+                yield return ClickUi("ws-from-ensaio-corte");
+                yield return Wait(0.2f);
+            }
+            yield return Edit(spots[0]);
+            Check(Line() == "Aceita madeira com ferro | Na fábrica: só madeira" && spots[0].bp.Accepts == "madeira", "mudar o material avisa, e na fábrica ainda nada mudou: " + Line());
+            Shot("par_aviso");
+            yield return Wait(0.3f);
+            yield return ClickUi("ws-undo");
+            Check(Line() == "Aceita só madeira", "voltar ao material de antes tira o aviso");
+            yield return ClickUi("ws-redo");
+            yield return ClickUi("ws-save");
+            if (w.IsOpen && Root.Q("ws-changes") == null) yield return ClickUi("ws-save");
+            yield return Wait(0.2f);
+            Check(Seen(Root.Q("ws-changes")) && Seen(Root.Q("ws-one")) && Seen(Root.Q("ws-all")), "guardar pergunta, com Só esta e As 2 iguais");
+            Shot("par_pergunta");
+            yield return Wait(0.3f);
+            yield return ClickUi("ws-back");
+            Check(w.IsOpen && spots[0].bp.Accepts == "madeira" && Root.Q("ws-changes") == null, "Voltar fica na Oficina, sem guardar");
+            yield return ClickUi("ws-save");
+            if (Root.Q("ws-one") == null) yield return ClickUi("ws-save");
+            yield return ClickUi("ws-one");
+            yield return Wait(0.3f);
+            Check(!w.IsOpen && spots[0].bp.Accepts == "madeira com ferro" && spots[1].bp.Accepts == "madeira", $"Só esta muda só aquela ({spots[0].bp.Accepts}; {spots[1].bp.Accepts})");
+            yield return Edit(spots[1]);
+            yield return ClickUi("ws-save");
+            if (Root.Q("ws-changes") == null) yield return ClickUi("ws-save");
+            yield return Wait(0.2f);
+            Check(Root.Q("ws-one") == null && Seen(Root.Q("ws-all")) && Root.Q("ws-all").Q<Label>().text == "Guardar", "com uma só máquina, pergunta na mesma, com Guardar e Voltar");
+            yield return ClickUi("ws-all");
+            yield return Wait(0.3f);
+            Check(spots[1].bp.Accepts == "madeira com ferro", "e Guardar muda-a");
+
+            // Uma máquina de antes, sem par: aceita tudo até se escolher.
+            var old = g.library.Find("modelo-cola");
+            old.pair.Clear();
+            g.OpenWorkshop(old);
+            yield return Wait(0.4f);
+            Check(Line() == "Aceita todos os materiais", "uma máquina de antes continua a aceitar tudo: " + Line());
+            yield return ClickUi("ws-exit");
+            foreach (var s in spots) g.RemoveEntity(s);
+            yield return Wait(0.3f);
+
+            // Com um pedido de duas peças, abre já com as dele.
+            string Says() => Root.Query<Label>(className: "match").First().text;
+            for (int i = 0; i < 80 && g.orders.Current.parts == null; i++) g.orders.Skip();
+            Check(g.orders.Current.parts != null, "há um pedido de duas peças: " + g.orders.Current.title);
+            yield return NewDesign();
+            yield return Wait(0.6f);
+            Check(P(0).from == PairFrom.Pedido && P(1).from == PairFrom.Pedido && Says() != "Pede outras peças" && Root.Query<Label>(className: "ws-share").First().text.EndsWith("%"), "abre com as peças do pedido, com a percentagem: " + Says());
+            yield return ClickUi("ws-pair-1");
+            yield return ClickUi("ws-pick-store");
+            yield return ClickUi("ws-shelf-" + kind);
+            yield return Wait(0.2f);
+            Check(Says() == "Pede outras peças" && Root.Query<Label>(className: "ws-share").First().text == "", "com outra peça diz que pede outras, sem percentagem");
+            Shot("par_pedido");
+            yield return Wait(0.3f);
+            yield return ClickUi("ws-pick-order");
+            yield return Wait(0.2f);
+            Check(P(0).from == PairFrom.Pedido && Says() != "Pede outras peças", "um botão volta à peça do pedido");
+            yield return ClickText("Atrás");
+            yield return Wait(1);
+            Check(w.Draft.steps[0].face == JointFace.Trás && Mathf.Abs(Mathf.DeltaAngle(g.rig.cam.transform.eulerAngles.y, 206)) < 25, "Atrás vira a vista para esse lado");
+            Shot("par_atras");
+            yield return Wait(0.3f);
+
+            // Sem nada nas estantes, só há genéricas.
+            foreach (var s in g.warehouse.shelves.ToArray()) g.RemoveEntity(s);
+            w.Pick(0);
+            yield return Wait(0.1f);
+            yield return ClickUi("ws-pair-1");
+            yield return ClickUi("ws-pick-store");
+            yield return Wait(0.2f);
+            Check(Seen(Root.Q("ws-generic-Cubo")) && Seen(Root.Q(className: "ws-pick-say")) && Root.Q("ws-pick-store").ClassListContains("dim"), "com o armazém vazio, mostra as genéricas e diz porquê");
+            Shot("par_vazio");
+            yield return Wait(0.3f);
+            yield return ClickUi("ws-exit");
+        }
+
+        /// <summary>Em todas as ferramentas e escolhas, nada desliza, sai do ecrã, se tapa ou fica com o texto cortado.</summary>
+        IEnumerator WorkshopFits()
+        {
+            var g = Game.I;
+            var w = g.workshop;
+            g.simSpeed = 0;
+            g.orders.Bring("Rampa");
+            yield return NewDesign();
+            yield return Wait(0.5f);
+            var size = Root.panel.visualTree.layout.size;
+            log.Add($"      ecrã de {Screen.width} × {Screen.height}, {size.x:0} × {size.y:0} na medida do jogo");
+            int seen = 0;
+            string Look()
+            {
+                var panels = new List<(string name, Rect r)>();
+                foreach (var c in new[] { "ws-head", "ws-tabs", "ws-film", "ws-order-card", "ws-facts", "ws-drawing", "ws-left", "ws-machine", "ws-middle", "ws-right", "ws-notice", "ws-bar", "ws-picker" })
+                    if (Root.Q(className: c) is VisualElement e && Seen(e)) panels.Add((c, c == "ws-head" ? e[e.childCount - 1].worldBound : e.worldBound));
+                var bad = new List<string>();
+                for (int i = 0; i < panels.Count; i++)
+                {
+                    var r = panels[i].r;
+                    if (r.xMin < 0 || r.yMin < 0 || r.xMax > size.x + 0.5f || r.yMax > size.y + 0.5f) bad.Add($"{panels[i].name} sai do ecrã ({r.xMin:0}, {r.yMin:0} a {r.xMax:0}, {r.yMax:0})");
+                    for (int k = 0; k < i; k++)
+                    {
+                        var o = panels[k].r;
+                        if (Mathf.Min(r.xMax, o.xMax) - Mathf.Max(r.xMin, o.xMin) > 0.5f && Mathf.Min(r.yMax, o.yMax) - Mathf.Max(r.yMin, o.yMin) > 0.5f) bad.Add($"{panels[i].name} tapa {panels[k].name}");
+                    }
+                }
+                foreach (var c in new[] { "ws-left", "ws-machine", "ws-low", "ws-bar", "ws-picker" })
+                {
+                    if (!(Root.Q(className: c) is VisualElement z) || !Seen(z)) continue;
+                    if (z.Q<ScrollView>() != null) bad.Add(c + " desliza");
+                    // Os botões ficam dentro da sua família e não tapam o título dela.
+                    z.Query(className: "ws-group").ForEach(f =>
+                    {
+                        var top = f.Q(className: "ws-group-title").worldBound;
+                        f.Query<Button>().ForEach(b => { if (Seen(b) && (b.worldBound.yMin < top.yMax - 0.5f || b.worldBound.yMax > f.worldBound.yMax || b.worldBound.xMax > f.worldBound.xMax)) bad.Add($"um botão sai de {f.name}"); });
+                    });
+                    z.Query<Label>().ForEach(l =>
+                    {
+                        if (!Seen(l) || l.text == "" || l.ClassListContains("ws-more") || l.parent.ClassListContains("ws-tile-under") || l.parent.ClassListContains("long")) return;
+                        var room = l.contentRect;
+                        bool wraps = l.resolvedStyle.whiteSpace == WhiteSpace.Normal && l.text.IndexOf(' ') > 0;
+                        var need = l.MeasureTextSize(l.text, wraps ? room.width + 1.5f : 0, wraps ? VisualElement.MeasureMode.Exactly : VisualElement.MeasureMode.Undefined, 0, VisualElement.MeasureMode.Undefined);
+                        // Uma palavra maior do que o botão parte-se a meio.
+                        float word = 0;
+                        foreach (var x in l.text.Split(' ', '\n')) word = Mathf.Max(word, l.MeasureTextSize(x, 0, VisualElement.MeasureMode.Undefined, 0, VisualElement.MeasureMode.Undefined).x);
+                        var box = l.parent.worldBound;
+                        if (!wraps && need.x > room.width + 1.5f || word > room.width + 1.5f || need.y > room.height + 2 || l.worldBound.xMin < box.xMin - 1 || l.worldBound.xMax > box.xMax + 1 || l.worldBound.yMax > box.yMax + 1 || l.worldBound.yMin < box.yMin - 1)
+                            bad.Add($"«{l.text.Replace('\n', ' ')}» não cabe em {c} (precisa de {Mathf.Max(need.x, word):0} × {need.y:0}, tem {room.width:0} × {room.height:0})");
+                    });
+                }
+                return string.Join("; ", bad.Distinct());
+            }
+            var all = new List<string>();
+            IEnumerator See(string what)
+            {
+                yield return null;
+                yield return null;
+                yield return null;
+                seen++;
+                string bad = Look();
+                if (bad != "") all.Add(what + ": " + bad);
+                Shot("med_" + what.Replace(" ", "_").Replace(",", ""));
+                if (Array.IndexOf(Environment.GetCommandLineArgs(), "-imagens") >= 0) yield return Wait(0.35f);
+            }
+            // Carregar num botão não lhe muda o sítio nem o tamanho: senão o clique falha.
+            int pressed = 0;
+            IEnumerator Steady(string what)
+            {
+                foreach (var c in new[] { "ws-left", "ws-machine", "ws-middle", "ws-picker", "ws-bar" })
+                    if (Root.Q(className: c) is VisualElement z && Seen(z))
+                        foreach (var b in z.Query<Button>().ToList())
+                        {
+                            if (!Seen(b)) continue;
+                            var r = b.layout;
+                            yield return MoveTo(ScreenOf(b));
+                            yield return Press(true);
+                            yield return null;
+                            if (Mathf.Abs(b.layout.x - r.x) + Mathf.Abs(b.layout.y - r.y) + Mathf.Abs(b.layout.width - r.width) + Mathf.Abs(b.layout.height - r.height) > 1) all.Add($"{what}: ao carregar, {b.name} «{b.Q<Label>()?.text}» muda de {r} para {b.layout}");
+                            pressed++;
+                            // Larga-se fora do botão, para não o escolher.
+                            yield return MoveTo(new Vector2(Screen.width * 0.6f, Screen.height * 0.5f));
+                            yield return Press(false);
+                        }
+            }
+            foreach (var m in new[] { "Madeira", "Ferro", "Alumínio", "Vidro" })
+            {
+                yield return ClickUi("ws-material-" + m);
+                yield return See("entra " + m.ToLower());
+            }
+            // Muitos fornos já desenhados: página e botão Mais.
+            var own = g.library.items.ToArray();
+            for (int i = 0; i < 24; i++) g.library.items.Add(new MachineBlueprint { name = "Forno grande " + i, steps = { new ToolStep { type = ToolType.Molde, profile = TurnProfile.Cilindro, size = new Vector3(0.3f + i * 0.02f, 0.5f, 0.5f) } } });
+            w.Select(-1);
+            yield return See("entra vidro, muitos fornos");
+            Check(Seen(Root.Q("ws-more-fornos")), "com muitos fornos aparece o botão Mais");
+            yield return ClickUi("ws-more-fornos");
+            Check(Seen(Root.Q("ws-glass-Forno grande 22")) || Seen(Root.Q("ws-glass-Forno grande 14")) || Root.Q("ws-more-fornos").Q<Label>().text.StartsWith("2/"), "e passa à página seguinte");
+            foreach (var b in g.library.items.ToArray()) if (Array.IndexOf(own, b) < 0) g.library.items.Remove(b);
+
+            IEnumerator One(string what, ToolStep s)
+            {
+                w.Draft.steps.Clear();
+                w.Draft.steps.Add(s);
+                w.Select(0);
+                yield return See(what);
+            }
+            yield return ClickUi("ws-material-Ferro");
+            yield return One("lâmina", new ToolStep { type = ToolType.Lamina, tilt = 45 });
+            yield return One("lâmina ao lado", new ToolStep { type = ToolType.Lamina, pos = Vector3.one });
+            yield return One("broca", new ToolStep { type = ToolType.Broca });
+            yield return One("prensa", new ToolStep { type = ToolType.Prensa, amount = 0.6f });
+            yield return One("rodar", new ToolStep { type = ToolType.Rotador });
+            foreach (var p in new[] { TurnProfile.Cilindro, TurnProfile.Cone, TurnProfile.Esfera, TurnProfile.Desenho }) yield return One("torno " + p, new ToolStep { type = ToolType.Torno, profile = p, amount = 0.8f });
+            foreach (MillPath p in Enum.GetValues(typeof(MillPath)))
+                foreach (MillMode m in p is MillPath.Reta or MillPath.Contorno ? new[] { MillMode.Rasgo } : new[] { MillMode.Rasgo, MillMode.Caixa, MillMode.Recorte })
+                    yield return One($"fresa {p} {m}", new ToolStep { type = ToolType.Fresa, path = p, mill = m, diameter = 0.1f, depth = 0.1f, size = new Vector3(0.6f, 0.8f, 0.6f), repeat = m == MillMode.Recorte ? 1 : 12, pts = p == MillPath.Desenho ? new List<Vector3> { new Vector3(-0.5f, -0.5f), new Vector3(0.5f, -0.5f), new Vector3(0, 0.5f) } : new List<Vector3>() });
+            yield return Steady("fresa a desenhar");
+            // Muitos passos na fila de cima.
+            w.Draft.steps.Clear();
+            void Many(int n) { w.Draft.steps.Clear(); for (int i = 0; i < n; i++) w.Draft.steps.Add(new ToolStep { type = ToolType.Fresa, path = MillPath.Retangulo, mill = MillMode.Recorte, diameter = 0.05f, size = Vector3.one * (0.98f - i * 0.02f), keepOut = false }); }
+            bool AllSeen(int n)
+            {
+                var room = Root.Q(className: "ws-film").worldBound;
+                var frames = Root.Q(className: "ws-film-row").Children().ToList();
+                return frames.Count == n + 1 && frames.All(f => Seen(f) && f.worldBound.xMin >= room.xMin && f.worldBound.xMax <= room.xMax) && Root.Q(className: "ws-film").Q<ScrollView>() == null;
+            }
+            // Uma máquina guardada antes, com mais passos do que o limite de agora.
+            Many(14);
+            w.Select(13);
+            yield return See("catorze passos de antes");
+            Check(AllSeen(14), "uma máquina antiga com 14 passos abre e veem-se todos");
+            yield return ClickUi("tool-Lamina");
+            Check(w.Draft.steps.Count == 14, "mas não se lhe juntam mais");
+            Many(MachineBlueprint.MaxSteps);
+            w.Select(MachineBlueprint.MaxSteps - 1);
+            yield return See("dez passos");
+            Check(MachineBlueprint.MaxSteps == 10 && AllSeen(10), $"os 10 passos veem-se todos sem deslizar, com {Root.Q("ws-frame-0").worldBound.width:0} de largura");
+            yield return ClickUi("tool-Lamina");
+            Check(w.Draft.steps.Count == 10, "e o décimo primeiro já não entra");
+            yield return ClickUi("ws-frame-6");
+            Check(w.Selected == 6, "e um clique num quadro estreito escolhe-o");
+            var grip = w.Draft.steps[6];
+            yield return Drag(ScreenOf(Root.Q("ws-frame-6")), ScreenOf(Root.Q("ws-frame-9")) - ScreenOf(Root.Q("ws-frame-6")), 20);
+            Check(w.Draft.steps[9] == grip, "e arrastá-lo troca a ordem");
+            yield return MoveTo(ScreenOf(Root.Q("ws-frame-9")));
+            yield return See("dez passos, rato em cima");
+            yield return ClickUi("ws-off-9");
+            Check(w.Draft.steps.Count == 9 && !w.Draft.steps.Contains(grip), "e o X tira-o");
+            foreach (TurnProfile p in Enum.GetValues(typeof(TurnProfile)))
+                foreach (bool hollow in new[] { false, true }) yield return One($"forno {p} {(hollow ? "oco" : "cheio")}", new ToolStep { type = ToolType.Molde, profile = p, hollow = hollow });
+            foreach (JointFace f in Enum.GetValues(typeof(JointFace)))
+                foreach (Fixing x in Enum.GetValues(typeof(Fixing))) yield return One($"juntar {f} {x}", new ToolStep { type = ToolType.Junta, face = f, fixing = x });
+            // A escolha das peças, com mais materiais do que cabem numa página.
+            foreach (var m in new[] { Substance.Ferro, Substance.Alumínio })
+                foreach (var f in Warehouse.Forms)
+                    for (int i = 0, k = g.warehouse.shelves.Count; i < 6400 && g.warehouse.shelves.Count == k; i++) if (g.warehouse.Refuse(C(-20 + i % 60, -10 + i / 60 % 27), i / 1620) == null) g.PlaceShelf(new RawKind(f, m), C(-20 + i % 60, -10 + i / 60 % 27), i / 1620);
+            foreach (var s in g.warehouse.shelves) s.Add(6);
+            w.Pick(1);
+            yield return Wait(0.1f);
+            yield return ClickUi("ws-pick-store");
+            yield return See("escolha, armazém");
+            log.Add($"      {g.warehouse.shelves.Select(s => s.kind).Distinct().Count()} materiais nas estantes");
+            if (Root.Q("ws-more-estantes") != null) { yield return ClickUi("ws-more-estantes"); yield return See("escolha, armazém, página 2"); }
+            yield return ClickUi("ws-pick-machines");
+            yield return See("escolha, máquinas");
+            for (int i = 0; i < 12; i++) g.library.items.Add(new MachineBlueprint { name = "Corte comprido número " + i, steps = { new ToolStep { type = ToolType.Lamina, pos = new Vector3(0.5f, 0.2f + i * 0.05f, 0.5f) } } });
+            w.Changed(true);
+            yield return See("escolha, muitas máquinas");
+            Check(Seen(Root.Q("ws-more-maquinas")), "com muitas máquinas aparece o botão Mais");
+            yield return ClickUi("ws-pick-generic");
+            yield return See("escolha, genéricas com medidas só para ler");
+            yield return Steady("escolha das peças");
+            w.Pick(1);
+            yield return Wait(0.1f);
+            foreach (var f in PairPart.Forms) { yield return ClickUi("ws-generic-" + f); yield return See("escolha, " + f); }
+            for (int i = 0; i < 80 && g.orders.Current.parts == null; i++) g.orders.Skip();
+            w.Changed(true);
+            yield return See("escolha, com o botão do pedido");
+            yield return ClickUi("tool-Tinta");
+            yield return ClickUi("tool-Tinta");
+            yield return See("pintar");
+            foreach (var x in all) log.Add("FALHA " + x);
+            failures += all.Count;
+            Check(pressed > 50, $"{pressed} botões carregados sem se mexerem");
+            Check(all.Count == 0 && seen > 45, $"{seen} páginas da Oficina vistas em {Screen.width} × {Screen.height}: nada desliza, sai do ecrã, se tapa ou fica cortado");
+            yield return ClickUi("ws-exit");
+        }
+
         /// <summary>Uma encomenda para montar, acertada nos controlos e testada na Oficina.</summary>
         IEnumerator JoinOrder(string title, string name)
         {
@@ -369,24 +1199,24 @@ namespace Factory
 
             yield return ClickUi("rail-orders");
             yield return Wait(0.5f);
-            Check(g.hud.Opened == Hud.Window.Orders, "abre a janela dos pedidos");
+            Check(g.hud.OrdersOpen, "abre a coluna dos pedidos");
             Shot("janela_pedidos");
             yield return Wait(0.2f);
-            yield return ClickUi("tab-1");
+            yield return ClickUi("orders-tab-1");
             yield return Wait(0.3f);
             Shot("janela_pedidos_feitos");
             yield return Wait(0.2f);
-            yield return ClickUi("rail-machines");
+            yield return ClickUi("orders-close");
             for (int i = 0; i < 5; i++)
             {
-                yield return ClickUi("tab-" + i);
-                yield return Wait(0.5f);
-                Shot("janela_fabrica_" + i);
+                yield return Drawer(i);
+                Shot("fabrica_" + i);
                 yield return Wait(0.2f);
             }
+            Check(g.hud.DrawerOpen && g.hud.Opened == Hud.Window.None, "a página Fábrica abre-se ao lado, sem janela");
             yield return ClickUi("rail-accounts");
             yield return Wait(0.3f);
-            Check(g.hud.Opened == Hud.Window.Accounts, "abre a janela das contas");
+            Check(g.hud.Opened == Hud.Window.Accounts && !g.hud.DrawerOpen, "abre a janela das contas, e a Fábrica fecha");
             for (int i = 0; i < 3; i++)
             {
                 yield return ClickUi("tab-" + i);
@@ -397,13 +1227,11 @@ namespace Factory
             // Guardar uma linha, voltar a pô-la e mudá-la de sítio.
             int wasPace = g.simSpeed, cash = g.Money;
             g.simSpeed = 0;
-            yield return ClickUi("rail-machines");
-            yield return Wait(0.2f);
-            yield return ClickUi("tab-5");
+            yield return Drawer(2);
             yield return Wait(0.2f);
             yield return ClickUi("store-zone");
             yield return Wait(0.4f);
-            Check(g.build.Mode == BuildMode.Store && g.hud.Opened == Hud.Window.None, "em Guardadas escolhe-se a zona");
+            Check(g.build.Mode == BuildMode.Store && g.hud.Opened == Hud.Window.None, "em Tapetes pega-se na ferramenta de guardar");
             int whole = g.grid.entities.Count;
             yield return MoveTo(ScreenOf(C(8, 6)));
             yield return Press(true);
@@ -415,11 +1243,13 @@ namespace Factory
             yield return ClickUi("store-keep");
             yield return Wait(0.3f);
             Check(g.lines.all.Count == 1 && g.grid[C(9, 7)] == null && g.grid.entities.Count < whole && g.Money == cash, "a linha sai da fábrica e o dinheiro fica igual");
-            yield return ClickUi("rail-machines");
-            yield return Wait(0.2f);
-            yield return ClickUi("tab-5");
+            yield return Drawer(2);
             yield return Wait(0.5f);
             Shot("linhas_guardadas");
+            yield return Wait(0.2f);
+            yield return ClickUi("line-0");
+            yield return Wait(0.2f);
+            Shot("linha_guardada");
             yield return Wait(0.2f);
             yield return ClickUi("line-put-0");
             yield return Wait(0.4f);
@@ -448,25 +1278,29 @@ namespace Factory
             Check(g.lines.all.Count == 0 && g.grid.entities.Count == whole && g.grid[C(9, 7)] is Machine, "largá-la deixa tudo como estava");
 
             // Zonas com nome e marcações.
-            yield return ClickUi("rail-machines");
-            yield return Wait(0.2f);
-            yield return ClickUi("tab-6");
-            yield return Wait(0.3f);
-            yield return ClickUi("zone-new");
+            yield return ClickUi("mark-zona");
             yield return Wait(0.4f);
-            Check(g.build.Mode == BuildMode.Mark && g.build.Marking == MarkTool.Zona, "em Zonas, Nova zona pega na ferramenta");
-            Root.Q<TextField>("zone-name").value = "Corte";
-            yield return ClickUi("mark-color-3");
+            Check(g.build.Mode == BuildMode.Mark && g.build.Marking == MarkTool.Zona, "em Espaço, Zona pega na ferramenta");
             yield return MoveTo(ScreenOf(C(7, 6)));
             yield return Press(true);
             yield return MoveTo(ScreenOf(C(12, 9)), 12);
             yield return Press(false);
             yield return Wait(0.3f);
+            Check(g.zones.all.Count == 1 && g.hud.ShownZone == g.zones.all[0] && g.build.Mode == BuildMode.Select, "a zona cria-se ao largar o rato e fica escolhida");
+            yield return ClickUi("card-colour");
+            yield return Wait(0.2f);
             Shot("nova_zona");
             yield return Wait(0.2f);
-            yield return ClickUi("zone-create");
-            yield return Wait(0.3f);
-            Check(g.zones.all.Count == 1 && g.zones.all[0].name == "Corte" && g.zones.all[0].color == 3 && g.zones.all[0].Rect.Equals(new RectInt(7, 6, 6, 4)) && g.Money == cash - Balance.ZonePrice, "a zona nasce com o nome, a cor e o tamanho escolhidos");
+            yield return ClickUi("zone-color-3");
+            yield return Drawer(4);
+            Root.Q<TextField>("zone-rename-0").Focus();
+            yield return null;
+            Root.Q<TextField>("zone-rename-0").value = "Corte";
+            Shot("zona_ficha");
+            yield return Wait(0.2f);
+            yield return ClickUi("bar-factory");
+            yield return Wait(0.2f);
+            Check(g.zones.all.Count == 1 && g.zones.all[0].name == "Corte" && g.zones.all[0].color == 3 && g.zones.all[0].Rect.Equals(new RectInt(7, 6, 6, 4)) && g.Money == cash - Balance.ZonePrice, "o nome escreve-se na ficha e a cor escolhe-se ao lado");
             yield return ClickUi("mark-faixa");
             yield return ClickUi("mark-color-0");
             yield return ClickUi("mark-style-2");
@@ -511,13 +1345,12 @@ namespace Factory
             yield return Wait(0.2f);
             g.rig.FitFactory();
             yield return Wait(0.8f);
-            yield return ClickUi("rail-machines");
-            yield return Wait(0.2f);
-            yield return ClickUi("tab-6");
+            yield return Drawer(4);
+            yield return ClickUi("zone-see-0");
             yield return Wait(0.4f);
             Shot("zonas");
             yield return Wait(0.2f);
-            yield return ClickUi("zone-move-0");
+            yield return ClickUi("card-move");
             yield return Wait(0.4f);
             Check(g.build.Mode == BuildMode.Put && g.zones.all.Count == 0 && g.grid[C(9, 7)] == null, "a zona inteira fica na mão");
             yield return MoveTo(ScreenOf(C(10, 11)));
@@ -531,7 +1364,7 @@ namespace Factory
             yield return Wait(0.3f);
             Shot("chao_opcoes");
             yield return Wait(0.2f);
-            yield return ClickUi("floor-marks");
+            yield return ClickUi("mark-faixa");
             yield return ClickUi("mark-apagar");
             yield return MoveTo(ScreenOf(C(7, 10)));
             yield return Press(true);
@@ -539,8 +1372,6 @@ namespace Factory
             yield return Wait(0.2f);
             Check(g.zones.marks.Count == 8, "Apagar tira a marcação em que se clica");
             // O trajeto da empilhadora laranja, do portão para dentro.
-            yield return ClickUi("mode-floor");
-            yield return Wait(0.2f);
             yield return ClickUi("floor-routes");
             yield return ClickUi("route-1");
             yield return DragCells(C(-8, 0), C(-8, 5), C(-5, 5));
@@ -616,19 +1447,18 @@ namespace Factory
             g.simSpeed = pace;
             g.build.SetMode(BuildMode.Select);
             yield return Wait(0.2f);
-            yield return ClickUi("rail-machines");
-            yield return Wait(0.2f);
-            yield return ClickUi("tab-0");
+            yield return Drawer(1);
             var m = g.grid[C(9, 7)] as Machine;
             // Em pausa, para as peças que vão saindo não mudarem a contagem nem o dinheiro.
             int speed = g.simSpeed;
             g.simSpeed = 0;
             int count = m.Made, money = g.Money;
-            yield return ClickUi("card-see");
+            yield return ClickUi("placed-machine-0");
             yield return Wait(0.8f);
-            Check(g.hud.Shown == m && g.hud.Opened == Hud.Window.None, "Ver no sítio fecha a janela e mostra a máquina");
+            Check(g.hud.Shown == m && g.hud.DrawerOpen && Seen(Root.Q("card-edit")), "um mosaico leva até à máquina e escolhe-a");
             Shot("ver_no_sitio");
             yield return Wait(0.2f);
+            g.hud.ToggleFactory();
             g.hud.ShowCard(null);
             g.rig.FitFactory();
             yield return Wait(1.2f);
@@ -701,7 +1531,7 @@ namespace Factory
             var shelf = w.shelves[0];
             yield return Click(ScreenOf(shelf.origin, BeltPath.Top));
             Check(g.hud.Shown == null && !g.storeRoom.Open, "clicar no teto não escolhe a estante que está por baixo");
-            Check(Root.Query<Label>().ToList().Exists(l => l.text.StartsWith("Armazém fechado")), "e a ajuda diz como abrir");
+            Check(Root.Query<Label>().ToList().Exists(l => l.text.StartsWith("Armazém fechado")), "e a etiqueta diz como abrir");
             g.rig.LookAt(new Vector3(-2, 0, 8), 13, 30, 38);
             yield return Wait(0.5f);
             Shot("sala_perto");
@@ -811,6 +1641,7 @@ namespace Factory
             Check(!On() && Note().Contains("Em dívida"), "em dívida, material que não é do pedido não se encomenda: " + Note());
             Shot("material_divida");
             yield return Wait(0.2f);
+            g.orders.Bring("Vidro de janela");
             yield return ClickUi("raw-Areia");
             for (int i = 0; i < 5; i++) yield return ClickUi("amount-less");
             yield return Wait(0.5f);
@@ -834,6 +1665,511 @@ namespace Factory
         }
 
         /// <summary>O tapete realista visto de perto, com curvas, divisores e fim de linha, e as imagens por segundo com muitos.</summary>
+        /// <summary>Cada ponta do braço realista em quatro momentos do trabalho, de perto.</summary>
+        sealed class Bin : IMachineHost
+        {
+            public readonly int[] items = new int[2];
+            public bool TryReserveOut(int slot, PartItem item) => true;
+            public void PushOut(int slot, PartItem item) { items[slot]++; item.Destroy(); }
+        }
+
+        /// <summary>Na Oficina, pintar é uma máquina à parte: não se junta a outras ferramentas.</summary>
+        IEnumerator BoothDesign()
+        {
+            var g = Game.I;
+            var w = g.workshop;
+            int kept = g.library.items.Count;
+            string Order() => string.Join(" ", w.Draft.steps.Select(s => s.type.ToString()));
+            g.OpenWorkshop(null);
+            yield return Wait(0.8f);
+            yield return ClickUi("tool-Lamina");
+            yield return ClickUi("tool-Tinta");
+            Check(Order() == "Lamina" && !w.Draft.IsBooth, "com outros passos, o primeiro clique em Pintar só avisa");
+            yield return ClickUi("tool-Tinta");
+            yield return Wait(0.6f);
+            Check(Order() == "Tinta" && w.Draft.IsBooth, "o segundo passa à cabine de pintura, só com a pintura: " + Order());
+            Shot("pintar_oficina");
+            yield return Wait(0.3f);
+            yield return ClickUi("tool-Broca");
+            Check(Order() == "Tinta" && w.Draft.IsBooth, "com Pintar escolhido, outra ferramenta não entra: " + Order());
+            yield return ClickUi("tool-Broca");
+            Check(!w.Draft.IsBooth && !Order().Contains("Tinta") && Order().Contains("Lamina"), "só se troca de máquina, e a outra volta como estava: " + Order());
+            yield return ClickUi("ws-undo");
+            Check(Order() == "Tinta" && w.Draft.IsBooth, "voltar atrás traz a cabine");
+            yield return ClickText("Azul");
+            yield return Wait(0.3f);
+            Check(w.Draft.steps[0].color == 1, "a cor escolhe-se na faixa");
+            yield return ClickText("Topo");
+            yield return Wait(0.3f);
+            Shot("pintar_oficina_topo");
+            yield return Wait(0.3f);
+            yield return ClickUi("ws-test");
+            for (int i = 0; i < 9; i++) { yield return Wait(0.6f); Shot("pintar_teste_" + i); }
+            yield return Wait(0.3f);
+            yield return ClickUi("ws-test");
+            yield return ClickText("Tudo");
+            yield return ClickUi("ws-off-0");
+            Check(w.Draft.steps.Count == 0 && !w.Draft.IsBooth, "tirar a pintura deixa uma máquina vazia");
+            yield return ClickUi("ws-undo");
+            yield return Wait(0.3f);
+            yield return ClickUi("ws-save");
+            yield return Wait(0.8f);
+            Check(!w.IsOpen && g.build.Placing == MachineBlueprint.Booth(1) && g.library.items.Count == kept, "Colocar põe a cabine azul na mão, sem encher a lista de máquinas");
+            g.build.SetMode(BuildMode.Select);
+        }
+
+        /// <summary>Pôr uma bomba, puxar o tubo até à cabine, mudar a cor, e mudar e apagar tubos, tudo com o rato.</summary>
+        IEnumerator TubeClicks()
+        {
+            var g = Game.I;
+            foreach (var e in g.grid.entities.Where(e => e.Removable).ToArray()) g.RemoveEntity(e);
+            typeof(Game).GetProperty(nameof(Game.Money)).SetValue(g, 20000);
+            g.BuildExample();
+            g.warehouse.Endless = true;
+            g.RemoveEntity(g.grid[new Vector2Int(9, 7)]);
+            g.RemoveEntity(g.grid[new Vector2Int(10, 7)]);
+            Vector2Int C(int x, int z) => new Vector2Int(x, z);
+            var m = g.PlaceMachine(MachineBlueprint.Booth(0), C(9, 7), 1);
+            g.rig.LookAt(new Vector3(8, 0.8f, 3f), 16, 0, 58);
+            yield return Wait(1);
+            yield return ClickUi("machine-pump");
+            Check(g.build.Mode == BuildMode.Pump, "a bomba está na faixa das máquinas e fica na mão");
+            yield return MoveTo(ScreenOf(C(5, 3)));
+            yield return Wait(0.4f);
+            Shot("tubos_bomba_na_mao");
+            yield return Wait(0.2f);
+            yield return Click(ScreenOf(C(5, 3)));
+            var p = g.grid[C(5, 3)] as Pump;
+            Check(p != null && g.build.Mode == BuildMode.Select && g.hud.Shown == p, "um clique põe a bomba, e ela fica escolhida");
+            if (p == null) yield break;
+            yield return Wait(0.5f);
+            Shot("tubos_bomba_escolhida");
+            yield return Wait(0.2f);
+            yield return ClickUi("card-tube");
+            Check(g.build.Mode == BuildMode.Tube, "o botão dela puxa o tubo");
+            yield return MoveTo(ScreenOf(C(5, 3)));
+            yield return Wait(0.3f);
+            Shot("tubos_comecar");
+            yield return Wait(0.2f);
+            // Até à cabine, largando em cima dela e não na entrada.
+            yield return Press(true);
+            yield return MoveTo(ScreenOf(C(9, 3)), 12);
+            yield return MoveTo(ScreenOf(C(9, 5)), 8);
+            yield return Wait(0.3f);
+            Shot("tubos_a_desenhar");
+            yield return Wait(0.2f);
+            yield return MoveTo(ScreenOf(C(9, 7)), 8);
+            yield return Wait(0.3f);
+            Shot("tubos_na_cabine");
+            yield return Wait(0.2f);
+            int cells = g.build.TubeLength, money = g.Money;
+            yield return Press(false);
+            yield return null;
+            Check(cells > 6 && money - g.Money == cells * Balance.TubePrice[0] && m.Piped == 1, $"largado em cima da cabine, liga-se à entrada: {cells} células, {money - g.Money} €");
+            yield return Wait(3);
+            Check(m.Thirst == null && m.bp.steps[0].color == p.Ink, "e a tinta chega lá");
+            g.build.SetMode(BuildMode.Select);
+            yield return Wait(0.5f);
+            Shot("tubos_ligado");
+            yield return Wait(0.2f);
+            foreach (var (name, at, dist, yaw, pitch) in new[] { ("perto_bomba", new Vector3(5, 1, 3), 3.4f, 25f, 22f), ("perto_bomba_tras", new Vector3(5, 1, 3), 3.4f, 200f, 25f), ("perto_entrada", new Vector3(10, 2, 7.2f), 2.6f, 250f, 30f), ("perto_curva", new Vector3(9, 2.1f, 4), 2.6f, 60f, 25f), ("de_cima", new Vector3(8, 0.8f, 5.5f), 11, 0f, 70f) })
+            {
+                g.rig.LookAt(at, dist, yaw, pitch);
+                yield return Wait(1);
+                Shot("tubos_" + name);
+                yield return Wait(0.2f);
+            }
+            g.rig.LookAt(new Vector3(8, 0.8f, 3f), 16, 0, 58);
+            yield return Wait(1);
+
+            // Mudar a cor da bomba.
+            yield return Click(ScreenOf(C(5, 3), 0.5f));
+            yield return Wait(0.3f);
+            Check(g.hud.Shown == p, "um clique na bomba escolhe-a");
+            yield return ClickUi("card-colour");
+            yield return Wait(0.3f);
+            Shot("tubos_cores");
+            yield return Wait(0.2f);
+            money = g.Money;
+            int to = p.Ink == 1 ? 3 : 1;
+            yield return ClickUi("pump-color-" + to);
+            Check(p.Ink == to && g.Money < money, "a cor muda-se na faixa, e paga-se a tinta perdida");
+            yield return Wait(0.5f);
+            Shot("tubos_a_mudar_de_cor");
+            yield return Wait(3);
+            Check(m.bp.steps[0].color == to, "e a cabine passa a pintar com ela");
+            g.hud.ShowCard(m);
+            yield return Wait(0.3f);
+            yield return ClickUi("card-colour");
+            yield return Wait(0.3f);
+            Shot("tubos_cor_da_cabine");
+            yield return Wait(0.2f);
+            g.hud.ShowCard(null);
+
+            // Um tubo de aço que quer cruzar o outro, e um ramal.
+            yield return ClickUi("tube-1");
+            Check(g.build.Mode == BuildMode.Tube && g.build.TubeKind == TubeKind.Aço, "o tubo de aço está na faixa");
+            money = g.Money;
+            yield return MoveTo(ScreenOf(C(7, 1)));
+            yield return Press(true);
+            yield return MoveTo(ScreenOf(C(7, 5)), 14);
+            yield return Wait(0.3f);
+            Shot("tubos_cruzar");
+            yield return Wait(0.2f);
+            Check(g.tubes.At(C(7, 3)) != null && g.build.TubeLength > 6, $"há ali um tubo, e o novo dá a volta ({g.build.TubeLength} células)");
+            yield return MoveTo(ScreenOf(C(7, 3)), 6);
+            yield return Wait(0.2f);
+            money = g.Money;
+            yield return Press(false);
+            Check(money - g.Money == 2 * Balance.TubePrice[1] && g.tubes.At(C(7, 3)).Ways == 3, $"largado em cima do outro, junta-se a ele ({money - g.Money} €)");
+            yield return Wait(2);
+            g.rig.LookAt(new Vector3(7, 2.1f, 2.6f), 2.6f, 60, 30);
+            yield return Wait(1);
+            Shot("tubos_te");
+            yield return Wait(0.2f);
+            g.rig.LookAt(new Vector3(8, 0.8f, 3f), 16, 0, 58);
+            yield return Wait(1);
+
+            // Mudar um troço de sítio. Com a fábrica parada, para o dinheiro só mexer por causa dos tubos.
+            int speed = g.simSpeed;
+            g.simSpeed = 0;
+            yield return ClickUi("tube-move");
+            yield return MoveTo(ScreenOf(C(7, 2)));
+            yield return Wait(0.3f);
+            Shot("tubos_mudar");
+            yield return Wait(0.2f);
+            money = g.Money;
+            yield return Click(ScreenOf(C(7, 2)));
+            Check(g.build.TubeMoving?.Count == 2, "um clique pega no troço todo");
+            yield return DragCells(C(6, 1), C(6, 3));
+            Check(g.Money == money && g.tubes.At(C(7, 2)) == null && g.tubes.At(C(6, 2)) != null, $"desenhado noutro sítio, muda de graça ({money - g.Money} €)");
+            // Largar a meio não perde nada.
+            yield return Click(ScreenOf(C(6, 2)));
+            Check(g.build.TubeMoving != null, "pega-se outra vez");
+            g.build.SetMode(BuildMode.Select);
+            Check(g.tubes.At(C(6, 2)) != null && g.Money == money, "desistir deixa o tubo onde estava");
+
+            yield return ClickUi("tube-cut");
+            yield return MoveTo(ScreenOf(C(6, 2), RealTube.High));
+            yield return Wait(0.3f);
+            Shot("tubos_apagar");
+            yield return Wait(0.2f);
+            yield return Click(ScreenOf(C(6, 2), RealTube.High));
+            Check(g.tubes.At(C(6, 1)) == null && g.tubes.At(C(6, 2)) == null && g.Money == money + 8, "um clique no próprio tubo apaga o troço e devolve metade");
+
+            g.simSpeed = speed;
+
+            // Mais dois tubos na mesma cabine, e escolher a cor.
+            g.rig.LookAt(new Vector3(9, 0.8f, 6.2f), 15, 0, 58);
+            g.PlacePump(3, C(13, 9), 0);
+            g.PlacePump(0, C(12, 4), 0);
+            yield return Wait(1);
+            foreach (var from in new[] { C(13, 9), C(12, 4) })
+            {
+                yield return ClickUi("tube-0");
+                yield return MoveTo(ScreenOf(from));
+                yield return Press(true);
+                yield return MoveTo(ScreenOf(C(10, 7), 1), 12);
+                yield return Wait(0.2f);
+                if (from.y == 4) Shot("tubos_terceiro");
+                yield return Wait(0.2f);
+                yield return Press(false);
+                yield return null;
+            }
+            Check(m.Piped == 3, $"a cabine fica com três tubos ({m.Piped})");
+            g.build.SetMode(BuildMode.Select);
+            yield return Wait(3);
+            g.hud.ShowCard(m);
+            yield return Wait(0.3f);
+            yield return ClickUi("card-colour");
+            yield return Wait(0.3f);
+            Shot("tubos_tres_cores");
+            yield return Wait(0.2f);
+            foreach (int i in new[] { 1, 0, 2 })
+            {
+                yield return ClickUi("booth-ink-" + i);
+                Check(m.Chosen == i && m.bp.steps[0].color == m.Inks[i], $"a cor escolhe-se num clique ({m.Inks[i]})");
+            }
+            g.hud.ShowCard(null);
+            g.rig.LookAt(new Vector3(10, 1.8f, 7.4f), 4.6f, 235, 42);
+            yield return Wait(1);
+            Shot("tubos_tres_de_perto");
+            yield return Wait(0.2f);
+            g.rig.LookAt(new Vector3(9, 0.8f, 6.2f), 15, 0, 58);
+            yield return Wait(1);
+
+            // Com o botão Apagar de sempre.
+            g.build.SetMode(BuildMode.Delete);
+            var inlet = g.tubes.At(Tubes.InletCell(m, 1));
+            var mine = g.tubes.Run(inlet);
+            yield return Click(ScreenOf(mine[mine.Count / 2].cell, RealTube.High));
+            Check(mine.TrueForAll(t => g.tubes.All(t.cell)?.Contains(t) != true) && m.Piped == 2, $"o Apagar de sempre também apaga tubos ({mine.Count} células)");
+            g.build.SetMode(BuildMode.Select);
+            yield return ClickUi("bar-machines");
+            yield return Wait(1);
+            Shot("tubos_faixa");
+            yield return Wait(0.3f);
+            yield return ThreeTubes();
+        }
+
+        /// <summary>Três tubos lado a lado, desenhados, apagados e mudados com o rato.</summary>
+        IEnumerator ThreeTubes()
+        {
+            var g = Game.I;
+            foreach (var e in g.grid.entities.Where(e => e.Removable).ToArray()) g.RemoveEntity(e);
+            g.CutTubes(g.grid.tubes.Values.SelectMany(t => t).ToList());
+            typeof(Game).GetProperty(nameof(Game.Money)).SetValue(g, 20000);
+            g.simSpeed = 1;
+            var m = g.PlaceMachine(MachineBlueprint.Booth(0), C(13, 7), 2);
+            for (int i = 0; i < 3; i++) g.PlacePump(i, C(3, 3 + i), 0);
+            g.rig.LookAt(new Vector3(8.5f, 0.8f, 5f), 15, 0, 58);
+            yield return Wait(1);
+            // Todos pelo mesmo corredor, até à cabine: é o jogo que escolhe o lugar de cada um.
+            foreach (var (from, tool) in new[] { (C(3, 4), 0), (C(3, 3), 1), (C(3, 5), 1) })
+            {
+                yield return ClickUi("tube-" + tool);
+                yield return MoveTo(ScreenOf(from, 0.6f));
+                yield return Press(true);
+                yield return MoveTo(ScreenOf(C(4, FactoryGrid.Z(from))), 4);
+                yield return MoveTo(ScreenOf(C(5, 4)), 6);
+                yield return MoveTo(ScreenOf(C(12, 4)), 16);
+                yield return MoveTo(ScreenOf(m.center, 1), 12);
+                yield return Wait(0.2f);
+                Shot("tres_" + FactoryGrid.Z(from));
+                yield return Wait(0.2f);
+                yield return Press(false);
+                yield return null;
+            }
+            int three = g.grid.tubes.Values.Count(t => t.Count == 3);
+            Check(m.Piped == 3 && three > 5, $"três tubos arrastados pelo mesmo corredor chegam os três à cabine ({m.Piped}, {three} células com três)");
+            Check(g.tubes.Touching().Count == 0, "sem se tocarem");
+            g.build.SetMode(BuildMode.Select);
+            yield return Wait(5);
+            Shot("tres_todos");
+            yield return Wait(0.2f);
+            // Todas as vistas de perto que dizem se está bem: a direito, na curva e na cabine.
+            var bend = g.grid.tubes.Where(t => t.Value.Count == 3 && t.Value.Exists(x => x.links != 5 && x.links != 10)).Select(t => t.Key).FirstOrDefault();
+            foreach (var (name, at, turn) in new[] { ("direito", C(8, 4), 20f), ("curva", bend, 200f), ("cabine", Tubes.InletCell(m, 0), 200f), ("bombas", C(4, 4), 60f) })
+            {
+                g.rig.LookAt(FactoryGrid.World(at) + Vector3.up * 2.1f, 2.9f, turn, 40);
+                yield return Wait(1);
+                Shot("tres_" + name);
+                yield return Wait(0.2f);
+            }
+            g.rig.LookAt(new Vector3(8.5f, 0.8f, 5f), 11, 0, 58);
+            yield return Wait(1);
+
+            // Apagar e mudar só o que está debaixo do rato.
+            g.simSpeed = 0;
+            foreach (int ink in new[] { 1, 0, 2 })
+            {
+                var t = g.tubes.All(C(8, 4)).Find(x => x.ink == ink);
+                var on = FactoryGrid.World(t.cell) + Vector3.forward * (t.Lane(1) * RealTube.Gap) + Vector3.up * RealTube.High;
+                yield return ClickUi("tube-cut");
+                yield return MoveTo(g.rig.cam.WorldToScreenPoint(on));
+                yield return Wait(0.2f);
+                if (ink == 1) Shot("tres_apagar");
+                yield return Wait(0.2f);
+                int others = g.tubes.All(C(8, 4)).Count;
+                yield return Click(g.rig.cam.WorldToScreenPoint(on));
+                Check(g.tubes.All(C(8, 4)) is var left && (left?.Count ?? 0) == others - 1 && (left == null || !left.Contains(t)), $"apaga-se só o tubo em que se carrega (cor {ink})");
+                if (others == 1) break;
+                if (ink == 1)
+                {
+                    // Outro de volta ao meio, com o rato.
+                    yield return ClickUi("tube-0");
+                    yield return DragCells(C(3, 4), C(12, 4));
+                    Check(g.tubes.All(C(8, 4)).Count == 3, "e volta a caber um no meio");
+                    g.CutTubes(g.tubes.Run(g.tubes.At(C(3, 4))));
+                }
+            }
+            g.build.SetMode(BuildMode.Select);
+            yield return Wait(0.3f);
+        }
+
+        /// <summary>Pôr a cabine de pintura com o rato, vê-la pintar e mudar-lhe a cor.</summary>
+        IEnumerator BoothClicks()
+        {
+            var g = Game.I;
+            foreach (var e in g.grid.entities.Where(e => e.Removable).ToArray()) g.RemoveEntity(e);
+            typeof(Game).GetProperty(nameof(Game.Money)).SetValue(g, 20000);
+            g.BuildExample();
+            g.warehouse.Endless = true;
+            g.RemoveEntity(g.grid[new Vector2Int(9, 7)]);
+            g.RemoveEntity(g.grid[new Vector2Int(10, 7)]);
+            yield return Wait(0.3f);
+            yield return ClickUi("machine-booth");
+            Check(g.build.Mode == BuildMode.Machine && g.build.Placing.IsBooth, "a cabine está na faixa das máquinas e fica na mão");
+            for (int i = 0; i < 4 && g.build.Rotation != 1; i++) g.build.Turn();
+            yield return MoveTo(ScreenOf(new Vector2Int(9, 7)));
+            yield return Wait(0.4f);
+            Shot("pintar_na_mao");
+            yield return Wait(0.2f);
+            yield return Click(ScreenOf(new Vector2Int(9, 7)));
+            var m = g.grid[new Vector2Int(9, 7)] as Machine;
+            Check(m != null && m.bp.IsBooth && m.cells.Count == 4, "um clique põe-na no chão");
+            if (m == null) yield break;
+            g.build.SetMode(BuildMode.Select);
+            foreach (var (ink, from, to) in new[] { (0, new Vector2Int(10, 5), new Vector2Int(10, 7)), (1, new Vector2Int(10, 10), new Vector2Int(10, 8)) })
+            {
+                g.PlacePump(ink, from, 0);
+                var way = new List<Vector2Int>();
+                for (var c = from; c != to; c += new Vector2Int(0, System.Math.Sign(to.y - from.y))) way.Add(c);
+                way.Add(to);
+                g.PlaceTube(way, TubeKind.Plástico);
+            }
+            g.rig.LookAt(new Vector3(9.4f, 0.8f, 7.4f), 4.6f, 115, 26);
+            var shape = new[] { RawForm.Cubo, RawForm.Tábua, RawForm.Varão, RawForm.Chapa };
+            foreach (var f in shape)
+            {
+                g.Supply(f);
+                yield return Wait(9);
+                int n = m.Made;
+                for (int i = 0; i < 1200 && m.Made == n; i++) yield return null;
+                for (int i = 0; i < 9; i++) { yield return Wait(0.42f); Shot("pintar_" + f + "_" + i); }
+            }
+            g.rig.LookAt(new Vector3(9.4f, 0.8f, 7.4f), 5.5f, 40, 48);
+            yield return Wait(1);
+            Shot("pintar_de_cima");
+            yield return Wait(0.2f);
+            g.rig.LookAt(new Vector3(10.5f, 1.9f, 7.4f), 2.2f, 260, 40);
+            yield return Wait(1);
+            Shot("pintar_entradas");
+            yield return Wait(0.2f);
+            g.rig.LookAt(new Vector3(9.4f, 0.8f, 7.4f), 5.5f, 40, 48);
+            yield return Wait(1);
+            yield return Wait(0.3f);
+            yield return Click(ScreenOf(new Vector2Int(9, 7)));
+            yield return Wait(0.3f);
+            Check(g.hud.Shown == m, "um clique escolhe-a");
+            yield return ClickUi("card-colour");
+            yield return Wait(0.3f);
+            Shot("pintar_cores");
+            yield return ClickUi("booth-ink-1");
+            Check(m.bp.steps[0].color == 1, "a cor muda num clique");
+            yield return Wait(8);
+            Shot("pintar_azul");
+            yield return Wait(0.3f);
+            Check(m.LastOut(m.OutCell(0)) is PartShape s && s.TagShare(FaceTag.FirstPaint + 1) > 0.99f, "e as peças saem dessa cor");
+            foreach (var (n, near, far) in Part.Made()) if (n.Contains("abine")) log.Add($"{n}: {near} triângulos, {far} ao longe");
+        }
+
+        IEnumerator ArmLooks()
+        {
+            var g = Game.I;
+            foreach (var e in g.grid.entities.ToArray()) g.RemoveEntity(e);
+            var place = new GameObject("Ensaio do braço").transform;
+            place.position = new Vector3(9, 0, 7);
+            var cases = new (string name, RawForm raw, ToolStep step)[]
+            {
+                ("corrente", RawForm.Cubo, new ToolStep { type = ToolType.Lamina }),
+                ("disco", RawForm.Tábua, new ToolStep { type = ToolType.Lamina, tilt = 90 }),
+                ("disco_deitado", RawForm.Chapa, new ToolStep { type = ToolType.Lamina, tilt = 90, yaw = 90 }),
+                ("broca", RawForm.Cubo, new ToolStep { type = ToolType.Broca, diameter = 0.2f }),
+                ("broca_lado", RawForm.Cubo, new ToolStep { type = ToolType.Broca, tilt = 90, diameter = 0.3f }),
+                ("torno", RawForm.Cilindro, new ToolStep { type = ToolType.Torno, profile = TurnProfile.Cone }),
+                ("torno_deitado", RawForm.Varão, new ToolStep { type = ToolType.Torno, axis = 0, profile = TurnProfile.Cone }),
+                ("fresa_caixa", RawForm.Cubo, new ToolStep { type = ToolType.Fresa, mill = MillMode.Caixa, path = MillPath.Retangulo, diameter = 0.1f, depth = 0.2f, size = new Vector3(0.7f, 1, 0.6f) }),
+                ("fresa_rasgo", RawForm.Cubo, new ToolStep { type = ToolType.Fresa, path = MillPath.Circulo, diameter = 0.05f, depth = 0.1f, size = new Vector3(0.7f, 1, 0.7f) }),
+                ("fresa_dentes", RawForm.Cilindro, new ToolStep { type = ToolType.Fresa, tilt = 90, yaw = 180, turn = 90, diameter = 0.05f, depth = 0.08f, size = new Vector3(1, 1, 1), repeat = 12 }),
+                ("fresa_recorte", RawForm.Chapa, new ToolStep { type = ToolType.Fresa, mill = MillMode.Recorte, path = MillPath.Circulo, diameter = 0.05f, size = new Vector3(0.7f, 1, 0.7f), offcut = Offcut.Saida1 }),
+                ("fresa_redonda", RawForm.Cubo, new ToolStep { type = ToolType.Fresa, path = MillPath.Contorno, form = MillTip.Curva, diameter = 0.2f, depth = 0.1f }),
+                ("fresa_doze", RawForm.Barra, new ToolStep { type = ToolType.Fresa, tilt = 90, yaw = 180, path = MillPath.Contorno, form = MillTip.Curva, diameter = 0.1f, depth = 0.05f, repeat = 4 }),
+                ("fresa_bico", RawForm.Cilindro, new ToolStep { type = ToolType.Fresa, path = MillPath.Contorno, form = MillTip.Bico, diameter = 0.2f, depth = 0.1f }),
+                ("fresa_bola", RawForm.Tábua, new ToolStep { type = ToolType.Fresa, mill = MillMode.Caixa, path = MillPath.Retangulo, form = MillTip.Bola, diameter = 0.1f, depth = 0.05f, size = new Vector3(0.8f, 1, 0.8f) }),
+                ("fresa_pe", RawForm.Cubo, Drawn(90, 90, MillTip.Curva, 0.1f, 4, (1, -1), (1, 1))),
+                ("fresa_longe", RawForm.Cubo, Drawn(90, 0, MillTip.Curva, 0.2f, 1, (-1, -1), (-1, 1), (1, 1), (1, -1))),
+                ("fresa_tras", RawForm.Barra, Drawn(90, 270, MillTip.Bico, 0.1f, 1, (-1, 1), (1, 1))),
+                ("fresa_mao", RawForm.Cubo, Drawn(0, 0, MillTip.Bola, 0.1f, 1, (-0.8f, -0.4f), (-0.4f, 0.5f), (0, -0.5f), (0.4f, 0.5f), (0.8f, -0.4f))),
+                ("prensa", RawForm.Cubo, new ToolStep { type = ToolType.Prensa, amount = 0.5f }),
+                ("garra", RawForm.Cubo, new ToolStep { type = ToolType.Rotador }),
+                ("garra_lado", RawForm.Cubo, new ToolStep { type = ToolType.Rotador, axis = 0 }),
+                ("tinta", RawForm.Cubo, new ToolStep { type = ToolType.Tinta, color = 1 }),
+            };
+            foreach (var (name, raw, step) in cases)
+            {
+                foreach (Transform t in place) Kit.DestroyTree(t.gameObject);
+                var bp = new MachineBlueprint { color = name.Length % 3, steps = { step } };
+                MachineModel.Body(bp, place);
+                var arm = RobotArm.For(bp, place);
+                var tool = new ToolVisual(step, place);
+                var shape = PartShape.Raw(raw);
+                var piece = new PartItem(shape, place);
+                if (name.StartsWith("torno"))
+                {
+                    var bits = new GameObject("Aparas");
+                    bits.transform.SetParent(place, false);
+                    var cg = new Part.Group();
+                    Part.Get("Aparas", RealTips.Curls).Show(bits.transform, cg);
+                    cg.Close(bits);
+                }
+                foreach (float u in new[] { 0.1f, 0.3f, 0.5f, 0.7f })
+                {
+                    tool.Pose(shape, u, arm);
+                    tool.DeformPart(piece, shape, u, out var p, out var r);
+                    piece.t.localPosition = p;
+                    piece.t.localRotation = r;
+                    g.rig.LookAt(place.position + new Vector3(-0.4f, 0.8f, 0), name.StartsWith("torno") ? 2.4f : 3.2f, u < 0.4f ? 35 : 125, 22);
+                    yield return Wait(0.35f);
+                    Shot(name + "_" + u);
+                    yield return null;
+                    yield return null;
+                }
+                if (name.StartsWith("fresa")) Check(RobotArm.Longest < 1.05f, $"{name}: o braço chega sem esticar ({RobotArm.Longest:0.000})");
+                if (step.type == ToolType.Fresa)
+                {
+                    var res = Processor.Apply(shape, step);
+                    Check(!res.missed && res.main.volume < shape.volume * 0.998f && (step.mill == MillMode.Recorte) == (res.offcut != null), $"{name}: a fresa tira material (era {shape.volume:0.000}, ficou {res.main.volume:0.000}" + (res.offcut != null ? $", sobra {res.offcut.volume:0.000})" : ")"));
+                    piece.SetShape(res.main);
+                    piece.t.localRotation = Quaternion.identity;
+                    piece.t.localPosition = ToolVisual.Center(res.main);
+                    tool.Pose(shape, 1, arm);
+                    yield return Wait(0.35f);
+                    Shot(name + "_feita");
+                    yield return Wait(0.2f);
+                }
+            }
+            foreach (Transform t in place) Kit.DestroyTree(t.gameObject);
+            // Uma máquina a trabalhar: dentes à volta e depois um recorte, com o disco pela frente e a sobra pela saída 2.
+            {
+                var got = new Bin();
+                var core = new MachineCore(new MachineBlueprint { steps = {
+                    new ToolStep { type = ToolType.Fresa, tilt = 90, yaw = 180, turn = 90, diameter = 0.05f, depth = 0.08f, size = Vector3.one, repeat = 6 },
+                    new ToolStep { type = ToolType.Fresa, mill = MillMode.Recorte, path = MillPath.Circulo, diameter = 0.05f, size = Vector3.one * 0.5f, offcut = Offcut.Saida2 } } }, place, got);
+                core.Receive(new PartItem(PartShape.Raw(RawForm.Cilindro), place));
+                float high = 0, time = 0;
+                var plate = place.GetComponentsInChildren<Transform>(true);
+                var disc = Array.Find(plate, x => x.name == "Prato da mesa rotativa");
+                bool shown = true;
+                while (time < 20 && core.Processed == 0)
+                {
+                    core.Tick(0.05f);
+                    time += 0.05f;
+                    high = Mathf.Max(high, disc.localPosition.y);
+                    shown &= disc.gameObject.activeInHierarchy;
+                    if (Mathf.Abs(time - 2.5f) < 0.03f) { g.rig.LookAt(place.position + new Vector3(0, 0.6f, 0), 2.4f, 125, 12); yield return Wait(0.3f); Shot("fresa_mesa"); yield return Wait(0.2f); }
+                    yield return null;
+                }
+                for (int i = 0; i < 60; i++) core.Tick(0.05f);
+                Check(got.items[0] == 1 && got.items[1] == 1, $"a fresa faz os dentes, recorta e manda a peça e a sobra para as duas saídas ({got.items[0]}, {got.items[1]}) em {time:0.0} s");
+                Check(high > 0.045f && disc.localPosition.y < 0.001f && shown, $"a mesa rotativa levanta a peça, volta a baixar e fica sempre à vista ({high:0.000})");
+                Check(RobotArm.Longest < 1.05f, "e o braço chega a tudo sem esticar");
+                foreach (Transform t in place) Kit.DestroyTree(t.gameObject);
+            }
+            // Com outra ponta no braço, os braços pequenos do torno continuam lá.
+            var two = g.PlaceMachine(new MachineBlueprint { name = "Pintar e tornear", steps = { new ToolStep { type = ToolType.Tinta, color = 2 }, new ToolStep { type = ToolType.Torno, axis = 0 } } }, new Vector2Int(9, 7), 1);
+            yield return Wait(0.5f);
+            int rigs = 0;
+            foreach (var t in two.go.GetComponentsInChildren<Transform>()) if (t.name == "Braços do torno" && t.gameObject.activeInHierarchy) rigs++;
+            Check(rigs == 1, $"com a pistola no braço, os braços do torno continuam à vista ({rigs})");
+            g.rig.LookAt(FactoryGrid.World(two.cells[0]) + Vector3.up * 0.8f, 3.4f, 125, 25);
+            yield return Wait(0.5f);
+            Shot("pintar_e_tornear");
+            yield return Wait(0.2f);
+            Check(RobotArm.Longest < 1.05f, "o braço chega a todo o lado sem esticar (" + RobotArm.Longest.ToString("0.000") + ")");
+            foreach (var (n, near, far) in Part.Made()) log.Add($"{n}: {near} triângulos, {far} ao longe");
+        }
+
         IEnumerator RealBeltLooks()
         {
             var g = Game.I;
@@ -956,18 +2292,22 @@ namespace Factory
             string Stat(string id) => Root.Q("belt-stat-" + id)?.Query<Label>().Last()?.text;
             Belt On(int x, int y) => g.grid[C(x, y)] as Belt;
 
-            // O cartão de um só tapete.
+            // Um clique escolhe a linha toda.
             yield return Click(ScreenOf(C(6, 7)));
-            yield return Wait(0.3f);
-            var card = Root.Q(className: "info-card");
-            string all = string.Join("|", card.Query<Label>().ToList().ConvertAll(l => l.text));
-            foreach (var say in new[] { "Velocidade", "1,6 células/s", "(80%)", "Desgaste", "Peso máximo", "até 40 kg", "Nível e resistência", "Largura", "Bom para", "Novo" }) Check(all.Contains(say), "o cartão do tapete mostra " + say);
-            Shot("cartao");
-            yield return Wait(0.2f);
-            yield return ClickUi("card-setup");
             yield return Wait(0.4f);
             var line = g.build.Selected.OfType<Belt>().ToList();
-            Check(line.Count > 3 && Stat("speed") == "1,6 células/s" && Stat("wear") == "0%" && Stat("weight") == "até 40 kg" && Stat("wide") == "1 célula" && Stat("life").EndsWith("dias a trabalhar"), $"as definições escolhem o tapete inteiro e mostram os detalhes ({line.Count}, {Stat("speed")}, {Stat("wear")}, {Stat("life")})");
+            Check(line.Count > 3 && Seen(Root.Q("group-kind-0")) && Seen(Root.Q("card-one")), "um clique escolhe a linha e abre a faixa dos tipos");
+            Shot("escolhido");
+            yield return Wait(0.2f);
+            yield return ClickUi("card-one");
+            yield return Wait(0.3f);
+            Check(g.build.Selected.Count == 1, "Só este limita a um tapete");
+            yield return ClickUi("card-one");
+            yield return Wait(0.3f);
+            Check(g.build.Selected.Count == line.Count, "e outra vez volta à linha");
+            yield return ClickUi("belt-details");
+            yield return Wait(0.4f);
+            Check(Stat("speed") == "1,6 células/s" && Stat("wear") == "0%" && Stat("weight") == "até 40 kg" && Stat("wide") == "1 célula" && Stat("life").EndsWith("dias a trabalhar"), $"os detalhes mostram tudo ({line.Count}, {Stat("speed")}, {Stat("wear")}, {Stat("life")})");
             Shot("definicoes");
             yield return Wait(0.2f);
 
@@ -987,7 +2327,7 @@ namespace Factory
             int money = g.Money;
             yield return ClickUi("belt-tough-1");
             yield return Wait(0.3f);
-            Check(line.TrueForAll(b => b.resist == 1) && g.Money == money - 3 * line.Count && Stat("weight") == "até 50 kg" && !Root.Q("belt-tough-0").enabledSelf, "a resistência paga-se e sobe o peso máximo: " + Stat("weight"));
+            Check(line.TrueForAll(b => b.resist == 1) && g.Money == money - 3 * line.Count && Stat("weight") == "até 50 kg" && !Root.Q("belt-tough-0").enabledSelf, "a resistência paga-se e sobe o peso sem gasto a mais: " + Stat("weight"));
             yield return ClickUi("belt-wide-2");
             yield return Wait(0.3f);
             Check(On(6, 7).Wide == 2 && Stat("wide") == "2 células" && g.build.Selected.Count > line.Count, $"a largura também ({g.build.Selected.Count} células)");
@@ -1011,8 +2351,8 @@ namespace Factory
             yield return Wait(0.3f);
             Check(Root.Q("belt-stat-state").Query<Label>().Last().text == "Avariado" && Root.Q<Label>(className: "belt-trouble").text.Contains("avariado"), "diz que está avariado");
             yield return ClickUi("select-drop");
-            yield return Click(ScreenOf(C(6, 7)));
             yield return Wait(0.3f);
+            Check(Seen(Root.Q("group-kind-0")), "o X dos detalhes volta à faixa");
             Shot("avaria");
             yield return Wait(0.2f);
             yield return ClickUi("card-repair");
@@ -1020,17 +2360,12 @@ namespace Factory
             Check(On(6, 7).broken == 0 && On(6, 7).wear > 0.9f, "e o botão repara-o");
 
             // Manutenção de tudo, e a melhoria.
-            yield return ClickUi("card-close");
-            yield return ClickUi("rail-machines");
-            yield return Wait(0.3f);
-            yield return ClickText("Tapetes  " + g.grid.entities.Count(e => e is Belt));
-            yield return Wait(0.3f);
+            yield return Drawer(2);
             Shot("lista");
             yield return Wait(0.2f);
             yield return ClickUi("belts-care");
             yield return Wait(0.3f);
             Check(!g.grid.entities.Exists(e => e is Belt { wear: > 0 }) && !Root.Q("belts-care").enabledSelf, "a manutenção de tudo põe os tapetes como novos");
-            yield return ClickUi("window-close");
             yield return ClickUi("rail-upgrades");
             yield return Wait(0.3f);
             Shot("melhorias");
@@ -1072,26 +2407,24 @@ namespace Factory
             bool Bar() => Root.Q("group-name") != null;
             int all = Belts().Count;
 
-            // Um clique continua a abrir o cartão.
+            // Um clique escolhe a linha.
             yield return Click(ScreenOf(C(6, 7)));
             yield return Wait(0.3f);
-            Check(g.hud.Shown is Belt && g.build.Selected.Count == 0 && !Bar(), "um clique num tapete abre o cartão dele");
-            Shot("cartao");
-            yield return Wait(0.2f);
-            yield return ClickUi("card-line");
-            yield return Wait(0.3f);
             int before = g.build.Selected.Count;
-            Check(before == Belts().Count(b => b.cell.x < 9) && before > 2 && g.hud.Shown == null, $"\"Linha toda\" escolhe os tapetes ligados a ele ({before})");
+            Check(before == Belts().Count(b => b.cell.x < 9) && before > 2 && g.hud.Shown == null && !Bar(), $"um clique num tapete escolhe os que estão ligados a ele ({before})");
+            Shot("linha");
+            yield return Wait(0.2f);
 
             // Arrastar por cima de tudo, a começar fora das coisas.
-            yield return ClickUi("select-drop");
+            yield return Click(ScreenOf(C(9, 3)));
+            yield return Wait(0.2f);
             yield return DragCells(C(13, 4), C(5, 9));
             yield return Wait(0.3f);
             int most = g.build.Selected.Count;
             Check(g.build.Selected.OfType<Machine>().Count() == 1 && g.build.Selected.OfType<Belt>().Count() == Belts().Count(b => b.cell.x >= 5 && b.cell.x <= 13), $"arrastar escolhe a máquina e os tapetes do retângulo ({most})");
             Shot("selecao");
             yield return Wait(0.2f);
-            yield return Click(ScreenOf(C(9, 3)));
+            yield return Click(ScreenOf(C(9, 11)));
             yield return Wait(0.2f);
             Check(g.build.Selected.Count == 0 && !Bar(), "clicar no chão vazio larga tudo");
 
@@ -1100,6 +2433,8 @@ namespace Factory
             yield return Wait(0.3f);
             var chosen = g.build.Selected.OfType<Belt>().ToList();
             Check(chosen.Count == 4 && g.build.Selected.Count == 4, $"arrastar só por cima dos tapetes ({g.build.Selected.Count})");
+            yield return ClickUi("belt-details");
+            yield return Wait(0.2f);
             var name = Root.Q<TextField>("group-name");
             yield return Click(ScreenOf(name));
             Check(g.hud.Typing, "o nome escreve-se no campo");
@@ -1112,7 +2447,7 @@ namespace Factory
             yield return Wait(0.2f);
 
             // Mudar tudo a partir de um só.
-            yield return Click(ScreenOf(C(9, 3)));
+            yield return Click(ScreenOf(C(9, 11)));
             yield return Click(ScreenOf(C(5, 7)));
             yield return Wait(0.3f);
             Check(g.build.Selected.Count == 4 && g.hud.Shown == null, "clicar num tapete do grupo escolhe o grupo todo");
@@ -1121,30 +2456,27 @@ namespace Factory
             Check(chosen.TrueForAll(b => b.kind == ConveyorKind.Modular) && Belts().Count(b => b.kind == ConveyorKind.Modular) == 4 && Root.Q("group-kind-" + (int)ConveyorKind.Modular).ClassListContains("on"), "mudar o tipo muda os quatro e mais nenhum");
             yield return ClickUi("group-level-2");
             yield return Wait(0.3f);
-            Check(chosen.TrueForAll(b => b.level == 2 && b.Speed == 3.2f) && Belts().FindAll(b => b.level == 2).Count == 4 && Root.Q<Button>("group-level-2").text == "Nível 3: 3,2 células/s", "o nível 3 põe os quatro a 3,2 células por segundo");
-            yield return ClickUi("select-power");
+            Check(chosen.TrueForAll(b => b.level == 2 && b.Speed == 3.2f) && Belts().FindAll(b => b.level == 2).Count == 4 && Root.Q<Button>("group-level-2").tooltip == "Nível 3: 3,2 células/s", "o nível 3 põe os quatro a 3,2 células por segundo");
+            yield return ClickUi("card-power");
             yield return Wait(0.3f);
             Check(chosen.TrueForAll(b => b.off) && Belts().Count(b => b.off) == 4, "desliga o grupo");
             Shot("grupo_mudado");
             yield return Wait(0.2f);
-            yield return ClickUi("select-power");
+            yield return ClickUi("card-power");
             yield return Wait(0.2f);
             Check(!Belts().Exists(b => b.off), "e volta a ligá-lo");
 
-            // Pela lista.
-            yield return ClickUi("select-drop");
-            yield return ClickUi("rail-machines");
-            yield return Wait(0.3f);
-            yield return ClickText("Tapetes  " + all);
-            yield return Wait(0.3f);
+            // Pela página Fábrica.
+            yield return Drawer(2);
             Shot("lista");
             yield return Wait(0.2f);
-            yield return ClickUi("group-see-0");
+            yield return Click(ScreenOf(C(9, 3)));
+            yield return ClickUi("belt-line-0");
             yield return Wait(1);
-            Check(g.build.SelectedGroup != null && Root.Q("group-break") != null, "a lista dos tapetes também abre o grupo");
+            Check(g.build.SelectedGroup != null && Root.Q<TextField>("belt-line-name")?.value == "Linha azul", "a lista dos tapetes também escolhe o grupo");
+            yield return ClickUi("bar-factory");
 
             // Pôr um tapete novo já no nível 2.
-            yield return ClickUi("select-drop");
             yield return ClickUi("mode-belt");
             yield return Wait(0.3f);
             yield return ClickUi("belt-level-1");
@@ -1162,6 +2494,8 @@ namespace Factory
             yield return Wait(0.5f);
 
             // Mudar de sítio e apagar.
+            yield return ClickUi("belt-details");
+            yield return Wait(0.2f);
             yield return ClickUi("select-move");
             yield return Wait(0.3f);
             Check(g.build.Mode == BuildMode.Put && Belts().Count == all - 4, "mudar de sítio põe o grupo na mão");
@@ -1172,10 +2506,10 @@ namespace Factory
             yield return Wait(0.2f);
             yield return Click(ScreenOf(g.groups.Members(g.groups.all[0])[0].cell));
             yield return Wait(0.2f);
-            yield return ClickUi("select-delete");
+            yield return ClickUi("card-delete");
             yield return Wait(0.2f);
             Check(Belts().Count == all, "apagar pede para carregar outra vez");
-            yield return ClickUi("select-delete");
+            yield return ClickUi("card-delete");
             yield return Wait(0.3f);
             Check(Belts().Count == all - 4 && g.groups.all.Count == 0 && !Bar(), "à segunda apaga o grupo, que deixa de existir");
         }
@@ -1232,15 +2566,17 @@ namespace Factory
             yield return Wait(0.2f);
             yield return ClickUi("upgrade-shelves");
             yield return Wait(0.4f);
-            g.hud.ShowCard(null);
+            Check(g.hud.DrawerOpen && g.hud.DrawerTab == 3 && g.hud.Opened == Hud.Window.None, "Escolher mínimos abre o Armazém na Fábrica");
             Shot("minimo_janela");
             yield return Wait(0.2f);
-            yield return ClickUi("window-close");
+            yield return ClickUi("bar-factory");
             g.hud.ShowCard(rack);
             yield return Wait(0.4f);
+            yield return ClickUi("card-least");
+            yield return Wait(0.3f);
             yield return ClickUi("least-12");
             yield return Wait(0.4f);
-            Check(rack.least == 12 && Root.Q<Button>("least-12").ClassListContains("on"), "o mínimo escolhe-se no cartão da estante");
+            Check(rack.least == 12 && Root.Q<Button>("least-12").ClassListContains("on"), "o mínimo escolhe-se ao pé da estante");
             Shot("minimo_cartao");
             yield return Wait(0.3f);
         }
@@ -1334,43 +2670,33 @@ namespace Factory
             g.simSpeed = 1;
             int cash = g.Money;
             yield return Pace();
-            yield return ClickUi("add-machine");
-            yield return Wait(0.3f);
-            yield return ClickUi("tab-5");
+            yield return ClickUi("bar-store");
             yield return Wait(1);
             Shot("frota_adicionar");
             yield return Wait(0.2f);
             for (int type = Forklift.Small; type < Forklift.Types; type++)
             {
-                var add = Root.Q("forklift-add-" + type);
-                add?.GetFirstAncestorOfType<ScrollView>()?.ScrollTo(add);
-                yield return Wait(0.1f);
                 yield return ClickUi("forklift-add-" + type);
                 yield return Wait(0.1f);
             }
             Check(w.trucks.Count == 8 && g.Money >= cash, $"junta-se uma de cada tipo, de graça ({w.trucks.Count} empilhadoras)");
-            yield return ClickUi("window-close");
+            yield return ClickUi("bar-store");
             yield return Wait(1);
             Shot("frota_fabrica");
             yield return Wait(0.2f);
-            yield return ClickUi("rail-machines");
-            yield return Wait(0.2f);
-            yield return ClickUi("tab-4");
-            yield return Wait(0.5f);
+            yield return Drawer(3);
             Shot("frota_lista");
             yield return Wait(0.2f);
             for (int who = 2; who < 8; who++)
             {
                 var f = w.trucks[who];
-                yield return ClickUi("rail-machines");
-                if (g.hud.Opened != Hud.Window.Placed) yield return ClickUi("rail-machines");
-                yield return Wait(0.1f);
-                yield return ClickUi("tab-4");
+                yield return Drawer(3);
+                yield return ClickUi("placed-truck-" + who);
+                yield return Wait(0.4f);
+                Check(g.hud.ShownTruck == f, "o mosaico escolhe a " + w.NameOf(f));
+                if (who == 2) Shot("frota_escolhida");
                 yield return Wait(0.2f);
-                var b = Root.Q("forklift-drive-" + who);
-                b?.GetFirstAncestorOfType<ScrollView>()?.ScrollTo(b);
-                yield return Wait(0.1f);
-                yield return ClickUi("forklift-drive-" + who);
+                yield return ClickUi("card-drive");
                 yield return Wait(0.6f);
                 Check(g.Driving && f.Manual, "Conduzir senta-nos na " + w.NameOf(f));
                 Shot("frota_conduzir_" + who);
@@ -1401,15 +2727,13 @@ namespace Factory
                 yield return Wait(0.2f);
                 Check(!f.Manual, "e ela volta ao trabalho");
             }
-            yield return ClickUi("rail-machines");
-            if (g.hud.Opened != Hud.Window.Placed) yield return ClickUi("rail-machines");
-            yield return Wait(0.1f);
-            yield return ClickUi("tab-4");
+            yield return Drawer(3);
+            yield return ClickUi("placed-truck-1");
+            yield return Wait(0.3f);
+            yield return ClickUi("card-delete");
             yield return Wait(0.2f);
-            yield return ClickUi("forklift-remove-1");
-            yield return Wait(0.2f);
-            Check(w.trucks.Count == 7 && !w.trucks.Exists(f => f.type == 1), "o caixote tira uma");
-            yield return ClickUi("window-close");
+            Check(w.trucks.Count == 7 && !w.trucks.Exists(f => f.type == 1), "Vender tira uma");
+            yield return ClickUi("bar-factory");
             g.simSpeed = 4;
             int had = g.Delivered + g.Wrong;
             yield return Wait(10);
@@ -1457,9 +2781,10 @@ namespace Factory
             g.simSpeed = pace;
             if (w.docks.Count < 2) { g.build.SetMode(BuildMode.Select); yield break; }
             var d = w.docks[1];
-            g.build.SetMode(BuildMode.Select);
-            yield return Click(ScreenOf(d.cells[4], BeltPath.Top));
             yield return Wait(0.4f);
+            Check(g.build.Mode == BuildMode.Select && g.hud.Shown == d && Seen(Root.Q("entry-kind-0")), "fica logo escolhida, com a faixa aberta");
+            yield return ClickUi("entry-type-sobras");
+            yield return Wait(0.2f);
             Shot("cartao_entrada");
             yield return Wait(0.2f);
             yield return ClickUi("entry-other");
@@ -1480,13 +2805,15 @@ namespace Factory
             Check(d.Wanted.substance == Substance.Alumínio, "e também na janela do material, entrada a entrada");
             Shot("janela_material_entradas");
             yield return Wait(0.2f);
-            yield return ClickUi("rail-machines");
-            yield return Wait(0.2f);
-            yield return ClickUi("tab-7");
+            yield return ClickUi("window-close");
+            yield return Drawer(3);
+            yield return ClickUi("placed-dock-1");
             yield return Wait(0.5f);
+            Check(g.hud.Shown == d, "o mosaico leva até à entrada");
             Shot("entradas");
             yield return Wait(0.2f);
-            yield return ClickUi("window-close");
+            yield return ClickUi("bar-factory");
+            g.hud.ShowCard(null);
             g.rig.LookAt(FactoryGrid.World(g.dock.cell), 8);
             yield return Wait(1);
             Shot("entrada_perto");
@@ -1502,8 +2829,8 @@ namespace Factory
                 Check(!g.dock.Stopped, "e outra vez põe-na a andar");
                 yield return Click(At(g.dock.ScreenWorld));
                 yield return Wait(0.3f);
-                Check(g.hud.Opened == Hud.Window.Entry && !g.dock.Stopped, $"o ecrã abre as definições, {at}");
-                yield return ClickUi("window-close");
+                Check(g.hud.Shown == g.dock && Seen(Root.Q("entry-other")) && !g.dock.Stopped, $"o ecrã abre a faixa da entrada, {at}");
+                g.hud.ShowCard(null);
                 g.rig.FitFactory();
                 yield return Wait(1);
             }
@@ -1534,6 +2861,14 @@ namespace Factory
             Shot("inicio");
             yield return Wait(0.3f);
 
+            // Com o lampião à frente, a linha de exemplo não cumpria pedido nenhum.
+            if (part == "lampiao")
+            {
+                yield return ClickUi("help-example");
+                yield return LanternClicks();
+                End();
+                yield break;
+            }
             // 1. Linha de exemplo
             yield return ClickUi("help-example");
             Check(g.grid.entities.Exists(e => e is Machine), "a linha de exemplo coloca uma máquina");
@@ -1542,9 +2877,112 @@ namespace Factory
             Shot("linha_de_exemplo");
             yield return Until(() => g.Delivered >= 6, 60);
             Check(g.Delivered >= 6 && g.Wrong == 0, $"a primeira encomenda fica completa ({g.Delivered} certas, {g.Wrong} erradas)");
+            if (part == "oficina")
+            {
+                yield return WorkshopClicks();
+                End();
+                yield break;
+            }
+            if (part == "par")
+            {
+                yield return PairClicks();
+                End();
+                yield break;
+            }
+            if (part == "medidas")
+            {
+                yield return WorkshopFits();
+                End();
+                yield break;
+            }
             if (part == "armazem")
             {
                 yield return StoreClicks();
+                End();
+                yield break;
+            }
+            if (part == "pintar")
+            {
+                yield return BoothDesign();
+                yield return BoothClicks();
+                End();
+                yield break;
+            }
+            if (part == "furarver")
+            {
+                yield return DrillLooks();
+                End();
+                yield break;
+            }
+            if (part == "cm")
+            {
+                yield return MeasureClicks();
+                End();
+                yield break;
+            }
+            if (part == "furar")
+            {
+                yield return DrillClicks();
+                End();
+                yield break;
+            }
+            if (part == "remover")
+            {
+                yield return RemoveClicks();
+                End();
+                yield break;
+            }
+            if (part == "vista")
+            {
+                yield return ViewClicks();
+                End();
+                yield break;
+            }
+            if (part == "coluna")
+            {
+                yield return OrderClicks();
+                End();
+                yield break;
+            }
+            if (part == "mesa")
+            {
+                yield return TurnerClicks();
+                End();
+                yield break;
+            }
+            if (part == "inspecao")
+            {
+                yield return InspectorClicks();
+                End();
+                yield break;
+            }
+            if (part == "lixo")
+            {
+                yield return BinClicks();
+                End();
+                yield break;
+            }
+            if (part == "detalhes")
+            {
+                yield return DetailClicks();
+                End();
+                yield break;
+            }
+            if (part == "selecionar")
+            {
+                yield return SelectClicks();
+                End();
+                yield break;
+            }
+            if (part == "tubos")
+            {
+                yield return TubeClicks();
+                End();
+                yield break;
+            }
+            if (part == "braco")
+            {
+                yield return ArmLooks();
                 End();
                 yield break;
             }
@@ -1606,7 +3044,8 @@ namespace Factory
                 yield break;
             }
             // 1b. Vidro: areia no tapete e um forno no lugar da máquina
-            Check(g.orders.Current.title == "Vidro de janela", "segue-se a encomenda de vidro");
+            Check(g.orders.Current.title == "Rampa", "segue-se a rampa, também de madeira");
+            g.orders.Bring("Vidro de janela");
             g.RemoveEntity(g.grid[new Vector2Int(9, 7)]);
             yield return Choose("Areia", null);
             Check(g.warehouse.Wanted == RawKind.Sand, "escolher Areia e Usar na linha muda a matéria-prima");
@@ -1653,7 +3092,7 @@ namespace Factory
             Check(g.Delivered >= glass0 + 6, $"a areia sai do forno em vidro e cumpre a encomenda ({g.Delivered - glass0} certas)");
 
             // 1c. Ferro
-            Check(g.orders.Current.title == "Cunha de ferro", "segue-se a encomenda de ferro");
+            g.orders.Bring("Cunha de ferro");
             g.RemoveEntity(g.grid[new Vector2Int(9, 7)]);
             yield return Choose("Ferro", "Cubo");
             yield return Wait(0.2f);
@@ -1678,7 +3117,7 @@ namespace Factory
             while (g.orders.Current.project == null) g.orders.Skip();
             Check(g.orders.Current.project == "Foguetão", "seguem-se as peças do foguetão");
             if (part != "resto") yield return JoinParts();
-            while (g.orders.Current.title != "Rampa") g.orders.Skip();
+            g.orders.Bring("Rampa");
 
             // 2. Desenhar a máquina de corte diagonal
             yield return NewDesign();
@@ -1712,7 +3151,7 @@ namespace Factory
             yield return ClickText("Saída 1");
             yield return Wait(0.2f);
             Check(Mathf.Approximately(s.tilt, 45) && s.offcut == Offcut.Saida1, "os botões Diagonal e Saída 1 funcionam");
-            Check(Root.Query<Label>(className: "match").First().ClassListContains("good"), "a Oficina diz que a peça serve para a encomenda");
+            Check(Serves, "a Oficina diz que a peça serve para a encomenda");
             Shot("oficina_diagonal");
             yield return Wait(0.2f);
             yield return ClickUi("ws-test");
@@ -1729,8 +3168,7 @@ namespace Factory
             yield return ClickUi("mode-delete");
             yield return Click(ScreenOf(new Vector2Int(9, 7), BeltPath.Top));
             Check(!g.grid.entities.Exists(e => e is Machine), "apagar retira a máquina antiga");
-            var card = Root.Query<Button>(className: "machine").Where(b => b.Q<Label>(className: "card-name").text == "Corte diagonal").First();
-            yield return Click(ScreenOf(card.Q<Label>(className: "card-name")));
+            yield return ClickUi("machine-" + g.library.items.FindIndex(b => b.name == "Corte diagonal"));
             Check(g.build.Mode == BuildMode.Machine, "clicar no cartão escolhe a máquina");
             yield return MoveTo(ScreenOf(new Vector2Int(9, 7)));
             Shot("colocar_maquina");
@@ -1742,6 +3180,20 @@ namespace Factory
             int d0 = g.Delivered, w0 = g.Wrong;
             yield return Until(() => g.Delivered >= d0 + 6, 70);
             Check(g.Delivered >= d0 + 6, $"a máquina desenhada cumpre a segunda encomenda ({g.Delivered - d0} certas, {g.Wrong - w0} erradas, das que já iam no tapete)");
+
+            // Clicar na saída mostra o que ela aceita.
+            yield return Click(ScreenOf(Delivery.In + Vector2Int.right, 1.2f));
+            yield return Wait(0.4f);
+            Shot("saida");
+            yield return Wait(0.2f);
+            var past = g.orders.Past();
+            Check(Root.Q("exit-now") != null && past.Count >= 3 && Root.Q("exit-" + (past.Count - 1)) != null && Root.Q("exit-" + past.Count) == null, $"clicar na saída mostra o pedido atual e os {past.Count} anteriores");
+            Check(past.Exists(o => o.title == "Rampa") && Root.Q("exit-" + past.FindIndex(o => o.title == "Rampa")).Query<Label>().ToList().Exists(l => l.text == Ui.Euro(31)), "com o preço de cada um, a 70%");
+            yield return ClickUi("exit-now");
+            yield return Wait(0.3f);
+            Check(g.hud.OrdersOpen, "e um clique no pedido abre os Pedidos");
+            yield return ClickUi("orders-close");
+            yield return Wait(0.2f);
 
             // 4. Divisor e tapetes em curva
             g.orders.Skip();
@@ -1809,8 +3261,8 @@ namespace Factory
                 yield return Wait(0.2f);
                 yield return ClickUi("route-1--1");
                 Check(lift.Route(1) == -1, "o painel do elevador fecha a entrada do nível 2");
-                yield return ClickUi("card-close");
-                Check(g.hud.Shown == null, "o X fecha o cartão");
+                yield return Click(ScreenOf(FactoryGrid.On(1, C(6, 9))));
+                Check(g.hud.Shown == null, "um clique no chão larga-o");
                 g.RemoveEntity(lift);
             }
             yield return ClickUi("mode-space");
@@ -1888,17 +3340,18 @@ namespace Factory
             yield return Windows();
             yield return Click(ScreenOf(new Vector2Int(9, 7), BeltPath.Top));
             yield return Wait(0.4f);
-            Check(g.hud.Shown == g.grid[C(9, 7)] && g.hud.Shown != null, "clicar numa máquina abre o cartão dela");
+            Check(g.hud.Shown == g.grid[C(9, 7)] && g.hud.Shown != null, "clicar numa máquina escolhe-a");
             Shot("cartao_maquina");
             yield return Wait(0.2f);
             yield return ClickUi("card-edit");
             yield return Wait(0.8f);
             Check(g.workshop.IsOpen && g.workshop.Draft.name == "Corte diagonal", "Editar abre o desenho da máquina");
-            foreach (var t in new[] { "Broca", "Rotador", "Prensa", "Tinta" }) { yield return ClickUi("tool-" + t); yield return Wait(0.15f); Shot("ferramenta_" + t); yield return Wait(0.15f); }
+            foreach (var t in new[] { "Broca", "Rotador", "Prensa", "Torno" }) { yield return ClickUi("tool-" + t); yield return Wait(0.15f); Shot("ferramenta_" + t); yield return Wait(0.15f); }
             Check(g.workshop.Draft.steps.Count == 5, "a máquina aceita cinco passos");
             g.workshop.StartTest();
             for (int i = 0; i < 4; i++) { yield return Wait(0.95f); Shot("teste_varios_passos"); }
             yield return Wait(0.3f);
+            yield return Wait(0.2f);
             yield return ClickUi("ws-save");
             yield return Wait(0.5f);
             Check((g.grid[new Vector2Int(9, 7)] as Machine)?.bp.steps.Count == 5, "guardar atualiza a máquina que já estava na linha");
@@ -1916,9 +3369,7 @@ namespace Factory
             yield return Wait(0.2f);
             Shot("torno_esfera");
             yield return Wait(0.2f);
-            yield return ClickUi("tool-Tinta");
-            yield return Wait(0.2f);
-            Check(Root.Query<Label>(className: "match").First().ClassListContains("good"), "o torno e a tinta fazem a bola pedida");
+            Check(Root.Q<Label>(className: "match").text == "Falta pintar", "o torno faz a forma da bola, e diz que falta pintar");
             g.workshop.StartTest();
             yield return Wait(1.1f);
             Shot("torno_teste");
@@ -1931,8 +3382,8 @@ namespace Factory
             while (g.orders.Current.title != "Peão de xadrez") g.orders.Skip();
             yield return NewDesign();
             yield return Wait(0.8f);
-            yield return ClickUi("tool-Torno");
             yield return ClickText("Varão");
+            yield return ClickUi("tool-Torno");
             yield return ClickText("Desenho");
             yield return Wait(0.2f);
             Shot("desenho_antes");
@@ -1949,7 +3400,7 @@ namespace Factory
             for (int i = 1; i < pawn.Length; i++) yield return MoveTo(OnCanvas(i / 8f, pawn[i]), 5);
             yield return Press(false);
             yield return Wait(0.2f);
-            Check(Root.Query<Label>(className: "match").First().ClassListContains("good"), "o perfil traçado com o rato faz o peão pedido (" + string.Join(" ", g.workshop.Draft.steps[0].Radii) + ")");
+            Check(Serves, "o perfil traçado com o rato faz o peão pedido (" + string.Join(" ", g.workshop.Draft.steps[0].Radii) + ")");
             Shot("desenho_peao");
             yield return Wait(0.2f);
             yield return ClickUi("ws-exit");
@@ -1964,7 +3415,7 @@ namespace Factory
             Check(g.workshop.Draft.IsFurnace, "uma encomenda de vidro abre a Oficina no forno");
             Shot("forno_cilindro");
             yield return Wait(0.2f);
-            yield return ClickText("Oco");
+            yield return ClickText("Oca");
             yield return Wait(0.2f);
             Shot("forno_oco");
             yield return Wait(0.2f);
@@ -1979,7 +3430,7 @@ namespace Factory
             for (int i = 1; i < jar.Length; i++) yield return MoveTo(OnCanvas(i / 8f, jar[i]), 5);
             yield return Press(false);
             yield return Wait(0.2f);
-            Check(Root.Query<Label>(className: "match").First().ClassListContains("good"), "o molde desenhado com o rato faz a jarra pedida (" + string.Join(" ", mold.Radii) + ")");
+            Check(Serves, "o molde desenhado com o rato faz a jarra pedida (" + string.Join(" ", mold.Radii) + ")");
             Shot("forno_jarra");
             yield return Wait(0.2f);
             g.workshop.StartTest();
@@ -1988,14 +3439,17 @@ namespace Factory
             yield return Wait(0.9f);
             Shot("forno_teste");
             yield return Wait(0.3f);
+            yield return Wait(0.2f);
+            yield return ClickUi("tool-Broca");
+            Check(g.workshop.Draft.IsFurnace, "o primeiro clique noutra máquina só avisa");
             yield return ClickUi("tool-Broca");
             yield return Wait(0.3f);
             Check(!g.workshop.Draft.IsFurnace && g.workshop.Draft.steps.Count == 1, "escolher a Broca troca o forno pelo braço robô");
-            yield return ClickText("Vidro: Forno de placas");
-            yield return Wait(0.2f);
+            yield return ClickUi("kind-furnace");
             yield return ClickUi("kind-furnace");
             Check(g.workshop.Draft.IsFurnace && g.workshop.Draft.steps[0].hollow, "o Molde volta ao forno como estava");
-            yield return ClickUi("tool-Tinta");
+            yield return ClickUi("tool-Rotador");
+            yield return ClickUi("tool-Rotador");
             Check(g.workshop.Draft.steps.Count == 2, "e o braço guarda a broca que já tinha");
             yield return Wait(0.2f);
             Shot("furar_vidro");

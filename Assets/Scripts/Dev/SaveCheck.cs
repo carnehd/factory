@@ -21,10 +21,11 @@ namespace Factory.Dev
 
         static void PrepareSaving()
         {
-            if (part != "guardar" && part != "reabrir" && part != "espaco" && part != "contas" && part != "divida" && part != "linhas" && part != "zonas" && part != "entradas" && part != "armazem" && part != "material" && part != "patio" && part != "repor" && part != "tapetereal" && part != "grupos" && part != "regras" && part != "desgaste" && part != "larguras" && part != "curvas" && part != "tudolargo") return;
+            if (part != "guardar" && part != "medidas" && part != "inspecao" && part != "reabrir" && part != "espaco" && part != "contas" && part != "divida" && part != "linhas" && part != "zonas" && part != "entradas" && part != "armazem" && part != "material" && part != "patio" && part != "repor" && part != "tapetereal" && part != "grupos" && part != "regras" && part != "desgaste" && part != "larguras" && part != "curvas" && part != "tudolargo" && part != "pedidos" && part != "pintar" && part != "tubos" && part != "tres" && part != "materiais" && part != "lixo" && part != "mesa" && part != "remover" && part != "lampiao") return;
             // As duas partes de guardar usam a mesma pasta, que é só delas.
-            Game.saveFolder = Path.Combine(Application.temporaryCachePath, part == "espaco" || part == "contas" || part == "divida" || part == "linhas" || part == "zonas" || part == "entradas" || part == "armazem" || part == "material" || part == "patio" || part == "repor" || part == "tapetereal" || part == "grupos" || part == "regras" || part == "desgaste" || part == "larguras" || part == "curvas" || part == "tudolargo" ? "ensaio-" + part : "ensaio-guardar");
+            Game.saveFolder = Path.Combine(Application.temporaryCachePath, part == "espaco" || part == "medidas" || part == "inspecao" || part == "contas" || part == "divida" || part == "linhas" || part == "zonas" || part == "entradas" || part == "armazem" || part == "material" || part == "patio" || part == "repor" || part == "tapetereal" || part == "grupos" || part == "regras" || part == "desgaste" || part == "larguras" || part == "curvas" || part == "tudolargo" || part == "pedidos" || part == "pintar" || part == "tubos" || part == "tres" || part == "materiais" || part == "lixo" || part == "mesa" || part == "remover" || part == "lampiao" ? "ensaio-" + part : "ensaio-guardar");
             if (part == "espaco") Game.start = new Vector2Int(FactoryGrid.FirstWidth, FactoryGrid.FirstHeight);
+            Lantern.forced = part == "lampiao";
             Directory.CreateDirectory(Game.saveFolder);
             Game.saveInTests = true;
             if (part != "reabrir") foreach (var f in Directory.GetFiles(Game.saveFolder)) File.Delete(f);

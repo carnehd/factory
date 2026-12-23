@@ -12,7 +12,8 @@ namespace Factory
         };
         public static readonly string[] Bad =
         {
-            "Peças quentes ou pesadas gastam-no depressa", "Peças quentes do forno", "Peças pequenas ou sem base plana", "Peças pequenas ou pesadas", "Peças muito pequenas", "Peças pesadas", "Peças muito quentes"
+            "Peças quentes ou pesadas gastam-no depressa", "Peças quentes do forno ou pesadas gastam-no depressa", "Não leva peças pequenas nem sem base plana", "Não leva peças pequenas, e as pesadas gastam-no depressa",
+            "Não leva peças muito pequenas", "Peças pesadas gastam-no depressa", "Peças muito quentes ou pesadas gastam-no depressa"
         };
 
         /// <summary>Peso de uma peça, em quilos.</summary>
@@ -41,15 +42,13 @@ namespace Factory
 
         public static string Kg(float kilos) => kilos < 10 ? kilos.ToString("0.#", new System.Globalization.CultureInfo("pt-PT")) + " kg" : Mathf.RoundToInt(kilos) + " kg";
 
-        enum Why { Nothing, Weight, Burns, Melts, Falls, Rolls, Gaps, Jams }
+        enum Why { Nothing, Falls, Rolls, Gaps, Jams, Weight, Burns, Melts }
 
-        static Why Check(ConveyorKind kind, int resist, PartShape s, float heat)
+        /// <summary>O que faz a peça parar: só o tamanho e a forma.</summary>
+        static Why Stops(ConveyorKind kind, PartShape s)
         {
             if (kind == ConveyorKind.Atual) return Why.Nothing;
-            float longest = Mathf.Max(s.size.x, s.size.z) * PartItem.Scale, shortest = Mathf.Min(s.size.x, s.size.z) * PartItem.Scale, limit = Balance.BeltMaxWeight(kind, resist);
-            if (Kilos(s) > limit) return Why.Weight;
-            if (kind == ConveyorKind.Borracha && heat > Balance.Hot) return Why.Burns;
-            if (kind == ConveyorKind.Modular && heat > Balance.VeryHot) return Why.Melts;
+            float longest = Mathf.Max(s.size.x, s.size.z) * PartItem.Scale, shortest = Mathf.Min(s.size.x, s.size.z) * PartItem.Scale;
             if (kind == ConveyorKind.Rolos && shortest < Balance.SmallPart) return Why.Falls;
             if (kind == ConveyorKind.Rolos && Of(s)[1] < 0.2f) return Why.Rolls;
             if (kind == ConveyorKind.Roldanas && shortest < Balance.SmallPart) return Why.Gaps;
@@ -57,16 +56,30 @@ namespace Factory
             return Why.Nothing;
         }
 
+        /// <summary>O que passa, mas gasta o tapete muito mais depressa: o peso e o calor.</summary>
+        static Why Hurts(ConveyorKind kind, int resist, PartShape s, float heat)
+        {
+            if (kind == ConveyorKind.Modular && heat > Balance.VeryHot) return Why.Melts;
+            if ((kind == ConveyorKind.Atual || kind == ConveyorKind.Borracha) && heat > Balance.Hot) return Why.Burns;
+            return Kilos(s) > Balance.BeltMaxWeight(kind, resist) ? Why.Weight : Why.Nothing;
+        }
+
         /// <summary>Serve aqui? É só a conta, sem fazer a frase: pergunta-se a cada passo.</summary>
+        public static bool Takes(ConveyorKind kind, PartShape s) => Stops(kind, s) == Why.Nothing;
+
+        /// <summary>Porque é que esta peça gasta mais este tapete, ou null se não gasta.</summary>
         /// <param name="heat">Graus a que a peça está.</param>
-        public static bool Takes(ConveyorKind kind, int resist, PartShape s, float heat) => Check(kind, resist, s, heat) == Why.Nothing;
+        public static string Wears(ConveyorKind kind, int resist, PartShape s, float heat) => Hurts(kind, resist, s, heat) switch
+        {
+            Why.Weight => $"a peça pesa {Kg(Kilos(s))} e acima de {Kg(Balance.BeltMaxWeight(kind, resist))} este tapete gasta-se {Balance.RoughWear:0} vezes mais depressa",
+            Why.Burns => $"a peça vem quente do forno e gasta esta tela {Balance.RoughWear:0} vezes mais depressa",
+            Why.Melts => $"a peça ainda está muito quente e gasta este plástico {Balance.RoughWear:0} vezes mais depressa",
+            _ => null
+        };
 
         /// <summary>Porque é que esta peça não pode ir neste tapete, ou null se pode.</summary>
-        public static string Refuses(ConveyorKind kind, int resist, PartShape s, float heat) => Check(kind, resist, s, heat) switch
+        public static string Refuses(ConveyorKind kind, PartShape s) => Stops(kind, s) switch
         {
-            Why.Weight => $"a peça pesa {Kg(Kilos(s))} e aqui só vão até {Kg(Balance.BeltMaxWeight(kind, resist))}",
-            Why.Burns => "a peça vem quente do forno e queimava a tela",
-            Why.Melts => "a peça ainda está muito quente e derretia o plástico",
             Why.Falls => "a peça é pequena e caía entre os rolos",
             Why.Rolls => "a peça não tem base plana e rebolava nos rolos",
             Why.Gaps => "a peça é pequena e caía entre as rodinhas",
@@ -74,16 +87,20 @@ namespace Factory
             _ => null
         };
 
-        /// <summary>O que vai chegar a este tapete e ele não aceita, ou null. Só conta como quente o que sai do forno mesmo para aqui.</summary>
+        /// <summary>O que vai correr mal com o que chega a este tapete, ou null: primeiro o que para, depois o que gasta. Só conta como quente o que sai do forno mesmo para aqui.</summary>
         public static string Warning(Belt b)
         {
+            string wears = null;
             foreach (var (shape, from) in Coming(b))
-                if (Refuses(b.kind, b.resist, shape, from is Machine m && m.bp.IsFurnace && (m.OutCell(0) == b.cell || m.OutCell(1) == b.cell) ? Balance.OvenHeat : 20) is string no) return no;
-            return null;
+            {
+                if (Refuses(b.kind, shape) is string no) return $"Atenção, há peças que vão parar antes deste tapete: {no}.";
+                wears ??= Wears(b.kind, b.resist, shape, from is Machine m && m.bp.IsFurnace && (m.OutCell(0) == b.cell || m.OutCell(1) == b.cell) ? Balance.OvenHeat : 20);
+            }
+            return wears == null ? null : $"Atenção, as peças passam, mas {wears}.";
         }
 
-        /// <summary>O tapete simples aceita tudo, mas estas peças gastam-no mais.</summary>
-        public static bool Rough(Belt b, PartItem p) => b.kind == ConveyorKind.Atual ? p.Heat > Balance.Hot || Kilos(p.Shape) > Balance.BeltMaxWeight(b.kind, b.resist) : !b.Takes(p);
+        /// <summary>A peça passa, mas gasta mais o tapete.</summary>
+        public static bool Rough(Belt b, PartItem p) => Hurts(b.kind, b.resist, p.Shape, p.Heat) != Why.Nothing;
         public static bool Heavy(Belt b, PartItem p) => Kilos(p.Shape) > Balance.BeltMaxWeight(b.kind, b.resist) / 2;
 
         /// <summary>O que deve chegar a este tapete, pelo que está antes dele: uma peça por cada origem, e de onde vem. O que não se sabe fica de fora.</summary>

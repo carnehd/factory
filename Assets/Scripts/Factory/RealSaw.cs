@@ -14,7 +14,8 @@ namespace Factory
         const float T = BeltPath.Top;
         /// <summary>Comprimento do braço e do antebraço, do punho ao eixo do disco, e raio do disco.</summary>
         internal const float Link1 = 0.72f, Link2 = 0.76f;
-        const float Drop = 0.25f, Disc = 0.16f;
+        internal const float Drop = 0.25f;
+        const float Disc = 0.16f;
         /// <summary>Sítio do corte ao longo da linha: o intervalo entre dois rolos.</summary>
         public const float CutAt = 0.055f;
         /// <summary>Altura do punho a cortar, com o disco a passar 8 mm abaixo da peça, e já por cima dela.</summary>
@@ -39,11 +40,17 @@ namespace Factory
                 t.SetParent(parent, false);
             }
 
+            /// <summary>Só para moldar: quem o faz é que mostra as malhas.</summary>
+            internal Link() { }
+            /// <summary>Desvio de tudo o que se molda a seguir.</summary>
+            internal Vector3 at;
+            internal IEnumerable<KeyValuePair<string, Mold>> Molds => molds;
+
             /// <summary>Começa a moldar num sítio, com os eixos dados.</summary>
             public Mold On(string mat, Vector3 o, Vector3 x, Vector3 y, Vector3 z)
             {
                 if (!molds.TryGetValue(mat, out var m)) molds[mat] = m = new Mold();
-                return m.Axes(o, x, y, z);
+                return m.Axes(o + at, x, y, z);
             }
 
             public int Show()
@@ -204,9 +211,11 @@ namespace Factory
             new Kit().At(at, Quaternion.Euler(0, 0, 90)).Lathe(24, false, (0, 0.0229f, color), (0.034f, 0.0229f, color)).Build("Luz", t);
 
         /// <summary>Mesa de rolos: calhas aparafusadas, quatro pés reguláveis, travessas e guia.</summary>
-        static void Table(Link k)
+        /// <param name="side">Meia largura até à calha.</param>
+        /// <param name="guide">Onde fica a guia, ou 0 se não a leva.</param>
+        internal static void Table(Link k, float side = 0.428f, float guide = 0.215f)
         {
-            const float side = 0.428f, low = T - 0.118f, reach = 0.475f;
+            const float low = T - 0.118f, reach = 0.475f;
             var c = Mold.Thick(Mold.Bend(0.006f, 3, new Vector2(0.034f, T - 0.008f), new Vector2(0, T - 0.008f), new Vector2(0, low), new Vector2(0.034f, low)), 0.005f);
             foreach (int s in Sides)
             {
@@ -226,18 +235,18 @@ namespace Factory
                 // Travessa ao comprido, entre os pés.
                 k.On(Dark, new Vector3(s * (side + 0.022f), 0.175f, 0), X, Y, Z).Plate(Mold.Rect(0.026f, 0.04f, 0.005f), -0.36f, 0.36f, 0.001f);
             }
-            foreach (int e in Sides) k.On(Dark, new Vector3(0, 0.2f, e * 0.385f), Y, Z, X).Plate(Mold.Rect(0.04f, 0.026f, 0.005f), -0.43f, 0.43f, 0.001f);
+            foreach (int e in Sides) k.On(Dark, new Vector3(0, 0.2f, e * 0.385f), Y, Z, X).Plate(Mold.Rect(0.04f, 0.026f, 0.005f), -side - 0.002f, side + 0.002f, 0.001f);
 
             // Guia do outro lado, onde a madeira encosta, presa com dois suportes. Está aberta onde o disco passa.
-            const float rail = 0.215f;
-            foreach (float z in new[] { -0.33f, 0.33f })
+            float rail = guide;
+            if (guide > 0) foreach (float z in new[] { -0.33f, 0.33f })
             {
-                k.On(Grey, new Vector3(rail + 0.11f, T + 0.026f, z), X, Z, Y).Plate(Mold.Rect(0.22f, 0.034f, 0.005f), 0, 0.005f, 0.0008f);
+                k.On(Grey, new Vector3(rail + (side - rail) * 0.517f, T + 0.026f, z), X, Z, Y).Plate(Mold.Rect((side - rail) * 1.034f, 0.034f, 0.005f), 0, 0.005f, 0.0008f);
                 k.On(Grey, new Vector3(side - 0.01f, T + 0.008f, z), Z, Y, X).Plate(Mold.Rect(0.034f, 0.044f, 0.004f), 0, 0.005f, 0.0008f);
                 k.On(Bolt, new Vector3(rail + 0.035f, T + 0.031f, z), X, Z, Y).Bolt(0.014f, z * 9);
                 k.On(Bolt, new Vector3(side - 0.045f, T + 0.031f, z), X, Z, Y).Bolt(0.014f, z * 5);
             }
-            k.On(Steel, new Vector3(rail, T + 0.028f, 0), Z, Y, X).Plate(Mold.Round(3, (-0.46f, -0.02f, 0.012f), (0.02f, -0.02f, 0.004f), (0.02f, 0.02f, 0.004f), (-0.46f, 0.02f, 0.012f)), 0, 0.006f, 0.001f)
+            if (guide > 0) k.On(Steel, new Vector3(rail, T + 0.028f, 0), Z, Y, X).Plate(Mold.Round(3, (-0.46f, -0.02f, 0.012f), (0.02f, -0.02f, 0.004f), (0.02f, 0.02f, 0.004f), (-0.46f, 0.02f, 0.012f)), 0, 0.006f, 0.001f)
                 .Plate(Mold.Round(3, (0.085f, -0.02f, 0.004f), (0.46f, -0.02f, 0.012f), (0.46f, 0.02f, 0.012f), (0.085f, 0.02f, 0.004f)), 0, 0.006f, 0.001f);
 
             // Célula que vê a peça chegar.
@@ -247,11 +256,20 @@ namespace Factory
             k.On(Red, eye + X * 0.026f, Z, Y, X).Turn(16, (0, 0.0075f), (0.0015f, 0.007f), (0.0015f, 0));
         }
 
+        /// <summary>Um rolo ao longo de Z, com esta metade do comprimento.</summary>
+        internal static Mold Roller(Mold m, float h) =>
+            m.Turn(28, (-h, 0), (-h, 0.008f), (-h + 0.022f, 0.008f), (-h + 0.022f, 0.026f), (-h + 0.026f, 0.0285f), (-h + 0.027f, RollR - 0.002f), (-h + 0.029f, RollR),
+                (h - 0.029f, RollR), (h - 0.027f, RollR - 0.002f), (h - 0.026f, 0.0285f), (h - 0.022f, 0.026f), (h - 0.022f, 0.008f), (h, 0.008f), (h, 0));
+
+        /// <summary>Os nove rolos da mesa, parados.</summary>
+        internal static void Rolls(Link k, float h)
+        {
+            for (int i = -4; i <= 4; i++) Roller(k.On("RealRoll", new Vector3(0, T - RollR, i * Pitch), Z, Y, X), h);
+        }
+
         void Rollers()
         {
-            var one = new Mold();
-            one.Turn(28, (-0.424f, 0), (-0.424f, 0.008f), (-0.402f, 0.008f), (-0.402f, 0.026f), (-0.398f, 0.0285f), (-0.397f, RollR - 0.002f), (-0.395f, RollR),
-                (0.395f, RollR), (0.397f, RollR - 0.002f), (0.398f, 0.0285f), (0.402f, 0.026f), (0.402f, 0.008f), (0.424f, 0.008f), (0.424f, 0));
+            var one = Roller(new Mold(), 0.424f);
             Mesh mesh = null;
             for (int i = -4; i <= 4; i++)
             {
@@ -328,7 +346,10 @@ namespace Factory
             k.On(Bolt, c - X * 0.0275f, Z, Y, -X).Bolt(0.009f, c.y * 30);
         }
 
-        internal static void Fore(Link k)
+        internal static void Fore(Link k) { Forearm(k); Fork(k); }
+
+        /// <summary>O antebraço até à junta onde o garfo roda.</summary>
+        internal static void Forearm(Link k)
         {
             var cheek = Mold.Round(8, (-0.083f, -0.083f, 0.0815f), (0.083f, -0.083f, 0.0815f), (0.083f, 0.19f, 0.01f), (-0.083f, 0.19f, 0.01f));
             foreach (int s in Sides)
@@ -343,14 +364,6 @@ namespace Factory
                     (0.55f, 0.065f), (0.553f, 0.068f), (0.571f, 0.068f), (0.574f, 0.065f), (0.574f, 0));
             k.On(Bolt, default, X, Z, Y).Bolts(12, 0.0735f, 0.324f, 0.0095f);
             k.On(Bolt, default, X, Z, -Y).Bolts(10, 0.06f, -0.55f, 0.0085f);
-            // Garfo do punho.
-            k.On(Yellow, default, X, Z, Y).Cast((0.573f, 0, S(0.12f, 0.112f, 0.054f)), (0.6f, 0, S(0.136f, 0.106f, 0.044f)), (0.635f, 0, S(0.154f, 0.1f, 0.026f)), (0.665f, 0, S(0.154f, 0.098f, 0.018f)));
-            var fork = Mold.Round(7, (-0.05f, -0.12f, 0.006f), (0.05f, -0.12f, 0.006f), (0.05f, 0.05f, 0.049f), (-0.05f, 0.05f, 0.049f));
-            foreach (int s in Sides)
-            {
-                k.On(Yellow, Y * Link2, Z, Y, X * s).Plate(fork, 0.047f, 0.079f, 0.004f, 1);
-                Cover(k, new Vector3(s * 0.079f, Link2, 0), X * s, 0.045f, s < 0 ? 0.024f : 0.012f, 6);
-            }
             // Motor que roda o punho, pousado em cima, e a ficha dele.
             Vector3 servo = new Vector3(0.048f, 0, -0.128f);
             k.On(Yellow, servo, X, Z, Y).Plate(Mold.Rect(0.092f, 0.1f, 0.012f), 0.158f, 0.186f, 0.003f, 1);
@@ -361,15 +374,35 @@ namespace Factory
             foreach (float y in new[] { 0.31f, 0.56f }) Clamp(k, new Vector3(-0.045f, y, y < 0.4f ? -0.12f : -0.108f), -0.05f);
         }
 
+        /// <summary>Garfo do punho, que roda na ponta do antebraço.</summary>
+        internal static void Fork(Link k)
+        {
+            k.On(Yellow, default, X, Z, Y).Cast((0.573f, 0, S(0.12f, 0.112f, 0.054f)), (0.6f, 0, S(0.136f, 0.106f, 0.044f)), (0.635f, 0, S(0.154f, 0.1f, 0.026f)), (0.665f, 0, S(0.154f, 0.098f, 0.018f)));
+            var fork = Mold.Round(7, (-0.05f, -0.12f, 0.006f), (0.05f, -0.12f, 0.006f), (0.05f, 0.05f, 0.049f), (-0.05f, 0.05f, 0.049f));
+            foreach (int s in Sides)
+            {
+                k.On(Yellow, Y * Link2, Z, Y, X * s).Plate(fork, 0.047f, 0.079f, 0.004f, 1);
+                Cover(k, new Vector3(s * 0.079f, Link2, 0), X * s, 0.045f, s < 0 ? 0.024f : 0.012f, 6);
+            }
+        }
+
         /// <summary>Punho e ferramenta: flange, suporte e motor com alhetas. O disco é à parte, porque roda.</summary>
-        static void Hand(Link k)
+        static void Hand(Link k) { Knuckle(k); Motor(k); }
+
+        /// <summary>Punho e a flange onde se prende qualquer ponta.</summary>
+        internal static void Knuckle(Link k)
         {
             k.On(Yellow, default, Z, Y, X).Turn(36, (-0.044f, 0), (-0.044f, 0.044f), (-0.041f, 0.047f), (0.041f, 0.047f), (0.044f, 0.044f), (0.044f, 0));
             k.On(Yellow, default, X, Z, -Y).Cast((0, 0, S(0.082f, 0.088f, 0.02f)), (0.05f, 0, S(0.084f, 0.09f, 0.028f)), (0.08f, 0, S(0.088f, 0.088f, 0.04f)), (0.094f, 0, S(0.09f, 0.09f, 0.0445f)));
             k.On(Dark, default, X, Z, -Y).Turn(36, (0.094f, 0.047f), (0.096f, 0.049f), (0.108f, 0.049f), (0.11f, 0.044f), (0.114f, 0.044f), (0.114f, 0));
+            k.On(Steel, default, X, Z, -Y).Turn(36, (0.113f, 0.044f), (0.114f, 0.051f), (0.126f, 0.051f), (0.128f, 0.049f), (0.128f, 0));
+        }
+
+        /// <summary>Motor da serra, no espaço do punho.</summary>
+        internal static void Motor(Link k)
+        {
             // O suporte fica todo para o lado do motor, para o disco não lhe tocar.
             k.On(Dark, X * 0.014f, X, Z, -Y).Plate(Mold.Rect(0.108f, 0.1f, 0.01f), 0.128f, 0.141f, 0.002f, 1);
-            k.On(Steel, default, X, Z, -Y).Turn(36, (0.113f, 0.044f), (0.114f, 0.051f), (0.126f, 0.051f), (0.128f, 0.049f), (0.128f, 0));
             foreach (int a in Sides) foreach (int b in Sides) k.On(Bolt, new Vector3(0.014f + a * 0.044f, -0.128f, b * 0.041f), X, Z, Y).Bolt(0.01f, a * 2 + b);
 
             // Suporte de alumínio que abraça o motor, com o rasgo de aperto à frente.
@@ -390,25 +423,34 @@ namespace Factory
         }
 
         /// <summary>Disco de serra com dentes de pastilha, entre duas flanges.</summary>
-        static void Saw(Link k)
+        internal static void Saw(Link k) => Saw(k, Disc);
+        internal static void Saw(Link k, float disc)
         {
-            const int teeth = 48;
+            int teeth = Mathf.RoundToInt(48 * disc / Disc);
+            // Daqui para fora é tudo igual em qualquer tamanho; um disco maior só tem mais chapa.
+            float more = disc - Disc;
+            if (Mold.Rough)
+            {
+                k.On("RealBlade", default, Z, Y, X).Turn(80, (-0.0014f, 0), (-0.0014f, disc - 0.005f), (0.0014f, disc - 0.005f), (0.0014f, 0));
+                k.On(Steel, default, Z, Y, X).Turn(36, (-0.007f, 0), (-0.007f, 0.033f), (0.01f, 0.033f), (0.01f, 0));
+                return;
+            }
             var o = new List<Vector2>();
             for (int i = 0; i < teeth; i++)
                 foreach (var (a, r) in new[] { (0f, 0.1475f), (0.1f, 0.1532f), (0.2f, Disc), (0.46f, 0.1582f), (0.66f, 0.1515f), (0.82f, 0.1478f) })
                 {
                     float q = (i + a) * Mathf.PI * 2 / teeth;
-                    o.Add(new Vector2(Mathf.Cos(q), Mathf.Sin(q)) * r);
+                    o.Add(new Vector2(Mathf.Cos(q), Mathf.Sin(q)) * (r + more));
                 }
             k.On("RealBlade", default, Z, Y, X).Plate(o.ToArray(), -0.0014f, 0.0014f);
             // Faces retificadas, com os riscos às voltas.
-            foreach (int s in Sides) k.On("RealBlade", default, Z, Y, X * s).Turn(64, (0.0014f, 0.145f), (0.0016f, 0.1445f), (0.0016f, 0.03f));
+            foreach (int s in Sides) k.On("RealBlade", default, Z, Y, X * s).Turn(64, (0.0014f, 0.145f + more), (0.0016f, 0.1445f + more), (0.0016f, 0.03f));
             // Pastilhas soldadas, um pouco mais largas do que o disco.
             for (int i = 0; i < teeth; i++)
             {
                 float q = (i + 0.24f) * Mathf.PI * 2 / teeth;
                 Vector3 d = Y * Mathf.Sin(q) + Z * Mathf.Cos(q);
-                k.On(Bolt, d * 0.1565f, d, Vector3.Cross(d, X), X).Plate(Mold.Rect(0.0075f, 0.0032f, 0), -0.0021f, 0.0021f);
+                k.On(Bolt, d * (0.1565f + more), d, Vector3.Cross(d, X), X).Plate(Mold.Rect(0.0075f, 0.0032f, 0), -0.0021f, 0.0021f);
             }
             k.On(Steel, default, Z, Y, -X).Turn(36, (-0.01f, 0), (-0.01f, 0.033f), (-0.0014f, 0.035f), (0.0014f, 0.035f), (0.005f, 0.0335f), (0.007f, 0.028f), (0.007f, 0)).Turn(36, (0.0013f, 0.052f), (0.0021f, 0.0515f), (0.0021f, 0.03f));
             k.On(Bolt, default, Z, Y, -X).Nut(0.007f, 0.026f, 0.011f).Thread(0.016f, 0.026f, 0.0075f);
@@ -481,11 +523,17 @@ namespace Factory
         /// <summary>Serradura que já caiu: aparas miúdas no chão, por baixo do corte, e nas calhas.</summary>
         void Sawdust()
         {
+            var k = new Link("Serradura", t);
+            Dust(k, 7000);
+            Triangles += k.Show();
+        }
+
+        internal static void Dust(Link k, int count)
+        {
             var r = new System.Random(5);
             float R() => (float)r.NextDouble();
             float Bell() => (R() + R() + R() + R() - 2) / 2;
-            var m = new Mold();
-            for (int i = 0; i < 7000; i++)
+            for (int i = 0; i < count; i++)
             {
                 bool floor = i % 13 != 0;
                 Vector3 p = floor ? new Vector3(Bell() * (0.35f + R() * 0.5f) - 0.06f, 0.0015f, CutAt + Bell() * (0.3f + R() * 0.5f)) : new Vector3(Sides[r.Next(2)] * (0.434f + R() * 0.024f), T - 0.114f, Bell() * 0.5f);
@@ -493,15 +541,13 @@ namespace Factory
                 if (floor && p.x < -0.585f) p.y += 0.016f;
                 float size = 0.0017f + 0.0046f * R() * R(), a = R() * 6.28f;
                 Vector3 x = new Vector3(Mathf.Cos(a), (R() - 0.5f) * 0.5f, Mathf.Sin(a)).normalized, y = Vector3.Cross(Y, x).normalized, up = Vector3.Cross(x, y);
-                m.Axes(p + Y * (size * 0.25f), x, y, up.y < 0 ? -up : up);
+                var m = k.On("RealDust", p + Y * (size * 0.25f), x, y, up.y < 0 ? -up : up);
                 int q = m.Put(new Vector3(-size, -size * 0.6f, 0), Z, new Vector2(i * 0.137f, 0));
                 m.Put(new Vector3(size, -size * 0.45f, 0), Z, new Vector2(i * 0.137f, 0.01f));
                 m.Put(new Vector3(size * 0.7f, size * 0.6f, 0), Z, new Vector2(i * 0.137f, 0.02f));
                 m.Put(new Vector3(-size * 0.8f, size * 0.5f, 0), Z, new Vector2(i * 0.137f, 0.03f));
                 m.Quad(q, q + 1, q + 2, q + 3);
             }
-            m.Show("Serradura", t, Mats.Sample("RealDust"));
-            Triangles += m.Triangles;
         }
 
         /// <summary>Aparas no ar, numa só malha.</summary>

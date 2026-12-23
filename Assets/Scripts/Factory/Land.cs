@@ -112,6 +112,7 @@ namespace Factory
                 if (FactoryGrid.Inside(FactoryGrid.On(level + 1, c))) o.no ??= "Há um andar por cima. Tira-o primeiro.";
                 var e = grid[at];
                 // Um elevador pode perder os níveis de cima, desde que fique com dois.
+                if (grid.tubes.ContainsKey(at)) o.no ??= "Há tubos de tinta no teto. Apaga-os ou muda-os de sítio primeiro.";
                 if (e != null && !(e is LiftStation && level > 1)) o.no ??= "Há coisas em cima. Tira-as ou muda-as de sítio primeiro.";
             }
             if (o.cells.Count == 0) { o.no = "Aí não há fábrica."; return o; }

@@ -15,6 +15,8 @@ namespace Factory
         public int quantity;
         public int delivered;
         public int price;
+        /// <summary>O que vale cada peça depois de o pedido estar cumprido.</summary>
+        public int PastPrice => Mathf.Max(1, price * Balance.PastPrice / 100);
         /// <summary>Objeto final a que esta peça pertence, ou null.</summary>
         public string project;
         public string part;
@@ -29,6 +31,10 @@ namespace Factory
         public PartShape[] parts;
         public string[] partNames;
         public ToolStep join;
+        /// <summary>Num pedido com mais de duas peças: como se faz cada uma, os conjuntos a meio da montagem, e o último passo.</summary>
+        public string[] partHints, stageNames, stageHints;
+        public PartShape[] stages;
+        public string lastHint;
         /// <summary>De que matéria-prima sai cada uma das peças a juntar.</summary>
         public RawKind[] partRaws;
 
@@ -44,7 +50,7 @@ namespace Factory
         /// <summary>Serve como uma das peças a juntar?</summary>
         public bool PartOk(int i, PartShape s) => SameMaterials(s, parts[i]) && SameColours(s, parts[i]) && s.Similarity(parts[i]) >= MinSimilarity;
 
-        static bool SameMaterials(PartShape a, PartShape b)
+        internal static bool SameMaterials(PartShape a, PartShape b)
         {
             foreach (Substance m in Enum.GetValues(typeof(Substance))) if (Mathf.Abs(a.Share(m) - b.Share(m)) > 0.1f) return false;
             return true;
@@ -87,12 +93,82 @@ namespace Factory
             rng = new System.Random(seed);
             Fill();
             foreach (var o in queue) known[o.title] = o;
+            // Fora da fila: só existe a pedido, e nunca num jogo normal.
+            if (Lantern.On) known[Lantern.Title] = Lantern.Make();
             simple = Make(SimpleTitle, "Corta o cubo a meio, na horizontal. Só precisa de uma lâmina e o material está incluído. Repete-se até voltares aos outros pedidos.", RawForm.Cubo, Balance.SimpleQuantity, Balance.SimplePrice, Blade(0, 0, 0.5f));
             Next();
         }
 
         /// <summary>Um pedido fixo pelo nome, ou null.</summary>
         public Order Find(string title) => title == SimpleTitle ? simple : known.TryGetValue(title, out var o) ? o : null;
+
+        /// <summary>Pedidos cumpridos que a saída continua a aceitar, do mais recente para o mais antigo. Das peças especiais, só as que se guardam.</summary>
+        public List<Order> Past()
+        {
+            var all = new List<Order>();
+            int specials = 0;
+            for (int i = done.Count - 1; i >= 0; i--) if (done[i].special == 0 || ++specials <= KeepSpecial) all.Add(done[i]);
+            return all;
+        }
+
+        PartShape asked;
+        Order answer;
+        int askedAt = -1;
+        /// <summary>O pedido já cumprido a que esta peça serve, ou null. Servindo a vários, o que paga mais.</summary>
+        public Order PastFor(PartShape s)
+        {
+            // Uma linha manda muitas peças iguais seguidas: só se compara a primeira.
+            if (ReferenceEquals(s, asked) && askedAt == done.Count) return answer;
+            (asked, askedAt, answer) = (s, done.Count, null);
+            foreach (var o in Past())
+            {
+                if (answer != null && o.price <= answer.price) continue;
+                // Com volumes muito diferentes nunca são parecidas. Poupa a comparação, que é demorada.
+                if (Mathf.Min(s.volume, o.target.volume) < 0.85f * Mathf.Max(s.volume, o.target.volume)) continue;
+                if (o.Accepts(s)) answer = o;
+            }
+            return answer;
+        }
+
+        /// <summary>O pedido a que esta peça é igual, ou a peça de um pedido, ou null. Vê o atual, os que vêm a seguir e os já feitos.</summary>
+        public string NameFor(PartShape s)
+        {
+            // Com volumes muito diferentes nunca são parecidas. Poupa a comparação, que é demorada.
+            bool Near(PartShape t) => t != null && Mathf.Min(s.volume, t.volume) >= 0.85f * Mathf.Max(s.volume, t.volume);
+            var all = new List<Order> { Current };
+            all.AddRange(projectParts);
+            all.AddRange(queue);
+            all.AddRange(Past());
+            all.Add(simple);
+            foreach (var o in all) if (o != null && Near(o.target) && o.Accepts(s)) return o.title;
+            foreach (var o in all)
+            {
+                if (o?.parts != null) for (int i = 0; i < o.parts.Length; i++) if (Near(o.parts[i]) && o.PartOk(i, s)) return $"{o.partNames[i]}, de {o.title}";
+                if (o?.stages != null) for (int i = 0; i < o.stages.Length; i++) if (Near(o.stages[i]) && Order.SameMaterials(s, o.stages[i]) && s.Similarity(o.stages[i]) >= Order.MinSimilarity) return $"{o.stageNames[i]}, de {o.title}";
+            }
+            return null;
+        }
+
+        /// <summary>O lampião passa à frente dos outros pedidos, se ainda não foi feito.</summary>
+        public void BringLantern()
+        {
+            if (known.TryGetValue(Lantern.Title, out var o) && !done.Contains(o)) Bring(Lantern.Title);
+        }
+
+        /// <summary>Só para os ensaios: este pedido fixo passa a ser o atual, por cumprir.</summary>
+        internal void Bring(string title)
+        {
+            var o = known[title];
+            if (Current == o) return;
+            var rest = queue.ToArray();
+            queue.Clear();
+            if (Current != simple) queue.Enqueue(Current);
+            foreach (var r in rest) if (r != o) queue.Enqueue(r);
+            done.Remove(o);
+            o.delivered = 0;
+            Current = o;
+            Changed?.Invoke();
+        }
 
         public bool ProjectReady => projectParts.TrueForAll(o => o.delivered >= o.quantity);
 
@@ -182,19 +258,22 @@ namespace Factory
 
         void Fill()
         {
+            // Os cinco primeiros são de madeira e fazem-se com uma só operação.
             queue.Enqueue(Make("Meio bloco", "Corta o cubo a meio, na horizontal.", RawForm.Cubo, 6, 30, Blade(0, 0, 0.5f)));
+            queue.Enqueue(Make("Rampa", "Corta o cubo na diagonal, a 45°.", RawForm.Cubo, 6, 45, Blade(45, 0, 0.5f)));
+            queue.Enqueue(Make("Disco", "Escolhe Cilindro de madeira e corta-o na horizontal, a 20 cm de altura.", RawForm.Cilindro, 6, 35, Blade(0, 0, 0.2f)));
+            queue.Enqueue(Make("Bloco furado", "Um furo de cima a baixo, mesmo ao centro.", RawForm.Cubo, 6, 45, Hole(0, 0, 0.4f)));
+            queue.Enqueue(Make("Bola", "Um cubo no Torno, em Esfera.", RawForm.Cubo, 6, 50, Turn(TurnProfile.Esfera)));
             queue.Enqueue(Make("Vidro de janela", "Escolhe Areia e põe o Forno de placas na linha: Bloco com 100 de largura, 10 de altura e 100 de fundo.", RawKind.Sand, 6, 60,
                 Mold(TurnProfile.Bloco, 1, 0.1f, 1)));
             queue.Enqueue(Make("Cunha de ferro", "Corta um cubo de ferro na diagonal, a 45°. O ferro demora mais a cortar.", Iron(RawForm.Cubo), 6, 70, Blade(45, 0, 0.5f)));
             Rocket();
             queue.Enqueue(Join("Foguetão: corpo e nariz", "Faz os dois em ramos separados e junta-os numa máquina de juntar peças: o corpo é a peça 1, o nariz fica por cima.",
                 RocketCount, 260, new ToolStep { type = ToolType.Junta }, projectParts[0], projectParts[3]));
-            queue.Enqueue(Make("Rampa", "Corta o cubo na diagonal, a 45°.", RawForm.Cubo, 6, 45, Blade(45, 0, 0.5f)));
             queue.Enqueue(Make("Copo", "No Forno: Cilindro oco, com 50 de diâmetro e 70 de altura.", RawKind.Sand, 6, 90, Mold(TurnProfile.Cilindro, 0.5f, 0.7f, 0.5f, true)));
-            queue.Enqueue(Make("Bloco furado", "Um furo de cima a baixo, mesmo ao centro.", RawForm.Cubo, 6, 45, Hole(0, 0, 0.4f)));
             queue.Enqueue(Make("Rampa furada", "Primeiro a rampa, depois um furo na vertical.", RawForm.Cubo, 8, 80,
                 Blade(45, 0, 0.5f), Hole(0, 0, 0.3f)));
-            queue.Enqueue(Make("Anilha de ferro", "Corta um cilindro de ferro a 20% da altura. Depois um furo ao centro com 40 cm.", Iron(RawForm.Cilindro), 8, 110,
+            queue.Enqueue(Make("Anilha de ferro", "Corta um cilindro de ferro a 20 cm de altura. Depois um furo ao centro com 40 cm.", Iron(RawForm.Cilindro), 8, 110,
                 Blade(0, 0, 0.2f), Hole(0, 0, 0.4f)));
             queue.Enqueue(Join("Cruz de ferro", "Duas Barras de ferro, sem cortar nada. A de cima roda 90° e prende-se com solda.", 4, 220,
                 new ToolStep { type = ToolType.Junta, turn = 90, fixing = Fixing.Solda },
@@ -202,7 +281,7 @@ namespace Factory
             queue.Enqueue(Make("Bola vermelha", "Um cubo no Torno, em Esfera.", RawForm.Cubo, 6, 70, Turn(TurnProfile.Esfera), Paint(0)));
             queue.Enqueue(Make("Peão de xadrez", "Um Varão no Torno, em Desenho. Segue a linha tracejada.", RawForm.Varão, 6, 100,
                 new ToolStep { type = ToolType.Torno, profile = TurnProfile.Desenho, radii = new[] { 1, 0.9f, 0.5f, 0.4f, 0.35f, 0.35f, 0.75f, 0.7f, 0 } }));
-            queue.Enqueue(Join("Roda com eixo", "Roda: Cilindro a 20% da altura, com um furo de 40 cm. Eixo: Cilindro no Torno, em Cilindro, com 38% de grossura. Junta com Encaixe: o braço desce o eixo até parar.", 4, 240,
+            queue.Enqueue(Join("Roda com eixo", "Roda: Cilindro a 20 cm de altura, com um furo de 40 cm. Eixo: Cilindro no Torno, em Cilindro, com 38 cm de diâmetro. Junta com Encaixe: o braço desce o eixo até parar.", 4, 240,
                 new ToolStep { type = ToolType.Junta, fixing = Fixing.Encaixe },
                 Make("Roda", "", RawForm.Cilindro, 1, 0, Blade(0, 0, 0.2f), Hole(0, 0, 0.4f)),
                 Make("Eixo", "", RawForm.Cilindro, 1, 0, new ToolStep { type = ToolType.Torno, profile = TurnProfile.Cilindro, amount = 0.38f })));
@@ -219,17 +298,17 @@ namespace Factory
         public const int RocketCount = 2;
 
         /// <summary>
-        /// Peças do foguetão, da mais fácil para a mais difícil. As medidas são percentagens inteiras,
-        /// para se acertarem à mão nos controlos da Oficina.
+        /// Peças do foguetão, da mais fácil para a mais difícil. Os passos estão em partes da peça de onde se parte,
+        /// e dão centímetros certos para se acertarem à mão na Oficina.
         /// </summary>
         void Rocket()
         {
-            Part("Corpo", 1, 60, "Varão a 80% da altura.", RawForm.Varão, Blade(0, 0, 0.8f), Paint(4));
-            Part("Aleta", 4, 70, "Cubo: fundo a 90%, altura a 50%, lado a 40%. Depois diagonal, com a altura a 65%.", RawForm.Cubo,
+            Part("Corpo", 1, 60, "Varão a 96 cm de altura.", RawForm.Varão, Blade(0, 0, 0.8f), Paint(4));
+            Part("Aleta", 4, 70, "Cubo: fundo a 90 cm, altura a 50, lado a 40. Depois diagonal, com a altura a 32,5.", RawForm.Cubo,
                 Cut(90, 90, 0.5f, 0.5f, 0.9f), Blade(0, 0, 0.5f), Cut(90, 0, 0.4f, 0.5f, 0.5f), Blade(45, 0, 0.65f), Paint(0));
-            Part("Escotilha", 1, 70, "Barra: lado a 40%, altura a 40%, fundo a 90%. Furo de frente com 10 cm.", RawForm.Barra,
+            Part("Escotilha", 1, 70, "Barra: lado a 20 cm, altura a 20, fundo a 108. Furo de frente com 10 cm.", RawForm.Barra,
                 Cut(90, 0, 0.4f, 0.5f, 0.5f), Blade(0, 0, 0.4f), Cut(90, 90, 0.5f, 0.5f, 0.9f), Hole(90, 90, 0.1f), Paint(1));
-            Part("Nariz", 1, 90, "Varão a 35% da altura. Depois o Torno, em Cone.", RawForm.Varão,
+            Part("Nariz", 1, 90, "Varão a 42 cm de altura. Depois o Torno, em Cone.", RawForm.Varão,
                 Blade(0, 0, 0.35f), Turn(TurnProfile.Cone), Paint(0));
         }
 
@@ -272,7 +351,7 @@ namespace Factory
         static Order Join(string title, string hint, int quantity, int price, ToolStep join, Order a, Order b) => new Order
         {
             title = title, hint = hint, raw = a.raw, quantity = quantity, price = price, join = join,
-            parts = new[] { a.target, b.target }, partRaws = new[] { a.raw, b.raw }, partNames = new[] { a.part ?? a.title, b.part ?? b.title },
+            parts = new[] { a.target, b.target }, partRaws = new[] { a.raw, b.raw }, partNames = new[] { a.part ?? a.title, b.part ?? b.title }, partHints = new[] { a.hint, b.hint },
             target = Joint.Make(a.target, b.target, join).main
         };
 

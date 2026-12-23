@@ -62,8 +62,8 @@ namespace Factory
             if (tool == ToolType.Broca)
             {
                 // Desce a cortar até meio do passo, e sai só a roçar.
-                float down = Mathf.Clamp01(Mathf.InverseLerp(0.185f, 0.205f, u)) * (1 - Mathf.Clamp01(Mathf.InverseLerp(0.49f, 0.53f, u)));
-                return down * (0.65f + 0.35f * Pace(0.16f, 0.5f)) + 0.16f * Pace(0.55f, 0.78f);
+                float down = Mathf.Clamp01(Mathf.InverseLerp(0.21f, 0.23f, u)) * (1 - Mathf.Clamp01(Mathf.InverseLerp(0.59f, 0.62f, u)));
+                return down * (0.65f + 0.35f * Pace(0.2f, 0.62f)) + 0.16f * Pace(0.63f, 0.8f);
             }
             return 0;
         }

@@ -139,8 +139,8 @@ namespace Factory.Tests
         {
             var g = Game.I;
             g.Supply(RawForm.Varão);
-            var body = new MachineBlueprint { name = "Corpo", steps = { new ToolStep { type = ToolType.Lamina, pos = new Vector3(0.5f, 0.8f, 0.5f) }, new ToolStep { type = ToolType.Tinta, color = 4 } } };
-            var nose = new MachineBlueprint { name = "Nariz", steps = { new ToolStep { type = ToolType.Lamina, pos = new Vector3(0.5f, 0.35f, 0.5f) },
+            var body = new MachineBlueprint { name = "Corpo", rawForm = RawForm.Varão, steps = { new ToolStep { type = ToolType.Lamina, pos = new Vector3(0.5f, 0.8f, 0.5f) }, new ToolStep { type = ToolType.Tinta, color = 4 } } };
+            var nose = new MachineBlueprint { name = "Nariz", rawForm = RawForm.Varão, steps = { new ToolStep { type = ToolType.Lamina, pos = new Vector3(0.5f, 0.35f, 0.5f) },
                 new ToolStep { type = ToolType.Torno, profile = TurnProfile.Cone }, new ToolStep { type = ToolType.Tinta, color = 0 } } };
             g.PlaceMachine(body, C(8, 7), 1);
             g.PlaceMachine(nose, C(8, 10), 1);
@@ -219,7 +219,7 @@ namespace Factory.Tests
             yield return null;
             var g = Game.I;
             while (g.orders.Current.part != "Corpo") g.orders.Skip();
-            var bp = new MachineBlueprint { steps = {
+            var bp = new MachineBlueprint { rawForm = RawForm.Varão, steps = {
                 new ToolStep { type = ToolType.Lamina, pos = new Vector3(0.5f, 0.8f, 0.5f) }, new ToolStep { type = ToolType.Tinta, color = 4 } } };
             g.PlaceMachine(bp, C(9, 7), 1);
             g.PlaceBelts(Line(Dock.Out, C(8, 7)));

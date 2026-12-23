@@ -15,6 +15,8 @@ namespace Factory
         public const int Every = 50;
         /// <summary>Contas seguidas com a mesma peça parada até se dizer que a linha está entupida: 20 segundos.</summary>
         const int JamAfter = 40;
+        /// <summary>Contas que vale o aviso de peça pesada ou quente depois de ela passar: 15 segundos.</summary>
+        const int KeepRough = 30;
 
         readonly Game game;
         /// <summary>Manutenção automática comprada.</summary>
@@ -22,6 +24,8 @@ namespace Factory
         /// <summary>Dias desde a última avaria.</summary>
         public float Since { get; internal set; } = 99;
         public BeltCare(Game game) => this.game = game;
+
+        readonly HashSet<ConveyorKind> told = new HashSet<ConveyorKind>();
 
         public static string CauseOf(int cause) => string.Join(", ", new[]
         {
@@ -46,7 +50,9 @@ namespace Factory
                     continue;
                 }
                 int cause = b0.Pace > Balance.GreenPace ? FastPace : 0;
-                bool busy = false, soft = false;
+                bool busy = false, soft = false, rough = false;
+                int keep = 0;
+                foreach (var b in piece) keep = Mathf.Max(keep, b.rough - 1);
                 foreach (var b in piece)
                 {
                     var item = b.inside ?? b.occupant;
@@ -55,14 +61,21 @@ namespace Factory
                     if (item == null) continue;
                     busy = true;
                     if (b.stuck >= JamAfter) cause |= Jammed;
-                    if (BeltRules.Rough(b, item)) cause |= WrongPart;
+                    if (BeltRules.Rough(b, item))
+                    {
+                        rough = true;
+                        keep = KeepRough;
+                        // Uma vez por tipo de tapete. Depois vê-se ao clicar nele.
+                        if (told.Add(b.kind)) game.hud.Toast($"Tapete \"{Conveyor.Names[(int)b.kind]}\": {BeltRules.Wears(b.kind, b.resist, item.Shape, item.Heat)}.", true);
+                    }
                     if (BeltRules.Heavy(b, item) && game.floors[b.cell] == FloorPlan.Wood) soft = true;
                 }
+                if (keep > 0) cause |= WrongPart;
                 float wear = b0.wear, had = b0.fault;
                 if (busy)
                 {
                     float gain = days / Balance.BeltLife * Balance.PaceWear(b0.Pace) * Balance.BeltResist(b0.resist);
-                    if ((cause & WrongPart) != 0) gain *= Balance.RoughWear;
+                    if (rough) gain *= Balance.RoughWear;
                     if ((cause & Jammed) != 0) gain *= Balance.JamWear;
                     if (soft) gain *= 1 - Balance.WoodSaves;
                     wear = Mathf.Min(1, wear + gain);
@@ -74,7 +87,7 @@ namespace Factory
                 float fault = state < 2 || cause == 0 ? 0 : had + (busy ? days : 0);
                 if (fault >= due / 2 && had < due / 2) game.hud.Toast($"Tapete {Balance.WearNames[state].ToLower()}: {CauseOf(cause)}. Corrige isto ou faz a manutenção, senão avaria.", true);
                 bool breaks = fault >= due && !down && Since >= Balance.BreakEvery;
-                foreach (var b in piece) (b.wear, b.fault, b.cause, b.broken) = (wear, fault, cause, breaks ? Balance.RepairTime : 0);
+                foreach (var b in piece) (b.wear, b.fault, b.cause, b.broken, b.rough) = (wear, fault, cause, breaks ? Balance.RepairTime : 0, keep);
                 if (!breaks) continue;
                 down = true;
                 Since = 0;

@@ -131,6 +131,17 @@ namespace Factory.Dev
             else if (part == "patio") yield return YardRules();
             else if (part == "repor") yield return Restocking();
             else if (part == "grupos") yield return Grouped();
+            else if (part == "pedidos") yield return Orders();
+            else if (part == "pintar") yield return Painting();
+            else if (part == "tubos") yield return Tubing();
+            else if (part == "tres") yield return SideBySide();
+            else if (part == "materiais") yield return PairMaterials();
+            else if (part == "lixo") yield return BinRules();
+            else if (part == "mesa") yield return TurnerRules();
+            else if (part == "medidas") yield return MeasureRules();
+            else if (part == "inspecao") yield return InspectorRules();
+            else if (part == "remover") yield return RemovedDesign();
+            else if (part == "lampiao") yield return LanternRecipe();
             else if (part == "regras") yield return BeltLaws();
             else if (part == "desgaste") yield return BeltWear();
             else if (part == "larguras") yield return Wide();

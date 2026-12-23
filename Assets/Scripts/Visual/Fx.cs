@@ -26,6 +26,21 @@ namespace Factory
             }
         }
 
+        /// <summary>Aparas pequenas, a sair à volta de um furo com este raio.</summary>
+        public static void Shavings(Vector3 at, Vector3 outward, float r, Material mat)
+        {
+            if (bits.Count > 250) return;
+            if (!chip) chip = new Kit().Box(Vector3.zero, Vector3.one, Pal.WoodLight).ToMesh("Apara", out _);
+            for (int i = 0; i < 3; i++)
+            {
+                var side = Vector3.ProjectOnPlane(Random.onUnitSphere, outward).normalized;
+                var go = Kit.Show("Apara", null, chip, mat);
+                go.transform.position = at + side * r;
+                go.transform.rotation = Random.rotation;
+                Add(go.transform, side * Random.Range(0.25f, 0.7f) + outward * Random.Range(0.3f, 0.8f) + Vector3.up * 0.5f, Random.Range(0.01f, 0.022f), 0.55f);
+            }
+        }
+
         public static void Chips(Vector3 at, Material mat)
         {
             if (bits.Count > 250) return;

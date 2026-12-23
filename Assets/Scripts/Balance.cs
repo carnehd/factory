@@ -25,12 +25,38 @@ namespace Factory
 
         /// <summary>Encomenda simples, sempre disponível: o que paga cada peça e quantas leva.</summary>
         public const int SimplePrice = 5, SimpleQuantity = 20;
+        /// <summary>O que a saída paga por uma peça de um pedido já cumprido, em percentagem do preço do pedido.</summary>
+        public const int PastPrice = 70;
         /// <summary>Por célula da fábrica, em todos os níveis: renda e iluminação.</summary>
         public const double CellRent = 0.5, CellLight = 0.2;
+        /// <summary>Uma cabine de pintura, com o braço e a caixa.</summary>
+        public const int BoothPrice = 300;
         /// <summary>Luz de uma máquina sempre a trabalhar, de um forno sempre a trabalhar, e de qualquer uma parada.</summary>
         public const double MachineLight = 30, OvenLight = 80, MachineIdle = 3;
         /// <summary>Luz de um tapete e de um elevador, com peças e sem peças.</summary>
         public const double BeltLight = 1, BeltIdle = 0.2, LiftLight = 20, LiftIdle = 3;
+
+        // ---------- Tubos de tinta ----------
+
+        /// <summary>Preço de uma célula e até quantas células chega a força da bomba, pela ordem de TubeKind: plástico e aço.</summary>
+        public static readonly int[] TubePrice = { 3, 8 }, TubeReach = { 20, 60 };
+        public const int PumpPrice = 250;
+        /// <summary>O lixo, onde as peças desaparecem.</summary>
+        public const int BinPrice = 120;
+        /// <summary>A mesa que roda as peças deitadas, sem braço.</summary>
+        public const int TurnerPrice = 90;
+        /// <summary>A inspeção, que mostra as peças e as pode parar. Provisório.</summary>
+        public const int InspectorPrice = 200;
+        /// <summary>O que se recebe ao apagar um tubo, em percentagem do preço. Mudá-lo de sítio não custa nada.</summary>
+        public const int TubeBack = 50;
+        /// <summary>Tinta que se perde em cada célula de tubo ao mudar de cor, em euros.</summary>
+        public const float TubeFlush = 0.5f;
+        /// <summary>Luz de uma bomba ligada a uma cabine, e de uma que não está ligada a nenhuma.</summary>
+        public const double PumpLight = 10, PumpIdle = 1;
+        public const double BinLight = 10, BinIdle = 1;
+        public const double TurnerLight = 10, TurnerIdle = 1;
+        public const double InspectorLight = 10, InspectorIdle = 1;
+
         // ---------- Tapetes ----------
 
         public const int BeltLevels = 3;
@@ -47,7 +73,7 @@ namespace Factory
         static readonly int[] beltPrice = { 5, 5, 8, 4, 14, 14, 8 };
         public static int BeltPrice(ConveyorKind kind) => beltPrice[(int)kind];
 
-        /// <summary>Peso máximo de uma peça no nível 1, em quilos, pela mesma ordem. Um cubo de ferro pesa 63.</summary>
+        /// <summary>Peso a partir do qual uma peça gasta mais o tapete, no nível 1, em quilos, pela mesma ordem. Um cubo de ferro pesa 63.</summary>
         static readonly int[] beltWeight = { 40, 70, 90, 20, 250, 30, 70 };
         /// <param name="resist">Nível da resistência, de 0 a 2: cada um leva mais 25%.</param>
         public static float BeltMaxWeight(ConveyorKind kind, int resist) => beltWeight[(int)kind] * (1 + 0.25f * resist);

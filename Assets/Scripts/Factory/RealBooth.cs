@@ -8,13 +8,14 @@ namespace Factory
     /// Cabine de pintura (ver Conceitos/tinta-3-robo.jpg): caixa fechada de vidro com cortinas de tiras nas duas bocas,
     /// robô com pistola, filtro, conduta para o teto e um transportador de pinos. Ocupa 2 por 2 células: a peça anda para
     /// +Z em x = 0, o robô está em x = -1 e a porta em x = +0,5.
-    /// Por agora só existe na zona de testes (Factory.exe -tapete-real).
+    /// Inteira só existe na zona de testes (Factory.exe -tapete-real). A do jogo (Booth) usa as mesmas partes, com o braço das
+    /// outras máquinas, a boca mais alta e o telhado de vidro.
     /// </summary>
     public sealed class RealBooth
     {
         const float T = BeltPath.Top, Link1 = RealSaw.Link1, Link2 = RealSaw.Link2;
         /// <summary>Caixa de vidro, pelo meio dos perfis.</summary>
-        const float X0 = -1.475f, X1 = 0.475f, Z0 = -0.7f, Z1 = 0.975f, Floor = 0.26f, Top = 1.95f;
+        internal const float X0 = -1.475f, X1 = 0.475f, Z0 = -0.7f, Z1 = 0.975f, Floor = 0.26f, Top = 1.95f;
         /// <summary>Onde a peça para, e onde as cortinas estão penduradas.</summary>
         public const float Spot = 0.12f;
         const float Hinge = 0.845f, Wide = 0.045f;
@@ -68,10 +69,7 @@ namespace Factory
             box.t.localPosition = new Vector3(-0.62f, 1.06f, -0.858f);
             box.t.localRotation = Quaternion.Euler(0, 90, 0);
             RealSaw.Cabinet(box, default);
-            box.On(Dark, new Vector3(0, -1.06f, -0.052f), X, Z, Y).Plate(Mold.Rect(0.16f, 0.15f, 0.008f), 0, 0.01f, 0.0015f, 1).Plate(Mold.Rect(0.07f, 0.07f, 0.006f), 0.01f, 1.26f, 0.001f).Plate(Mold.Rect(0.074f, 0.074f, 0.006f), 1.26f, 1.265f, 0.0015f);
-            foreach (int a in Sides) foreach (int b in Sides) box.On(Bolt, new Vector3(a * 0.06f, -1.05f, -0.052f + b * 0.055f), X, Z, Y).Bolt(0.017f, a + b);
-            foreach (var (x, reach) in new[] { (0.01f, 0.3f), (0.07f, 0.24f), (-0.05f, 0.36f) })
-                box.On("RealHose", default, X, Y, Z).Pipe(0.009f, 0.04f, new Vector3(x, -0.19f, 0.07f), new Vector3(x, -0.19f - reach, 0.07f), new Vector3(x, -0.19f - reach, -0.052f));
+            Post(box);
             Triangles += box.Show();
             green = RealSaw.Lamp(box.t, Pal.GlowGreen, new Vector3(-0.08f, 0.31f, 0.075f));
             amber = RealSaw.Lamp(box.t, Pal.GlowWarm, new Vector3(-0.08f, 0.35f, 0.075f));
@@ -103,22 +101,63 @@ namespace Factory
             Work(0);
         }
 
+        /// <summary>O pilar e os cabos do quadro elétrico, no espaço dele.</summary>
+        internal static void Post(Link box)
+        {
+            box.On(Dark, new Vector3(0, -1.06f, -0.052f), X, Z, Y).Plate(Mold.Rect(0.16f, 0.15f, 0.008f), 0, 0.01f, 0.0015f, 1).Plate(Mold.Rect(0.07f, 0.07f, 0.006f), 0.01f, 1.26f, 0.001f).Plate(Mold.Rect(0.074f, 0.074f, 0.006f), 1.26f, 1.265f, 0.0015f);
+            foreach (int a in Sides) foreach (int b in Sides) box.On(Bolt, new Vector3(a * 0.06f, -1.05f, -0.052f + b * 0.055f), X, Z, Y).Bolt(0.017f, a + b);
+            foreach (var (x, reach) in new[] { (0.01f, 0.3f), (0.07f, 0.24f), (-0.05f, 0.36f) })
+                box.On("RealHose", default, X, Y, Z).Pipe(0.009f, 0.04f, new Vector3(x, -0.19f, 0.07f), new Vector3(x, -0.19f - reach, 0.07f), new Vector3(x, -0.19f - reach, -0.052f));
+        }
+
         /// <summary>Mancha o filtro com uma cor.</summary>
         public void Stain(Color c)
         {
+            stained = Stained(stained, c);
+            filter.SetTexture(map, stained);
+        }
+
+        /// <summary>A textura do filtro manchado de uma cor.</summary>
+        internal static Texture2D Stained(Texture2D into, Color c)
+        {
             var cloth = new Color(0.86f, 0.85f, 0.82f);
-            stained = RealInk.Compose(stained, "RealFilter", m =>
+            return RealInk.Compose(into, "RealFilter", m =>
             {
                 var o = Color.Lerp(cloth, c, m.r * 0.8f) * (0.875f + m.g * 0.25f);
                 o.a = 1;
                 return o;
             });
-            filter.SetTexture(map, stained);
+        }
+
+        /// <summary>O vidro do telhado.</summary>
+        internal static void Skylight(Link k) =>
+            k.On(Pane, new Vector3((X0 + X1) / 2, Top + 0.002f, (Z0 + Z1) / 2), X, Z, Y).Label(default, X1 - X0 - 0.06f, Z1 - Z0 - 0.06f, 0, new Rect(0, 0, 1, 1));
+
+        /// <summary>Uma tira da cortina, pendurada em y = 0. Um pouco curva de lado a lado, como o plástico fica por vir em rolo.</summary>
+        internal static Mesh Slat(float len, float w = 0.074f)
+        {
+            var rows = new Vector3[5][];
+            for (int r = 0; r < 5; r++)
+            {
+                rows[r] = new Vector3[7];
+                for (int c = 0; c < 7; c++) rows[r][c] = new Vector3((c / 6f - 0.5f) * w, -len * r / 4f, 0.0035f * (1 - Mathf.Pow(c / 3f - 1, 2)) * (0.3f + 0.7f * r / 4));
+            }
+            var m = new Mold().Loft(rows, _ => Z);
+            foreach (int s in Sides) m.Axes(new Vector3(s * w / 2, -len / 2, 0), X, Y, Z).Plate(Mold.Rect(0.0012f, len, 0), -0.0012f, 0.0012f);
+            return m.Mesh("Tira");
+        }
+
+        /// <summary>As duas lâmpadas compridas do teto.</summary>
+        internal static Mesh Tubes()
+        {
+            var m = new Mold();
+            foreach (float x in new[] { 0.16f, -0.52f }) m.Axes(new Vector3(x, Top - 0.047f, (Z0 + Z1) / 2), X, Z, -Y).Plate(Mold.Rect(0.056f, 1.2f, 0.008f), 0, 0.009f, 0.004f);
+            return m.Mesh("Luzes");
         }
 
         // ---------- Caixa ----------
 
-        static void Base(Link k)
+        internal static void Base(Link k)
         {
             const float h = 0.14f, mid = Floor - h / 2;
             var beam = Mold.Rect(0.05f, h, 0.006f);
@@ -137,7 +176,7 @@ namespace Factory
             RealPlumbing.Drips(k, Orange, new Vector3(0, Floor + 0.002f, Spot), 0.66f, 0.9f, 60, 5);
         }
 
-        static void Frame(Link k)
+        internal static void Frame(Link k, float Hinge = Hinge)
         {
             var post = RealControl.Extrusion(Wide, Wide, 1, 1);
             var size = Vector2.one * Wide;
@@ -197,9 +236,9 @@ namespace Factory
         }
 
         /// <summary>Pilar ao lado da boca, montante da porta, e altura da chapa por baixo do transportador.</summary>
-        const float Mouth = -0.34f, Door = 0.42f, Sill = T - 0.075f;
+        internal const float Mouth = -0.34f, Door = 0.42f, Sill = T - 0.075f;
 
-        static void Glass(Link k)
+        internal static void Glass(Link k, float Hinge = Hinge)
         {
             const float g = 0.02f, low = Floor + Wide - 0.004f, high = Top - Wide + 0.004f;
             int n = 0;
@@ -233,11 +272,23 @@ namespace Factory
             }
         }
 
-        static void Roof(Link k)
+        /// <param name="open">Telhado de vidro, para se ver pintar de cima.</param>
+        internal static void Roof(Link k, float until = RealPlumbing.Roof, bool open = false)
         {
             Vector3 c = new Vector3((X0 + X1) / 2, Top, (Z0 + Z1) / 2);
             float w = X1 - X0 + Wide, d = Z1 - Z0 + Wide;
-            k.On(Galva, c, X, Z, Y).Plate(Mold.Rect(w, d, 0.004f), 0, 0.004f, 0.001f, 1);
+            if (!open) k.On(Galva, c, X, Z, Y).Plate(Mold.Rect(w, d, 0.004f), 0, 0.004f, 0.001f, 1);
+            else
+            {
+                // Aros à volta do vidro, e uma travessa de cada lado da conduta e do tubo da tinta.
+                foreach (int s in Sides)
+                {
+                    k.On(Galva, c + X * (s * (w / 2 - 0.03f)), X, Z, Y).Plate(Mold.Rect(0.06f, d, 0.004f), 0, 0.004f, 0.001f, 1);
+                    k.On(Galva, c + Z * (s * (d / 2 - 0.03f)), X, Z, Y).Plate(Mold.Rect(w - 0.12f, 0.06f, 0.004f), 0, 0.004f, 0.001f, 1);
+                    k.On(Galva, new Vector3(-0.78f + s * 0.2f, Top, c.z), X, Z, Y).Plate(Mold.Rect(0.05f, d - 0.1f, 0.003f), 0, 0.005f, 0.001f, 1);
+                }
+                k.On(Galva, new Vector3(Inlet.x, Top, (Inlet.z + Z1 - 0.05f) / 2), X, Z, Y).Plate(Mold.Rect(0.14f, Z1 - Inlet.z + 0.08f, 0.006f), 0, 0.004f, 0.001f, 1);
+            }
             // Rebordo e nervuras da chapa, com rebites.
             foreach (int s in Sides)
             {
@@ -250,7 +301,8 @@ namespace Factory
             Vector3 p = new Vector3(-0.78f, Top, 0.1f);
             k.On(Galva, p, X, Z, Y).Plate(Mold.Rect(0.46f, 0.46f, 0.012f), 0.004f, 0.012f, 0.002f, 1);
             foreach (int a in Sides) foreach (int b in Sides) k.On(Bolt, p + new Vector3(a * 0.205f, 0.012f, b * 0.205f), X, Z, Y).Bolt(0.017f, a + b);
-            const float r = 0.18f, end = RealPlumbing.Roof - Top;
+            const float r = 0.18f;
+            float end = until - Top;
             var duct = new List<(float, float)> { (0.012f, r + 0.02f), (0.02f, r + 0.02f), (0.022f, r) };
             for (float y = 0.1f; y < end - 0.1f; y += 0.1f)
             {
@@ -263,7 +315,7 @@ namespace Factory
         }
 
         /// <summary>Filtro de pregas na parede de trás, num caixilho, manchado de laranja.</summary>
-        static void Filter(Link k)
+        internal static void Filter(Link k)
         {
             const float x = X0 + 0.04f, z0 = 0.3f, z1 = 0.92f, y0 = 0.56f, y1 = 1.66f, deep = 0.045f;
             const int pleats = 15, per = 6;
@@ -294,19 +346,21 @@ namespace Factory
 
         // ---------- Transportador de pinos ----------
 
-        const float Rail = 0.045f, Pitch = 0.04f, Wheel = Pitch * 5 / (Mathf.PI * 2), Reach = Pitch * 23.5f, Deck = T - 0.0075f;
+        const float Rail = 0.045f;
+        internal const float Pitch = 0.04f, Wheel = Pitch * 5 / (Mathf.PI * 2), Reach = Pitch * 23.5f, Deck = T - 0.0075f;
 
-        static void Conveyor(Link k)
+        /// <param name="mid">Meio do transportador, ao longo da linha.</param>
+        internal static void Conveyor(Link k, float mid = 0)
         {
             foreach (int s in Sides)
             {
                 foreach (int e in Sides)
-                    k.On(Galva, new Vector3(s * Rail + e * 0.0135f, Deck - Wheel - 0.002f, 0), Z, Y, X).Plate(Mold.Round(8, (-Reach - 0.03f, -0.028f, 0.027f), (Reach + 0.03f, -0.028f, 0.027f), (Reach + 0.03f, 0.028f, 0.027f), (-Reach - 0.03f, 0.028f, 0.027f)), -0.002f, 0.002f, 0.0006f, 1);
+                    k.On(Galva, new Vector3(s * Rail + e * 0.0135f, Deck - Wheel - 0.002f, mid), Z, Y, X).Plate(Mold.Round(8, (-Reach - 0.03f, -0.028f, 0.027f), (Reach + 0.03f, -0.028f, 0.027f), (Reach + 0.03f, 0.028f, 0.027f), (-Reach - 0.03f, 0.028f, 0.027f)), -0.002f, 0.002f, 0.0006f, 1);
                 foreach (int e in Sides)
-                    k.On(Bolt, new Vector3(s * (Rail + 0.0155f), Deck - Wheel, e * Reach), Z, Y, X * s).Bolt(0.014f, e);
+                    k.On(Bolt, new Vector3(s * (Rail + 0.0155f), Deck - Wheel, mid + e * Reach), Z, Y, X * s).Bolt(0.014f, e);
             }
             // Veios das rodas, travessas e pés. Só há pés dentro da caixa.
-            foreach (int e in Sides) k.On(Steel, new Vector3(0, Deck - Wheel, e * Reach), Y, Z, X).Turn(16, (-Rail - 0.02f, 0), (-Rail - 0.02f, 0.006f), (Rail + 0.02f, 0.006f), (Rail + 0.02f, 0));
+            foreach (int e in Sides) k.On(Steel, new Vector3(0, Deck - Wheel, mid + e * Reach), Y, Z, X).Turn(16, (-Rail - 0.02f, 0), (-Rail - 0.02f, 0.006f), (Rail + 0.02f, 0.006f), (Rail + 0.02f, 0));
             foreach (float z in new[] { -0.42f, 0.16f, 0.74f })
             {
                 k.On(Galva, new Vector3(0, Deck - Wheel - 0.042f, z), Z, Y, X).Plate(Mold.Rect(0.034f, 0.026f, 0.004f), -0.16f, 0.16f, 0.001f, 1);
@@ -323,35 +377,48 @@ namespace Factory
             k.On(Bolt, m - X * 0.02f, Z, Y, -X).Bolts(4, 0.041f, 0, 0.008f, 0.785f);
         }
 
-        /// <summary>Elos com pinos. A corrente anda um passo e volta atrás: como são todos iguais, não se nota.</summary>
-        void Pins(out Transform run)
+        static void Link1Of(Mold m, Vector3 c, Vector3 fwd, Vector3 up, bool pin)
         {
-            void One(Mold m, Vector3 c, Vector3 fwd, Vector3 up, bool pin)
-            {
-                m.Axes(c, X, fwd, up).Plate(Mold.Rect(0.013f, Pitch - 0.006f, 0.003f), -0.005f, 0, 0.0008f, 1);
-                if (pin) m.Turn(8, (0, 0.0035f), (0.0035f, 0.0025f), (0.0065f, 0.0006f), (0.0065f, 0));
-            }
-            var top = new Mold();
+            m.Axes(c, X, fwd, up).Plate(Mold.Rect(0.013f, Pitch - 0.006f, 0.003f), -0.005f, 0, 0.0008f, 1);
+            if (pin) m.Turn(8, (0, 0.0035f), (0.0035f, 0.0025f), (0.0065f, 0.0006f), (0.0065f, 0));
+        }
+
+        /// <summary>Os elos direitos das duas correntes, por cima e por baixo.</summary>
+        internal static void Links(Mold m)
+        {
             int count = Mathf.RoundToInt(Reach * 2 / Pitch);
             foreach (int s in Sides)
                 for (int i = 0; i < count; i++)
                 {
-                    One(top, new Vector3(s * Rail, Deck, -Reach + i * Pitch), Z, Y, true);
-                    One(top, new Vector3(s * Rail, Deck - Wheel * 2, -Reach + i * Pitch), Z, -Y, false);
+                    Link1Of(m, new Vector3(s * Rail, Deck, -Reach + i * Pitch), Z, Y, true);
+                    Link1Of(m, new Vector3(s * Rail, Deck - Wheel * 2, -Reach + i * Pitch), Z, -Y, false);
                 }
+        }
+
+        /// <summary>As rodas de uma ponta, com os elos que dão a volta.</summary>
+        internal static void Ring(Mold m)
+        {
+            foreach (int s in Sides)
+                for (int i = 0; i < 5; i++)
+                {
+                    float a = i * Mathf.PI * 2 / 5;
+                    Vector3 o = Y * Mathf.Cos(a) + Z * Mathf.Sin(a);
+                    Link1Of(m, X * (s * Rail) + o * Wheel, Vector3.Cross(X, o), o, true);
+                    m.Axes(X * (s * Rail), Z, Y, X).Turn(20, (-0.004f, 0), (-0.004f, Wheel - 0.006f), (0.004f, Wheel - 0.006f), (0.004f, 0));
+                }
+        }
+
+        /// <summary>Elos com pinos. A corrente anda um passo e volta atrás: como são todos iguais, não se nota.</summary>
+        void Pins(out Transform run)
+        {
+            var top = new Mold();
+            Links(top);
             run = top.Show("Corrente", t, Mats.Sample(Bolt)).transform;
             Triangles += top.Triangles;
             foreach (int e in Sides)
             {
                 var ring = new Mold();
-                foreach (int s in Sides)
-                    for (int i = 0; i < 5; i++)
-                    {
-                        float a = i * Mathf.PI * 2 / 5;
-                        Vector3 o = Y * Mathf.Cos(a) + Z * Mathf.Sin(a);
-                        One(ring, X * (s * Rail) + o * Wheel, Vector3.Cross(X, o), o, true);
-                        ring.Axes(X * (s * Rail), Z, Y, X).Turn(20, (-0.004f, 0), (-0.004f, Wheel - 0.006f), (0.004f, Wheel - 0.006f), (0.004f, 0));
-                    }
+                Ring(ring);
                 var w = ring.Show("Roda", t, Mats.Sample(Bolt)).transform;
                 w.localPosition = new Vector3(0, Deck - Wheel, e * Reach);
                 wheels.Add(w);
@@ -434,13 +501,43 @@ namespace Factory
 
         // ---------- Tinta que entra, luzes ----------
 
-        static void Supply(Link k)
+        /// <summary>Entradas de tinta no telhado: a primeira é Inlet, já ligada, e há lugar para mais duas, ainda tapadas.</summary>
+        public const int Inlets = 3;
+        /// <summary>Uma em cada célula da cabine, menos na da conduta: assim cada tubo tem a sua.</summary>
+        public static Vector3 InletAt(int i) => Inlet - (i == 1 ? X : i == 2 ? Z : Vector3.zero);
+
+        /// <summary>A segunda e a terceira entradas: a mesma flange, e um tubo por dentro até ao da primeira.</summary>
+        internal static void Spares(Link k)
+        {
+            const float thin = 0.014f, y = Top - 0.085f;
+            for (int i = 1; i < Inlets; i++)
+            {
+                Vector3 a = InletAt(i);
+                float edge = i == 1 ? Z1 - 0.05f : Z0 + 0.05f;
+                k.On(Galva, new Vector3(a.x, Top, (a.z + edge) / 2), X, Z, Y).Plate(Mold.Rect(0.14f, Mathf.Abs(edge - a.z) + 0.13f, 0.006f), 0, 0.004f, 0.001f, 1);
+                k.On(Galva, new Vector3(a.x, Top, a.z), X, Z, Y).Turn(32, (0.003f, 0.06f), (0.01f, 0.06f), (0.012f, 0.028f), (0.03f, 0.025f), (0.06f, RealPlumbing.R));
+                RealPlumbing.Flange(k, a + Y * 0.004f, Y);
+            }
+            Vector3 b = InletAt(1), c = InletAt(2);
+            const float side = X0 + 0.11f;
+            k.On(RealPlumbing.Steel, default, X, Y, Z).Pipe(thin, 0.05f, new Vector3(b.x, Top + 0.02f, b.z), new Vector3(b.x, y, b.z), new Vector3(side, y, b.z), new Vector3(side, y, -0.56f), new Vector3(-1, y, -0.56f));
+            foreach (float z in new[] { 0.45f, -0.3f }) RealPlumbing.Clamp(k, new Vector3(side, y, z), Z, new Vector3(side, Top, z), thin);
+            k.On(RealPlumbing.Steel, default, X, Y, Z).Pipe(thin, 0.05f, new Vector3(c.x, Top + 0.02f, c.z), new Vector3(c.x, y, c.z));
+            RealPlumbing.Along(k, RealPlumbing.Metal, new Vector3(c.x, y, c.z), Z).Turn(24, (-0.03f, thin), (-0.03f, thin + 0.006f), (0.03f, thin + 0.006f), (0.03f, thin));
+        }
+
+        /// <summary>A tampa de uma entrada sem tubo, a contar da flange.</summary>
+        internal static void Cap(Link k) =>
+            k.On(Yellow, Y * 0.012f, X, Z, Y).Turn(28, (0, RealPlumbing.R + 0.004f), (0.022f, RealPlumbing.R + 0.004f), (0.027f, RealPlumbing.R - 0.002f), (0.027f, 0));
+
+        /// <param name="valve">A válvula por cima do telhado. No jogo vem com o tubo, que passa mais baixo do que ela.</param>
+        internal static void Supply(Link k, bool valve = true)
         {
             // Do telhado, por dentro da caixa, até ao pedestal do robô.
             Vector3 a = Inlet;
             RealPlumbing.Flange(k, a + Y * 0.004f, Y);
             k.On(Galva, new Vector3(a.x, Top, a.z), X, Z, Y).Turn(32, (0.003f, 0.06f), (0.01f, 0.06f), (0.012f, 0.028f), (0.03f, 0.025f), (0.06f, RealPlumbing.R));
-            RealPlumbing.Actuated(k, a + Y * 0.14f, Y, X);
+            if (valve) RealPlumbing.Actuated(k, a + Y * 0.14f, Y, X);
             k.On(RealPlumbing.Steel, default, X, Y, Z).Pipe(0.014f, 0.05f, new Vector3(a.x, Top + 0.02f, a.z), new Vector3(a.x, Top - 0.085f, a.z), new Vector3(a.x, Top - 0.085f, -0.56f), new Vector3(-1.12f, Top - 0.085f, -0.56f), new Vector3(-1.12f, 0.36f, -0.56f), new Vector3(-1.12f, 0.36f, -0.2f));
             RealPlumbing.Band(k, Orange, new Vector3(-1.12f, 1.2f, -0.56f), Y, 0.014f, 0.06f);
             RealPlumbing.Band(k, Orange, new Vector3(a.x, Top - 0.085f, 0.1f), Z, 0.014f, 0.06f);
@@ -483,16 +580,28 @@ namespace Factory
         // ---------- Robô ----------
 
         /// <summary>Do punho à ponta da pistola, e da ponta ao cimo da peça.</summary>
-        const float Nose = 0.27f, Away = 0.2f;
+        internal const float Nose = 0.27f;
+        const float Away = 0.2f;
 
         /// <summary>Punho com a pistola: suporte, corpo, agulha, capa de latão e as ligações da tinta e do ar.</summary>
         static void Pistol(Link k)
+        {
+            Wrist(k);
+            Spray(k);
+        }
+
+        static void Wrist(Link k)
         {
             k.On(Yellow, default, Z, Y, X).Turn(36, (-0.044f, 0), (-0.044f, 0.044f), (-0.041f, 0.047f), (0.041f, 0.047f), (0.044f, 0.044f), (0.044f, 0));
             k.On(Yellow, default, X, Z, -Y).Cast((0, 0, RealSaw.S(0.082f, 0.088f, 0.02f)), (0.05f, 0, RealSaw.S(0.084f, 0.09f, 0.028f)), (0.08f, 0, RealSaw.S(0.088f, 0.088f, 0.04f)), (0.094f, 0, RealSaw.S(0.09f, 0.09f, 0.0445f)));
             k.On(Dark, default, X, Z, -Y).Turn(36, (0.094f, 0.047f), (0.096f, 0.049f), (0.108f, 0.049f), (0.11f, 0.044f), (0.114f, 0.044f), (0.114f, 0));
             k.On(Steel, default, X, Z, -Y).Turn(36, (0.113f, 0.04f), (0.114f, 0.046f), (0.126f, 0.046f), (0.128f, 0.044f), (0.128f, 0));
             k.On(Bolt, default, X, Z, -Y).Bolts(6, 0.037f, 0.128f, 0.0085f);
+        }
+
+        /// <summary>A pistola sem o punho, no espaço dele: a ponta fica em y = -Nose.</summary>
+        internal static void Spray(Link k)
+        {
             // Corpo da pistola, em duas partes apertadas.
             k.On(Alu, default, X, Z, -Y).Plate(Mold.Rect(0.05f, 0.056f, 0.01f, 4), 0.126f, 0.16f, 0.002f, 1).Plate(Mold.Rect(0.062f, 0.05f, 0.012f, 4), 0.162f, 0.198f, 0.003f, 1);
             k.On(Rubber, default, X, Z, -Y).Plate(Mold.Rect(0.052f, 0.048f, 0.01f), 0.158f, 0.164f);
@@ -626,8 +735,10 @@ namespace Factory
         // ---------- Névoa ----------
 
         /// <summary>Tinta no ar: um leque apertado da pistola à peça, e uma nuvem leve que sobra e se desfaz.</summary>
-        sealed class Mist
+        internal sealed class Mist
         {
+            /// <summary>Altura a que a tinta bate na peça.</summary>
+            public float top = T + 0.09f;
             const int Count = 420;
             readonly Vector3[] at = new Vector3[Count], speed = new Vector3[Count], v = new Vector3[Count * 4];
             readonly float[] life = new float[Count], full = new float[Count];
@@ -698,7 +809,7 @@ namespace Factory
                             float fall = from.y - at[i].y;
                             size = 0.006f + fall * 0.13f;
                             alpha = 0.46f * Mathf.Clamp01(1.15f - fall * 3.2f);
-                            if (at[i].y < T + 0.09f)
+                            if (at[i].y < top)
                             {
                                 life[i] = 0;
                                 // Uma parte salta da peça e fica no ar.

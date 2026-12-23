@@ -27,7 +27,27 @@ namespace Factory
             return r;
         }
 
-        public static Vector3 ToolPoint(PartShape shape, ToolStep s) => Vector3.Scale(s.pos - Vector3.one * 0.5f, shape.size);
+        /// <summary>
+        /// Sítio da ponta, a contar do meio da peça que chegou. A lâmina conta de baixo, da frente e do lado do braço, porque a
+        /// peça assenta aí; as outras contam do meio, e um furo ao centro fica ao centro em qualquer peça.
+        /// </summary>
+        public static Vector3 ToolPoint(PartShape shape, ToolStep s)
+        {
+            var made = Measures.Base(shape, s);
+            var p = Vector3.Scale(s.pos - Vector3.one * 0.5f, made);
+            if (s.type != ToolType.Lamina) return p;
+            // Ao longo da própria lâmina não há medida: aí fica como as outras, para não sair do lado da peça.
+            Vector3 d = s.Direction, off = (made - shape.size) * 0.5f;
+            for (int a = 0; a < 3; a++) if (Mathf.Abs(d[a]) > 1e-3f) p[a] += off[a];
+            return p;
+        }
+
+        /// <summary>A que parte da altura a prensa deixa a peça, ou 1 se não lhe toca. Mais de 60% de uma vez não consegue.</summary>
+        public static float Squash(PartShape shape, ToolStep s)
+        {
+            float k = s.amount * (Measures.Base(shape, s).y / shape.size.y);
+            return k > 0.999f || k < 0.3999f ? 1 : k;
+        }
 
         public static StepResult Apply(PartShape shape, ToolStep s)
         {
@@ -42,11 +62,12 @@ namespace Factory
                 case ToolType.Lamina: return Cut(shape, s);
                 case ToolType.Broca: return Drill(shape, s);
                 case ToolType.Torno: return Turn(shape, s);
+                case ToolType.Fresa: return MillCut(shape, s);
                 case ToolType.Prensa:
                 {
                     // O material não desaparece: o que perde em altura ganha em largura.
-                    double k = Mathf.Clamp(s.amount, 0.4f, 1f), w = 1 / System.Math.Sqrt(k);
-                    if (s.amount > 0.999f) return Missed(shape);
+                    double k = Squash(shape, s), w = 1 / System.Math.Sqrt(k);
+                    if (k > 0.999) return Missed(shape);
                     return Each(shape, b => Solid.Map(b, v => new V3d(v.x * w, v.y * k, v.z * w)), moves: true);
                 }
                 case ToolType.Rotador: return Mathf.Approximately(s.angle, 0) ? Missed(shape) : Each(shape, b => Rotate(b, s.axis, s.angle), moves: true);
@@ -100,37 +121,136 @@ namespace Factory
             return r;
         }
 
+        /// <summary>Meia espessura da peça na direção do furo.</summary>
+        static float DrillReach(Vector3 size, Vector3 dir) => Vector3.Dot(new Vector3(Mathf.Abs(dir.x), Mathf.Abs(dir.y), Mathf.Abs(dir.z)), size * 0.5f);
+        /// <summary>A espessura toda, na direção do furo.</summary>
+        public static float Thick(PartShape shape, ToolStep s) => 2 * DrillReach(shape.size, s.Direction);
+        /// <summary>Pediu-se um furo de lado a lado, tenha a peça a espessura que tiver.</summary>
+        public static bool All(ToolStep s) => s.amount > 0.995f && s.amount < 1.005f;
+
+        /// <summary>O fundo do furo que se pediu, em unidades, chegue ou não a broca lá.</summary>
+        public static float DrillWanted(PartShape shape, ToolStep s) => All(s) ? Thick(shape, s) : 2 * DrillReach(Measures.Base(shape, s), s.Direction) * s.amount;
+
+        /// <summary>Comprimento da broca ou do copo. Se o jogador não o escolheu, dá para o furo e nunca é mais curto do que os verdadeiros.</summary>
+        public static float DrillLength(PartShape shape, ToolStep s) => s.length > 0 ? s.length
+            : Mathf.Max(Mathf.Ceil(DrillWanted(shape, s) * 20 - 0.01f) / 20, s.Cup ? ToolStep.DrillShort / 100f : RealBits.Length(s.diameter));
+
+        /// <summary>O furo sai do outro lado.</summary>
+        public static bool DrillThrough(PartShape shape, ToolStep s) => (All(s) || DrillWanted(shape, s) > Thick(shape, s) - 1e-5f) && DrillLength(shape, s) > Thick(shape, s) - 0.001f;
+
+        /// <summary>Folga da broca antes de tocar na peça, e depois de a atravessar.</summary>
+        public const float DrillGap = 0.1f;
+
         /// <summary>Entrada e fim da broca, já com folga para fora da peça.</summary>
         public static void DrillSegment(PartShape shape, ToolStep s, out Vector3 start, out Vector3 end)
         {
-            Vector3 dir = s.Direction, p = ToolPoint(shape, s), e = shape.size * 0.5f;
-            float reach = Mathf.Abs(dir.x) * e.x + Mathf.Abs(dir.y) * e.y + Mathf.Abs(dir.z) * e.z;
-            float along = Vector3.Dot(p, dir);
-            start = p + dir * (reach - along + 0.1f);
-            float bottom = s.amount > 0.995f ? -reach - 0.1f : reach - 2 * reach * s.amount;
+            Vector3 dir = s.Direction, p = ToolPoint(shape, s);
+            float reach = DrillReach(shape.size, dir), along = Vector3.Dot(p, dir);
+            start = p + dir * (reach - along + DrillGap);
+            float bottom = DrillThrough(shape, s) ? -reach - DrillGap : reach - Mathf.Min(DrillWanted(shape, s), DrillLength(shape, s));
             end = p + dir * (bottom - along);
         }
+
+        /// <summary>O mesmo, pela ordem em que o braço o faz: um furo de lado a lado começa pelo lado que lhe der mais jeito.</summary>
+        public static Vector3 DrillPath(PartShape shape, ToolStep s, out Vector3 from, out Vector3 to)
+        {
+            DrillSegment(shape, s, out from, out to);
+            var outward = s.Direction;
+            if (!DrillThrough(shape, s) || Vector3.Dot(outward, RobotArm.Side) >= 0) return outward;
+            (from, to) = (to, from);
+            return -outward;
+        }
+
+        /// <summary>O que a broca tira entre dois pontos. As 12 faces ficam à medida pedida: um pino com o mesmo diâmetro entra.</summary>
+        internal static List<Poly> DrillTool(ToolStep s, Vector3 a, Vector3 b) => Solid.Cylinder(new V3d(a), new V3d(b), s.diameter * 0.5 / System.Math.Cos(System.Math.PI / 12), 12, FaceTag.Cut);
 
         static StepResult Drill(PartShape shape, ToolStep s)
         {
             DrillSegment(shape, s, out var a, out var b);
-            // As 12 faces ficam à medida pedida: um pino com o mesmo diâmetro entra.
-            var tool = Solid.Cylinder(new V3d(a), new V3d(b), s.diameter * 0.5 / System.Math.Cos(System.Math.PI / 12), 12, FaceTag.Cut);
-            return Each(shape, p => Solid.SubtractConvex(p, tool, FaceTag.Cut), MinVolume * 0.2f);
+            var tool = DrillTool(s, a, b);
+            // A espiral mais fina, num furo pouco fundo, tira muito pouco.
+            return Each(shape, p => Solid.SubtractConvex(p, tool, FaceTag.Cut), 1e-6f);
         }
 
-        /// <summary>Raio que o torno deixa a uma altura do eixo, de -1 (base) a 1 (topo).</summary>
+        static StepResult MillCut(PartShape shape, ToolStep s)
+        {
+            var f = Mill.FrameOf(shape, s);
+            if (s.mill != MillMode.Recorte)
+            {
+                var tools = Mill.Cutters(shape, s);
+                if (tools.Count == 0) return Missed(shape);
+                return Each(shape, b => Solid.SubtractMany(b, tools, FaceTag.Cut), 1e-5f);
+            }
+            List<SolidPart> a = new List<SolidPart>(), o = new List<SolidPart>();
+            double va = 0, vo = 0;
+            if (s.path == MillPath.Desenho)
+            {
+                if (!Mill.Halves(shape, f, s, out var forInner, out var forOuter)) return Missed(shape);
+                foreach (var b in shape.bodies)
+                {
+                    va += Keep(a, Solid.SubtractMany(b.polys, forInner, FaceTag.Cut), b);
+                    vo += Keep(o, Solid.SubtractMany(b.polys, forOuter, FaceTag.Cut), b);
+                }
+            }
+            else if (s.path == MillPath.Reta)
+            {
+                // De lado a lado: a peça fica em dois pedaços e o rasto da ponta vira aparas.
+                var w = new V3d(f.w);
+                float r = s.diameter * 0.5f;
+                foreach (var b in shape.bodies)
+                {
+                    Solid.Split(b.polys, new PlaneD(w, new V3d(f.c + f.w * r)), FaceTag.Cut, out var beyond, out _);
+                    Solid.Split(b.polys, new PlaneD(-w, new V3d(f.c - f.w * r)), FaceTag.Cut, out var before, out _);
+                    vo += Keep(o, beyond, b);
+                    va += Keep(a, before, b);
+                }
+            }
+            else
+            {
+                if (!Mill.Ring(f, s, out var inner, out var outer)) return Missed(shape);
+                foreach (var b in shape.bodies)
+                {
+                    var kept = b.polys;
+                    foreach (var p in inner)
+                    {
+                        if (kept.Count == 0) break;
+                        Solid.Split(kept, p.plane, FaceTag.Cut, out _, out kept);
+                    }
+                    va += Keep(a, kept, b);
+                    vo += Keep(o, Solid.SubtractConvex(b.polys, outer, FaceTag.Cut), b);
+                }
+            }
+            if (va < MinVolume || vo < MinVolume) return Missed(shape);
+            var cut = new StepResult();
+            cut.main = new PartShape(s.keepOut ? o : a, out cut.mainCenter);
+            cut.offcut = new PartShape(s.keepOut ? a : o, out cut.offcutCenter);
+            return cut;
+        }
+
+        /// <summary>O raio mais largo que se pode tornear numa peça com este tamanho.</summary>
+        public static float TurnWide(Vector3 size, ToolStep s)
+        {
+            float r = Mathf.Min(size[(s.axis + 1) % 3], size[(s.axis + 2) % 3]) * 0.5f;
+            return s.profile == TurnProfile.Esfera ? Mathf.Min(r, size[s.axis] * 0.5f) : r;
+        }
+
+        /// <summary>
+        /// Raio que o torno deixa a uma altura do eixo, de -1 (base) a 1 (topo) da peça em que o perfil foi medido. O desenho conta-se da
+        /// base; a esfera, do meio; o cone vai de uma ponta à outra.
+        /// </summary>
         public static float TurnRadius(PartShape shape, ToolStep s, float k, out float along)
         {
-            Vector3 e = shape.size * 0.5f;
-            float h = e[s.axis], r = Mathf.Min(e[(s.axis + 1) % 3], e[(s.axis + 2) % 3]), size = s.profile == TurnProfile.Desenho ? 1 : Mathf.Clamp(s.amount, 0.1f, 1);
+            var made = Measures.Base(shape, s);
+            float h = made[s.axis] * 0.5f, r = TurnWide(made, s), size = s.profile == TurnProfile.Desenho ? 1 : Mathf.Max(s.amount, s.made.x > 0 ? 0.01f : 0.1f);
             if (s.profile == TurnProfile.Esfera)
             {
-                r = Mathf.Min(r, h) * size;
+                r *= size;
                 along = r * k;
                 return r * Mathf.Sqrt(Mathf.Max(0, 1 - k * k));
             }
-            along = h * k;
+            // O cone tem a largura da base e a do topo, e vai de uma ponta à outra da peça que chegar.
+            if (s.profile == TurnProfile.Cone) h = shape.size[s.axis] * 0.5f;
+            along = h * k + (h - shape.size[s.axis] * 0.5f);
             float u = (k + 1) / 2;
             return r * size * (s.profile == TurnProfile.Cone ? Mathf.Lerp(1, s.tip, u) : s.profile == TurnProfile.Desenho ? s.RadiusAt(u) : 1);
         }
@@ -141,13 +261,19 @@ namespace Factory
             const int sides = 32;
             double grow = 1 / System.Math.Cos(System.Math.PI / sides);
             int n = s.profile switch { TurnProfile.Esfera => 16, TurnProfile.Desenho => (ToolStep.ProfilePoints - 1) * (s.straight ? 1 : 4), _ => 1 };
-            var rings = new (double r, double h)[n + 1];
+            // Uma bola que não cabe na peça saía cortada.
+            if (s.profile == TurnProfile.Esfera && TurnRadius(shape, s, 0, out _) > TurnWide(shape.size, s) + 1e-4f) return Missed(shape);
+            // Uma peça mais comprida do que o perfil segue até à ponta com a última largura.
+            float end = shape.size[s.axis] * 0.5f, last = TurnRadius(shape, s, 1, out float top);
+            bool longer = s.profile != TurnProfile.Esfera && end > top + 1e-4f && last > 1e-3f;
+            var rings = new (double r, double h)[n + (longer ? 2 : 1)];
             for (int i = 0; i <= n; i++)
             {
                 float u = (float)i / n, k = s.profile == TurnProfile.Esfera && i > 0 && i < n ? Mathf.Sin(Mathf.PI * (u - 0.5f)) : 2 * u - 1;
                 float r = TurnRadius(shape, s, k, out float along);
                 rings[i] = (r * grow, along);
             }
+            if (longer) rings[++n] = (last * grow, end);
             var axis = new V3d(s.axis == 0 ? 1 : 0, s.axis == 1 ? 1 : 0, s.axis == 2 ? 1 : 0);
             var slices = new List<List<Poly>>();
             for (int i = 0; i < n; i++) slices.Add(Solid.Revolve(axis, new[] { rings[i], rings[i + 1] }, sides, FaceTag.Cut));

@@ -140,6 +140,16 @@ namespace Factory
             substance = Has(Substance.Ferro) ? Substance.Ferro : bodies[0].substance;
         }
 
+        /// <summary>Uma peça a meio de um trabalho: fica onde está, sem se voltar a centrar. Só serve para mostrar.</summary>
+        public PartShape(List<SolidPart> halfDone)
+        {
+            bodies = halfDone;
+            polys = Faces(bodies);
+            Solid.Bounds(polys, out var min, out var max);
+            size = (max - min).ToVector3();
+            substance = Has(Substance.Ferro) ? Substance.Ferro : bodies[0].substance;
+        }
+
         static List<Poly> Faces(List<SolidPart> parts)
         {
             if (parts.Count == 1) return parts[0].polys;

@@ -50,40 +50,78 @@ namespace Factory.Dev
             var log = PartShape.Raw(new RawKind(RawForm.Rolo, Substance.Madeira));
             var wood = PartShape.Raw(RawForm.Cubo);
             Check(BeltRules.Kilos(cube) > 62 && BeltRules.Kilos(cube) < 64 && BeltRules.Kilos(wood) < 6, $"um cubo de ferro pesa {BeltRules.Kilos(cube):0.0} kg e um de madeira {BeltRules.Kilos(wood):0.0}");
-            string Served(PartShape s, float heat) => string.Join("", kinds.Select(k => BeltRules.Takes(k, 0, s, heat) ? "s" : "n"));
+            string Served(PartShape s, float heat) => string.Join("", kinds.Select(k => BeltRules.Takes(k, s) ? BeltRules.Wears(k, 0, s, heat) == null ? "s" : "g" : "n"));
             // Simples, Borracha, Rolos, Roldanas, Lâminas, Malha, Modular.
             Check(Served(wood, 20) == "sssssss", "um cubo de madeira vai em todos: " + Served(wood, 20));
-            Check(Served(cube, 20) == "sssnsns", "o ferro não vai nas roldanas nem na malha: " + Served(cube, 20));
+            Check(Served(cube, 20) == "gssgsgs", "o ferro passa em todos e gasta os mais fracos: " + Served(cube, 20));
             Check(Served(rod, 20) == "ssnnsss", "uma peça estreita não vai nos rolos nem nas roldanas: " + Served(rod, 20));
             Check(Served(log, 20)[2] == 'n' && Served(log, 20)[1] == 's', "uma peça sem base plana não vai nos rolos: " + Served(log, 20));
-            Check(Served(wood, 500) == "snssssn" && Served(wood, 200) == "snsssss", $"quente, não vai na borracha; muito quente, nem no modular: {Served(wood, 500)} {Served(wood, 200)}");
-            Check(BeltRules.Refuses(ConveyorKind.Malha, 0, cube, 20).Contains("63 kg") && BeltRules.Refuses(ConveyorKind.Laminas, 0, cube, 20) == null, "o motivo diz os pesos");
+            Check(Served(wood, 500) == "ggssssg" && Served(wood, 200) == "ggsssss", $"quente, passa e gasta o simples e a borracha; muito quente, também o modular: {Served(wood, 500)} {Served(wood, 200)}");
+            Check(BeltRules.Wears(ConveyorKind.Malha, 0, cube, 20).Contains("63 kg") && BeltRules.Wears(ConveyorKind.Laminas, 0, cube, 20) == null && BeltRules.Refuses(ConveyorKind.Malha, cube) == null, "o motivo diz os pesos");
 
-            // Na linha: a peça para antes do tapete, com aviso, e continua quando ele muda.
-            G.Supply(new RawKind(RawForm.Cubo, Substance.Ferro));
+            // Na linha: a peça pequena para antes do tapete, com aviso, e continua quando ele muda.
+            G.Supply(new RawKind(RawForm.Varão, Substance.Madeira));
             var line = Way(Dock.Out, Delivery.In);
             G.PlaceBelts(line, true);
-            G.ChangeBelts(All().Where(b => b.cell.x >= 8 && b.cell.x <= 10).ToList(), ConveyorKind.Malha, null);
-            Check(BeltRules.Warning(On(8, 7)) != null && BeltRules.Warning(On(7, 7)) == null, "avisa logo ao construir: " + BeltRules.Warning(On(8, 7)));
+            G.ChangeBelts(All().Where(b => b.cell.x >= 8 && b.cell.x <= 10).ToList(), ConveyorKind.Roldanas, null);
+            Check(BeltRules.Warning(On(8, 7))?.Contains("parar antes") == true && BeltRules.Warning(On(7, 7)) == null, "avisa logo ao construir: " + BeltRules.Warning(On(8, 7)));
             int got = Got;
             yield return Run(60);
-            Check(On(7, 7).inside != null && On(8, 7).occupant == null && Got == got && On(8, 7).Refusing != null, $"a peça parou antes da malha: {On(8, 7).Refusing}");
-            Check((On(6, 7).cause & (BeltCare.WrongPart | BeltCare.Jammed)) == (BeltCare.WrongPart | BeltCare.Jammed), "o simples que ficou com ela está entupido e com peso a mais");
+            Check(On(7, 7).inside != null && On(8, 7).occupant == null && Got == got && On(8, 7).Refusing != null, $"a peça estreita parou antes das roldanas: {On(8, 7).Refusing}");
+            Check((On(6, 7).cause & BeltCare.Jammed) != 0, "o simples que ficou com ela está entupido");
             G.ChangeBelts(new[] { On(8, 7), On(9, 7), On(10, 7) }, ConveyorKind.Laminas, null);
             yield return Run(60, () => Got >= got + 3);
             Check(Got >= got + 3 && On(8, 7).Refusing == null, "com lâminas já passa");
 
-            // Uma peça quente espera até arrefecer.
+            // Pesada de mais: passa em todos, avisa, e gasta mais os que não aguentam o peso.
             Clear();
-            G.Supply(RawForm.Cubo);
+            G.Supply(new RawKind(RawForm.Cubo, Substance.Ferro));
             G.PlaceBelts(line, true);
-            G.ChangeBelts(All().Where(b => b.cell.x >= 8).ToList(), ConveyorKind.Borracha, null);
+            string bad = "";
+            foreach (var k in kinds)
+            {
+                var some = All().Where(b => b.cell.x >= 8 && b.cell.x <= 10).ToList();
+                G.ChangeBelts(some, k, null);
+                foreach (var b in All()) (b.wear, b.fault, b.cause) = (0, 0, 0);
+                got = Got;
+                yield return Run(40);
+                bool hurts = BeltRules.Wears(k, 0, cube, 20) != null;
+                if (Got < got + 5) bad += $"{k} parou ({Got - got}); ";
+                if (hurts != ((On(9, 7).cause & BeltCare.WrongPart) != 0) || On(9, 7).Refusing != null) bad += $"{k}: causa {On(9, 7).cause}; ";
+                if (hurts && BeltRules.Warning(On(9, 7))?.Contains("passam, mas") != true || !hurts && BeltRules.Warning(On(9, 7)) != null) bad += $"{k}: aviso {BeltRules.Warning(On(9, 7))}; ";
+            }
+            Check(bad == "", "o ferro passa nos sete tipos e o aviso e o gasto a mais só nos fracos. " + bad);
+            // O gasto a mais é o mesmo em todos, e quem tem mais resistência deixa de o ter.
+            var ratio = new Dictionary<ConveyorKind, float>();
+            foreach (var k in new[] { ConveyorKind.Roldanas, ConveyorKind.Malha, ConveyorKind.Laminas })
+            {
+                G.ChangeBelts(All(), k, null);
+                yield return Run(40);
+                foreach (var b in All()) (b.wear, b.fault) = (0, 0);
+                yield return Run(60);
+                ratio[k] = On(9, 7).wear;
+            }
+            Check(Mathf.Abs(ratio[ConveyorKind.Roldanas] / ratio[ConveyorKind.Laminas] - Balance.RoughWear) < 0.3f && Mathf.Abs(ratio[ConveyorKind.Malha] / ratio[ConveyorKind.Laminas] - Balance.RoughWear) < 0.3f, $"as roldanas e a malha gastam-se {ratio[ConveyorKind.Roldanas] / ratio[ConveyorKind.Laminas]:0.0} vezes mais do que as lâminas, com ferro");
+            // Gasto e com o erro por corrigir, avaria também nos outros tipos.
+            G.ChangeBelts(All(), ConveyorKind.Malha, null);
+            yield return Run(20);
+            foreach (var b in All()) (b.wear, b.fault) = (0.7f, Balance.BreakWorn - 0.001f);
+            yield return Run(5);
+            Check(On(9, 7).broken > 0, "gasta e com peso a mais durante dias, a malha avaria");
+
+            // Vidro em borracha, do forno até à entrega.
+            Clear();
+            G.Supply(RawKind.Sand);
+            while (G.orders.Current.title != "Vidro de janela") G.SkipOrder();
+            var oven = G.PlaceMachine(new MachineBlueprint { name = "Forno de placas", steps = { new ToolStep { type = ToolType.Molde, profile = TurnProfile.Bloco, size = new Vector3(1, 0.1f, 1) } } }, C(9, 7), 1);
+            G.PlaceBelts(Way(Dock.Out, C(8, 7)), true);
+            G.PlaceBelts(Way(C(10, 7), Delivery.In), true);
+            G.ChangeBelts(All().Where(b => b.cell.x >= 10).ToList(), ConveyorKind.Borracha, null);
+            int right = G.Delivered, wrongs = G.Wrong;
             PartItem hot = null;
-            yield return Run(60, () => (hot = On(5, 7).inside) != null);
-            hot.Fire();
-            float waited = 0;
-            yield return Run(60, () => On(8, 7).inside == hot, () => waited += Step);
-            Check(On(8, 7).inside == hot && waited > 14 && waited < 18 && hot.Heat < Balance.Hot, $"uma peça do forno espera {waited:0.0} s até poder ir na borracha, já a {hot.Heat:0} graus");
+            yield return Run(240, () => G.Delivered >= right + 6, () => hot ??= On(11, 7).inside);
+            Check(G.Delivered >= right + 6 && G.Wrong == wrongs && hot != null, $"uma linha de vidro em borracha entrega ({G.Delivered - right} certas, {G.Wrong - wrongs} erradas)");
+            Check((On(10, 7).cause & BeltCare.WrongPart) != 0 && On(10, 7).Refusing == null && On(10, 7).wear > 0, $"e a borracha gasta-se mais com o calor. {BeltRules.Warning(On(10, 7))}");
 
             // ---------- Cursor ----------
             Clear();
@@ -146,7 +184,7 @@ namespace Factory.Dev
             G.ToughenBelts(All(), 2);
             float third = Gain(() => { });
             Check(Mathf.Abs(second / normal - 0.75f) < 0.05f && Mathf.Abs(third / normal - 0.5f) < 0.05f, $"e o desgaste desce para {second / normal:0.00} e {third / normal:0.00}");
-            Check(!G.ToughenBelts(All(), 1) && On(5, 7).resist == 2 && Mathf.Approximately(Balance.BeltMaxWeight(ConveyorKind.Malha, 2), 45) && BeltRules.Takes(ConveyorKind.Roldanas, 2, PartShape.Raw(new RawKind(RawForm.Cubo, Substance.Alumínio)), 20) && !BeltRules.Takes(ConveyorKind.Roldanas, 0, PartShape.Raw(new RawKind(RawForm.Cubo, Substance.Alumínio)), 20), "o peso máximo sobe com ela, e nunca baixa");
+            Check(!G.ToughenBelts(All(), 1) && On(5, 7).resist == 2 && Mathf.Approximately(Balance.BeltMaxWeight(ConveyorKind.Malha, 2), 45) && BeltRules.Wears(ConveyorKind.Roldanas, 2, PartShape.Raw(new RawKind(RawForm.Cubo, Substance.Alumínio)), 20) == null && BeltRules.Wears(ConveyorKind.Roldanas, 0, PartShape.Raw(new RawKind(RawForm.Cubo, Substance.Alumínio)), 20) != null, "o peso sem gasto a mais sobe com ela, e nunca baixa");
             Check(On(5, 7).Refund == 9, "e o que se pagou é devolvido ao apagar");
 
             // ---------- Avarias ----------
@@ -191,6 +229,16 @@ namespace Factory.Dev
             string sheet = Sheet();
             yield return Crash();
             Check(sheet == Sheet() && G.care.Auto && On(5, 7).Pace == 100 && On(5, 7).resist == 2 && Mathf.Abs(On(5, 7).wear - 0.2f) < 0.001f, "tudo isto vai no ficheiro. " + Difference(sheet, Sheet()));
+            // Juntar dois tapetes com desgaste diferente e guardar logo, antes de o tempo andar.
+            G.PlaceBelts(Way(C(4, 12), C(6, 12)), true);
+            G.PlaceBelts(Way(C(8, 12), C(10, 12)), true);
+            foreach (var b in All()) if (b.cell.y == 12) b.wear = b.cell.x < 7 ? 0.1f : 0.5f;
+            G.PlaceBelts(Way(C(6, 12), C(8, 12)), true);
+            G.Save(true);
+            sheet = Sheet();
+            yield return Crash();
+            Check(sheet == Sheet(), "juntar tapetes com desgaste diferente e guardar logo não muda nada ao abrir. " + Difference(sheet, Sheet()));
+            G.RemoveThings(All().Where(b => b.cell.y == 12).ToList<Entity>());
             var kept = G.StoreThings(0, All().ToList<Entity>(), null);
             int worth = kept.Value;
             Check(worth == kept.belts.Count * 9 && G.PutLine(kept, 0, kept.HomeSpot, 0) && Mathf.Abs(On(5, 7).wear - 0.2f) < 0.001f && On(5, 7).resist == 2, $"e nas linhas guardadas ({worth} €)");

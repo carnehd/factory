@@ -18,7 +18,7 @@ namespace Factory
             var e = new VisualElement();
             foreach (var c in classes) e.AddToClassList(c);
             // Só os painéis e as pegas apanham o rato; o resto deixa passar para o jogo.
-            if (Array.IndexOf(classes, "panel") < 0 && Array.IndexOf(classes, "handle") < 0 && Array.IndexOf(classes, "step") < 0) e.pickingMode = PickingMode.Ignore;
+            if (Array.IndexOf(classes, "panel") < 0 && Array.IndexOf(classes, "handle") < 0 && Array.IndexOf(classes, "step") < 0 && Array.IndexOf(classes, "ws-point") < 0) e.pickingMode = PickingMode.Ignore;
             return e;
         }
 
@@ -140,6 +140,7 @@ namespace Factory
             ["check"] = "f:M3 12l3-3 4 4 8-9 3 3-11 12z",
             ["saw"] = "f:M12 1l2.3 3.5L18 3l.5 4 4 .8-1.6 3.7L23 14l-3.5 2 .3 4.2-4.1-.7L12 23l-2.7-3.5-4.1.7.3-4.2L2 14l2.1-2.5L2.5 7.8l4-.8L7 3l3.7 1.5z|h:M8.6 12a3.5 3.5 0 1 0 7 0a3.5 3.5 0 1 0 -7 0z",
             ["drill"] = "f:M8 1h8v6H8zM9 8.5h6l-1 2.5 1 2-1.5 2.5.5 2L12 23l-2-5.5.5-2L9 13l1-2z",
+            ["holesaw"] = "f:M10.4 1h3.2v5h-3.2zM4 6h16v12l-2.7 4-2.6-4-2.7 4-2.7-4-2.6 4L4 18z|h:M7.2 10h2.4v5H7.2zM14.4 10h2.4v5h-2.4z",
             ["press"] = "f:M4 2h16v4H4zM10 6h4v5h4v4H6v-4h4zM3 18h18v4H3z",
             ["rot"] = "s3.2:M19 13a7.2 7.2 0 1 1-2.5-6|f:M21 2v8h-8z",
             ["paint"] = "f:M12 1.5s7.5 8 7.5 13.3a7.5 7.5 0 0 1-15 0C4.5 9.5 12 1.5 12 1.5z",
@@ -150,7 +151,80 @@ namespace Factory
             ["warn"] = "f:M12 2 23 21H1z|h:M11 9h2v6h-2zM11 16.5h2v2h-2z",
             ["copy"] = "f:M2 2h13v4H6v11H2zM8 8h14v14H8z",
             ["turn"] = "s3:M5 11a7.2 7.2 0 1 0 2.5-6|f:M3 2v8h8z",
-            ["back"] = "f:M11 3v6h11v6H11v6L1 12z"
+            ["back"] = "f:M11 3v6h11v6H11v6L1 12z",
+            ["belt"] = "s2.4:M5.5 10.5h13a4 4 0 0 1 0 8h-13a4 4 0 0 1 0-8z|f:M4.2 14.5a1.5 1.5 0 1 0 3 0a1.5 1.5 0 1 0 -3 0zM10.5 14.5a1.5 1.5 0 1 0 3 0a1.5 1.5 0 1 0 -3 0zM16.8 14.5a1.5 1.5 0 1 0 3 0a1.5 1.5 0 1 0 -3 0zM8 2.5h8v6H8z",
+            ["corner"] = "s3.4:M5 22V12a7 7 0 0 1 7-7h4|f:M15 0l8 5-8 5z",
+            ["lift"] = "f:M2 2h3v20H2zM19 2h3v20h-3zM6 17h12v3H6zM12 3l5 6h-3.4v5h-3.2V9H7z",
+            ["shelf"] = "f:M2 2h2.6v20H2zM19.4 2H22v20h-2.6zM4 9.6h16V12H4zM4 18.6h16V21H4zM6 4h5v5H6zM12.6 5.5H18V9h-5.4zM6 13.4h6.4V18H6zM14 12.8h4V18h-4z",
+            ["floor"] = "f:M2 2h9v9H2zM13 2h9v9h-9zM2 13h9v9H2z|s2.2:M14.1 14.1h6.8v6.8h-6.8z",
+            ["factory"] = "f:M2 22V10l6 4v-4l6 4V2h5l3 20z|h:M5 16.5h3.4v2.4H5zM11 16.5h3.4v2.4H11z",
+            ["wheel"] = "s2.6:M2.5 12a9.5 9.5 0 1 0 19 0a9.5 9.5 0 1 0 -19 0z|s2.4:M3 10.5l7 1.2M21 10.5l-7 1.2M12 13v8|f:M9.2 12a2.8 2.8 0 1 0 5.6 0a2.8 2.8 0 1 0 -5.6 0z",
+            ["route"] = "f:M2 19a3 3 0 1 0 6 0a3 3 0 1 0 -6 0zM16 5a3 3 0 1 0 6 0a3 3 0 1 0 -6 0z|s2.6:M8 19h6a3.5 3.5 0 0 0 0-7h-4a3.5 3.5 0 0 1 0-7h6",
+            ["power"] = "s3:M7 6a8 8 0 1 0 10 0M12 2v9",
+            ["flag"] = "f:M4 2h2.6v20H4zM7.4 3H21l-3.6 4.6L21 12H7.4z",
+            ["line"] = "s3:M2 17h6V7h8v10h6",
+            ["gauge"] = "s2.8:M4.5 18a9 9 0 1 1 15 0|s2.6:M12 13l5-5",
+            ["min"] = "s2.4:M2 14h20|f:M5 3h14v8H5zM12 24l-4.5-6h9z",
+            ["recy"] = "s3:M12 3l6 10M20 17H7M4.500 15 10 5|f:M20.500 8.500V16l-6-3.500zM9 12.500v9L2.500 17zM6 7l7-5 .5 7.500z",
+            ["lock"] = "f:M4 10h16v12H4z|s2.600:M7.500 11V7a4.500 4.500 0 0 1 9 0v4",
+            ["chev"] = "s4:M4 17l8-9 8 9",
+            ["left"] = "s3:M15 5L8 12L15 19",
+            ["right"] = "s3:M9 5L16 12L9 19",
+            ["undo"] = "s3:M8 5.5h7a6 6 0 0 1 0 12H6|f:M9 0v11L1.5 5.5z",
+            ["redo"] = "s3:M16 5.5H9a6 6 0 0 0 0 12h9|f:M15 0v11l7.5-5.5z",
+            ["cutH"] = "s2.2:M4 4h16v16H4z|s3:M0 12h24",
+            ["cutV"] = "s2.2:M4 4h16v16H4z|s3:M12 0v24",
+            ["cutD"] = "s2.2:M4 4h16v16H4z|s3:M1 1l22 22",
+            ["blade"] = "s3:M3 20C6 8 10 20 13 11S18 4 21 4",
+            ["swap"] = "f:M1 7.5 7 2v3.6h14v3.8H7V13zM23 16.5 17 22v-3.6H3v-3.8h14V11z",
+            ["out1"] = "f:M2 3h12v18H2zM15 9.8h3V6.5l6 5.5-6 5.5v-3.3h-3z|h:M6.6 7h3v10h-3z",
+            ["out2"] = "f:M2 3h12v18H2zM15 9.8h3V6.5l6 5.5-6 5.5v-3.3h-3z|h:M4.6 7h2.5v10H4.6zM8.9 7h2.5v10H8.9z",
+            ["holeT"] = "f:M3 8h18v14H3z|h:M9.5 8h5v14h-5z|f:M10.5 0h3v4h2.5L12 7.6 8 4h2.5z",
+            ["holeS"] = "f:M8 3h14v18H8z|h:M8 9.5h14v5H8z|f:M0 10.5h3V8l4 4-4 4v-2.5H0z",
+            ["holeO"] = "f:M2 3h14v18H2z|h:M2 9.5h14v5H2z|f:M24 10.5h-3V8l-4 4 4 4v-2.5h3z",
+            ["holeB"] = "s2.4:M4 4h16v16H4z|f:M9 12a3 3 0 1 0 6 0a3 3 0 1 0 -6 0z",
+            ["holeF"] = "f:M3 3h18v18H3z|h:M8 12a4 4 0 1 0 8 0a4 4 0 1 0 -8 0z",
+            ["axX"] = "s2.2:M1 12h22|f:M24 12l-5 4V8z|s2.6:M12 4c-5 0-5 16 0 16",
+            ["axY"] = "s2.2:M12 1v22|f:M12 0l4 5H8z|s2.6:M4 12c0 5 16 5 16 0",
+            ["axZ"] = "s2.2:M3 21 21 3|f:M23 1l-1.500 6.500-5-5z|s2.6:M6 7c-3 4 7 14 11 11",
+            ["pAll"] = "f:M2 6 12 1l10 5v12l-10 5-10-5z|t1.4:M2 6l10 5 10-5M12 11v12",
+            ["pTop"] = "f:M2 6 12 1l10 5-10 5z|s1.8:M3 8.500v9l9 4.500 9-4.500v-9",
+            ["pSide"] = "f:M2 8l9 4.500V23l-9-4.500zM22 8l-9 4.500V23l9-4.500z|s1.8:M3.500 6 12 2l8.500 4-8.500 4z",
+            ["ball"] = "f:M2.5 12a9.5 9.5 0 1 0 19 0a9.5 9.5 0 1 0 -19 0z",
+            ["tube"] = "f:M5 5c0-4.5 14-4.5 14 0v14c0 4.5-14 4.5-14 0z|t1.6:M5 5.5c0 4 14 4 14 0",
+            ["curve"] = "f:M7 2h10c1 4-3 5-3 9s6 5 4 11H6c-2-6 4-7 4-11S6 6 7 2z",
+            ["cup"] = "f:M3 3h4.500v13.500h9V3H21v18H3z",
+            ["full"] = "f:M4 3h16v18H4z",
+            ["glue"] = "f:M9 1h6v4l3 4v13H6V9l3-4z|h:M9 13h6v5H9z",
+            ["nail"] = "f:M6 2h12v3.500H6zM10.300 5.500h3.400V18L12 23l-1.700-5z",
+            ["plug"] = "f:M1 5h9v14H1zM14 5h9v14h-9z|f:M10 10h4v4h-4z",
+            ["onTop"] = "f:M6 2h12v8H6z|s2.2:M3.100 12.100h17.800v9.800H3.100z",
+            ["onF"] = "f:M1 12h10v10H1z|s2.2:M12.100 4.100h9.800v17.800h-9.800z",
+            ["onB"] = "f:M13 12h10v10H13z|s2.2:M2.100 4.100h9.800v17.800H2.100z",
+            ["sand"] = "f:M3 4h18v7H3zM6 12h12v3H6z|s2:M3 19h3M9 21h3M15 19h3M20 22h1",
+            ["pathLine"] = "s4:M3 12h18",
+            ["pathRect"] = "s2.6:M3 5h18v14H3z",
+            ["pathRound"] = "s2.6:M3 12a9 9 0 1 0 18 0a9 9 0 1 0 -18 0",
+            ["pathEdge"] = "s2.6:M3 4h18v16H3z|f:M8.5 9h7v6h-7z",
+            ["millSlot"] = "f:M2 4h20v16H2z|h:M5 7h14v10H5z|f:M8 10h8v4H8z",
+            ["millBox"] = "f:M2 4h20v16H2z|h:M5 7h14v10H5z",
+            ["millCut"] = "s2:M1 3h22v18H1z|f:M6 7.5h12v9H6z",
+            ["tipFlat"] = "f:M7 2h10v20H7z",
+            ["tipBall"] = "f:M7 2h10v13.500c0 9-10 9-10 0z",
+            ["tipV"] = "f:M5 2h14v8l-7 12-7-12z",
+            ["tipRound"] = "f:M2 2h20v5c-6 0-9 5-9 15h-2C11 12 8 7 2 7z",
+            ["contour"] = "s3.4:M3 3h18v18H3z|f:M9 9h6v6H9z",
+            ["mill"] = "f:M8 1h8v6H8zM8.500 8h7v13h-7z|t1.800:M8 13l8-4M8 17.500l8-4M8 22l8-4",
+            ["bend"] = "s4:M2 19h12V3|s2:M18 19c2-1 4-4 4-8",
+            ["coil"] = "s2.600:M3 5c0 4 18 4 18 0M3 11c0 4 18 4 18 0M3 17c0 4 18 4 18 0M21 5c0 4-18 2-18 6M21 11c0 4-18 2-18 6",
+            ["roll"] = "s3:M4 14a8 8 0 1 1 14 4|s3:M1 21h15|f:M9.500 13a2.500 2.500 0 1 0 5 0a2.500 2.500 0 1 0 -5 0z",
+            ["cold"] = "s2.400:M12 1v22M2.500 6.500l19 11M21.500 6.500l-19 11|s2:M9 3l3 3 3-3M9 21l3-3 3 3",
+            ["time"] = "s2.400:M2.500 12a9.500 9.500 0 1 0 19 0a9.500 9.500 0 1 0 -19 0M12 6v6l4 3",
+            ["plastic"] = "f:M12 1c3 5 6 8 6 12a6 6 0 0 1-12 0c0-4 3-7 6-12z|h:M9 14h6v3H9z",
+            ["bigmould"] = "s2.200:M1.100 8.100h21.800v13.800H1.100z|f:M5 12h14v6H5zM9 2h6v5H9z",
+            ["recycle"] = "s2.600:M7 8l5-6 5 6M17 14l-5 7-5-7|s2.600:M4 13a8 8 0 0 1 3-6M20 11a8 8 0 0 1-3 7",
+            ["rail"] = "s2.400:M1 19h22M1 23h22|f:M7 13h10v5H7zM11 4h2v9h-2z|s2:M12 4l6-2",
+            ["grid"] = "s2.200:M2 2h20v20H2zM2 12h20M12 2v20"
         };
 
         sealed class Part { public char mode; public float width; public List<(List<Vector2> points, bool closed)> lines; }
@@ -189,7 +263,7 @@ namespace Factory
 
         Color Behind()
         {
-            for (VisualElement e = parent; e != null; e = e.parent) if (e.resolvedStyle.backgroundColor.a > 0.3f) return e.resolvedStyle.backgroundColor;
+            for (VisualElement e = parent; e != null; e = e.parent) if (e.resolvedStyle.backgroundColor is { a: > 0.3f } c) return new Color(c.r, c.g, c.b);
             return Color.white;
         }
 

@@ -14,7 +14,7 @@ namespace Factory
         static string ContentsOf(List<Entity> l) => string.Join(", ", new[]
         {
             Count(l.Count(e => e is Belt), "tapete", "tapetes"), Count(l.Count(e => e is Machine), "máquina", "máquinas"), Count(l.Count(e => e is LiftStation), "elevador", "elevadores"),
-            Count(l.Count(e => e is Shelf), "estante", "estantes"), Count(l.Count(e => e is Dock), "entrada", "entradas")
+            Count(l.Count(e => e is Shelf), "estante", "estantes"), Count(l.Count(e => e is Dock), "entrada", "entradas"), Count(l.Count(e => e is Pump), "bomba de tinta", "bombas de tinta"), Count(l.Count(e => e is Bin), "lixo", "lixos"), Count(l.Count(e => e is Turner), "mesa giratória", "mesas giratórias"), Count(l.Count(e => e is Inspector), "inspeção", "inspeções")
         }.Where(t => t != null));
 
         static string Pace(float speed) => speed.ToString("0.0", Pt) + " células/s";
@@ -63,7 +63,7 @@ namespace Factory
                     void Make()
                     {
                         var made = game.GroupBelts(belts, name.value);
-                        Toast($"{made.name}: {Count(game.groups.Members(made).Count, "tapete", "tapetes")}. Clica num deles para escolher o grupo todo.", false);
+                        Toast($"{made.name}: {Count(game.groups.Members(made).Count, "tapete", "tapetes")}. Clica num deles para os escolher todos.", false);
                         build.SelectGroup(made);
                     }
                     name.RegisterCallback<KeyDownEvent>(e => { if (e.keyCode == KeyCode.Return || e.keyCode == KeyCode.KeypadEnter) Make(); }, TrickleDown.TrickleDown);
@@ -81,7 +81,8 @@ namespace Factory
                 }
             }
             options.Add(top);
-            if (belts.Count > 0) BeltDetails(options, optionLive, belts);
+            // Com outras coisas à mistura fica só o que se muda; os detalhes pedem tapetes sozinhos.
+            if (details) BeltDetails(options, optionLive, belts);
             if (build.Armed) about.Add(Ui.Text("Carrega outra vez para apagar. O dinheiro é devolvido.", "muted", "wrap"));
             else if (things.Exists(e => !Lines.Keeps(e))) about.Add(Ui.Text("As estantes e as entradas movem-se uma a uma.", "muted", "wrap"));
 
@@ -103,13 +104,18 @@ namespace Factory
                     options.Add(row);
                     last = row;
                 }
-                Choices("Tipo", "group-kind-", KindNames(), b => (int)b.kind, i => game.ChangeBelts(belts, (ConveyorKind)i, null));
-                Choices("Nível", "group-level-", LevelNames(belts.TrueForAll(b => b.kind == belts[0].kind) ? belts[0].kind : (ConveyorKind?)null), b => b.level, i => game.ChangeBelts(belts, null, null, i));
-                PaceRow(last, optionLive, belts);
-                options.Add(ToughRow(belts));
+                // Sozinhos, o tipo, o nível e os cantos escolhem-se na faixa.
+                if (!details) Choices("Tipo", "group-kind-", KindNames(), b => (int)b.kind, i => game.ChangeBelts(belts, (ConveyorKind)i, null));
+                if (!details) Choices("Nível", "group-level-", LevelNames(belts.TrueForAll(b => b.kind == belts[0].kind) ? belts[0].kind : (ConveyorKind?)null), b => b.level, i => game.ChangeBelts(belts, null, null, i));
+                if (details) options.Add(last = Ui.Box("row", "option-row"));
+                if (details)
+                {
+                    PaceRow(last, optionLive, belts);
+                    options.Add(ToughRow(belts));
+                }
                 var corners = new List<string> { "Curva" };
                 corners.AddRange(Factory.Corner.Names);
-                Choices("Cantos", "group-corner-", corners, b => (int)b.corner, i => game.ChangeBelts(belts, null, (CornerKind)i));
+                if (!details) Choices("Cantos", "group-corner-", corners, b => (int)b.corner, i => game.ChangeBelts(belts, null, (CornerKind)i));
             }
 
             // Tudo na última linha, para a barra tapar pouco da fábrica.
@@ -127,36 +133,18 @@ namespace Factory
             if (powered.Count > 0)
             {
                 bool on = powered.TrueForAll(e => e.off);
-                Act("power", on ? "play" : "pause", on ? "Ligar" : "Desligar", () => { game.SwitchThings(powered, on); RefreshOptions(); }, "white");
-                Act("store", "box", "Guardar", () => build.StoreSelected(false), "white");
+                // Nos detalhes, o resto já está à volta do tapete.
+                if (!details) Act("power", on ? "play" : "pause", on ? "Ligar" : "Desligar", () => { game.SwitchThings(powered, on); RefreshOptions(); }, "white");
+                if (!details) Act("store", "box", "Guardar", () => build.StoreSelected(false), "white");
                 Act("move", "move", "Mover", () => build.StoreSelected(true), "blue");
             }
             int gone = things.Count(e => e.Removable);
-            if (gone > 0) Act("delete", "trash", build.Armed ? $"Apagar {gone}?" : "Apagar", build.RemoveSelected, "red");
-            var drop = Ui.IconButton("x", null, build.Drop, 15, "white");
+            if (gone > 0 && !details) Act("delete", "trash", build.Armed ? $"Apagar {gone}?" : "Apagar", build.RemoveSelected, "red");
+            // Nos tapetes, o X volta à faixa dos tipos.
+            var drop = Ui.IconButton("x", null, () => { if (details) { details = false; OpenStrip(Strip.Change, true); RefreshOptions(); } else build.Drop(); }, 15, "white");
             drop.name = "select-drop";
-            drop.tooltip = "Largar";
+            drop.tooltip = details ? "Fechar os detalhes" : "Largar";
             top.Add(drop);
-        }
-
-        /// <summary>Os grupos, na lista dos tapetes da janela "Na fábrica".</summary>
-        void GroupRows(ScrollView list)
-        {
-            for (int i = 0; i < game.groups.all.Count; i++)
-            {
-                var g = game.groups.all[i];
-                var belts = game.groups.Members(g);
-                // Um grupo todo numa linha guardada não está na fábrica.
-                if (belts.Count == 0) continue;
-                bool same = belts.TrueForAll(b => b.kind == belts[0].kind), level = belts.TrueForAll(b => b.level == belts[0].level);
-                var r = Row(Pic(thumbs.Belt(belts[0].kind), null, "small-pic"), false, null);
-                r.Add(Names(g.name, $"{Count(belts.Count, "célula", "células")}, {(same ? Conveyor.Names[(int)belts[0].kind].ToLower() : "vários tipos")}, {(level ? $"nível {belts[0].level + 1}" : "vários níveis")}{(same && level ? ", " + Pace(belts[0].Speed) : "")}"));
-                r.Add(Ui.Box("grow"));
-                var pick = Ui.IconButton("gear", "Definições", () => { Open(Window.None); game.build.SeeGroup(g); }, 18, "blue");
-                pick.name = "group-see-" + i;
-                r.Add(Inner(pick));
-                list.Add(r);
-            }
         }
     }
 }

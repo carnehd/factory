@@ -3,72 +3,60 @@ using UnityEngine;
 namespace Factory
 {
     /// <summary>
-    /// Braço robô de uma máquina. É sempre o mesmo; só muda a ponta que leva no pulso (ToolVisual).
-    /// As posições são no espaço da máquina.
+    /// Braço robô de uma máquina, com o modelo da máquina de corte realista (RealSaw). É sempre o mesmo; só muda a ponta que
+    /// leva no punho (ToolVisual). As posições são no espaço da máquina.
     /// </summary>
     public sealed class RobotArm
     {
         /// <summary>Normalmente o pé ocupa a célula ao lado do tapete.</summary>
-        static readonly Vector3 beside = new Vector3(-1.05f, 0.28f, 0);
+        internal static readonly Vector3 Beside = new Vector3(-1, 0, 0);
         /// <summary>Para juntar peças fica na faixa entre as duas mesas, para chegar às duas.</summary>
-        static readonly Vector3 between = new Vector3(-0.5f, 0.28f, 0.32f);
+        internal static readonly Vector3 Between = new Vector3(-0.5f, 0, 0.3f);
         public readonly Vector3 foot;
-        readonly Vector3 shoulder;
-        /// <summary>Sítio do pulso quando não há nada para fazer: por cima da borda do tapete.</summary>
+        /// <summary>Sítio do punho quando não há nada para fazer: por cima da borda do tapete.</summary>
         public readonly Vector3 restAt;
         /// <summary>De onde o braço chega melhor à peça: de cima, do lado do pé e da entrada.</summary>
         public static readonly Vector3 Side = new Vector3(-0.35f, 1, -0.35f);
 
-        const float Link = 0.95f, Flange = 0.13f;
+        const float Link1 = RealSaw.Link1, Link2 = RealSaw.Link2;
+        /// <summary>Do eixo do punho à flange onde se prende a ponta.</summary>
+        public const float Flange = 0.128f;
 
-        readonly Transform turret, upper, fore, wrist;
-        Vector3 at, dir = Vector3.up, fromAt, fromDir;
+        readonly Transform root, turret, upper, fore, fork, hand;
+        readonly Renderer near;
+        Vector3 at, dir = Vector3.up, fromAt, fromDir, axis = Vector3.right;
+        Vector3 shoulder;
 
-        public static RobotArm For(MachineBlueprint bp, Transform parent) => bp.IsFurnace ? null : new RobotArm(bp.color, parent, bp.IsAssembler);
-
-        RobotArm(int machineColor, Transform parent, bool twoTables)
+        public static RobotArm For(MachineBlueprint bp, Transform parent) 
         {
-            foot = twoTables ? between : beside;
-            shoulder = foot + Vector3.up * 0.42f;
+            if (bp.IsFurnace) return null;
+            var a = new RobotArm(bp.color, parent, bp.IsAssembler);
+            if (bp.IsBooth) a.root.localPosition = Vector3.forward * Booth.Off;
+            return a;
+        }
+
+        /// <summary>A câmara está a ver o braço de perto.</summary>
+        public bool Seen => near.isVisible;
+
+        RobotArm(int color, Transform parent, bool twoTables)
+        {
+            foot = twoTables ? Between : Beside;
             at = restAt = twoTables ? new Vector3(-0.5f, 1.75f, -0.1f) : new Vector3(-0.5f, 1.7f, 0);
-            // Entre as mesas há menos espaço: a base é mais estreita.
-            float w = twoTables ? 0.72f : 1;
-            int c = Pal.MachineColors[Mathf.Clamp(machineColor, 0, Pal.MachineColors.Length - 1)];
-            var root = new GameObject("Braço robô").transform;
+            root = new GameObject("Braço robô").transform;
             root.SetParent(parent, false);
-
-            new Kit().Cyl(foot, 0.27f * w, 0.25f * w, 0.07f, 16, Pal.SteelDark)
-                .Cyl(foot + Vector3.up * 0.07f, 0.21f * w, 0.21f * w, 0.05f, 16, Pal.Charcoal).Build("Pé", root);
-
-            var k = new Kit().Cyl(new Vector3(0, -0.3f, 0), 0.23f * w, 0.2f * w, 0.12f, 16, c);
-            foreach (int s in new[] { -1, 1 }) k.Box(new Vector3(s * 0.17f, -0.07f, 0), new Vector3(0.055f, 0.34f, 0.24f), c, 0.02f);
-            k.Rod(new Vector3(-0.22f, 0, 0), new Vector3(0.22f, 0, 0), 0.1f, 12, Pal.Charcoal);
-            k.Box(new Vector3(0, -0.1f, -0.15f), new Vector3(0.22f, 0.17f, 0.12f), Pal.SteelDark, 0.025f);
-            turret = k.Build("Torre", root).transform;
-            turret.localPosition = shoulder;
-            // Tudo lá dentro roda à volta do X, por isso estreitar não deforma nada.
-            turret.localScale = new Vector3(Mathf.Lerp(1, w, 0.6f), 1, 1);
-
-            // Duas chapas, para o antebraço poder dobrar-se pelo meio.
-            k = new Kit();
-            foreach (int s in new[] { -1, 1 })
-            {
-                k.Box(new Vector3(s * 0.1f, Link / 2, 0), new Vector3(0.045f, Link + 0.12f, 0.16f), c, 0.02f);
-                k.Box(new Vector3(s * 0.128f, Link / 2, 0), new Vector3(0.015f, Link * 0.55f, 0.07f), Pal.Charcoal);
-            }
-            k.Rod(new Vector3(-0.155f, Link, 0), new Vector3(0.155f, Link, 0), 0.09f, 12, Pal.Charcoal);
-            k.Rod(new Vector3(0.16f, 0.08f, -0.045f), new Vector3(0.16f, Link - 0.08f, -0.045f), 0.016f, 6, Pal.Rubber);
-            upper = k.Build("Braço", turret).transform;
-
-            fore = new Kit().Box(new Vector3(0, 0.09f, 0), new Vector3(0.14f, 0.32f, 0.18f), Pal.SteelDark, 0.025f)
-                .Box(new Vector3(0, Link * 0.6f, 0), new Vector3(0.1f, Link * 0.72f, 0.115f), c, 0.02f)
-                .Box(new Vector3(0, Link * 0.82f, 0), new Vector3(0.112f, 0.05f, 0.127f), Pal.Charcoal, 0.008f)
-                .Rod(new Vector3(-0.075f, Link, 0), new Vector3(0.075f, Link, 0), 0.064f, 12, Pal.Charcoal).Build("Antebraço", turret).transform;
-
-            wrist = new Kit().Cyl(new Vector3(0, -0.05f, 0), 0.06f, 0.06f, 0.1f, 12, Pal.SteelDark)
-                .Cyl(new Vector3(0, -Flange + 0.03f, 0), 0.042f, 0.042f, Flange - 0.06f, 10, Pal.Steel)
-                .Cyl(new Vector3(0, -Flange, 0), 0.07f, 0.07f, 0.035f, 12, Pal.SteelLight).Build("Pulso", root).transform;
+            root.gameObject.layer = parent.gameObject.layer;
+            var g = new Part.Group();
+            upper = Part.Get("Braço", k => { RealSaw.Upper(k); RealTips.Tubes(k, true); }).Show(root, g, color);
+            near = g.First;
+            turret = Part.Get("Torre", RealSaw.Turret).Show(root, g, color);
+            fore = Part.Get("Antebraço", k => { RealSaw.Forearm(k); RealTips.Tubes(k, false); }).Show(root, g, color);
+            fork = Part.Get("Garfo", RealSaw.Fork).Show(root, g, color);
+            hand = Part.Get("Punho", RealSaw.Knuckle).Show(root, g, color);
+            // Entre as mesas há menos espaço. Tudo lá dentro roda à volta do X, por isso estreitar não deforma nada.
+            if (twoTables) turret.localScale = new Vector3(0.94f, 1, 1);
             Reach(at, dir);
+            g.Close(root.gameObject);
+            root.gameObject.AddComponent<Flow>().arm = this;
         }
 
         /// <summary>Guarda a posição atual, para a ponta seguinte partir daqui em vez de saltar.</summary>
@@ -85,26 +73,135 @@ namespace Factory
             pos = p - rot * mount;
         }
 
-        /// <summary>Leva o pulso ao encaixe da ponta. <paramref name="outward"/> aponta da ponta para o braço.</summary>
-        public void Reach(Vector3 mount, Vector3 outward)
+        /// <summary>Onde a mangueira entra na ponta e para que lado sai. Sem isto acaba no punho.</summary>
+        Vector3 plug, plugDir;
+        bool plugged;
+
+        /// <summary>Leva o punho ao encaixe da ponta. <paramref name="outward"/> aponta da ponta para o braço.</summary>
+        public void Reach(Vector3 mount, Vector3 outward) { plugged = false; Bend(mount, outward); }
+        public void Reach(Vector3 mount, Vector3 outward, Vector3 plug, Vector3 plugDir)
+        {
+            this.plug = plug;
+            this.plugDir = plugDir;
+            // Se a ponta ficou à espera por baixo da mesa, a mangueira não vai atrás dela.
+            plugged = mount.y >= BeltPath.Top;
+            Bend(mount, outward);
+        }
+
+        /// <summary>
+        /// As seis juntas de um braço a sério: a torre roda, o ombro e o cotovelo levam o punho ao sítio, e o garfo roda na ponta
+        /// do antebraço para a ponta poder ficar virada para qualquer lado.
+        /// </summary>
+        void Bend(Vector3 mount, Vector3 outward)
         {
             at = mount;
             dir = outward;
-            Vector3 w = mount + outward * Flange;
             // Por baixo da mesa o braço não chega: fica à espera.
-            if (mount.y < BeltPath.Top) { w = restAt; outward = Vector3.up; }
-            Vector3 d = w - shoulder;
-            float flat = new Vector2(d.x, d.z).magnitude, len = d.magnitude;
+            if (mount.y < BeltPath.Top) { mount = restAt; outward = Vector3.up; }
+            Vector3 w = mount + outward * Flange, d = w - foot;
+            if (d.x * d.x + d.z * d.z > 0.0025f) turret.localRotation = Quaternion.LookRotation(new Vector3(d.x, 0, d.z));
+            turret.localPosition = foot;
+            Vector3 fwd = turret.localRotation * Vector3.forward, right = turret.localRotation * Vector3.right, up = Vector3.up;
+            shoulder = foot + turret.localRotation * RealSaw.Shoulder;
+            d = w - shoulder;
+            float x = Vector3.Dot(d, fwd), len = Mathf.Max(0.12f, new Vector2(x, d.y).magnitude);
             // Para lá do alcance o braço estica um pouco, em vez de largar a ponta.
-            float link = Mathf.Max(Link, len * 0.505f);
-            float bend = Mathf.Acos(Mathf.Clamp01(len / 2 / link)) * Mathf.Rad2Deg, rise = Mathf.Atan2(d.y, flat) * Mathf.Rad2Deg;
-            if (flat > 0.02f) turret.localRotation = Quaternion.Euler(0, Mathf.Atan2(d.x, d.z) * Mathf.Rad2Deg, 0);
-            upper.localRotation = Quaternion.Euler(90 - rise - bend, 0, 0);
-            fore.localPosition = upper.localRotation * Vector3.up * link;
-            fore.localRotation = Quaternion.Euler(90 - rise + bend, 0, 0);
-            upper.localScale = fore.localScale = new Vector3(1, link / Link, 1);
-            wrist.localPosition = w;
-            wrist.localRotation = Quaternion.FromToRotation(Vector3.up, outward);
+            float stretch = Mathf.Max(1, len / ((Link1 + Link2) * 0.999f)), l1 = Link1 * stretch, l2 = Link2 * stretch;
+            Longest = Mathf.Max(Longest, stretch);
+            float rise = Mathf.Atan2(d.y, x) + Mathf.Acos(Mathf.Clamp((l1 * l1 + len * len - l2 * l2) / (2 * l1 * len), -1, 1));
+            Vector3 one = fwd * Mathf.Cos(rise) + up * Mathf.Sin(rise), elbow = shoulder + one * l1, two = (w - elbow).normalized;
+            Put(upper, shoulder, right, one, stretch);
+            Put(fore, elbow, right, two, stretch);
+
+            // O eixo do punho fica a direito com o antebraço e com a ponta. Dos dois lados possíveis, o mais perto do que estava.
+            if (Vector3.Dot(axis, right) < -0.2f) axis = right;
+            Vector3 a = Vector3.Cross(outward, two);
+            if (Vector3.Dot(a, axis) < 0) a = -a;
+            axis = Vector3.ProjectOnPlane(a + axis * 0.06f, outward).normalized;
+            Put(fork, w - two * Link2, Vector3.ProjectOnPlane(axis, two).normalized, two, 1);
+            Put(hand, w, axis, outward, 1);
+            moved = true;
+        }
+
+        /// <summary>O mais que algum braço já teve de esticar. 1 é nada.</summary>
+        public static float Longest { get; internal set; } = 1;
+
+        static void Put(Transform t, Vector3 p, Vector3 x, Vector3 y, float stretch)
+        {
+            t.localPosition = p;
+            t.localRotation = Quaternion.LookRotation(Vector3.Cross(x, y), y);
+            t.localScale = new Vector3(1, stretch, 1);
+        }
+
+        // ---------- Mangueiras ----------
+
+        /// <summary>As mangueiras dobram-se com o braço e são milhares de vértices: só existem nos braços que se veem de perto.</summary>
+        Hose main, air, cable;
+        Transform tubes;
+        bool moved;
+        float away;
+        static int made;
+
+        sealed class Flow : MonoBehaviour
+        {
+            public RobotArm arm;
+            void LateUpdate() => arm.Tubes();
+        }
+
+        void Tubes()
+        {
+            bool seen = near.isVisible;
+            if (tubes && tubes.gameObject.activeSelf != seen) tubes.gameObject.SetActive(seen);
+            if (!seen)
+            {
+                if (!tubes || (away += Time.unscaledDeltaTime) < 10) return;
+                Kit.DestroyTree(tubes.gameObject);
+                tubes = null;
+                return;
+            }
+            away = 0;
+            if (!tubes)
+            {
+                // Uma por imagem, para não parar o jogo quando aparecem muitas ao mesmo tempo.
+                if (made == Time.frameCount) return;
+                made = Time.frameCount;
+                Dress();
+            }
+            else if (moved) Flex();
+        }
+
+        /// <summary>Faz já as mangueiras, para uma fotografia.</summary>
+        public void Dress()
+        {
+            if (tubes) return;
+            tubes = new GameObject("Mangueiras").transform;
+            tubes.SetParent(root, false);
+            tubes.gameObject.layer = root.gameObject.layer;
+            main = new Hose("Mangueira", tubes, Mats.Sample("RealHose"), 0.0215f, 2.15f, true);
+            air = new Hose("Tubo de ar", tubes, Mats.Sample("RealAir"), 0.0055f, 2.2f, false);
+            cable = new Hose("Cabo", tubes, Mats.Sample("RealHose"), 0.0075f, 1.2f, false);
+            Flex();
+        }
+
+        /// <summary>Passam pelas abraçadeiras e fazem folga nas juntas.</summary>
+        void Flex()
+        {
+            moved = false;
+            Vector3 T(float a, float b, float c) => turret.localPosition + turret.localRotation * new Vector3(a * turret.localScale.x, b, c);
+            Vector3 U(float a, float b, float c) => upper.localPosition + upper.localRotation * new Vector3(a, b * upper.localScale.y, c);
+            Vector3 F(float a, float b, float c) => fore.localPosition + fore.localRotation * new Vector3(a, b * fore.localScale.y, c);
+            Vector3 H(float a, float b, float c) => hand.localPosition + hand.localRotation * new Vector3(a, b, c);
+            Vector3 end = plugged ? plug : H(0.045f, -0.085f, -0.03f), way = plugged ? plugDir : (hand.localRotation * new Vector3(1, 0.5f, -0.5f)).normalized;
+            // A caminho da ponta passa ao lado do punho, do lado em que ela tem a ligação.
+            Vector3 side = Vector3.ProjectOnPlane(end - hand.localPosition, dir);
+            side = side.sqrMagnitude > 1e-4f ? side.normalized : fork.localRotation * Vector3.right;
+            Vector3 by = hand.localPosition + side * 0.125f + dir * 0.02f;
+            main.Set(T(-0.055f, 0.74f, -0.145f), T(-0.055f, 0.82f, -0.15f), U(-0.055f, 0.19f, -0.125f), U(-0.055f, 0.35f, -0.122f), U(-0.055f, 0.5f, -0.125f), U(-0.055f, 0.69f, -0.155f),
+                F(-0.05f, 0.1f, -0.15f), F(-0.045f, 0.31f, -0.12f), F(-0.045f, 0.44f, -0.11f), F(-0.045f, 0.56f, -0.108f), Vector3.Lerp(F(-0.02f, 0.68f, -0.14f), by, 0.35f), by, end + way * 0.05f, end);
+            air.Set(T(0.005f, 0.74f, -0.145f), T(0.005f, 0.82f, -0.145f), U(-0.018f, 0.19f, -0.115f), U(-0.02f, 0.35f, -0.104f), U(-0.02f, 0.5f, -0.112f), U(-0.018f, 0.7f, -0.13f),
+                F(-0.012f, 0.1f, -0.125f), F(-0.01f, 0.31f, -0.105f), F(-0.014f, 0.44f, -0.088f), F(-0.01f, 0.56f, -0.095f), F(-0.03f, 0.72f, -0.1f), H(-0.06f, 0.03f, 0.075f), H(-0.035f, -0.06f, 0.075f), H(-0.015f, -0.1f, 0.047f));
+            cable.Set(T(0.045f, 0.74f, -0.145f), T(0.045f, 0.82f, -0.145f), U(0.012f, 0.19f, -0.105f), U(0.012f, 0.35f, -0.094f), U(0.012f, 0.5f, -0.1f), U(0.02f, 0.72f, -0.115f),
+                F(0.03f, 0.03f, -0.19f), F(0.048f, 0.07f, -0.2f), F(0.048f, 0.07f, -0.18f));
         }
     }
 }

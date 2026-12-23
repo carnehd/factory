@@ -15,7 +15,7 @@ namespace Factory.Tests
         static readonly HashSet<string> Asks = new HashSet<string>
         {
             "Refuse", "RefuseMove", "RefuseDock", "Reaches", "NameOf", "IndexOf", "Refusal", "Fits", "Price", "Find", "FindAll", "Exists", "Contains", "Changes", "Touched", "Near", "Draw", "Show", "NewName",
-            "HasShelf", "Least", "Room", "Jam", "Landings", "Held", "Outside", "Stored", "PowerOf", "Saving", "OrderByDescending", "ToString", "About", "Floor", "Free", "Of", "Members"
+            "HasShelf", "Least", "Room", "Jam", "Landings", "Held", "Outside", "Stored", "PowerOf", "Saving", "OrderByDescending", "Any", "After", "ToString", "About", "Floor", "Free", "Of", "Members", "Past"
         };
 
         static IEnumerable<string> Screens()

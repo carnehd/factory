@@ -112,15 +112,15 @@ namespace Factory
             usual.water += (r.water - usual.water) * k;
         }
 
-        public void Sold(Order o)
+        public void Sold(Order o, int price)
         {
-            data.today.sales += o.price;
+            data.today.sales += price;
             data.today.right++;
             string title = o.special > 0 ? Specials : o.title;
             var p = data.products.Find(x => x.title == title);
             if (p == null) data.products.Add(p = new ProductData { title = title });
             p.count++;
-            p.sales += o.price;
+            p.sales += price;
         }
 
         public void Scrapped(int price) { data.today.scrap += price; data.today.wrong++; }
@@ -129,9 +129,13 @@ namespace Factory
 
         internal static bool Working(Entity e) => e switch
         {
-            Machine m => !m.Core.Empty && !m.Core.Blocked && !m.Core.Waiting,
+            Machine m => !m.Core.Empty && !m.Core.Blocked && !m.Core.Waiting && !m.Core.WaitingFirst,
             Belt b => b.occupant != null || b.inside != null,
             LiftStation l => l.Carrying > 0,
+            Pump p => p.Feeds > 0,
+            Bin b => b.Busy,
+            Turner t => t.Busy,
+            Inspector v => v.Busy,
             _ => false
         };
 
@@ -145,6 +149,10 @@ namespace Factory
                     return new Rates { light = working ? oven ? Balance.OvenLight : Balance.MachineLight : Balance.MachineIdle, water = oven && working ? Balance.OvenWater : 0, upkeep = Balance.MachineUpkeep };
                 case Belt _: return new Rates { light = working ? Balance.BeltLight : Balance.BeltIdle, upkeep = Balance.BeltUpkeep };
                 case LiftStation _: return new Rates { light = working ? Balance.LiftLight : Balance.LiftIdle, upkeep = Balance.LiftUpkeep };
+                case Pump _: return new Rates { light = working ? Balance.PumpLight : Balance.PumpIdle };
+                case Turner _: return new Rates { light = working ? Balance.TurnerLight : Balance.TurnerIdle };
+                case Inspector _: return new Rates { light = working ? Balance.InspectorLight : Balance.InspectorIdle };
+                case Bin _: return new Rates { light = working ? Balance.BinLight : Balance.BinIdle };
                 default: return default;
             }
         }

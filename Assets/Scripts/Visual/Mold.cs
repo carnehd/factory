@@ -15,6 +15,41 @@ namespace Factory
         readonly List<int> tr = new List<int>();
         Matrix4x4 m = Matrix4x4.identity;
 
+        /// <summary>
+        /// Ao longe: o mesmo modelo sem parafusos, roscas nem arestas quebradas, e com menos lados nas curvas. Serve também
+        /// para a sombra.
+        /// </summary>
+        internal static bool Rough;
+
+        /// <summary>Tira os pontos que quase não mudam a linha.</summary>
+        static Vector2[] Thin(Vector2[] p, float off, bool closed)
+        {
+            if (p.Length < 5) return p;
+            var keep = new bool[p.Length];
+            void Cut(int a, int b)
+            {
+                int far = -1;
+                float most = off;
+                for (int i = a + 1; i < b; i++)
+                {
+                    Vector2 d = p[b] - p[a], q = p[i] - p[a];
+                    float away = (q - d * Mathf.Clamp01(Vector2.Dot(q, d) / Mathf.Max(1e-9f, d.sqrMagnitude))).magnitude;
+                    if (away > most) { most = away; far = i; }
+                }
+                if (far < 0) return;
+                keep[far] = true;
+                Cut(a, far);
+                Cut(far, b);
+            }
+            int last = p.Length - 1;
+            keep[0] = keep[last] = true;
+            if (closed) { int mid = p.Length / 2; keep[mid] = true; keep[last] = false; Cut(0, mid); Cut(mid, last); }
+            else Cut(0, last);
+            var r = new List<Vector2>();
+            for (int i = 0; i < p.Length; i++) if (keep[i]) r.Add(p[i]);
+            return r.Count < 3 && closed ? p : r.ToArray();
+        }
+
         /// <summary>Até este ângulo duas faces seguidas parecem uma só curva.</summary>
         const float Smooth = 0.72f;
 
@@ -259,6 +294,7 @@ namespace Factory
         /// <summary>O mesmo para um contorno com reentrâncias: mid é o ponto que o vê todo.</summary>
         public Mold Fan(Vector2[] o, Vector2 mid, float z0, float z1, float bevel = 0, float worn = 0)
         {
+            if (Rough) { o = Thin(o, 0.005f, true); bevel = 0; }
             var normals = Normals(o, true);
             int c = o.Length;
             var small = new Vector2[c];
@@ -305,6 +341,7 @@ namespace Factory
         {
             var line = new Vector2[p.Length];
             for (int i = 0; i < p.Length; i++) line[i] = new Vector2(p[i].z, p[i].r);
+            if (Rough) { line = Thin(line, 0.006f, false); sides = Mathf.Max(6, sides / 4); }
             var normals = Normals(line, false);
             float along = 0;
             for (int i = 0; i + 1 < line.Length; i++)
@@ -351,6 +388,7 @@ namespace Factory
         /// </summary>
         public Mold Cast(params (float z, float shift, Vector2[] o)[] rings)
         {
+            if (Rough && rings[0].o.Length > 14) rings = System.Array.ConvertAll(rings, r => (r.z, r.shift, System.Array.FindAll(r.o, q => System.Array.IndexOf(r.o, q) % 3 == 1)));
             int c = rings[0].o.Length;
             Vector3 P(int i, int j)
             {
@@ -434,7 +472,7 @@ namespace Factory
                     line.Add((from + inner * (bend * (1 - cs)) + u * (bend * sn), u * cs + inner * sn));
                 }
             }
-            const int sides = 22;
+            int sides = Rough ? 7 : 22;
             Vector3 side = Vector3.Cross(line[0].dir, Mathf.Abs(line[0].dir.y) > 0.8f ? Vector3.right : Vector3.up).normalized;
             float along = 0;
             for (int i = 0; i < line.Count; i++)
@@ -457,6 +495,7 @@ namespace Factory
         /// <summary>Roda de parafusos virados para +Z, à altura z.</summary>
         public Mold Bolts(int count, float radius, float z, float across, float from = 0)
         {
+            if (Rough) return this;
             var keep = m;
             for (int i = 0; i < count; i++)
             {
@@ -484,6 +523,7 @@ namespace Factory
         /// <summary>Varão roscado ao longo de Z.</summary>
         public Mold Thread(float z0, float z1, float r, float pitch = 0.0034f)
         {
+            if (Rough) return Turn(24, (z0, r), (z1, r));
             int turns = Mathf.Max(1, Mathf.RoundToInt((z1 - z0) / pitch));
             var p = new List<(float, float)> { (z0, 0) };
             for (int i = 0; i < turns; i++)
@@ -499,6 +539,7 @@ namespace Factory
         /// <summary>Parafuso sextavado com anilha, a sair do plano XY para +Z.</summary>
         public Mold Bolt(float across = 0.021f, float turn = 0.3f)
         {
+            if (Rough) return this;
             Turn(16, (0, across * 0.78f), (0.0022f, across * 0.78f), (0.003f, across * 0.72f), (0.003f, 0));
             return Plate(Hex(across, turn), 0.003f, 0.003f + across * 0.5f, across * 0.07f, 1);
         }

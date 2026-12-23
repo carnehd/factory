@@ -300,7 +300,7 @@ namespace Factory
             {
                 var e = Game.I.grid[cell];
                 bool open = !off && e != null && !e.off && e.CanEnter(cell, rot);
-                if (open && !e.Takes(p.items[0])) { (e as Belt)?.Refuse(p.items[0]); open = false; }
+                if (open && !e.Takes(p.items[0], cell)) { e.Refuse(p.items[0], cell); open = false; }
                 if (open) { e.Reserve(p.items[0], cell); p.next = e; }
                 else p.at[0] = edge + 0.5f;
             }

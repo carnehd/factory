@@ -60,7 +60,7 @@ namespace Factory
         public HashSet<Entity> Touched(int level, RectInt r)
         {
             var all = new HashSet<Entity>();
-            foreach (var c in In(level, r)) if (game.grid[c] is Entity e && (e is Machine || e is Belt || e is LiftStation)) all.Add(e);
+            foreach (var c in In(level, r)) if (game.grid[c] is Entity e && (e is Machine || e is Belt || e is LiftStation || e is Bin || e is Turner || e is Inspector)) all.Add(e);
             return all;
         }
 
@@ -70,7 +70,7 @@ namespace Factory
             if (off.RemoveWhere(c => !FactoryGrid.Inside(c)) > 0) redraw = true;
             foreach (var e in game.grid.entities)
             {
-                if (!(e is Machine || e is Belt || e is LiftStation)) continue;
+                if (!(e is Machine || e is Belt || e is LiftStation || e is Bin || e is Turner || e is Inspector)) continue;
                 e.off = off.Count > 0 && e.cells.Exists(off.Contains);
                 if (e is Belt b) b.Still(e.off);
             }

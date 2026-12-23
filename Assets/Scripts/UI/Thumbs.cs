@@ -14,9 +14,9 @@ namespace Factory
     {
         /// <summary>Azul claro por trás dos objetos, igual ao do cartão do pedido.</summary>
         public static readonly Color Sky = new Color(0.835f, 0.91f, 0.973f);
-        const int W = 360, H = 250;
+        public const int W = 360, H = 250;
 
-        sealed class Shot { public string hash; public RenderTexture image; public Action<Transform> build; public float yaw, pitch, zoom; }
+        sealed class Shot { public string hash; public RenderTexture image; public Action<Transform> build; public float yaw, pitch, zoom, flat; }
 
         readonly Dictionary<string, Shot> shots = new Dictionary<string, Shot>();
         readonly Queue<Shot> waiting = new Queue<Shot>();
@@ -34,14 +34,16 @@ namespace Factory
             cam.fieldOfView = 24;
             cam.farClipPlane = 60;
             cam.clearFlags = CameraClearFlags.SolidColor;
-            cam.backgroundColor = Sky;
+            // Sem fundo: a cor por trás é a do menu onde a imagem aparece.
+            cam.backgroundColor = Color.clear;
             cam.gameObject.AddComponent<UniversalAdditionalCameraData>();
             cam.enabled = false;
         }
 
         /// <param name="id">O que se vê. Pedir outra vez o mesmo devolve a mesma imagem.</param>
         /// <param name="hash">Muda quando o modelo muda: a imagem é tirada outra vez.</param>
-        public VisualElement Picture(string id, string hash, Action<Transform> build, float yaw = 148, float pitch = 24, float zoom = 1)
+        /// <param name="flat">Sem perspetiva, com esta altura para cada lado do meio: para desenhos com medidas.</param>
+        public VisualElement Picture(string id, string hash, Action<Transform> build, float yaw = 148, float pitch = 24, float zoom = 1, float flat = 0)
         {
             if (!shots.TryGetValue(id, out var s)) shots[id] = s = new Shot { image = Blank(id) };
             if (s.hash != hash)
@@ -51,6 +53,7 @@ namespace Factory
                 s.yaw = yaw;
                 s.pitch = pitch;
                 s.zoom = zoom;
+                s.flat = flat;
                 if (!off && !waiting.Contains(s)) waiting.Enqueue(s);
             }
             var e = Ui.Box("thumb");
@@ -64,7 +67,7 @@ namespace Factory
             if (off) return rt;
             var before = RenderTexture.active;
             RenderTexture.active = rt;
-            GL.Clear(true, true, Sky);
+            GL.Clear(true, true, Color.clear);
             RenderTexture.active = before;
             return rt;
         }
@@ -103,6 +106,8 @@ namespace Factory
             }
             cam.transform.SetPositionAndRotation(box.center - look * Vector3.forward * (dist * 1.06f / s.zoom), look);
             cam.nearClipPlane = 0.05f;
+            cam.orthographic = s.flat > 0;
+            if (s.flat > 0) cam.orthographicSize = s.flat;
             cam.targetTexture = s.image;
             cam.enabled = true;
         }
@@ -118,7 +123,7 @@ namespace Factory
         public VisualElement Machine(MachineBlueprint bp)
         {
             var copy = bp.Clone(false);
-            return Picture("m" + bp.id, bp.color + string.Join("|", bp.steps.ConvertAll(s => s.Key())), t => new MachineCore(copy, t, new NoHost()), 152, 26, 1.08f);
+            return Picture("m" + bp.id, bp.color + string.Join("|", bp.steps.ConvertAll(s => s.Key())), t => new MachineCore(copy, t, new NoHost()).Dress(), 152, 26, 1.08f);
         }
 
         /// <summary>Uma peça solta: o alvo de um pedido ou uma forma de matéria-prima.</summary>
@@ -127,6 +132,41 @@ namespace Factory
             Kit.Share(s.Mesh);
             Kit.Show("Peça", t, s.Mesh, Mats.ForShape(s));
         }, -32, 26, 0.86f);
+
+        /// <summary>A peça de frente, de lado e de cima, com as medidas em centímetros.</summary>
+        public List<VisualElement> Views(string id, string hash, PartShape s)
+        {
+            var all = new List<VisualElement>();
+            Vector3 h = s.size;
+            float reach = Mathf.Max(h.x, h.y, h.z) * 0.62f;
+            foreach (var (name, yaw, pitch, wide, tall) in new[] { ("De frente", 0f, 0f, h.x, h.y), ("De lado", 90f, 0f, h.z, h.y), ("De cima", 0f, 90f, h.x, h.z) })
+            {
+                var view = Ui.Box("ws-view");
+                view.Add(Ui.Text(name, "ws-view-name"));
+                var pic = Picture(id + name, hash, t => Kit.Show("Peça", t, UnityEngine.Object.Instantiate(s.Mesh), Mats.ForShape(s)), yaw, pitch, 1, reach);
+                pic.AddToClassList("ws-view-pic");
+                view.Add(pic);
+                float w = wide, v = tall;
+                pic.generateVisualContent += c =>
+                {
+                    var g = c.painter2D;
+                    var r = pic.contentRect;
+                    float k = Mathf.Min(r.height, r.width * Thumbs.H / Thumbs.W) / (2 * reach), x = w * k / 2, y = v * k / 2, low = y + 8, left = -x - 8;
+                    g.strokeColor = new Color(0.75f, 0.88f, 1);
+                    g.lineWidth = 1.2f;
+                    void Line(float ax, float ay, float bx, float by) { g.BeginPath(); g.MoveTo(r.center + new Vector2(ax, ay)); g.LineTo(r.center + new Vector2(bx, by)); g.Stroke(); }
+                    Line(-x, low, x, low);
+                    Line(-x, low - 4, -x, low + 4);
+                    Line(x, low - 4, x, low + 4);
+                    Line(left, -y, left, y);
+                    Line(left - 4, -y, left + 4, -y);
+                    Line(left - 4, y, left + 4, y);
+                };
+                view.Add(Ui.Text($"{w * 100:0} × {v * 100:0} cm", "ws-view-size"));
+                all.Add(view);
+            }
+            return all;
+        }
 
         public VisualElement Raw(RawKind k) => Part("raw" + k, PartShape.Raw(k));
 
@@ -168,6 +208,16 @@ namespace Factory
         public VisualElement Elevator(LiftKind kind) => Picture("e" + kind, "", t => Lift.Make(kind, 2, false, t, Vector3.zero, 1), -35, 18, 1);
 
         public VisualElement Dock() => Picture("entrada", "", t => new RealEntry(t), 35, 28, 1);
+
+        public VisualElement Pump() => Picture("bomba", "", t => { foreach (var r in RealTube.Pump(t)) r.sharedMaterial = RealInk.Ready(1); }, 205, 18, 1);
+
+        public VisualElement Turner(int turns) => Picture("mesa" + turns, "", t => RealTurner.Make(t, turns), 0, 58, 1);
+
+        public VisualElement Inspector() => Picture("inspecao", "", t => RealInspector.Make(t).stop.SetActive(false), 205, 20, 1);
+
+        public VisualElement Bin() => Picture("lixo", "", t => RealBin.Make(t), 205, 32, 1);
+
+        public VisualElement Tube(TubeKind kind) => Picture("tubo" + (int)kind, "", t => RealTube.Sample(kind, t), 200, 30, 1.2f);
 
         public VisualElement Truck(int type) => Picture("emp" + type, "", t =>
         {

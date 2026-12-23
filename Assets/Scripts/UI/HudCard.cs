@@ -1,46 +1,37 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using UnityEngine;
 using UnityEngine.UIElements;
 
 namespace Factory
 {
-    /// <summary>Cartão que se abre ao clicar numa coisa da fábrica, com o que ela está a fazer e o que se pode mudar.</summary>
+    /// <summary>O que está escolhido na fábrica: o contorno amarelo, os botões à volta e a etiqueta com o nome e o estado.</summary>
     public sealed partial class Hud
     {
-        VisualElement card, bracket;
+        static readonly Color Yellow = new Color(1, 0.765f, 0.122f);
+
+        VisualElement ring, contour, marks;
         Entity shown;
-        /// <summary>O que tem o cartão aberto, ou null.</summary>
+        Forklift shownTruck;
+        ZoneData shownZone;
+        /// <summary>O tapete em que se clicou: é aí que ficam os botões da linha.</summary>
+        Belt beltAt;
+        bool onlyOne;
+        /// <summary>O que está escolhido sem ser um tapete, ou null.</summary>
         public Entity Shown => shown;
+        public Forklift ShownTruck => shownTruck;
+        public ZoneData ShownZone => shownZone;
 
         void BuildCard()
         {
-            bracket = Ui.Box("bracket");
-            bracket.generateVisualContent += DrawBracket;
-            factoryUi.Add(bracket);
-            card = Ui.Box("panel", "info-card");
-            factoryUi.Add(card);
-            bracket.style.display = card.style.display = DisplayStyle.None;
-        }
-
-        static void DrawBracket(MeshGenerationContext c)
-        {
-            var g = c.painter2D;
-            var r = c.visualElement.contentRect;
-            float s = Mathf.Min(34, Mathf.Min(r.width, r.height) * 0.35f), k = s * 0.45f;
-            g.lineWidth = 6;
-            g.lineCap = LineCap.Round;
-            g.strokeColor = new Color(1, 0.765f, 0.122f);
-            for (int i = 0; i < 4; i++)
-            {
-                float x = i % 2 == 0 ? 3 : r.width - 3, y = i < 2 ? 3 : r.height - 3, dx = i % 2 == 0 ? 1 : -1, dy = i < 2 ? 1 : -1;
-                g.BeginPath();
-                g.MoveTo(new Vector2(x, y + dy * s));
-                g.LineTo(new Vector2(x, y + dy * k));
-                g.QuadraticCurveTo(new Vector2(x, y), new Vector2(x + dx * k, y));
-                g.LineTo(new Vector2(x + dx * s, y));
-                g.Stroke();
-            }
+            contour = Ui.Box("layer");
+            contour.generateVisualContent += DrawContour;
+            factoryUi.Add(contour);
+            factoryUi.Add(marks = Ui.Box("layer"));
+            factoryUi.Add(ring = Ui.Box("dk", "ring"));
+            ring.name = "ring";
+            BuildAbout();
         }
 
         // ---------- Nomes e estado ----------
@@ -49,19 +40,58 @@ namespace Factory
         string NameOf(Machine m)
         {
             int n = 0, at = 0;
-            foreach (var e in game.grid.entities) if (e is Machine o && o.bp.id == m.bp.id) { n++; if (o == m) at = n; }
+            foreach (var e in game.grid.entities) if (e is Machine o && (o.bp.id == m.bp.id || o.bp.IsBooth && m.bp.IsBooth)) { n++; if (o == m) at = n; }
             return n > 1 ? $"{m.bp.name} {at}" : m.bp.name;
         }
 
         static string NameOf(Shelf s) => "Estante de " + RawLoad.Name(s.kind);
 
+        public string NameOf(Entity e) => e switch
+        {
+            Machine m => NameOf(m), Shelf s => NameOf(s), Dock d => game.warehouse.NameOf(d), LiftStation l => "Elevador: " + Lift.Names[(int)l.kind].ToLower(),
+            Pump p => NameOf(p), Bin t => NameOf(t), Turner u => NameOf(u), Inspector v => NameOf(v), Belt b => game.groups.Of(b)?.name ?? "Tapete: " + Conveyor.Names[(int)b.kind].ToLower(), Delivery _ => "Entrega", _ => ""
+        };
+
         static (string kind, string icon, string text) StateOf(Machine m) =>
             m.off ? ("hm", "pause", "Desligada")
+            : m.Thirst is string dry && m.Core.Empty ? (m.Chosen < 0 ? "no" : "hm", m.Chosen < 0 ? "warn" : "pause", dry)
+            : m.Refusing != null ? ("no", "warn", m.bp.IsBooth ? "A peça não cabe" : "Material errado")
             : m.Core.Problem != null ? ("no", "warn", "As peças não juntam")
             : m.Core.Blocked ? ("no", "warn", m.Refused != null ? "O tapete não serve" : "Saída tapada")
+            : m.Core.Skipped != null ? ("no", "warn", "A peça não serve")
             : m.Core.Waiting ? ("hm", "pause", "Falta a peça 2")
+            : m.Core.WaitingFirst ? ("hm", "pause", "Falta a peça 1")
             : m.Core.Empty ? ("hm", "pause", "À espera de peças")
             : ("ok", "play", "A trabalhar");
+
+        string NameOf(Turner t)
+        {
+            var all = game.grid.entities.FindAll(e => e is Turner);
+            return all.Count > 1 ? "Mesa giratória " + (all.IndexOf(t) + 1) : "Mesa giratória";
+        }
+
+        static (string kind, string icon, string text) StateOf(Turner t) => t.off ? ("hm", "pause", "Desligada") : t.Blocked ? ("no", "warn", t.Refused != null ? "O tapete não serve" : "Saída tapada") : t.Busy ? ("ok", "play", "A trabalhar") : ("hm", "pause", "À espera de peças");
+
+        string NameOf(Bin b)
+        {
+            var all = game.grid.entities.FindAll(e => e is Bin);
+            return all.Count > 1 ? "Lixo " + (all.IndexOf(b) + 1) : "Lixo";
+        }
+
+        static (string kind, string icon, string text) StateOf(Bin b) => b.off ? ("hm", "pause", "Desligado") : b.Busy ? ("ok", "play", "A trabalhar") : ("hm", "pause", "À espera de peças");
+
+        string NameOf(Pump p)
+        {
+            var all = game.grid.entities.FindAll(e => e is Pump);
+            return all.Count > 1 ? "Bomba de tinta " + (all.IndexOf(p) + 1) : "Bomba de tinta";
+        }
+
+        (string kind, string icon, string text) StateOf(Pump p)
+        {
+            if (!(game.tubes.At(p.cell) is Tube t)) return ("hm", "pause", "Falta o tubo");
+            int n = game.tubes.Net(t).Count;
+            return p.Feeds == 0 ? ("hm", "pause", "O tubo não chega a uma cabine") : ("ok", "play", $"{Paints.Name(p.Ink)}, {n} células de tubo");
+        }
 
         static (string kind, string icon, string text) StateOf(LiftStation l) =>
             l.off ? ("hm", "pause", "Desligado") : l.Blocked >= 0 ? ("no", "warn", $"Falta tapete no nível {l.Blocked + 1}") : l.Carrying > 0 ? ("ok", "play", "A trabalhar") : ("hm", "pause", "À espera de peças");
@@ -70,25 +100,36 @@ namespace Factory
         {
             var w = game.warehouse;
             return d.off ? ("hm", "pause", "Desligada")
-                : d.Stopped ? ("no", "pause", "Parada no botão de stop")
+                : d.Stopped ? ("hm", "pause", "Parada")
                 : !w.Reaches(d) ? ("no", "warn", "A empilhadora não passa")
                 : game.grid[d.OutCell] == null ? ("no", "warn", "Falta um tapete à saída")
                 : d.Count > 0 ? ("ok", "play", "A trabalhar")
                 : !w.HasShelf(d.Wanted) ? ("no", "warn", "Falta uma estante")
-                : w.Stored(d.Wanted) == 0 ? ("no", "warn", "Acabou o material")
-                : ("hm", "pause", "À espera da empilhadora");
+                : w.Stored(d.Wanted) > 0 ? ("hm", "truck", "À espera da empilhadora")
+                : w.Outside(d.Wanted) > 0 ? ("hm", "truck", "O material vem a caminho")
+                : ("no", "warn", "Acabou o material");
         }
+
+        /// <summary>Uma estante que uma entrada usa e que já não chega para encher a mesa.</summary>
+        (string kind, string icon, string text) StateOf(Shelf s)
+        {
+            var w = game.warehouse;
+            int has = w.Stored(s.kind);
+            if (UsedBy(s.kind) == null || has >= Mathf.Max(Warehouse.LoadSize, w.Least(s.kind))) return ("ok", "check", $"{s.Count} de {Shelf.Capacity}");
+            return w.Outside(s.kind) > 0 ? ("hm", "truck", $"{w.Outside(s.kind)} a caminho") : ("no", "warn", $"Só há {has} de {w.shelves.Count(o => o.kind == s.kind) * Shelf.Capacity}");
+        }
+
+        static (string kind, string icon, string text) StateOf(Forklift f) => f.State is "À espera" or "Parada" ? ("hm", "pause", f.State) : ("ok", "play", f.State);
+
+        bool ZoneOff(ZoneData z) => game.power.Changes(z.level, z.Rect, false) == 0;
+
+        (string kind, string icon, string text) StateOf(Entity e) => e switch
+        {
+            Machine m => StateOf(m), Pump p => StateOf(p), Bin t => StateOf(t), Turner u => StateOf(u), Inspector v => StateOf(v), LiftStation l => StateOf(l), Dock d => StateOf(d), Shelf s => StateOf(s), Belt b => StateOf(new List<Belt> { b }), _ => ("ok", "check", "")
+        };
 
         static VisualElement StateChip(List<Action> live, Func<(string kind, string icon, string text)> state) =>
             LiveBox(live, () => state().text, () => { var (kind, icon, text) = state(); return Ui.Chip(kind, icon, text); }, "row");
-
-        /// <summary>Peças por minuto a trabalhar sem parar, com o material que está na linha.</summary>
-        string RateOf(MachineBlueprint bp)
-        {
-            var m = game.warehouse.Wanted.substance;
-            if (bp.IsFurnace) m = Substance.Areia; else if (m == Substance.Areia) m = Substance.Vidro;
-            return $"até {Mathf.Max(1, Mathf.FloorToInt(60 / bp.CycleTime(m)))} por minuto";
-        }
 
         static string StepsOf(MachineBlueprint bp) => bp.steps.Count == 0 ? "Sem ferramentas" : string.Join(", ", bp.steps.ConvertAll(Workshop.Describe));
 
@@ -108,195 +149,464 @@ namespace Factory
             if (back > 0) Toast($"Apagado. Recebes {Ui.Euro(back)}.", false);
         }
 
-        // ---------- Cartão ----------
+        // ---------- Escolher ----------
 
-        /// <summary>Abre o cartão desta coisa. Null fecha-o.</summary>
+        /// <summary>Os tapetes escolhidos, se não há mais nada com eles.</summary>
+        List<Belt> Belts => game.build.Selected.Count > 0 && game.build.Selected.TrueForAll(e => e is Belt) ? game.build.Selected.ConvertAll(e => (Belt)e) : null;
+
+        /// <summary>Um clique num tapete escolhe a linha toda, ou o grupo dele.</summary>
+        public void PickBelt(Belt b)
+        {
+            (beltAt, onlyOne) = (b, false);
+            if (game.groups.Of(b) is BeltGroup g) game.build.SelectGroup(g); else game.build.SelectLine(b);
+        }
+
+        /// <summary>Escolhe esta coisa. Null larga-a.</summary>
         public void ShowCard(Entity e)
         {
-            if (e != null && (e.removed || opened != Window.None)) e = null;
-            if (e != null) game.build.Drop();
-            shown = e;
-            cardLive.Clear();
-            card.Clear();
-            bracket.style.display = card.style.display = e != null ? DisplayStyle.Flex : DisplayStyle.None;
-            if (e == null) return;
-            if (MenuOpen) ShowMenu(false);
-            card.style.visibility = Visibility.Hidden;
-
-            var head = Ui.Box("row", "between", "card-head");
-            string title = e switch { Machine m => NameOf(m), Shelf s => NameOf(s), Dock d => game.warehouse.NameOf(d), LiftStation l => l.Title, Belt b => "Tapete: " + Conveyor.Names[(int)b.kind].ToLower(), _ => "" };
-            head.Add(Ui.Text(title, "title", "wrap", "grow"));
-            var close = Ui.IconButton("x", null, () => ShowCard(null), 15, "square", "plain");
-            close.name = "card-close";
-            head.Add(close);
-            card.Add(head);
-            Describe(card, cardLive, e, false);
-            card.Add(Actions(e, true));
+            if (e is Belt b && !b.removed && opened == Window.None) PickBelt(b); else Show(e, null, null);
         }
 
-        /// <summary>O que se sabe de uma coisa: serve para o cartão e para a janela "Na fábrica".</summary>
-        void Describe(VisualElement to, List<Action> live, Entity e, bool full)
+        public void ShowTruck(Forklift f) => Show(null, f, null);
+        public void ShowZone(ZoneData z) => Show(null, null, z);
+
+        void Show(Entity e, Forklift f, ZoneData z)
         {
-            switch (e)
+            if ((e != null && e.removed) || opened != Window.None) (e, f, z) = (null, null, null);
+            bool any = e != null || f != null || z != null;
+            if (any)
             {
-                case Machine m:
-                    to.Add(StateChip(live, () => StateOf(m)));
-                    to.Add(LiveFact(live, "Velocidade", () => RateOf(m.bp)));
-                    to.Add(LiveFact(live, "Peças feitas", () => m.Made.ToString()));
-                    to.Add(Ui.Fact("Valor", Ui.Euro(m.Refund)));
-                    to.Add(Ui.Text(StepsOf(m.bp), "muted", "wrap", "steps-text"));
-                    to.Add(LiveText(live, () => m.Core.Problem != null ? "Não juntou: " + m.Core.Problem : m.Core.Blocked ? m.Refused is string no ? $"O tapete da saída não serve: {no}." : "Liga um tapete à saída." : "", "warning", "wrap"));
-                    break;
-                case Shelf s:
-                    to.Add(LiveBox(live, () => s.Count.ToString(), () => Ui.Bar(s.Count / (float)Shelf.Capacity)));
-                    to.Add(LiveFact(live, "Guardado", () => $"{s.Count} de {Shelf.Capacity}"));
-                    to.Add(LiveFact(live, "A chegar", () => game.warehouse.Outside(s.kind).ToString()));
-                    to.Add(LiveFact(live, "Na linha", () => UsedBy(s.kind) ?? "não"));
-                    if (game.Restock) Minimum(to, live, s, full);
-                    break;
-                case Dock d:
-                    to.Add(StateChip(live, () => StateOf(d)));
-                    to.Add(LiveFact(live, "Recebe", () => RawLoad.Name(d.Wanted)));
-                    to.Add(LiveFact(live, "Na mesa", () => d.Count == 1 ? "1 peça" : d.Count + " peças"));
-                    to.Add(LiveFact(live, "Nas estantes", () => game.warehouse.Stored(d.Wanted).ToString()));
-                    to.Add(Ui.Text("Material", "section", "wrap"));
-                    var pick = Ui.Box("row", "entry-kinds");
-                    var kinds = new List<RawKind>();
-                    foreach (var s in game.warehouse.shelves) if (!kinds.Contains(s.kind)) kinds.Add(s.kind);
-                    for (int i = 0; i < kinds.Count; i++)
-                    {
-                        var k = kinds[i];
-                        var b = Ui.Button(Capital(RawLoad.Name(k)), () => { game.SetRaw(k, d); if (full) Rebuild(); else ShowCard(d); }, "small");
-                        b.name = "entry-kind-" + i;
-                        b.EnableInClassList("on", d.Wanted == k);
-                        pick.Add(b);
-                    }
-                    var more = Ui.Button("Outro...", () => ShowEntry(d), "small");
-                    more.name = "entry-other";
-                    pick.Add(more);
-                    to.Add(pick);
-                    break;
-                case LiftStation l:
-                    to.Add(StateChip(live, () => StateOf(l)));
-                    if (full) to.Add(LiveFact(live, "Leva agora", () => l.Carrying == 1 ? "1 peça" : l.Carrying + " peças"));
-                    to.Add(Ui.Text("Para onde vai o que entra em cada nível", "section", "wrap"));
-                    for (int f = l.Levels - 1; f >= 0; f--)
-                    {
-                        int ff = f;
-                        var choices = l.Choices(f);
-                        if (choices.Count == 0) continue;
-                        var row = Ui.Box("row", "route");
-                        row.Add(Ui.Text("Nível " + (f + 1), "muted", "route-name"));
-                        void Add(string text, int target)
-                        {
-                            var b = Ui.Button(text, () => { game.SetRoute(l, ff, target); if (full) Rebuild(); else ShowCard(l); }, "small");
-                            b.name = $"route-{ff}-{target}";
-                            b.EnableInClassList("on", l.Route(ff) == target);
-                            row.Add(b);
-                        }
-                        foreach (int o in choices) Add((o + 1).ToString(), o);
-                        Add("Fechada", -1);
-                        to.Add(row);
-                    }
-                    break;
-                case Belt b:
-                    DescribeBelt(to, live, b);
-                    break;
+                game.build.Drop();
+                if (MenuOpen) ShowMenu(false);
             }
+            (shown, shownTruck, shownZone) = (e, f, z);
+            if (e is Dock) OpenStrip(Strip.Entry, true);
+            else if (e is LiftStation) OpenStrip(Strip.Lift, true);
+            else if (e is Delivery) OpenStrip(Strip.Exit, true);
+            else if (any || !IsGroup(strip)) CloseStrip();
+            if (any) FollowInDrawer(e is Machine or Pump or Bin or Turner or Inspector ? 1 : e is LiftStation ? 2 : z != null ? 4 : 3);
+            RefreshRing(true);
         }
 
-        /// <summary>O mínimo de uma estante, para a reposição automática.</summary>
-        void Minimum(VisualElement to, List<Action> live, Shelf s, bool full)
+        /// <summary>A tecla X com uma coisa escolhida apaga-a. Falso se não há nada escolhido.</summary>
+        public bool RemoveShown()
         {
-            to.Add(Ui.Text("Repor quando houver menos de", "section", "wrap"));
-            var row = Ui.Box("row", "route", "least");
-            for (int n = 0; n <= Shelf.Capacity; n += Warehouse.LoadSize)
-            {
-                int nn = n;
-                var b = Ui.Button(n == 0 ? "Não" : n.ToString(), () => { game.SetLeast(s, nn); if (full) Rebuild(); else ShowCard(s); }, "small");
-                b.name = "least-" + n;
-                b.EnableInClassList("on", s.least == n);
-                row.Add(b);
-            }
-            to.Add(row);
-            var same = game.warehouse.shelves.FindAll(o => o.kind == s.kind);
-            if (same.Count > 1) to.Add(LiveText(live, () => $"As {same.Count} estantes iguais somam {game.warehouse.Least(s.kind)}.", "muted", "wrap"));
+            if (shownZone != null) { game.RemoveZone(shownZone); ShowZone(null); return true; }
+            if (shownTruck != null) { if (game.RemoveForklift(shownTruck)) ShowTruck(null); return true; }
+            if (shown == null) return false;
+            if (shown.Removable) Remove(shown); else Toast("A primeira entrada não se apaga.", true);
+            return true;
         }
 
-        VisualElement Actions(Entity e, bool details)
+        /// <summary>O mostrador muda de coisa, ou de estado: os botões refazem-se.</summary>
+        string ringKey;
+
+        void RefreshRing(bool now = false)
         {
-            var box = Ui.Box("action-grid");
-            void Add(string name, string icon, string text, Action click, params string[] classes)
+            string key = RingKey();
+            if (!now && (key == ringKey || Pressing)) return;
+            ringKey = key;
+            RefreshAbout();
+            contourKey = null;
+            ring.Clear();
+            ring.style.display = key != null ? DisplayStyle.Flex : DisplayStyle.None;
+            if (key == null) return;
+            var all = new List<Button>();
+            void Add(string name, string icon, string text, Action click, string colour = null)
             {
-                var b = Ui.IconButton(icon, text, click, 17, classes);
+                var b = Ui.Button("", click, "round");
+                if (colour != null) b.AddToClassList(colour);
                 b.name = "card-" + name;
-                box.Add(b);
+                b.Add(new Icon(icon, 26));
+                var t = Ui.Text(text, "round-name");
+                b.Add(t);
+                all.Add(b);
             }
-            if (e is Machine m) Add("edit", "pen", "Editar", () => game.OpenWorkshop(m.bp), "blue");
-            if (e is Shelf s)
+            void Power(bool off, Action click, string no = "Desligar", string yes = "Ligar") => Add("power", "power", off ? yes : no, click, off ? "on" : null);
+            (string kind, string icon, string text) state;
+            string name;
+            if (Belts is List<Belt> belts)
             {
-                Add("order", "truck", "Encomendar", () => { Pick(s.kind); Open(Window.Material); }, "primary");
-                // Com várias entradas, escolhe-se qual na janela do material.
-                Add("use", "check", "Usar na linha", () => { Pick(s.kind); if (game.warehouse.docks.Count > 1) Open(Window.Material); else game.SetRaw(s.kind); }, "blue");
+                var build = game.build;
+                bool off = belts.TrueForAll(b => b.off);
+                Add("kind", "belt", "Tipo", () => { details = false; OpenStrip(Strip.Change, true); RefreshOptions(); }, "blue");
+                if (belts.Exists(b => b.broken > 0)) Add("repair", "check", "Reparar", () => { game.RepairBelts(belts); RefreshRing(true); }, "primary");
+                if (beltAt != null && belts.Contains(beltAt)) Add("one", "minus", "Só este", OnlyThis, onlyOne ? "on" : null);
+                Power(off, () => { game.SwitchThings(belts, off); RefreshRing(true); });
+                Add("store", "line", "Guardar", () => build.StoreSelected(false));
+                Add("delete", "trash", build.Armed ? $"Apagar {belts.Count}?" : "Apagar", build.RemoveSelected, "red");
+                state = StateOf(belts);
+                name = onlyOne ? "Um tapete" : $"{build.SelectedGroup?.name ?? LineName(belts)} · {belts.Count}";
+                if (state.kind == "ok") state.text = "";
             }
-            if (e is Dock n)
+            else if (shownZone != null)
             {
-                Add("settings", "gear", "Definições", () => ShowEntry(n), "primary");
-                Add("halt", n.Stopped ? "play" : "pause", n.Stopped ? "Arrancar" : "Parar", () => { game.HaltEntry(n, !n.Stopped); if (details) ShowCard(n); else Rebuild(); }, "blue");
+                var z = shownZone;
+                bool off = ZoneOff(z);
+                Power(off, () => { game.SwitchPower(z.level, z.Rect, off); RefreshRing(true); });
+                Add("colour", "drop", "Cor", () => OpenStrip(strip == Strip.Paint ? Strip.None : Strip.Paint, true));
+                Add("move", "move", "Mover", () => game.build.MoveZone(z));
+                Add("delete", "trash", "Apagar", () => RemoveShown(), "red");
+                (name, state) = (z.name, off ? ("hm", "pause", "Desligada") : ("ok", "check", $"{z.size.x} × {z.size.y}"));
             }
-            if (e is Belt down && down.broken > 0) Add("repair", "check", "Reparar", () => { game.RepairBelts(new[] { down }); ShowCard(down); }, "primary");
-            if (e is Belt piece) Add("setup", "gear", "Definições", () => game.build.SelectPiece(piece), "blue");
-            if (e is Belt belt) Add("kind", "pen", "Mudar tipo", () => { game.build.Kind = belt.kind; game.build.Corner = belt.corner; game.build.BeltLevel = belt.level; game.build.SetMode(BuildMode.Belt); }, "blue");
-            if (e is Belt whole) Add("line", "box", "Linha toda", () => game.build.SelectLine(whole));
-            else Add("move", "move", "Mover", () => game.build.StartMove(e, true));
-            if (details && !(e is Belt)) Add("details", "eye", "Detalhes", () => ShowPlaced(e));
-            if (!details) Add("see", "eye", "Ver no sítio", () => See(e));
-            if (e.Removable) Add("delete", "trash", "Apagar", () => Remove(e), "red");
-            return box;
+            else if (shownTruck != null)
+            {
+                var f = shownTruck;
+                if (f.Drivable) Add("drive", "wheel", "Conduzir", () => { ShowTruck(null); game.DriveForklift(f); }, "blue");
+                Add("route", "route", "Trajeto", () => game.build.StartRoute(game.warehouse.trucks.IndexOf(f), false));
+                Add("delete", "trash", "Vender", () => RemoveShown(), "red");
+                (name, state) = (game.warehouse.NameOf(f), StateOf(f));
+            }
+            else
+            {
+                var e = shown;
+                void Order(RawKind k) => Add("order", "truck", "Encomendar", () => { Pick(k); Open(Window.Material); }, "primary");
+                void Switch() => Power(e.off, () => { game.SwitchThings(new[] { e }, e.off); RefreshRing(true); });
+                void Move() => Add("move", "move", "Mover", () => game.build.StartMove(e, true));
+                if (e is Machine m)
+                {
+                    if (m.bp.IsBooth) Add("colour", "drop", "Cor", () => OpenStrip(strip == Strip.Booth ? Strip.None : Strip.Booth, true), "primary");
+                    else Add("edit", "pen", "Editar", () => game.OpenWorkshop(m.bp, m), "primary");
+                    Move();
+                    Switch();
+                    Add("same", "copy", "Outra igual", () => game.build.SetMode(BuildMode.Machine, m.bp));
+                }
+                else if (e is Shelf s)
+                {
+                    Order(s.kind);
+                    Add("least", "min", "Mínimo", () =>
+                    {
+                        if (game.Restock) OpenStrip(strip == Strip.Least ? Strip.None : Strip.Least, true);
+                        else Toast("O mínimo serve à Reposição automática, que se compra em Melhorias.", true);
+                    });
+                    Move();
+                }
+                else if (e is Dock d)
+                {
+                    Order(d.Wanted);
+                    Add("halt", "power", d.Stopped ? "Arrancar" : "Parar", () => { game.HaltEntry(d, !d.Stopped); RefreshRing(true); }, d.Stopped ? "on" : null);
+                    if (d.Stopped && d.Count > 0) Add("empty", "back", "Esvaziar", () => { game.EmptyEntry(d); RefreshRing(true); });
+                    Move();
+                }
+                else if (e is Delivery) Move();
+                else if (e is Pump)
+                {
+                    Add("colour", "drop", "Cor", () => OpenStrip(strip == Strip.Pump ? Strip.None : Strip.Pump, true), "primary");
+                    Add("tube", "route", "Puxar tubo", () => game.build.StartTube(TubeTool.Pôr, game.build.TubeKind));
+                    Move();
+                }
+                else if (e is Turner)
+                {
+                    Add("turn", "rot", "Rodar", () => OpenStrip(strip == Strip.Turn ? Strip.None : Strip.Turn, true), "primary");
+                    Move();
+                    Switch();
+                }
+                else { Move(); Switch(); }
+                if (e.Removable) Add("delete", "trash", "Apagar", () => Remove(e), "red");
+                (name, state) = (NameOf(e), StateOf(e));
+            }
+            float step = all.Count > 4 ? 49 : 54, down = all.Count > 4 ? 14 : 0;
+            for (int i = 0; i < all.Count; i++)
+            {
+                float a = (-90 + (i - (all.Count - 1) / 2f) * step) * Mathf.Deg2Rad;
+                all[i].style.left = Mathf.Cos(a) * 118 - 26;
+                all[i].style.top = Mathf.Sin(a) * 118 - 26 + down;
+                ring.Add(all[i]);
+            }
+            var who = Ui.Box("panel", "dk", "who");
+            who.pickingMode = PickingMode.Ignore;
+            // Com cinco botões, os dos lados ficam mais abaixo: o nome desce, para não os tapar.
+            if (all.Count > 4) who.style.top = 78;
+            who.Add(Ui.Box("dot", state.kind));
+            who.Add(Ui.Text(name));
+            if (!string.IsNullOrEmpty(state.text)) who.Add(Ui.Text(state.text, "who-why", state.kind));
+            ring.Add(who);
+            PlaceRing();
         }
 
-        /// <summary>Leva a câmara até uma coisa e abre o cartão dela.</summary>
-        void See(Entity e)
+        void OnlyThis()
         {
-            Open(Window.None);
-            if (!(e is LiftStation)) game.ShowLevel(FactoryGrid.Level(e.cells[0]));
-            game.rig.LookAt(FactoryGrid.World(e.cells[0]), 17);
-            ShowCard(e);
+            var b = beltAt;
+            if (onlyOne) PickBelt(b);
+            else { game.build.Select(new[] { b }); (beltAt, onlyOne) = (b, true); RefreshRing(true); }
         }
 
-        static float TallOf(Entity e) => e is Machine ? 1.75f : e is Shelf ? 3.3f : e is Dock ? 2 : e is LiftStation l ? (l.Levels - 1) * Lift.LevelHeight + 2 : 0.55f;
+        string RingKey()
+        {
+            if (opened != Window.None || game.build.Mode != BuildMode.Select) return null;
+            if (Belts is List<Belt> l) return $"b{l.Count}{l[0].cell}{beltAt?.cell}{onlyOne}{game.build.Armed}{l.TrueForAll(b => b.off)}{StateOf(l).text}{game.build.SelectedGroup?.name}";
+            if (shownZone != null) return $"z{shownZone.id}{shownZone.name}{ZoneOff(shownZone)}";
+            if (shownTruck != null) return $"f{game.warehouse.trucks.IndexOf(shownTruck)}{shownTruck.State}";
+            return shown == null ? null : $"e{shown.GetHashCode()}{shown.off}{StateOf(shown).text}{NameOf(shown)}{(shown is Dock d ? $"{d.Stopped}{d.Count > 0}{d.Wanted}" : "")}";
+        }
 
-        /// <summary>O cartão e a moldura amarela acompanham a câmara.</summary>
+        // ---------- Onde fica no ecrã ----------
+
+        static float TallOf(Entity e) => e is Machine m ? m.bp.IsBooth ? 2.2f : 1.75f : e is Pump ? 1.9f : e is Bin or Turner ? 0.5f : e is Inspector ? 1.7f : e is Shelf ? 3.3f : e is Dock ? 2 : e is LiftStation l ? (l.Levels - 1) * Lift.LevelHeight + 2 : 0.55f;
+
+        Vector2 OnScreen(Vector3 p) => RuntimePanelUtils.CameraTransformWorldToPanel(root.panel, p, game.rig.cam);
+        bool InFront(Vector3 p) => game.rig.cam.WorldToViewportPoint(p).z > 0.1f;
+
+        static (Vector3 low, Vector3 high) BoxOf(Entity e)
+        {
+            Vector3 low = Vector3.one * float.MaxValue, high = Vector3.one * float.MinValue;
+            foreach (var c in e.cells) { var w = FactoryGrid.World(c); low = Vector3.Min(low, w); high = Vector3.Max(high, w); }
+            return (low - new Vector3(0.5f, 0, 0.5f), new Vector3(high.x + 0.5f, low.y + TallOf(e), high.z + 0.5f));
+        }
+
+        Vector3 MiddleOf()
+        {
+            if (Belts is List<Belt> l)
+            {
+                if (beltAt != null && l.Contains(beltAt)) return FactoryGrid.World(beltAt.cell) + Vector3.up * BeltPath.Top;
+                var sum = Vector3.zero;
+                foreach (var b in l) sum += FactoryGrid.World(b.cell);
+                return sum / l.Count + Vector3.up * BeltPath.Top;
+            }
+            if (shownZone != null) return new Vector3(shownZone.Rect.center.x - 0.5f, shownZone.level * Lift.LevelHeight, shownZone.Rect.center.y - 0.5f);
+            if (shownTruck != null) return shownTruck.Position + Vector3.up;
+            var (low, high) = BoxOf(shown);
+            return (low + high) / 2;
+        }
+
+        /// <summary>Os botões acompanham a câmara, sem nunca saírem do ecrã.</summary>
+        void PlaceRing()
+        {
+            if (ringKey == null || root.panel == null) return;
+            var area = factoryUi.layout;
+            if (float.IsNaN(area.width) || area.width < 10) return;
+            var middle = MiddleOf();
+            var p = InFront(middle) ? OnScreen(middle) : area.size / 2;
+            // Os detalhes da máquina e a gaveta nunca ficam tapados pelos botões.
+            float left = AboutOpen ? DrawerOpen ? 806 : 494 : DrawerOpen ? 480 : 170, foot = strip != Strip.None || details ? 300 : 220;
+            ring.style.left = Mathf.Clamp(p.x, left, Mathf.Max(left, area.width - (OrdersOpen ? 590 : 340)));
+            ring.style.top = Mathf.Clamp(p.y, 225, Mathf.Max(225, area.height - foot));
+        }
+
+        // ---------- Contorno ----------
+
+        readonly List<(Vector2[] points, bool closed, Color color)> outline = new List<(Vector2[], bool, Color)>();
+        string contourKey;
+
+        void DrawContour(MeshGenerationContext c)
+        {
+            var g = c.painter2D;
+            g.lineWidth = 3;
+            g.lineJoin = LineJoin.Round;
+            g.lineCap = LineCap.Round;
+            foreach (var (points, closed, color) in outline)
+            {
+                g.strokeColor = color;
+                g.BeginPath();
+                g.MoveTo(points[0]);
+                for (int i = 1; i < points.Length; i++) g.LineTo(points[i]);
+                if (closed) g.ClosePath();
+                g.Stroke();
+            }
+        }
+
+        void Around(Vector3[] corners, Color color)
+        {
+            var flat = new List<Vector2>();
+            foreach (var p in corners) { if (!InFront(p)) return; flat.Add(OnScreen(p)); }
+            // O contorno de fora dos pontos todos.
+            flat.Sort((a, b) => a.x != b.x ? a.x.CompareTo(b.x) : a.y.CompareTo(b.y));
+            var hull = new List<Vector2>();
+            for (int way = 0; way < 2; way++)
+            {
+                int from = hull.Count;
+                foreach (var p in flat)
+                {
+                    while (hull.Count >= from + 2 && Cross(hull[hull.Count - 2], hull[hull.Count - 1], p) <= 0) hull.RemoveAt(hull.Count - 1);
+                    hull.Add(p);
+                }
+                hull.RemoveAt(hull.Count - 1);
+                flat.Reverse();
+            }
+            if (hull.Count > 2) outline.Add((hull.ToArray(), true, color));
+        }
+
+        static float Cross(Vector2 a, Vector2 b, Vector2 c) => (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
+
+        static Vector3[] Corners(Vector3 low, Vector3 high)
+        {
+            var all = new Vector3[8];
+            for (int i = 0; i < 8; i++) all[i] = new Vector3((i & 1) == 0 ? low.x : high.x, (i & 2) == 0 ? low.y : high.y, (i & 4) == 0 ? low.z : high.z);
+            return all;
+        }
+
+        /// <summary>Só as bordas de fora de um conjunto de células.</summary>
+        void Edges(HashSet<Vector2Int> cells, float up, Color color)
+        {
+            foreach (var c in cells)
+            {
+                var w = FactoryGrid.World(c) + Vector3.up * up;
+                foreach (var d in new[] { Vector2Int.up, Vector2Int.down, Vector2Int.left, Vector2Int.right })
+                {
+                    if (cells.Contains(c + d)) continue;
+                    Vector3 to = new Vector3(d.x, 0, d.y) * 0.5f, side = new Vector3(d.y, 0, d.x) * 0.5f;
+                    if (InFront(w + to - side) && InFront(w + to + side)) outline.Add((new[] { OnScreen(w + to - side), OnScreen(w + to + side) }, false, color));
+                }
+            }
+        }
+
+        void Trace(Entity e, Color color)
+        {
+            if (e is Belt) Edges(new HashSet<Vector2Int>(e.cells), BeltPath.Top, color);
+            else { var (low, high) = BoxOf(e); Around(Corners(low, high), color); }
+        }
+
         void TickCard()
         {
-            if (shown == null) return;
-            if (shown.removed) { ShowCard(null); return; }
-            if (card.panel == null || float.IsNaN(card.layout.height)) return;
-            Vector3 low = Vector3.one * float.MaxValue, high = Vector3.one * float.MinValue;
-            foreach (var c in shown.cells) { var w = FactoryGrid.World(c); low = Vector3.Min(low, w); high = Vector3.Max(high, w); }
-            low -= new Vector3(0.5f, 0, 0.5f);
-            high = new Vector3(high.x + 0.5f, low.y + TallOf(shown), high.z + 0.5f);
-            Vector2 a = Vector2.one * float.MaxValue, b = Vector2.one * float.MinValue;
-            for (int i = 0; i < 8; i++)
+            if ((shown != null && shown.removed) || (shownTruck != null && !game.warehouse.trucks.Contains(shownTruck)) || (shownZone != null && !game.zones.all.Contains(shownZone))) ShowCard(null);
+            PlaceRing();
+            if (root.panel == null) return;
+            var t = game.rig.cam.transform;
+            var over = opened == Window.None && !PointerOverUi() ? game.build.Hovered : null;
+            if (over != null && (over == shown || over.removed || game.build.Selected.Contains(over))) over = null;
+            string key = $"{ringKey}{over?.GetHashCode()}{t.position}{t.rotation}{factoryUi.layout.size}{game.grid.Version}{shownTruck?.Position}{shownTruck?.Body.u}";
+            if (key == contourKey) return;
+            contourKey = key;
+            outline.Clear();
+            if (over != null) Trace(over, Color.white);
+            if (ringKey != null)
             {
-                var p = RuntimePanelUtils.CameraTransformWorldToPanel(card.panel, new Vector3((i & 1) == 0 ? low.x : high.x, (i & 2) == 0 ? low.y : high.y, (i & 4) == 0 ? low.z : high.z), game.rig.cam);
-                a = Vector2.Min(a, p);
-                b = Vector2.Max(b, p);
+                if (Belts is List<Belt> l) Edges(new HashSet<Vector2Int>(l.Select(b => b.cell)), BeltPath.Top, Yellow);
+                else if (shownZone != null)
+                {
+                    var cells = new HashSet<Vector2Int>();
+                    foreach (var p in shownZone.Rect.allPositionsWithin) cells.Add(FactoryGrid.On(shownZone.level, p));
+                    Edges(cells, 0.04f, Yellow);
+                }
+                else if (shownTruck != null)
+                {
+                    var b = shownTruck.Body;
+                    var u = new Vector3(b.u.x, 0, b.u.y);
+                    var side = new Vector3(b.u.y, 0, -b.u.x);
+                    var all = Corners(new Vector3(-b.h.x, b.y0, -b.h.y), new Vector3(b.h.x, b.y1, b.h.y));
+                    for (int i = 0; i < 8; i++) all[i] = new Vector3(b.c.x, all[i].y, b.c.y) + side * all[i].x + u * all[i].z;
+                    Around(all, Yellow);
+                }
+                else Trace(shown, Yellow);
             }
-            a -= Vector2.one * 8;
-            b += Vector2.one * 8;
-            bracket.style.left = a.x;
-            bracket.style.top = a.y;
-            bracket.style.width = b.x - a.x;
-            bracket.style.height = b.y - a.y;
+            contour.MarkDirtyRepaint();
+        }
 
-            // À direita da coisa ou, se não couber antes do cartão do pedido, à esquerda dela.
-            var area = factoryUi.layout;
-            float wide = card.layout.width, tall = card.layout.height, maxX = area.width - 320 - wide, x = b.x + 18;
-            if (x > maxX) x = a.x - 18 - wide;
-            card.style.left = Mathf.Clamp(x, 166, Mathf.Max(166, maxX));
-            card.style.top = Mathf.Clamp((a.y + b.y - tall) / 2, 113, Mathf.Max(113, area.height - 250 - tall));
-            card.style.visibility = Visibility.Visible;
+        /// <summary>Um triângulo vermelho por cima do que tem um problema.</summary>
+        void TickMarks()
+        {
+            int n = 0;
+            if (opened == Window.None && root.panel != null && game.build.Mode == BuildMode.Select)
+                foreach (var p in problems)
+                {
+                    if (p.e == null || p.e.removed || p.e == shown || n >= 60 || FactoryGrid.Level(p.e.cells[0]) != game.ViewLevel || (p.e is Shelf && !game.storeRoom.Open)) continue;
+                    var (low, high) = BoxOf(p.e);
+                    var at = new Vector3((low.x + high.x) / 2, high.y + 0.35f, (low.z + high.z) / 2);
+                    if (!InFront(at)) continue;
+                    if (n >= marks.childCount)
+                    {
+                        var m = Ui.Box("mark");
+                        m.Add(new Icon("warn", 30));
+                        marks.Add(m);
+                    }
+                    var s = OnScreen(at);
+                    (marks[n].style.left, marks[n].style.top, marks[n].style.display) = (s.x - 15, s.y - 15, DisplayStyle.Flex);
+                    n++;
+                }
+            for (; n < marks.childCount; n++) marks[n].style.display = DisplayStyle.None;
+        }
+
+        // ---------- Etiqueta ao pé do rato ----------
+
+        VisualElement tip;
+        string tipKey;
+        VisualElement overTip;
+        float overTipSince;
+
+        /// <summary>A explicação do botão em que o rato parou, ou null.</summary>
+        string SayOfButton()
+        {
+            var e = Under();
+            while (e != null && string.IsNullOrEmpty(e.tooltip)) e = e.parent;
+            if (e != overTip) (overTip, overTipSince) = (e, Time.unscaledTime);
+            return e != null && !Pressing && Time.unscaledTime - overTipSince > 0.35f ? e.tooltip : null;
+        }
+
+        /// <summary>O preço e as teclas do que se tem na mão, ou o nome do que está debaixo do rato.</summary>
+        (string price, string text, bool turn, bool esc, string bad) TipNow()
+        {
+            var b = game.build;
+            string no = b.HoverText != "" ? b.HoverText : null, cost = b.Price > 0 ? Ui.Euro(b.Price) : null;
+            string short_ = b.Price > 0 ? game.Tight(b.Price) : null;
+            if (short_ != null) no ??= "Se comprares, pode faltar dinheiro. " + short_;
+            switch (b.Mode)
+            {
+                case BuildMode.Belt: return (cost ?? Ui.Euro(Balance.BeltPrice(b.Kind)), b.Dragging ? "" : "Arrasta", false, true, no);
+                case BuildMode.Machine: return (cost, b.Placing.IsAssembler ? "A peça 1 entra pela frente, a 2 pelo lado do braço" : b.Placing.IsBooth ? "Leva até 3 tubos de tinta" : "", true, true, no);
+                case BuildMode.Pump: return (cost, "Tinta " + Paints.Name(b.PumpInk).ToLower(), true, true, no);
+                case BuildMode.Tube when b.Tubing == TubeTool.Apagar: return (null, no ?? "Clica no tubo que queres apagar", false, true, null);
+                case BuildMode.Tube when b.Tubing == TubeTool.Mudar && b.TubeMoving == null: return (null, no ?? "Clica no tubo que queres mudar", false, true, null);
+                case BuildMode.Tube:
+                    return (cost ?? (b.TubeMoving != null || b.TubeLength > 1 ? "Grátis" : Ui.Euro(Tubes.Price(b.TubeKind))),
+                        b.TubeLength > 1 ? $"{b.TubeLength} de {Balance.TubeReach[(int)b.TubeKind]} células" : "Arrasta da bomba até à cabine", false, true, no);
+                case BuildMode.Turner: return (cost, "Roda a peça " + Turner.Names[b.TurnBy], true, true, no);
+                case BuildMode.Inspector: return (cost, "No meio de uma linha", true, true, no);
+                case BuildMode.Bin: return (cost, "As peças que entram desaparecem", true, true, no);
+                case BuildMode.Lift or BuildMode.Shelf: return ("Grátis", "", true, true, no);
+                case BuildMode.Dock: return (cost, "", true, true, no);
+                case BuildMode.Move when b.Moving != null: return ("Grátis", "", true, true, no);
+                case BuildMode.Move: return (null, "Clica no que queres mover", false, true, null);
+                case BuildMode.Delete: return (null, no ?? "Clica, ou arrasta por cima do que queres apagar", false, true, null);
+                case BuildMode.Put: return ("Grátis", "", true, true, no);
+                case BuildMode.Route: return (null, b.RouteErase ? "Arrasta por cima do que queres apagar" : "Arrasta por onde ela deve andar", false, true, no);
+                case BuildMode.Power: return (null, b.ZoneReady ? "" : "Arrasta por cima do que queres ligar ou desligar", false, true, no);
+                case BuildMode.Store: return (null, b.ZoneReady ? "" : "Arrasta por cima da linha que queres guardar", false, true, no);
+                case BuildMode.Floor: return (Balance.Floors[b.Laying].price > 0 ? Ui.Euro(Balance.Floors[b.Laying].price) : "Grátis", b.ZoneReady ? "" : "Arrasta", false, true, no);
+                case BuildMode.Space: return (null, b.ZoneReady ? "Enter confirma" : b.SpaceBack ? "Arrasta por cima do que queres tirar" : "Arrasta a área nova, encostada", false, true, no);
+                case BuildMode.Mark:
+                    if (b.Marking == MarkTool.Apagar) return (null, no == null ? "Clica na marcação que queres apagar" : "Apagar", false, true, null);
+                    if (b.Marking == MarkTool.Zona) return (Ui.Euro(Balance.ZonePrice), b.Zone is RectInt r ? $"{r.width} × {r.height}" : "Arrasta no chão", false, true, no);
+                    if (b.Marking == MarkTool.Faixa) return (cost ?? Ui.Euro(Balance.StripePrice), b.Dragging ? "" : "Arrasta a direito", false, true, no);
+                    return (cost, "", true, true, no);
+            }
+            if (no != null) return (null, no, false, false, null);
+            if (b.Hovered == null || b.Hovered == shown || b.Selected.Contains(b.Hovered)) return default;
+            var state = StateOf(b.Hovered);
+            string why = b.Hovered.off ? "Desligado" : state.kind == "ok" ? b.Hovered is Shelf ? state.text : "" : state.text;
+            return (NameOf(b.Hovered), why, false, false, null);
+        }
+
+        void TickTip()
+        {
+            var mouse = UnityEngine.InputSystem.Mouse.current;
+            string button = mouse == null || root.panel == null ? null : SayOfButton();
+            var now = button != null ? (null, button, false, false, null) : game.workshop.IsOpen || opened != Window.None || MenuOpen || mouse == null || root.panel == null || PointerOverUi() ? default : TipNow();
+            string key = now == default ? null : $"{now}";
+            if (key != tipKey)
+            {
+                tipKey = key;
+                tip.Clear();
+                tip.style.display = key != null ? DisplayStyle.Flex : DisplayStyle.None;
+                if (key == null) return;
+                void Key(string k, string say)
+                {
+                    tip.Add(Ui.Text(k, "kbd"));
+                    if (say != null) tip.Add(Ui.Text(say, "tip-text"));
+                }
+                if (!string.IsNullOrEmpty(now.price)) tip.Add(Ui.Text(now.price, "tip-price"));
+                if (!string.IsNullOrEmpty(now.text)) tip.Add(Ui.Text(now.text, "tip-text"));
+                if (now.bad != null) tip.Add(Ui.Text(now.bad, "tip-bad"));
+                if (now.turn) Key("R", "roda");
+                if (now.esc) Key("Esc", null);
+            }
+            if (key == null) return;
+            var m = mouse.position.ReadValue();
+            var p = RuntimePanelUtils.ScreenToPanel(root.panel, new Vector2(m.x, Screen.height - m.y));
+            var area = root.layout;
+            float wide = float.IsNaN(tip.layout.width) ? 200 : tip.layout.width, tall = float.IsNaN(tip.layout.height) ? 30 : tip.layout.height;
+            tip.style.left = Mathf.Max(12, Mathf.Min(p.x + 20, area.width - wide - 12));
+            // Nos botões de baixo fica por cima do rato, para não os tapar.
+            tip.style.top = button != null && p.y > area.height / 2 ? p.y - tall - 14 : Mathf.Min(p.y + 24, area.height - 60);
         }
     }
 }

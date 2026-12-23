@@ -131,6 +131,15 @@ namespace Factory
         /// <summary>O braço vê-se do lado da entrada; o forno do lado da saída, onde aparece o vidro.</summary>
         public void FaceWorkshopExit(bool exit) => workshop.yaw = exit ? 214 : -34;
 
+        /// <summary>Na Oficina, roda devagar até este ângulo.</summary>
+        public void FaceWorkshop(float yaw, float pitch)
+        {
+            // Pelo caminho mais curto, mesmo depois de dar várias voltas.
+            workshop.yaw += Mathf.DeltaAngle(workshop.yaw, yaw);
+            workshop.pitch = pitch;
+            workshop.dist = Mathf.Min(workshop.dist, 5.2f);
+        }
+
         public void Orbit(Vector2 pixels)
         {
             ref var v = ref Current;

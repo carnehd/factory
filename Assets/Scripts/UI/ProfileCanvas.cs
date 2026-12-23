@@ -13,23 +13,28 @@ namespace Factory
 
         readonly ToolStep step;
         readonly float[] guide;
-        readonly Action changed;
+        readonly Action changed, begin, end;
+        readonly bool dark;
         Vector2 last;
         int startRow;
         float startRadius;
         bool stroke;
 
-        public ProfileCanvas(ToolStep step, float[] guide, Action changed)
+        public ProfileCanvas(ToolStep step, float[] guide, Action changed, Action begin = null, Action end = null)
         {
             this.step = step;
             this.guide = guide;
             this.changed = changed;
+            (this.begin, this.end) = (begin, end);
+            // Na Oficina o quadro é escuro e estreito.
+            dark = begin != null;
             name = "profile-canvas";
             AddToClassList("profile");
             generateVisualContent += Draw;
             RegisterCallback<PointerDownEvent>(e =>
             {
                 if (e.button != 0) return;
+                begin?.Invoke();
                 this.CapturePointer(e.pointerId);
                 last = e.localPosition;
                 stroke = false;
@@ -40,7 +45,12 @@ namespace Factory
                 e.StopPropagation();
             });
             RegisterCallback<PointerMoveEvent>(e => { if (this.HasPointerCapture(e.pointerId)) Move(e.localPosition, e.shiftKey); });
-            RegisterCallback<PointerUpEvent>(e => { if (this.HasPointerCapture(e.pointerId)) this.ReleasePointer(e.pointerId); });
+            RegisterCallback<PointerUpEvent>(e =>
+            {
+                if (!this.HasPointerCapture(e.pointerId)) return;
+                this.ReleasePointer(e.pointerId);
+                end?.Invoke();
+            });
         }
 
         /// <summary>Sítio de um ponto do perfil: altura e raio, de 0 a 1.</summary>
@@ -92,7 +102,7 @@ namespace Factory
             var g = c.painter2D;
             const int n = 96;
             g.lineWidth = 1;
-            g.strokeColor = line;
+            g.strokeColor = dark ? new Color(1, 1, 1, 0.14f) : line;
             for (int i = 0; i < Rows; i++)
             {
                 g.BeginPath();
@@ -108,7 +118,7 @@ namespace Factory
             g.Fill();
             if (guide != null)
             {
-                g.strokeColor = guideColor;
+                g.strokeColor = dark ? Color.white : guideColor;
                 g.lineWidth = 2;
                 for (int side = -1; side <= 1; side += 2)
                     for (int i = 0; i + 1 < guide.Length; i += 2)
@@ -119,7 +129,7 @@ namespace Factory
                         g.Stroke();
                     }
             }
-            g.fillColor = dot;
+            g.fillColor = dark ? new Color(1, 0.765f, 0.12f) : dot;
             for (int i = 0; i < Rows; i++)
                 for (int side = -1; side <= 1; side += 2)
                 {

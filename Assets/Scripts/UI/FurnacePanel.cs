@@ -143,7 +143,7 @@ namespace Factory
             Slide(block ? "Largura" : "Diâmetro", 5, " cm", () => s.size.x * 100, v => s.size.x = v / 100);
             if (s.profile != TurnProfile.Esfera) Slide("Altura", 5, " cm", () => s.size.y * 100, v => s.size.y = v / 100);
             if (block) Slide("Fundo", 5, " cm", () => s.size.z * 100, v => s.size.z = v / 100);
-            if (s.profile == TurnProfile.Cone) Slide("Largura do topo", 0, "%", () => s.tip * 100, v => s.tip = v / 100);
+            if (s.profile == TurnProfile.Cone) Slide("Largura do topo", 0, " cm", () => s.tip * s.size.x * 100, v => s.tip = Mathf.Min(1, v / (s.size.x * 100)));
             if (s.profile == TurnProfile.Desenho)
             {
                 var canvas = new ProfileCanvas(s, null, () => Own(false));

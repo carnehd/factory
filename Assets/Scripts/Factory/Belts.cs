@@ -83,6 +83,8 @@ namespace Factory
         /// <summary>Os erros que o estão a gastar, para BeltCare.</summary>
         public int cause;
         internal int stuck;
+        /// <summary>Contas de desgaste em que ainda valem as últimas peças pesadas ou quentes: entre uma e a outra o tapete pode ficar vazio.</summary>
+        internal int rough;
         internal PartItem seen;
         /// <summary>Células por segundo, com o cursor e o desgaste. O normal do cursor dá a velocidade do nível.</summary>
         public float Speed => broken > 0 ? 0 : FullSpeed * Balance.WearSpeed(Balance.WearState(wear));
@@ -100,22 +102,22 @@ namespace Factory
         public BeltLanes.Row row;
         public BeltLanes.Bend bend;
 
-        public override bool Takes(PartItem item) => BeltRules.Takes(kind, resist, item.Shape, item.Heat);
+        public override bool Takes(PartItem item) => BeltRules.Takes(kind, item.Shape);
         long refusedAt = -1000;
         string refused;
         bool told;
         /// <summary>Porque é que está a recusar a peça que tem à porta, ou null.</summary>
         public string Refusing => Game.I.Steps - refusedAt < 100 ? refused : null;
         /// <summary>Uma peça ficou à porta. O motivo diz-se uma vez, e depois fica no cartão.</summary>
-        internal void Refuse(PartItem item)
+        public override void Refuse(PartItem item)
         {
-            if (Game.I.Steps - refusedAt >= 100 || refused == null) refused = BeltRules.Refuses(kind, resist, item.Shape, item.Heat);
+            if (Game.I.Steps - refusedAt >= 100 || refused == null) refused = BeltRules.Refuses(kind, item.Shape);
             refusedAt = Game.I.Steps;
             if (told || refused == null) return;
             told = true;
             Game.I.hud.Toast($"Uma peça parou antes do tapete \"{Conveyor.Names[(int)kind]}\": {refused}.", true);
         }
-        internal void Forget() => (told, refused, refusedAt) = (false, null, -1000);
+        internal void Forget() => (told, refused, refusedAt, rough, cause) = (false, null, -1000, 0, 0);
         /// <summary>Mecanismo do canto, ou null se a peça segue a tela.</summary>
         public CornerDevice Device { get; private set; }
         int deviceIn;
@@ -376,7 +378,7 @@ namespace Factory
                 var e = grid[c];
                 if (e == null || e.off || !e.CanEnter(c, d)) continue;
                 // Dentro do mesmo tapete já não se recusa: a peça segue, mas gasta-o mais.
-                if (!(e is Belt n && n.kind == r.belt.kind && n.resist >= r.belt.resist) && !e.Takes(r.item)) { (e as Belt)?.Refuse(r.item); continue; }
+                if (!(e is Belt n && n.kind == r.belt.kind && n.resist >= r.belt.resist) && !e.Takes(r.item, c)) { e.Refuse(r.item, c); continue; }
                 e.Reserve(r.item, c);
                 r.belt.occupant = null;
                 r.outDir = d;

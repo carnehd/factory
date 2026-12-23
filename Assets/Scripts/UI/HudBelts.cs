@@ -82,24 +82,6 @@ namespace Factory
 
         static readonly Color PaceGreen = new Color(0.13f, 0.63f, 0.53f), PaceYellow = new Color(1, 0.76f, 0.13f), PaceRed = new Color(0.86f, 0.3f, 0.24f);
 
-        /// <summary>Os detalhes em linhas, para o cartão de um tapete.</summary>
-        void DescribeBelt(VisualElement to, List<Action> live, Belt b)
-        {
-            var l = new List<Belt> { b };
-            to.Add(StateChip(live, () => StateOf(l)));
-            to.Add(LiveFact(live, "Velocidade", () => $"{SpeedOf(l)} ({b.Pace}%)"));
-            to.Add(LiveFact(live, "Desgaste", () => WearOf(l)));
-            to.Add(WearBar(live, () => b.wear));
-            to.Add(LiveFact(live, "Ainda dura", () => LifeOf(l)));
-            to.Add(Ui.Fact("Peso máximo", WeightOf(l)));
-            to.Add(Ui.Fact("Nível e resistência", $"{b.level + 1} de {Balance.BeltLevels} e {b.resist + 1} de {Balance.ResistLevels}"));
-            to.Add(Ui.Fact("Largura", WideOf(l)));
-            // Avariado, conta mais o que fazer do que para que serve.
-            to.Add(LiveText(live, () => b.broken > 0 ? "" : "Bom para: " + Lower(BeltRules.Good[(int)b.kind]) + ".", "muted", "wrap", "belt-use"));
-            to.Add(LiveText(live, () => b.broken > 0 ? "" : (b.kind == ConveyorKind.Atual ? "Atenção: " : "Não serve para: ") + Lower(BeltRules.Bad[(int)b.kind]) + ".", "muted", "wrap"));
-            to.Add(LiveText(live, () => TroubleOf(l), "warning", "wrap"));
-        }
-
         static string Lower(string t) => char.ToLower(t[0]) + t.Substring(1);
 
         /// <summary>Os detalhes lado a lado, para a barra do que está selecionado.</summary>
@@ -123,19 +105,19 @@ namespace Factory
             Stat("speed", "Velocidade", () => SpeedOf(l));
             Stat("wear", "Desgaste", () => WearOf(l)).Add(WearBar(live, () => l.Max(b => b.wear)));
             Stat("life", "Ainda dura", () => LifeOf(l));
-            Stat("weight", "Peso máximo", () => WeightOf(l));
+            Stat("weight", "Sem gastar mais", () => WeightOf(l));
             Stat("wide", "Largura", () => WideOf(l));
             Stat("worth", "Valor", () => Ui.Euro(l.Sum(b => b.Refund)));
             to.Add(row);
             string good = OneKind(l, BeltRules.Good), bad = OneKind(l, BeltRules.Bad);
-            to.Add(Ui.Text((good == null ? "" : $"Bom para: {Lower(good)}. {(l[0].kind == ConveyorKind.Atual ? "Atenção" : "Não serve para")}: {Lower(bad)}. ") + "Cada nível de resistência tira 25% ao desgaste e junta 25% ao peso máximo.", "muted", "wrap", "belt-use"));
+            to.Add(Ui.Text((good == null ? "" : $"Bom para: {Lower(good)}. Atenção: {Lower(bad)}. ") + "Cada nível de resistência tira 25% ao desgaste e deixa levar mais 25% de peso sem gastar mais.", "muted", "wrap", "belt-use"));
             to.Add(LiveText(live, () => TroubleOf(l), "warning", "wrap", "belt-trouble"));
         }
 
         /// <summary>O cursor da velocidade, com a zona verde, a amarela e a vermelha por trás.</summary>
         void PaceRow(VisualElement row, List<Action> live, List<Belt> l)
         {
-            row.Add(Ui.Text("Cursor", "option-name", "option-next"));
+            row.Add(Ui.Text("Cursor", "option-name"));
             var box = Ui.Box("slide", "pace");
             var zones = Ui.Box("pace-zones");
             foreach (var (span, color) in new[] { (Balance.GreenPace - Balance.MinPace, PaceGreen), (Balance.YellowPace - Balance.GreenPace, PaceYellow), (100 - Balance.YellowPace, PaceRed) })
@@ -162,7 +144,7 @@ namespace Factory
             }, "value", "pace-say"));
         }
 
-        /// <summary>Resistência e peso máximo: as duas sobem juntas.</summary>
+        /// <summary>Resistência e peso sem gastar mais: os dois sobem juntos.</summary>
         VisualElement ToughRow(List<Belt> l)
         {
             var row = Ui.Box("row", "option-row");
@@ -217,30 +199,6 @@ namespace Factory
                 b.EnableInClassList("on", side == s);
                 row.Add(b);
             }
-        }
-
-        // ---------- Manutenção, nas janelas ----------
-
-        /// <summary>O estado dos tapetes todos e o botão que trata deles de uma vez.</summary>
-        void CareRow(ScrollView list)
-        {
-            var all = game.grid.entities.OfType<Belt>().ToList();
-            var dot = Ui.Box("fork-dot", "upgrade-dot");
-            dot.Add(new Icon("gear", 34));
-            var r = Row(dot, false, null);
-            var about = Names("Manutenção dos tapetes", "Deixa todos como novos e repara o que estiver avariado.");
-            about.AddToClassList("wide");
-            r.Add(about);
-            r.Add(Ui.Box("grow"));
-            int In(int state) => all.Count(b => Balance.WearState(b.wear) == state);
-            r.Add(LiveText(windowLive, () => string.Join(", ", new[] { all.Exists(b => b.broken > 0) ? "1 avaria" : null }.Concat(Enumerable.Range(0, 4).Select(s => Count(In(s), Balance.WearNames[s].ToLower(), Balance.WearNames[s].ToLower().Replace("gasto", "gastos").Replace("novo", "novos").Replace("usado", "usados")))).Where(t => t != null)), "muted", "care-count"));
-            var go = Ui.IconButton("check", "Manutenção de tudo", () => { game.CareBelts(); Rebuild(); }, 18, "primary");
-            go.name = "belts-care";
-            void Allow() => go.SetEnabled(all.Exists(b => b.wear > 0.005f || b.broken > 0));
-            Allow();
-            windowLive.Add(Allow);
-            r.Add(Inner(go));
-            list.Add(r);
         }
     }
 }

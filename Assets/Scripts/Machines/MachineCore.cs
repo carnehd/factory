@@ -30,12 +30,14 @@ namespace Factory
             public bool reserved;
         }
 
-        public readonly MachineBlueprint bp;
+        public MachineBlueprint bp { get; private set; }
         public readonly GameObject root;
         readonly IMachineHost host;
         readonly List<ToolVisual> tools = new List<ToolVisual>();
         readonly Outgoing[] slots = { new Outgoing(), new Outgoing() };
         readonly GameObject[] lamps = new GameObject[3];
+        /// <summary>Só na cabine de pintura: a caixa, a pistola e as cortinas.</summary>
+        readonly Booth booth;
         /// <summary>Um forno não tem braço.</summary>
         readonly RobotArm arm;
         /// <summary>Segundos que o braço demora a recolher, e há quanto tempo está a fazê-lo.</summary>
@@ -60,31 +62,71 @@ namespace Factory
         int step;
         float t;
         bool swapped, entering;
+        /// <summary>A peça a perder material enquanto a fresa passa.</summary>
+        Mill.Live live;
+        /// <summary>Com mais momentos do corte, para se poder ver devagar.</summary>
+        public bool fine;
         public bool Blocked { get; private set; }
         public int Processed { get; private set; }
         /// <summary>À espera da peça 2.</summary>
         public bool Waiting { get; private set; }
+        /// <summary>A peça 2 já chegou, mas falta a 1.</summary>
+        public bool WaitingFirst => assembly != null && main == null && second != null && carried == null && slots[0].item == null;
         /// <summary>Porque foi a última peça 2 para a sucata, ou null se tudo encaixa.</summary>
         public string Problem { get; private set; }
+        /// <summary>Porque é que a última peça passou sem ser trabalhada, ou null.</summary>
+        public string Skipped { get; private set; }
 
         public MachineCore(MachineBlueprint bp, Transform parent, IMachineHost host)
         {
             this.bp = bp;
             this.host = host;
             root = MachineModel.Body(bp, parent);
-            int[] lampColors = { Pal.GlowGreen, Pal.GlowWarm, Pal.GlowRed };
-            for (int i = 0; i < 3; i++)
-                lamps[i] = new Kit().Cyl(bp.IsAssembler ? new Vector3(-0.5f, 0.58f, -0.36f) : new Vector3(-1.38f, 0.8f, -0.36f), 0.06f, 0.045f, 0.1f, 8, lampColors[i]).Build("Luz", root.transform);
+            for (int i = 0; i < 3; i++) lamps[i] = MachineModel.Lamp(bp, root.transform, i);
             arm = RobotArm.For(bp, root.transform);
-            if (bp.IsAssembler) { assembly = new Assembly(bp.steps[0], root.transform, arm); assembly.Rest(1); }
+            if (bp.IsBooth) booth = new Booth(bp, root.transform, arm);
+            else if (bp.IsAssembler) { assembly = new Assembly(bp.steps[0], root.transform, arm); assembly.Rest(1); }
             else foreach (var s in bp.steps) tools.Add(new ToolVisual(s, root.transform));
+            foreach (var tv in tools) tv.Keep(root.transform, tools);
             ShowTool(0);
             if (tools.Count > 0) tools[0].Rest(arm, 1);
             SetLamp(0);
         }
 
+        /// <summary>As mangueiras só se fazem quando alguém as vê: para uma fotografia têm de estar já prontas.</summary>
+        public void Dress() => arm?.Dress();
+
         public bool HasRoom => main == null && (slots[0].item == null || slots[0].reserved);
         public bool HasRoomSecond => assembly != null && second == null;
+        /// <summary>A peça 1 que espera pela 2, e a 2 que espera pela 1.</summary>
+        public PartItem AloneFirst => assembly != null && main != null && carried == null && step == 0 && t0 ? main : null;
+        public PartItem AloneSecond => main == null || carried != null || step > 0 ? second : null;
+        /// <summary>O braço ainda não pegou em nada: a peça 1 pode ter chegado, mas falta-lhe a outra.</summary>
+        bool t0 => entering || t == 0;
+        /// <summary>Não há nenhum trabalho a meio, só peças à espera.</summary>
+        public bool Idle => slots[0].item == null && slots[1].item == null && carried == null && (main == null || AloneFirst != null);
+
+        /// <summary>Passa as peças que estão à espera para a máquina refeita, no mesmo sítio.</summary>
+        public void HandOver(MachineCore to)
+        {
+            if (main != null)
+            {
+                to.main = main;
+                main.t.SetParent(to.root.transform, true);
+                main.t.localPosition = ToolVisual.Center(main.Shape);
+                main.t.localRotation = Quaternion.identity;
+                to.BeginStep(0);
+            }
+            if (second != null)
+            {
+                to.second = second;
+                second.t.SetParent(to.root.transform, true);
+                to.secondT = 1;
+                to.PlaceSecond();
+            }
+            main = second = null;
+        }
+
         public bool Empty => main == null && second == null && carried == null && slots[0].item == null && slots[1].item == null;
 
         void SetLamp(int on)
@@ -179,6 +221,7 @@ namespace Factory
         public void Tick(float dt)
         {
             Blocked = Waiting = false;
+            if (booth != null) { TickBooth(dt); return; }
             if (second != null && secondT < 1)
             {
                 secondT = Mathf.Min(1, secondT + dt * Feed / Edge);
@@ -202,17 +245,81 @@ namespace Factory
             SetLamp(Blocked ? 2 : main != null && !Waiting ? 1 : 0);
         }
 
+        /// <summary>
+        /// Cabine de pintura: o transportador leva a peça para debaixo da pistola, espera que o braço a pinte e leva-a para a
+        /// saída. O braço recolhe enquanto ela sai, e a seguinte já pode entrar.
+        /// </summary>
+        void TickBooth(float dt)
+        {
+            var o = slots[0];
+            var leaving = o.item;
+            float moved = o.dist;
+            TickSlot(0, dt);
+            moved = leaving == null ? 0 : Mathf.Max(0, Mathf.Min(o.dist, o.length) - moved);
+            if (leaving != null && o.item == null) booth.Leave(leaving);
+            if (main != null && entering)
+            {
+                float left = Booth.Spot + Edge - t, go = Mathf.Min(left, Mathf.Min(Feed, 0.15f + Mathf.Sqrt(left * 6)) * dt);
+                t += go;
+                moved = Mathf.Max(moved, go);
+                main.t.localPosition = ToolVisual.Center(main.Shape) + Vector3.forward * (t - Edge) + entryShift * Mathf.SmoothStep(0, 1, 1 - t / Edge);
+                main.t.localRotation = Quaternion.identity;
+                if (go >= left && !booth.Busy)
+                {
+                    entering = false;
+                    result = Processor.ApplyCached(main.Shape, bp.steps[0]);
+                    // Uma caixa de areia não se pinta: passa e segue.
+                    swapped = result.missed;
+                    if (!swapped) booth.Begin(main);
+                }
+            }
+            if (main != null && !entering)
+            {
+                if (!swapped && booth.Done)
+                {
+                    swapped = true;
+                    booth.Finish();
+                    main.SetShape(result.main);
+                }
+                if (swapped && o.item == null)
+                {
+                    Send(0, main, main.t.localPosition);
+                    main = null;
+                    Processed++;
+                }
+            }
+            if (main != null) booth.Pass(main);
+            if (o.item != null) booth.Pass(o.item);
+            booth.Tick(dt, moved);
+            SetLamp(Blocked ? 2 : main != null || booth.Busy ? 1 : 0);
+        }
+
+        /// <summary>Só na cabine de pintura: a peça seguinte já sai com a cor nova.</summary>
+        public void Recolour(MachineBlueprint to)
+        {
+            bp = to;
+            booth.Recolour(to);
+        }
+
+        /// <summary>Só na cabine de pintura: que entradas de tinta estão por usar.</summary>
+        internal void Caps(IReadOnlyList<int> inks) => booth?.Caps(inks);
+
         void BeginStep(int i)
         {
             step = i;
             t = 0;
             swapped = false;
             offcutSlot = -1;
+            live?.Leave();
+            live = null;
             before = main.Shape;
+            if (i == 0) Skipped = null;
             arm?.Mark();
             if (i >= bp.steps.Count) { resting = 0; return; }
             if (assembly != null) return;
             result = Processor.ApplyCached(before, bp.steps[i]);
+            if (result.missed && Measures.Needs(bp.steps[i])) Skipped ??= (bp.steps.Count > 1 ? $"No passo {i + 1}, " : "") + Measures.Why(before, bp.steps[i]);
+            if (bp.steps[i].type is ToolType.Fresa or ToolType.Broca && !result.missed) live = Mill.Live.Take(before, bp.steps[i], fine);
             ShowTool(i);
             // Encaixa já a ponta no braço: o passo pode ter de esperar pela saída.
             tools[i].Pose(before, 0, arm);
@@ -232,23 +339,34 @@ namespace Factory
             if (assembly != null) { TickJoin(dt); return; }
             var s = bp.steps[step];
             // Um corte espera que a sobra anterior liberte a saída.
-            if (t == 0 && s.type == ToolType.Lamina && !result.missed && s.offcut != Offcut.Lixo
+            if (t == 0 && s.HasOffcut && !result.missed && s.offcut != Offcut.Lixo
                 && slots[s.offcut == Offcut.Saida1 ? 0 : 1].item != null) return;
 
             // A peça só assenta depois de a sobra sair da célula.
             if (offcutSlot >= 0 && slots[offcutSlot].item != null) return;
 
-            t += dt / Tools.Duration(s.type, before.substance);
+            t += dt / Tools.Duration(s, before.substance);
             float u = Mathf.Min(1, t), swap = ToolVisual.SwapAt(s.type);
             tools[step].Pose(before, u, arm);
+            // As aparas saem da boca do furo enquanto a broca desce.
+            if (s.type == ToolType.Broca && !result.missed && arm.Seen && tools[step].Chip(u))
+                Fx.Shavings(root.transform.TransformPoint(tools[step].Mouth), root.transform.TransformDirection(tools[step].Outward), s.diameter * 0.5f * S, Mats.ForTag(FaceTag.Cut, before.substance));
             if (!swapped)
             {
                 tools[step].DeformPart(main, before, u, out var p, out var q);
                 main.t.localPosition = p;
                 main.t.localRotation = q;
                 if (u >= swap) Swap(s);
+                else if (live?.At(tools[step].Milled(u)) is PartShape now) main.Show(now);
             }
-            else
+            if (swapped && s.type == ToolType.Torno)
+            {
+                // No torno os braços pequenos ainda seguram a peça nova: são eles que a pousam.
+                tools[step].DeformPart(main, before, u, out var p, out var q);
+                main.t.localPosition = p;
+                main.t.localRotation = q;
+            }
+            else if (swapped)
             {
                 float k = Mathf.SmoothStep(0, 1, Mathf.InverseLerp(swap, 1, u));
                 main.t.localPosition = Vector3.Lerp(settleFrom, ToolVisual.Center(main.Shape), k);
@@ -268,10 +386,33 @@ namespace Factory
             return swapped ? Color.Lerp(hot, Mats.Glass.GetColor("_BaseColor"), Mathf.InverseLerp(0.62f, 1, u)) : Color.Lerp(Color.white, hot, Mathf.InverseLerp(0.1f, 0.45f, u));
         }
 
+        GameObject dust, curls;
+        /// <summary>A serradura que cai debaixo da mesa, a partir do primeiro corte em madeira.</summary>
+        void Dust(bool lathe)
+        {
+            if (lathe && !curls)
+            {
+                // As aparas enroladas do torno, como na imagem aprovada.
+                curls = new GameObject("Aparas");
+                curls.transform.SetParent(root.transform, false);
+                curls.layer = root.layer;
+                var c = new Part.Group();
+                Part.Get("Aparas", RealTips.Curls).Show(curls.transform, c);
+                c.Close(curls);
+            }
+            if (dust) return;
+            dust = new GameObject("Serradura");
+            dust.transform.SetParent(root.transform, false);
+            dust.layer = root.layer;
+            var g = new Part.Group();
+            Part.Get("Serradura", RealTips.Sawdust).Show(dust.transform, g);
+            g.Close(dust);
+        }
+
         void Swap(ToolStep s)
         {
             swapped = true;
-            bool cuts = s.type == ToolType.Lamina || s.type == ToolType.Broca || s.type == ToolType.Torno;
+            bool cuts = s.type is ToolType.Lamina or ToolType.Broca or ToolType.Torno or ToolType.Fresa;
             Vector3 c = cuts ? main.t.localPosition : ToolVisual.Center(before);
             main.t.localRotation = Quaternion.identity;
             main.t.localScale = Vector3.one * S;
@@ -280,6 +421,7 @@ namespace Factory
             settleFrom = cuts ? c + result.mainCenter * S : ToolVisual.Center(result.main);
             main.t.localPosition = settleFrom;
             if (result.missed) return;
+            if (cuts && before.substance == Substance.Madeira) Dust(s.type == ToolType.Torno);
             if (cuts) Fx.Chips(root.transform.TransformPoint(c + Processor.ToolPoint(before, s) * S), Mats.ForTag(FaceTag.Cut, before.substance));
             if (result.offcut == null) return;
             Vector3 at = c + result.offcutCenter * S;
@@ -289,13 +431,16 @@ namespace Factory
             else Send(offcutSlot = s.offcut == Offcut.Saida1 ? 0 : 1, off, at);
         }
 
+        /// <summary>Onde a peça deixa a máquina pela frente. A cabine de pintura tem duas células de comprimento.</summary>
+        float Out => booth != null ? Booth.Exit : Edge;
+
         void Send(int slot, PartItem item, Vector3 from)
         {
             var o = slots[slot];
             o.item = item;
             o.from = from;
             o.dist = 0;
-            o.length = Edge - (slot == 0 ? from.z : from.x);
+            o.length = slot == 0 ? Out - from.z : Edge - from.x;
             o.reserved = false;
         }
 
@@ -317,7 +462,7 @@ namespace Factory
             var item = o.item;
             o.item = null;
             o.reserved = false;
-            Vector3 lane = slot == 0 ? new Vector3(0, ToolVisual.Center(item.Shape).y, Edge) : new Vector3(Edge, ToolVisual.Center(item.Shape).y, 0);
+            Vector3 lane = slot == 0 ? new Vector3(0, ToolVisual.Center(item.Shape).y, Out) : new Vector3(Edge, ToolVisual.Center(item.Shape).y, 0);
             item.offset = root.transform.TransformVector(p - lane);
             // Na saída lateral a peça muda de direção; a forma roda ao contrário e no mundo fica igual.
             if (slot == 1) item.SetShape(Processor.QuarterTurn(item.Shape, -1));
@@ -326,6 +471,9 @@ namespace Factory
 
         public void Destroy()
         {
+            live?.Leave();
+            live = null;
+            booth?.Finish();
             main?.Destroy();
             second?.Destroy();
             carried?.Destroy();
@@ -342,71 +490,66 @@ namespace Factory
     {
         static readonly int[] sides = { -1, 1 };
 
-        /// <summary>Base com a mesa de rolos. O braço robô é montado à parte.</summary>
+        /// <summary>Pedestal, mesa de rolos e quadro elétrico. O braço robô é montado à parte.</summary>
         public static GameObject Body(MachineBlueprint bp, Transform parent)
         {
-            int c = Pal.MachineColors[Mathf.Clamp(bp.color, 0, Pal.MachineColors.Length - 1)];
-            const float top = BeltPath.Top;
-            if (bp.IsFurnace) return Furnace(bp, c, parent);
-            if (bp.IsAssembler) return TwoTables(bp, c, parent);
-            var k = new Kit();
-
-            // Base das duas células: à direita passa a peça, à esquerda fica o pé do braço.
-            k.Box(new Vector3(-0.5f, 0.1f, 0), new Vector3(1.94f, 0.2f, 0.96f), Pal.Charcoal, 0.04f);
-            k.Box(new Vector3(-1, 0.24f, 0), new Vector3(0.86f, 0.08f, 0.86f), c, 0.03f);
-            k.Box(new Vector3(0, 0.27f, 0), new Vector3(0.82f, 0.18f, 0.96f), Pal.SteelDark, 0.02f);
-            k.Box(new Vector3(0, top - 0.04f, 0), new Vector3(0.8f, 0.08f, 0.6f), Pal.Steel, 0.02f);
-            foreach (int s in sides)
-                for (int i = 0; i < 2; i++) k.Rod(new Vector3(-0.38f, top - 0.045f, s * (0.36f + i * 0.09f)), new Vector3(0.38f, top - 0.045f, s * (0.36f + i * 0.09f)), 0.04f, 6, Pal.Steel);
-            k.Box(new Vector3(-0.45f, top - 0.08f, 0), new Vector3(0.07f, 0.28f, 0.96f), c, 0.02f);
-            if (!bp.UsesSecondOutlet) k.Box(new Vector3(0.45f, top - 0.08f, 0), new Vector3(0.07f, 0.28f, 0.96f), c, 0.02f);
-            else
-            {
-                foreach (int s in sides) k.Box(new Vector3(0.45f, top - 0.08f, s * 0.44f), new Vector3(0.07f, 0.28f, 0.08f), c, 0.02f);
-                k.Box(new Vector3(0.45f, top - 0.14f, 0), new Vector3(0.07f, 0.12f, 0.8f), Pal.SteelDark);
-                k.Rod(new Vector3(0.45f, top - 0.045f, -0.38f), new Vector3(0.45f, top - 0.045f, 0.38f), 0.04f, 6, Pal.Steel);
-                k.Arrow(new Vector3(0.28f, top + 0.004f, 0), 90, 0.2f, Pal.Orange);
-            }
-
-            // Comando com ecrã e poste da luz, nos cantos da célula do braço.
-            k.Box(new Vector3(-1.36f, 0.48f, 0.33f), new Vector3(0.16f, 0.42f, 0.22f), Pal.Charcoal, 0.025f);
-            k.Box(new Vector3(-1.445f, 0.57f, 0.33f), new Vector3(0.02f, 0.14f, 0.16f), Pal.GlowBlue);
-            k.Cyl(new Vector3(-1.38f, 0.28f, -0.36f), 0.02f, 0.02f, 0.52f, 6, Pal.SteelDark);
-
-            // Setas: verde = entrada, laranja = saída.
-            k.Arrow(new Vector3(-0.66f, 0.285f, -0.32f), 0, 0.2f, Pal.Green);
-            k.Arrow(new Vector3(-0.66f, 0.285f, 0.32f), 0, 0.2f, Pal.Orange);
-
-            return k.Build("Máquina " + bp.name, parent);
+            if (bp.IsBooth) return Booth.Body(bp, parent);
+            if (bp.IsFurnace) return Furnace(bp, Pal.MachineColors[Mathf.Clamp(bp.color, 0, Pal.MachineColors.Length - 1)], parent);
+            var root = new GameObject((bp.IsAssembler ? "Montagem " : "Máquina ") + bp.name);
+            root.transform.SetParent(parent, false);
+            root.layer = parent.gameObject.layer;
+            var g = new Part.Group();
+            if (bp.IsAssembler) Part.Get("Mesas da montagem", RealTips.TwoTables).Show(root.transform, g, bp.color);
+            else Part.Get(bp.UsesSecondOutlet ? "Corpo com duas saídas" : "Corpo", k => RealTips.Body(k, bp.UsesSecondOutlet)).Show(root.transform, g, bp.color);
+            var box = Part.Get("Quadro", k => RealSaw.Cabinet(k, default)).Show(root.transform, g, bp.color);
+            (box.localPosition, box.localRotation) = Panel(bp);
+            g.Close(root);
+            Arrows(bp, root.transform);
+            return root;
         }
 
-        /// <summary>Montagem: uma mesa para cada peça e, na faixa entre as duas, o pé do braço e o comando.</summary>
-        static GameObject TwoTables(MachineBlueprint bp, int c, Transform parent)
-        {
-            const float top = BeltPath.Top;
-            var k = new Kit();
-            k.Box(new Vector3(-0.5f, 0.1f, 0), new Vector3(1.94f, 0.2f, 0.96f), Pal.Charcoal, 0.04f);
-            k.Box(new Vector3(-0.5f, 0.24f, 0), new Vector3(0.4f, 0.08f, 0.94f), c, 0.02f);
-            foreach (int x in new[] { 0, -1 })
-            {
-                k.Box(new Vector3(x, 0.27f, 0), new Vector3(0.54f, 0.18f, 0.96f), Pal.SteelDark, 0.02f);
-                k.Box(new Vector3(x, top - 0.04f, 0), new Vector3(0.6f, 0.08f, 0.6f), Pal.Steel, 0.02f);
-                foreach (int s in sides)
-                    for (int i = 0; i < 2; i++) k.Rod(new Vector3(x - 0.3f, top - 0.045f, s * (0.36f + i * 0.09f)), new Vector3(x + 0.3f, top - 0.045f, s * (0.36f + i * 0.09f)), 0.04f, 6, Pal.Steel);
-                k.Arrow(new Vector3(x, top + 0.002f, -0.18f), 0, 0.16f, Pal.Green);
-            }
-            k.Arrow(new Vector3(0, top + 0.002f, 0.18f), 0, 0.16f, Pal.Orange);
-            k.Box(new Vector3(0.45f, top - 0.08f, 0), new Vector3(0.07f, 0.28f, 0.96f), c, 0.02f);
-            k.Box(new Vector3(0.35f, 0.24f, 0), new Vector3(0.14f, 0.08f, 0.94f), c, 0.01f);
-            // A peça 2 também pode entrar pelo lado de fora. À frente tem um batente.
-            for (int i = 0; i < 2; i++) k.Rod(new Vector3(-1.36f - i * 0.09f, top - 0.045f, -0.3f), new Vector3(-1.36f - i * 0.09f, top - 0.045f, 0.3f), 0.04f, 6, Pal.Steel);
-            k.Box(new Vector3(-1.4f, 0.27f, 0), new Vector3(0.14f, 0.18f, 0.62f), Pal.SteelDark, 0.01f);
-            k.Arrow(new Vector3(-1.18f, top + 0.002f, 0), 90, 0.16f, Pal.Green);
-            k.Box(new Vector3(-1, top + 0.02f, 0.465f), new Vector3(0.72f, 0.14f, 0.05f), c, 0.015f);
+        /// <summary>Onde está o quadro elétrico. Numa montagem fica entre as mesas, virado para a entrada.</summary>
+        static (Vector3 at, Quaternion turn) Panel(MachineBlueprint bp) => bp.IsBooth ? Booth.Panel :
+            bp.IsAssembler ? (new Vector3(-0.5f, 0.2f, -0.34f), Quaternion.Euler(0, 180, 0)) : (new Vector3(-1.11f, 0.4f, 0.235f), Quaternion.identity);
 
-            k.Box(new Vector3(-0.5f, 0.42f, -0.36f), new Vector3(0.15f, 0.32f, 0.17f), Pal.Charcoal, 0.025f);
-            k.Box(new Vector3(-0.5f, 0.46f, -0.45f), new Vector3(0.11f, 0.11f, 0.02f), Pal.GlowBlue);
-            return k.Build("Montagem " + bp.name, parent);
+        static readonly Mesh[] lampMesh = new Mesh[3];
+        static readonly Material[][] lampMats = new Material[3][];
+        /// <summary>Uma luz da coluna: 0 verde, 1 amarela, 2 vermelha.</summary>
+        public static GameObject Lamp(MachineBlueprint bp, Transform root, int which)
+        {
+            if (!lampMesh[which])
+            {
+                int c = which == 0 ? Pal.GlowGreen : which == 1 ? Pal.GlowWarm : Pal.GlowRed;
+                lampMesh[which] = new Kit().At(default, Quaternion.Euler(0, 0, 90)).Lathe(20, false, (0, 0.0229f, c), (0.034f, 0.0229f, c)).ToMesh("Luz", out lampMats[which]);
+                Kit.Share(lampMesh[which]);
+            }
+            var go = Kit.Show("Luz", root, lampMesh[which], lampMats[which]);
+            if (bp.IsFurnace)
+            {
+                go.transform.localPosition = new Vector3(-1.38f, 0.8f + which * 0.04f, -0.36f);
+                return go;
+            }
+            var (at, turn) = Panel(bp);
+            go.transform.localPosition = at + turn * new Vector3(-0.08f, 0.31f + which * 0.04f, 0.075f);
+            return go;
+        }
+
+        static readonly Mesh[] arrowMesh = new Mesh[3];
+        static readonly Material[][] arrowMats = new Material[3][];
+        /// <summary>Setas pintadas na tampa dos cabos: verde = entrada, laranja = saída.</summary>
+        static void Arrows(MachineBlueprint bp, Transform root)
+        {
+            int kind = bp.IsAssembler ? 2 : bp.UsesSecondOutlet ? 1 : 0;
+            if (!arrowMesh[kind])
+            {
+                const float y = 0.304f;
+                var k = new Kit();
+                if (kind == 2) k.Arrow(new Vector3(-0.4f, y, -0.1f), 0, 0.15f, Pal.Green).Arrow(new Vector3(-0.6f, y, -0.1f), 0, 0.15f, Pal.Green).Arrow(new Vector3(-0.4f, y, 0.1f), 0, 0.15f, Pal.Orange);
+                else k.Arrow(new Vector3(-0.625f, y, -0.22f), 0, 0.2f, Pal.Green).Arrow(new Vector3(-0.625f, y, 0.22f), 0, 0.2f, Pal.Orange);
+                if (kind == 1) k.Arrow(new Vector3(-0.625f, y, 0), 90, 0.18f, Pal.Orange);
+                Kit.Share(arrowMesh[kind] = k.ToMesh("Setas", out arrowMats[kind]));
+            }
+            Kit.Show("Setas", root, arrowMesh[kind], arrowMats[kind]);
         }
 
         /// <summary>Forno: um túnel de tijolo por cima do tapete e, na célula ao lado, o queimador.</summary>

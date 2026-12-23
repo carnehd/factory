@@ -16,11 +16,11 @@ namespace Factory.Tests
         static float HoleArea(float d) => 12 * d * d / 4 * Mathf.Tan(Mathf.PI / 12);
 
         /// <summary>Num sólido fechado a soma das áreas orientadas é zero.</summary>
-        static void AssertClosed(PartShape s)
+        static void AssertClosed(PartShape s, string what = "")
         {
             V3d sum = default;
             foreach (var p in s.polys) sum += p.plane.n * p.Area();
-            Assert.Less(sum.Length, 1e-4, "A peça tem faces em falta");
+            Assert.Less(sum.Length, 1e-4, "A peça tem faces em falta. " + what);
         }
 
         [Test]
@@ -62,6 +62,292 @@ namespace Factory.Tests
             Assert.AreEqual(holed.volume / 2, r.main.volume, 1e-4);
             AssertClosed(r.main);
             AssertClosed(r.offcut);
+        }
+
+        static ToolStep Mills(MillMode mode, MillPath path, float wide, float deep, float a, float b) =>
+            new ToolStep { type = ToolType.Fresa, mill = mode, path = path, diameter = wide, depth = deep, size = new Vector3(a, 1, b) };
+
+        [Test]
+        public void MillCutsTheRightVolume()
+        {
+            // Rasgo reto de 0,6 com pontas redondas (12 lados) e 0,1 de fundo.
+            float slot = Processor.Apply(Cube, Mills(MillMode.Rasgo, MillPath.Reta, 0.1f, 0.1f, 0.6f, 0)).main.volume;
+            Assert.AreEqual(1 - (0.6f * 0.1f + 0.05f * 0.05f * 3) * 0.1f, slot, 1e-4);
+            // Caixa de 0,8 × 0,6: só faltam os cantos, que ficam redondos.
+            float box = 1 - Processor.Apply(Cube, Mills(MillMode.Caixa, MillPath.Retangulo, 0.1f, 0.2f, 0.8f, 0.6f)).main.volume;
+            Assert.Less(box, 0.8f * 0.6f * 0.2f);
+            Assert.Greater(box, (0.8f * 0.6f - 0.1f * 0.1f) * 0.2f);
+            // Uma ponta larga come mais dos cantos.
+            Assert.Less(1 - Processor.Apply(Cube, Mills(MillMode.Caixa, MillPath.Retangulo, 0.2f, 0.2f, 0.8f, 0.6f)).main.volume, box);
+            // Recorte: o meio sai com a medida do caminho menos meia ponta de cada lado, e trocar dá a outra peça.
+            var cut = Mills(MillMode.Recorte, MillPath.Retangulo, 0.1f, 0, 0.8f, 0.6f);
+            var r = Processor.Apply(Cube, cut);
+            Assert.AreEqual(0.7f * 0.5f, r.main.volume, 1e-4);
+            cut.keepOut = true;
+            var o = Processor.Apply(Cube, cut);
+            Assert.AreEqual(r.offcut.volume, o.main.volume, 1e-5);
+            // Seis dentes longe uns dos outros tiram seis vezes o mesmo.
+            var tooth = Mills(MillMode.Rasgo, MillPath.Reta, 0.05f, 0.1f, 0.5f, 0);
+            tooth.tilt = 90;
+            tooth.turn = 90;
+            var wheel = PartShape.Raw(RawForm.Cilindro);
+            float one = wheel.volume - Processor.Apply(wheel, tooth).main.volume;
+            tooth.repeat = 6;
+            Assert.AreEqual(6 * one, wheel.volume - Processor.Apply(wheel, tooth).main.volume, one * 0.1f);
+            // Fora da peça não toca.
+            Assert.IsTrue(Processor.Apply(Cube, new ToolStep { type = ToolType.Fresa, mill = MillMode.Recorte, path = MillPath.Circulo, diameter = 0.2f, size = Vector3.one * 0.1f }).missed);
+        }
+
+        [Test]
+        public void MillContourShapesTheEdges()
+        {
+            ToolStep Edge(MillTip form, float wide, int repeat = 1)
+            {
+                var t = Mills(MillMode.Rasgo, MillPath.Contorno, wide, wide / 2, 1, 1);
+                (t.form, t.repeat) = (form, repeat);
+                return t;
+            }
+            float Lost(PartShape s, ToolStep t) { var r = Processor.Apply(s, t); Assert.IsFalse(r.missed); AssertClosed(r.main); return s.volume - r.main.volume; }
+            // As quatro arestas de cima de um cubo, cada uma com a sua secção (os cantos contam só uma vez).
+            const float R = 0.1f;
+            Assert.AreEqual(1 - 0.8f * 0.8f, Lost(Cube, Edge(MillTip.Direita, 0.2f)) / R, 2e-3);
+            Assert.AreEqual(4 * R * R / 2 - 4 * R * R * R / 3, Lost(Cube, Edge(MillTip.Bico, 0.2f)), 4e-4);
+            Assert.AreEqual(4 * R * R * (1 - Mathf.PI / 4), Lost(Cube, Edge(MillTip.Curva, 0.2f)), 1.2e-3);
+            Assert.AreEqual(4 * R * R * Mathf.PI / 4, Lost(Cube, Edge(MillTip.Bola, 0.2f)), 4e-3);
+            // Num cilindro, a volta toda.
+            var wheel = PartShape.Raw(RawForm.Cilindro);
+            Assert.AreEqual(Mathf.PI * R * R * (1 - Mathf.PI / 4), Lost(wheel, Edge(MillTip.Curva, 0.2f)), 1.2e-3);
+            // A aresta de um furo também conta.
+            var holed = Processor.Apply(Cube, Hole(0, 0, 0.4f)).main;
+            Assert.Greater(Lost(holed, Edge(MillTip.Curva, 0.1f)), Lost(Cube, Edge(MillTip.Curva, 0.1f)) * 1.2f);
+            // De lado e quatro vezes, faz as doze arestas, mesmo numa barra com lados diferentes.
+            var bar = PartShape.Raw(RawForm.Barra);
+            var all = Edge(MillTip.Curva, 0.05f, 4);
+            (all.tilt, all.yaw) = (90, 180);
+            float edges = 4 * (0.5f + 0.5f + 1.2f);
+            Assert.AreEqual(edges * 0.025f * 0.025f * (1 - Mathf.PI / 4), Lost(bar, all), 3e-4);
+            // Uma bola não tem arestas.
+            Assert.IsTrue(Processor.Apply(Processor.Apply(Cube, new ToolStep { type = ToolType.Torno, profile = TurnProfile.Esfera }).main, Edge(MillTip.Curva, 0.05f)).missed);
+        }
+
+        static ToolStep Draws(MillMode mode, MillTip form, float wide, float deep, params float[] xy)
+        {
+            var t = Mills(mode, MillPath.Desenho, wide, deep, 1, 1);
+            t.form = form;
+            for (int i = 0; i < xy.Length; i += 2) t.pts.Add(new Vector3(xy[i], xy[i + 1], i == 0 ? 1 : 0));
+            return t;
+        }
+
+        [Test]
+        public void MillFollowsADrawnPath()
+        {
+            float Lost(PartShape s, ToolStep t) { var r = Processor.Apply(s, t); Assert.IsFalse(r.missed); AssertClosed(r.main); return s.volume - r.main.volume; }
+            // Uma reta desenhada dá o mesmo que a Reta.
+            Assert.AreEqual(Lost(Cube, Mills(MillMode.Rasgo, MillPath.Reta, 0.1f, 0.1f, 0.6f, 0)), Lost(Cube, Draws(MillMode.Rasgo, MillTip.Direita, 0.1f, 0.1f, -0.6f, 0, 0.6f, 0)), 1e-5);
+            // Só as arestas de pé: uma linha numa aresta, repetida nos quatro lados. As de cima e de baixo ficam vivas.
+            const float R = 0.1f;
+            foreach (var raw in new[] { RawForm.Cubo, RawForm.Barra })
+            {
+                var piece = PartShape.Raw(raw);
+                foreach (float x in new[] { -1f, 1f })
+                {
+                    var edge = Draws(MillMode.Rasgo, MillTip.Curva, 2 * R, R);
+                    (edge.tilt, edge.yaw, edge.repeat) = (90, 90, 4);
+                    bool wUp = Mathf.Abs(Mill.FrameOf(piece, edge).w.y) > 0.9f;
+                    edge.pts.Add(wUp ? new Vector3(x, -1, 1) : new Vector3(-1, x, 1));
+                    edge.pts.Add(wUp ? new Vector3(x, 1, 0) : new Vector3(1, x, 0));
+                    Assert.AreEqual(4 * piece.size.y * R * R * (1 - Mathf.PI / 4), Lost(piece, edge), 1.5e-3, raw + " " + x);
+                }
+            }
+            // Caixa em L: a área de dentro mais meia ponta à volta, com os cantos de fora redondos (12 lados).
+            float[] shape = { -0.6f, -0.6f, 0.6f, -0.6f, 0.6f, 0, 0, 0, 0, 0.6f, -0.6f, 0.6f };
+            float area = 0.6f * 0.6f - 0.3f * 0.3f, around = 2.4f, r1 = 0.05f, corners = 5 * 3 * r1 * r1 / 4 - r1 * r1;
+            Assert.AreEqual((area + around * r1 + corners) * 0.2f, Lost(Cube, Draws(MillMode.Caixa, MillTip.Direita, 0.1f, 0.2f, shape)), 2e-4);
+            // Recorte em L: o de dentro perde meia ponta à volta, o de fora também, e trocar dá a outra peça.
+            var cut = Draws(MillMode.Recorte, MillTip.Direita, 0.1f, 0, shape);
+            var a = Processor.Apply(Cube, cut);
+            AssertClosed(a.main);
+            AssertClosed(a.offcut);
+            Assert.AreEqual(1 - (area + around * r1 + corners), a.offcut.volume, 1e-3);
+            Assert.AreEqual(area - around * r1 + 5 * r1 * r1 - 3 * r1 * r1 / 4, a.main.volume, 1e-3);
+            cut.keepOut = true;
+            Assert.AreEqual(a.offcut.volume, Processor.Apply(Cube, cut).main.volume, 1e-5);
+            // Uma linha fechada dentro de outra deixa uma ilha.
+            var ring = Draws(MillMode.Caixa, MillTip.Direita, 0.05f, 0.1f, -0.8f, -0.8f, 0.8f, -0.8f, 0.8f, 0.8f, -0.8f, 0.8f);
+            float solid = Lost(Cube, ring);
+            foreach (var (x, y, z) in new[] { (-0.4f, -0.4f, 1), (0.4f, -0.4f, 0), (0.4f, 0.4f, 0), (-0.4f, 0.4f, 0) }) ring.pts.Add(new Vector3(x, y, z));
+            Assert.AreEqual(solid - 0.35f * 0.35f * 0.1f, Lost(Cube, ring), 1e-4);
+            // Sem pontos não faz nada, e a cópia de um passo não partilha o desenho.
+            Assert.IsTrue(Processor.Apply(Cube, Draws(MillMode.Rasgo, MillTip.Direita, 0.1f, 0.1f)).missed);
+            var copy = ring.Clone();
+            copy.pts.Clear();
+            Assert.AreEqual(8, ring.pts.Count);
+            Assert.AreNotEqual(copy.Key(), ring.Key());
+            Assert.AreEqual(ring.Key(), JsonUtility.FromJson<ToolStep>(JsonUtility.ToJson(ring)).Key());
+        }
+
+        /// <summary>Cada uma das doze arestas, sozinha: fica redonda essa e as outras onze ficam vivas.</summary>
+        [Test]
+        public void EachEdgeRoundsOnItsOwn([Values(RawForm.Cubo, RawForm.Barra)] RawForm raw, [Values(0.05f, 0.1f, 0.2f)] float wide)
+        {
+            var piece = PartShape.Raw(raw);
+            Vector3 h = piece.size * 0.5f;
+            float r = wide / 2;
+            // Uma aresta está viva quando um ponto dela ainda está na superfície da peça.
+            bool Sharp(PartShape s, Vector3 p)
+            {
+                foreach (var q in s.polys)
+                {
+                    if (System.Math.Abs(q.plane.Distance(new V3d(p))) > 1e-4) continue;
+                    bool inside = true;
+                    for (int i = 0; i < q.v.Length && inside; i++) inside = V3d.Dot(V3d.Cross(q.v[(i + 1) % q.v.Length] - q.v[i], new V3d(p) - q.v[i]), q.plane.n) > -1e-5;
+                    if (inside) return true;
+                }
+                return false;
+            }
+            var edges = new System.Collections.Generic.List<(Vector3 mid, int axis)>();
+            for (int axis = 0; axis < 3; axis++)
+                foreach (int a in new[] { -1, 1 })
+                    foreach (int b in new[] { -1, 1 })
+                    {
+                        var m = Vector3.zero;
+                        (m[(axis + 1) % 3], m[(axis + 2) % 3]) = (a * h[(axis + 1) % 3], b * h[(axis + 2) % 3]);
+                        edges.Add((m, axis));
+                    }
+            // Um sítio qualquer da aresta, para não calhar numa costura entre dois polígonos.
+            Vector3 On((Vector3 mid, int axis) e) { var p = e.mid; p[e.axis] = 0.137f * h[e.axis]; return p; }
+            foreach (var e in edges) Assert.IsTrue(Sharp(piece, On(e)));
+            var done = new System.Collections.Generic.HashSet<int>();
+            foreach (var (tilt, yaw) in new[] { (0f, 0f), (90f, 180f), (90f, 90f), (90f, 0f), (90f, 270f) })
+                for (int k = 0; k < edges.Count; k++)
+                {
+                    var t = Draws(MillMode.Rasgo, MillTip.Curva, wide, r);
+                    (t.tilt, t.yaw) = (tilt, yaw);
+                    var f = Mill.FrameOf(piece, t);
+                    var e = edges[k];
+                    // Só as arestas desta face.
+                    if (Vector3.Dot(e.mid, f.n) < f.top - 1e-3f) continue;
+                    foreach (int end in new[] { -1, 1 })
+                    {
+                        var p = e.mid;
+                        p[e.axis] = end * h[e.axis];
+                        t.pts.Add(new Vector3(Vector3.Dot(p, f.u) / f.eu, Vector3.Dot(p, f.w) / f.ew, end < 0 ? 1 : 0));
+                    }
+                    var cut = Processor.Apply(piece, t);
+                    string what = $"{raw}, ponta {wide}, lado {tilt}/{yaw}, aresta {k}";
+                    Assert.IsFalse(cut.missed, what);
+                    AssertClosed(cut.main, what);
+                    Assert.AreEqual(piece.size[e.axis] * r * r * (1 - Mathf.PI / 4), piece.volume - cut.main.volume, r * r * 0.02f, what);
+                    // A caixa à volta da peça não muda, por isso o meio dela também não.
+                    Assert.Less(cut.mainCenter.magnitude, 1e-4f, what);
+                    for (int i = 0; i < edges.Count; i++) Assert.AreEqual(i != k, Sharp(cut.main, On(edges[i])), $"{what}: a aresta {i}");
+                    done.Add(k);
+                }
+            Assert.AreEqual(12, done.Count, "chega às doze arestas");
+        }
+
+        [Test]
+        public void DrawnPathsKeepPartsClosed([Values(11, 12, 13, 14)] int seed)
+        {
+            var rng = new System.Random(seed);
+            float F() => (float)rng.NextDouble();
+            var slow = (ms: 0L, what: "");
+            for (int n = 0; n < 30; n++)
+            {
+                var s = PartShape.Raw((RawForm)(n % 3));
+                for (int i = 0; i < 2; i++)
+                {
+                    var t = Draws((MillMode)rng.Next(3), (MillTip)rng.Next(4), new[] { 0.05f, 0.1f, 0.2f }[rng.Next(3)], 0.03f + F() * 0.4f);
+                    int count = rng.Next(1, 13);
+                    bool grid = rng.Next(2) == 0;
+                    for (int k = 0; k < count; k++)
+                    {
+                        float x = (F() * 2 - 1) * 1.2f, y = (F() * 2 - 1) * 1.2f;
+                        if (grid) (x, y) = (Mathf.Round(x * 5) / 5, Mathf.Round(y * 5) / 5);
+                        t.pts.Add(new Vector3(x, y, k == 0 || rng.Next(6) == 0 ? 1 : 0));
+                    }
+                    t.curved = rng.Next(3) == 0;
+                    (t.tilt, t.yaw) = new[] { (0f, 0f), (90f, 180f), (90f, 90f) }[rng.Next(3)];
+                    (t.repeat, t.keepOut) = (rng.Next(3) == 0 ? rng.Next(2, 5) : 1, rng.Next(2) == 0);
+                    var watch = System.Diagnostics.Stopwatch.StartNew();
+                    var r = Processor.Apply(s, t);
+                    string what = $"desenho {seed}/{n}.{i}: {t.mill} {t.form} d{t.diameter} x{t.repeat} {(t.curved ? "curvo" : "reto")} {count} pontos";
+                    if (watch.ElapsedMilliseconds > slow.ms) slow = (watch.ElapsedMilliseconds, what);
+                    Assert.LessOrEqual(r.main.volume + (r.offcut?.volume ?? 0), s.volume + 1e-3, what);
+                    AssertClosed(r.main, what);
+                    if (r.offcut != null) AssertClosed(r.offcut, what);
+                    s = r.main;
+                }
+            }
+            Debug.Log($"desenho mais lento: {slow.ms} ms, {slow.what}");
+        }
+
+        [Test]
+        public void MillKeepsPartsClosed()
+        {
+            var rng = new System.Random(5);
+            float F() => (float)rng.NextDouble();
+            for (int n = 0; n < 20; n++)
+            {
+                var s = PartShape.Raw((RawForm)(n % 3));
+                for (int i = 0; i < 3; i++)
+                {
+                    var t = Mills((MillMode)rng.Next(3), (MillPath)rng.Next(3), new[] { 0.05f, 0.1f, 0.2f }[rng.Next(3)], 0.05f + F() * 0.6f, 0.2f + F() * 0.8f, 0.2f + F() * 0.8f);
+                    t.form = (MillTip)rng.Next(4);
+                    if (rng.Next(4) == 0) (t.path, t.mill) = (MillPath.Contorno, MillMode.Rasgo);
+                    (t.tilt, t.yaw) = new[] { (0f, 0f), (90f, 180f), (90f, 90f) }[rng.Next(3)];
+                    (t.turn, t.repeat, t.keepOut) = (rng.Next(37) * 5, rng.Next(1, 7), rng.Next(2) == 0);
+                    t.pos = new Vector3(0.3f + F() * 0.4f, 0.3f + F() * 0.4f, 0.3f + F() * 0.4f);
+                    float before = s.volume;
+                    var r = Processor.Apply(s, t);
+                    Assert.LessOrEqual(r.main.volume + (r.offcut?.volume ?? 0), before + 1e-3, $"peça {n}, passo {i}");
+                    AssertClosed(r.main);
+                    if (r.offcut != null) AssertClosed(r.offcut);
+                    s = r.main;
+                }
+            }
+        }
+
+        /// <summary>A peça a meio do corte: perde material sempre, e no fim fica igual à que o passo dá.</summary>
+        [Test]
+        public void MillingShowsTheCutAsItGoes()
+        {
+            var made = new List<(string what, ToolStep s)>();
+            foreach (var path in new[] { MillPath.Reta, MillPath.Retangulo, MillPath.Circulo, MillPath.Contorno })
+                foreach (MillTip form in System.Enum.GetValues(typeof(MillTip)))
+                    foreach (var mode in path == MillPath.Contorno ? new[] { MillMode.Rasgo } : new[] { MillMode.Rasgo, MillMode.Caixa })
+                    {
+                        var t = Mills(mode, path, 0.1f, path == MillPath.Contorno ? 0.05f : 0.25f, 0.8f, 0.6f);
+                        t.form = form;
+                        made.Add(($"{mode} {path} {form}", t));
+                    }
+            var side = Mills(MillMode.Rasgo, MillPath.Reta, 0.1f, 0.1f, 0.6f, 0);
+            (side.tilt, side.yaw, side.repeat) = (90, 180, 4);
+            made.Add(("rasgo nos quatro lados", side));
+            float[] shape = { -0.6f, -0.6f, 0.6f, -0.6f, 0, 0.6f, -0.6f, -0.6f };
+            made.Add(("caixa desenhada", Draws(MillMode.Caixa, MillTip.Direita, 0.1f, 0.25f, shape)));
+            made.Add(("rasgo desenhado", Draws(MillMode.Rasgo, MillTip.Bola, 0.1f, 0.25f, shape)));
+            var slow = (ms: 0L, what: "");
+            foreach (var (what, s) in made)
+            {
+                var live = new Mill.Live(Cube, s, true);
+                float last = 1, end = Processor.Apply(Cube, s).main.volume;
+                int n = live.Moments;
+                var watch = System.Diagnostics.Stopwatch.StartNew();
+                for (int i = 1; i <= n; i += i + 7 > n && i < n ? n - i : 7)
+                {
+                    float left = (float)Solid.Volume(live.Make(i).polys);
+                    Assert.LessOrEqual(left, last + 1e-3f, $"{what}: momento {i} de {n}");
+                    last = left;
+                }
+                long each = watch.ElapsedMilliseconds * 7 / n;
+                if (each > slow.ms) slow = (each, what);
+                Assert.AreEqual(end, last, 4e-3f, $"{what}: no fim");
+                // A meio já se vê uma boa parte do corte.
+                float half = 1 - (float)Solid.Volume(live.Make(n / 2).polys);
+                Assert.That(half / (1 - end), Is.InRange(0.2f, 0.85f), $"{what}: a meio");
+            }
+            Debug.Log($"momento mais lento: {slow.ms} ms, {slow.what}");
         }
 
         [Test]
@@ -381,6 +667,16 @@ namespace Factory.Tests
             var order = new OrderBook(1).Current;
             Assert.IsTrue(order.Accepts(Processor.Apply(Cube, blade).main));
             Assert.IsFalse(order.Accepts(cut.main));
+        }
+
+        /// <summary>As covas do prato, rentes ao chanfro, deixam lascas que partiam o sólido para sempre e fechavam o jogo.</summary>
+        [Test]
+        public void PocketsNextToAChamferDoNotSplitForever()
+        {
+            var plate = Lantern.Pieces().Find(p => p.name == "Prato").Make();
+            Assert.AreEqual(0.12f, plate.size.y, 0.001f);
+            Assert.Greater(plate.volume, 0.02f);
+            Assert.AreEqual(1, plate.Similarity(Lantern.Pieces().Find(p => p.name == "Prato").Make()), 0.001f);
         }
 
         [Test]

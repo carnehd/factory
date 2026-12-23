@@ -39,7 +39,17 @@ namespace Factory
                 lanes = (lanes & 3) < 2 ? 0 : BeltLanes.Turn(lanes & 511, turn), wear = Mathf.Clamp01(wear), fault = Mathf.Max(0, fault), broken = Mathf.Clamp(broken, 0, Balance.RepairTime)
             };
         }
-        [Serializable] public sealed class MachineData { public Vector2Int cell; public int rot, design, paid, made, id; }
+        /// <summary>Numa cabine, test é a entrada de tinta escolhida mais 1, ou 0.</summary>
+        [Serializable] public sealed class MachineData { public Vector2Int cell; public int rot, design, paid, made, id, test; }
+        /// <summary>Uma célula de tubo de tinta e os lados para onde continua. E uma bomba, com a cor que leva.</summary>
+        [Serializable] public sealed class TubeData { public Vector2Int cell; public int kind, links, at; }
+        [Serializable] public sealed class PumpData { public Vector2Int cell; public int rot, ink, paid, id; }
+        [Serializable] public sealed class BinData { public Vector2Int cell; public int rot, paid, gone, id; }
+        [Serializable] public sealed class TurnerData { public Vector2Int cell; public int rot, turns, paid, made, id; }
+        /// <summary>Uma peça que passou numa inspeção: a forma, em texto, e a que pedido corresponde.</summary>
+        [Serializable] public sealed class PieceData { public string shape, name; }
+        /// <summary>at é a peça que lá está, a contar de 1 em pieces, ou 0. log é o histórico (ver InspectionLog).</summary>
+        [Serializable] public sealed class InspectorData { public Vector2Int cell; public int rot, paid, id, at; public bool stopping, held, let; public List<PieceData> pieces = new List<PieceData>(); public string log; }
         [Serializable] public sealed class LiftData { public Vector2Int cell; public int rot, kind; public bool down; public int[] routes; public int id; }
         [Serializable] public sealed class ShelfData { public Vector2Int cell; public int rot, form, substance; public int[] loads; public int id, least; }
         /// <summary>Uma fila de células seguidas com o mesmo chão.</summary>
@@ -81,6 +91,7 @@ namespace Factory
         public int special, olderDone;
         /// <summary>Cubos da encomenda simples já enviados e ainda por entregar.</summary>
         public int included;
+        public int freeHalves;
         /// <summary>Já se comprou a reposição automática?</summary>
         public bool restock;
         /// <summary>Já se comprou a manutenção automática dos tapetes? E há quantos dias foi a última avaria: zero é nunca.</summary>
@@ -108,6 +119,13 @@ namespace Factory
         /// <summary>As empilhadoras. Vem vazio das fábricas antigas, que tinham sempre a amarela e a laranja.</summary>
         public List<TruckKindData> fleet = new List<TruckKindData>();
 
+        /// <summary>Tubos e bombas de tinta. Vêm vazios das fábricas de antes de os haver.</summary>
+        public List<TubeData> tubes = new List<TubeData>();
+        public List<PumpData> pumps = new List<PumpData>();
+        public List<BinData> bins = new List<BinData>();
+        public List<TurnerData> turners = new List<TurnerData>();
+        public List<InspectorData> inspectors = new List<InspectorData>();
+
         static LoadData Load(RawKind k, int count, int bay = -1, int paid = 0) => new LoadData { form = (int)k.form, substance = (int)k.substance, count = count, bay = bay, paid = paid };
         static bool Real<T>(int v) where T : Enum => Enum.IsDefined(typeof(T), v);
         static RawKind Kind(int form, int substance)
@@ -127,7 +145,7 @@ namespace Factory
             var d = new FactoryData
             {
                 version = Current, level = g.ViewLevel, storeNorth = FactoryGrid.StoreNorth, exit = Delivery.In, exitWay = Delivery.Way,
-                money = g.Money, included = g.included, delivered = g.Delivered, wrong = g.Wrong, accounts = g.accounts.Save(), wall = Hangar.Kind,
+                money = g.Money, included = g.included, freeHalves = g.freeHalves, delivered = g.Delivered, wrong = g.Wrong, accounts = g.accounts.Save(), wall = Hangar.Kind,
                 wantedForm = (int)w.Wanted.form, wantedSubstance = (int)w.Wanted.substance
             };
             foreach (var e in g.grid.entities)
@@ -136,11 +154,16 @@ namespace Factory
                 {
                     int i = d.designs.IndexOf(m.bp);
                     if (i < 0) { i = d.designs.Count; d.designs.Add(m.bp); }
-                    d.machines.Add(new MachineData { cell = m.center, rot = m.rot, design = i, paid = m.Refund, made = m.Made, id = m.id });
+                    d.machines.Add(new MachineData { cell = m.center, rot = m.rot, design = i, paid = m.Refund, made = m.Made, id = m.id, test = m.Chosen + 1 });
                 }
+                else if (e is Pump p) d.pumps.Add(new PumpData { cell = p.cell, rot = p.rot, ink = p.Ink, paid = p.Refund, id = p.id });
+                else if (e is Bin t) d.bins.Add(new BinData { cell = t.cell, rot = t.rot, paid = t.Refund, gone = t.Gone, id = t.id });
+                else if (e is Turner u) d.turners.Add(new TurnerData { cell = u.cell, rot = u.rot, turns = u.Turns, paid = u.Refund, made = u.Made, id = u.id });
+                else if (e is Inspector v) d.inspectors.Add(v.Data(v.cell));
                 else if (e is LiftStation l) d.lifts.Add(new LiftData { cell = l.origin, rot = l.rot, kind = (int)l.kind, down = l.down, routes = Enumerable.Range(0, l.Levels).Select(l.Route).ToArray(), id = l.id });
                 else if (e is Shelf s) d.shelves.Add(new ShelfData { cell = s.origin, rot = s.rot, form = (int)s.kind.form, substance = (int)s.kind.substance, loads = Enumerable.Range(0, Shelf.Slots).Select(i => s.LoadAt(i)?.count ?? 0).ToArray(), id = s.id, least = s.least });
 
+            d.tubes = g.tubes.Save();
             d.restock = g.Restock;
             (d.care, d.sinceBreak) = (g.care.Auto, g.care.Since);
             if (g.LastOrder is var (what, many)) d.repeat.Add(Load(what, many));
@@ -260,11 +283,33 @@ namespace Factory
             var mine = designs.ConvertAll(b => g.library.Find(b.id) ?? b);
             foreach (var m in machines) Try("máquina", () =>
             {
-                Room(Machine.Footprint(m.cell, m.rot), FactoryGrid.Inside);
+                Room(Machine.Footprint(m.cell, m.rot, mine[m.design]), FactoryGrid.Inside);
                 var made = new Machine(mine[m.design], m.cell, m.rot, g.world, m.paid, m.made) { id = Id(m.id) };
+                if (m.test > 0 && m.test <= RealBooth.Inlets) made.Chosen = m.test - 1;
                 FactoryGrid.Paint(made.go, FactoryGrid.Level(m.cell));
                 g.grid.Add(made);
             });
+            foreach (var p in pumps ?? new List<PumpData>()) Try("bomba de tinta", () =>
+            {
+                Room(new[] { p.cell }, FactoryGrid.Inside);
+                g.grid.Add(new Pump(Mathf.Max(0, p.ink), p.cell, p.rot, g.world, Mathf.Max(0, p.paid)) { id = Id(p.id) });
+            });
+            foreach (var b in bins ?? new List<BinData>()) Try("lixo", () =>
+            {
+                Room(new[] { b.cell }, FactoryGrid.Inside);
+                g.grid.Add(new Bin(b.cell, b.rot, g.world, Mathf.Max(0, b.paid), Mathf.Max(0, b.gone)) { id = Id(b.id) });
+            });
+            foreach (var t in turners ?? new List<TurnerData>()) Try("mesa giratória", () =>
+            {
+                Room(new[] { t.cell }, FactoryGrid.Inside);
+                g.grid.Add(new Turner(t.turns, t.cell, t.rot, g.world, Mathf.Max(0, t.paid), Mathf.Max(0, t.made)) { id = Id(t.id) });
+            });
+            foreach (var v in inspectors ?? new List<InspectorData>()) Try("inspeção", () =>
+            {
+                Room(new[] { v.cell }, FactoryGrid.Inside);
+                g.grid.Add(new Inspector(v, v.cell, v.rot, g.world) { id = Id(v.id) });
+            });
+            Try("tubos de tinta", () => lost += g.tubes.Load(tubes));
             foreach (var b in belts) Try("tapete", () =>
             {
                 Need(Real<ConveyorKind>(b.kind) && Real<CornerKind>(b.corner), "tipo desconhecido");
@@ -336,6 +381,8 @@ namespace Factory
             });
             Try("pedidos", () => g.orders.Load(this));
             g.included = Mathf.Clamp(included, 0, Balance.SimpleCubes);
+            // Uma fábrica de antes disto não o tem: conta-se o material que ainda lá está.
+            g.freeHalves = Mathf.Clamp(Mathf.Max(freeHalves, g.included), 0, 2 * Balance.SimpleCubes);
             g.Restock = restock;
             (g.care.Auto, g.care.Since) = (care, sinceBreak <= 0 ? 99 : sinceBreak);
             Try("última encomenda", () => { if (repeat != null && repeat.Count > 0 && Array.IndexOf(Warehouse.Amounts, repeat[0].count) >= 0) g.LastOrder = (Kind(repeat[0].form, repeat[0].substance), repeat[0].count); });

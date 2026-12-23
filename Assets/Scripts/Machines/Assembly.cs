@@ -71,15 +71,19 @@ namespace Factory
             root.SetParent(parent, false);
             tools[Gripper] = new GameObject("Garra");
             tools[Gripper].transform.SetParent(root, false);
-            palm = new Kit().Box(new Vector3(0, 0.03f, 0), new Vector3(1, 0.06f, Grip.Wide * S), Pal.SteelDark).Build("Palma", tools[Gripper].transform).transform;
-            new Kit().Cyl(new Vector3(0, 0.05f, 0), 0.085f, 0.085f, 0.08f, 12, Pal.Orange).Build("Cubo da garra", tools[Gripper].transform);
-            const float f = Grip.Finger * S, w = Grip.Thick * S;
+            var g = new Part.Group();
+            palm = Part.Get("Trave da montagem", RealTips.Palm).Show(tools[Gripper].transform, g);
+            Part.Get("Cubo da montagem", RealTips.PalmHub).Show(tools[Gripper].transform, g);
             for (int i = 0; i < 2; i++)
             {
-                int side = i == 0 ? -1 : 1;
-                fingers[i] = new Kit().Box(new Vector3(side * (w * 0.5f + 0.004f), -f * 0.5f + 0.02f, 0), new Vector3(w, f + 0.04f, Grip.Wide * S), Pal.Steel, 0.008f)
-                    .Box(new Vector3(side * 0.006f, -f + Grip.Pad * S * 0.5f, 0), new Vector3(0.012f, Grip.Pad * S, Grip.Wide * S * 0.95f), Pal.Rubber).Build("Dedo", tools[Gripper].transform).transform;
+                // O dedo é feito do lado direito: o da esquerda fica virado.
+                var holder = new GameObject("Dedo").transform;
+                holder.SetParent(tools[Gripper].transform, false);
+                var f = Part.Get("Dedo da montagem", RealTips.AsmFinger).Show(holder, g);
+                if (i == 0) f.localRotation = Quaternion.Euler(0, 180, 0);
+                fingers[i] = holder;
             }
+            g.Close(tools[Gripper]);
             if (step.fixing != Fixing.Encaixe) BuildFixer();
             clamps = new[] { new Clamp(root, -1), new Clamp(root, 1), new Clamp(root, -1), new Clamp(root, 1) };
             Fingers(default, 0.1f, 0);
@@ -90,29 +94,28 @@ namespace Factory
         {
             var t = tools[Fixer] = new GameObject(step.fixing.ToString());
             t.transform.SetParent(root, false);
+            var g = new Part.Group();
             switch (step.fixing)
             {
                 case Fixing.Cola:
-                    new Kit().Cyl(Vector3.zero, 0.006f, 0.024f, 0.1f, 10, Pal.Orange).Cyl(new Vector3(0, 0.1f, 0), 0.048f, 0.048f, 0.17f, 12, Pal.Cream)
-                        .Cyl(new Vector3(0, 0.27f, 0), 0.055f, 0.055f, 0.04f, 12, Pal.SteelDark).Build("Pistola de cola", t.transform);
+                    Part.Get("Pistola de cola", RealTips.Glue).Show(t.transform, g);
                     length[Fixer] = 0.31f;
                     cold = new Kit().Cyl(new Vector3(0, -0.004f, 0), 0.02f, 0.008f, 0.014f, 8, Pal.Cream).ToMesh("Cola", out coldMats);
                     break;
                 case Fixing.Pregos:
-                    new Kit().Cyl(Vector3.zero, 0.016f, 0.02f, 0.08f, 10, Pal.SteelLight).Box(new Vector3(0, 0.15f, 0), new Vector3(0.1f, 0.16f, 0.13f), Pal.Orange, 0.02f)
-                        .Box(new Vector3(0.085f, 0.11f, 0), new Vector3(0.11f, 0.045f, 0.035f), Pal.SteelDark, 0.006f).Build("Pistola de pregos", t.transform);
+                    Part.Get("Pistola de pregos", RealTips.Nailer).Show(t.transform, g);
                     length[Fixer] = 0.23f;
                     cold = new Kit().Cyl(Vector3.zero, 0.017f, 0.017f, 0.012f, 8, Pal.SteelLight).ToMesh("Prego", out coldMats);
                     break;
                 default:
-                    new Kit().Cyl(new Vector3(0, 0.02f, 0), 0.012f, 0.022f, 0.1f, 10, Pal.SteelLight).Cyl(new Vector3(0, 0.12f, 0), 0.032f, 0.032f, 0.12f, 12, Pal.SteelDark)
-                        .Cyl(new Vector3(0, 0.24f, 0), 0.05f, 0.05f, 0.05f, 12, Pal.Orange).Build("Maçarico", t.transform);
+                    Part.Get("Maçarico", RealTips.Torch).Show(t.transform, g);
                     length[Fixer] = 0.29f;
                     flame = new Kit().Cyl(new Vector3(0, -0.012f, 0), 0.004f, 0.014f, 0.034f, 8, Pal.GlowBlue).Build("Arco", t.transform);
                     cold = new Kit().Box(Vector3.zero, new Vector3(0.03f, 0.026f, 0.03f), Pal.SteelDark, 0.006f).ToMesh("Solda", out coldMats);
                     hot = new Kit().Box(Vector3.zero, new Vector3(0.032f, 0.028f, 0.032f), Pal.GlowWarm, 0.006f).ToMesh("Solda quente", out hotMats);
                     break;
             }
+            g.Close(t);
             int count = step.fixing == Fixing.Pregos ? Joint.Nails.Length : Joint.SeamPoints + 1;
             for (int i = 0; i < count; i++) beads.Add(Kit.Show("Marca", root, cold, coldMats).transform);
         }
@@ -173,10 +176,14 @@ namespace Factory
             {
                 this.side = side;
                 edge = side < 0 ? -0.37f : 0.42f;
-                post = new Kit().Cyl(Vector3.zero, 0.014f, 0.014f, 1, 8, Pal.SteelLight).Build("Haste", parent).transform;
-                bar = new Kit().Box(Vector3.zero, new Vector3(1, 0.022f, 0.022f), Pal.Steel).Build("Barra", parent).transform;
-                pad = new Kit().Box(new Vector3(side * 0.018f, 0, 0), new Vector3(0.012f, 0.085f, 0.075f), Pal.Orange, 0.004f)
-                    .Box(new Vector3(side * 0.006f, 0, 0), new Vector3(0.012f, 0.08f, 0.07f), Pal.Rubber).Build("Borracha", parent).transform;
+                var g = new Part.Group();
+                post = Part.Get("Haste", RealTips.ClampPost).Show(parent, g);
+                bar = Part.Get("Barra", RealTips.ClampBar).Show(parent, g);
+                pad = new GameObject("Borracha").transform;
+                pad.SetParent(parent, false);
+                var p = Part.Get("Sapata", RealTips.ClampPad).Show(pad, g);
+                if (side < 0) p.localRotation = Quaternion.Euler(0, 180, 0);
+                g.Close(pad.gameObject);
             }
 
             public void Aim(float x, float y, float z, bool used)
@@ -190,8 +197,8 @@ namespace Factory
             {
                 if (!used) k = 0;
                 float py = Mathf.Lerp(BeltPath.Top - 0.06f, y, Mathf.SmoothStep(0, 1, k * 2)), px = Mathf.Lerp(edge, x, Mathf.SmoothStep(0, 1, k * 2 - 1));
-                post.localPosition = new Vector3(edge, 0.24f, z);
-                post.localScale = new Vector3(1, py - 0.24f, 1);
+                post.localPosition = new Vector3(edge, 0, z);
+                post.localScale = new Vector3(1, py, 1);
                 bar.localPosition = new Vector3((edge + px) * 0.5f, py, z);
                 bar.localScale = new Vector3(Mathf.Max(0.01f, Mathf.Abs(edge - px)), 1, 1);
                 pad.localPosition = new Vector3(px, py, z);

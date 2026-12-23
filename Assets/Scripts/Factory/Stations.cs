@@ -33,12 +33,14 @@ namespace Factory
         /// <param name="made">Peças que já tinha feito.</param>
         public Machine(MachineBlueprint bp, Vector2Int center, int rot, Transform parent, int? cost = null, int made = 0)
         {
+            // Um desenho antigo que já não está na lista do jogador também passa a centímetros.
+            Measures.Fix(bp, Game.I ? Game.I.orders : null, Game.I ? Game.I.library : null);
             this.bp = bp;
             this.center = center;
             this.rot = rot & 3;
             paid = cost ?? bp.Cost;
             before = counted = made;
-            cells.AddRange(Footprint(center, rot));
+            cells.AddRange(Footprint(center, rot, bp));
             go = new GameObject("Máquina");
             go.transform.SetParent(parent, false);
             go.transform.localPosition = FactoryGrid.World(center);
@@ -46,17 +48,98 @@ namespace Factory
             core = new MachineCore(bp, go.transform, this);
         }
 
-        public static Vector2Int[] Footprint(Vector2Int c, int rot) => new[] { c, c + Dir.Cell(rot + 3) };
+        /// <summary>A célula da peça e a do braço. A cabine de pintura ocupa mais duas, à frente dessas.</summary>
+        public static Vector2Int[] Footprint(Vector2Int c, int rot, MachineBlueprint bp = null)
+        {
+            Vector2Int side = Dir.Cell(rot + 3), ahead = Dir.Cell(rot);
+            return bp != null && bp.IsBooth ? new[] { c, c + side, c + ahead, c + side + ahead } : new[] { c, c + side };
+        }
+
+        /// <summary>Muda a cor com que uma cabine pinta. A peça que está lá dentro fica com a cor que já tinha.</summary>
+        public void Recolour(int color, int faces)
+        {
+            if (!bp.IsBooth) return;
+            bp = MachineBlueprint.Booth(color, faces);
+            core.Recolour(bp);
+        }
+
+        // ---------- Tinta da cabine ----------
+
+        /// <summary>Uma entrada sem tubo. Com tubo mas ainda sem tinta é -1.</summary>
+        public const int NoTube = -2;
+        readonly int[] inks = { NoTube, NoTube, NoTube };
+        /// <summary>A cor que chega a cada uma das três entradas, ou NoTube, ou -1 se o tubo vem vazio.</summary>
+        public IReadOnlyList<int> Inks => inks;
+        /// <summary>A entrada com que a cabine pinta, ou -1 enquanto não se escolhe.</summary>
+        public int Chosen { get; internal set; } = -1;
+        /// <summary>Quantos tubos tem ligados.</summary>
+        public int Piped { get { int n = 0; foreach (int i in inks) if (i != NoTube) n++; return n; } }
+        /// <summary>Só nos ensaios: a cor com que pinta sem tubos nenhuns.</summary>
+        internal int free = -1;
+
+        /// <summary>Porque é que a cabine não pode pintar, ou null.</summary>
+        public string Thirst => !bp.IsBooth ? null : Piped == 0 ? "Falta o tubo de tinta" : Chosen < 0 ? "Escolhe a cor" : inks[Chosen] < 0 ? "À espera da tinta" : null;
+
+        /// <param name="at">A cor que chega a cada entrada.</param>
+        internal void Feed(System.Func<int, int> at)
+        {
+            int only = -1;
+            for (int i = 0; i < inks.Length; i++) if ((inks[i] = at(i)) != NoTube) only = i;
+            if (only < 0 && free >= 0) inks[only = 0] = free;
+            // Só com um tubo não há nada a escolher. Se o escolhido saiu e ficaram vários, pergunta outra vez.
+            if (Piped == 1) Chosen = only;
+            else if (Chosen >= 0 && inks[Chosen] == NoTube) Chosen = -1;
+            Dip();
+        }
+
+        /// <summary>Escolhe o tubo com que esta cabine pinta.</summary>
+        public void Choose(int inlet)
+        {
+            Chosen = inlet;
+            Dip();
+        }
+
+        void Dip()
+        {
+            core.Caps(inks);
+            if (Chosen >= 0 && inks[Chosen] is int ink && ink >= 0 && ink != bp.steps[0].color) Recolour(ink, bp.steps[0].faces);
+        }
 
         /// <summary>O desenho foi alterado na Oficina: a máquina é refeita no mesmo sítio.</summary>
         public void Refit(MachineBlueprint updated)
         {
+            Measures.Fix(updated, Game.I ? Game.I.orders : null, Game.I ? Game.I.library : null);
+            bool other = bp.IsAssembler && updated.IsAssembler && !bp.SamePair(updated);
+            if (other) said = false;
+            // Mudaram os materiais: acaba primeiro a peça que tem na mão. Entretanto não entra mais nenhuma.
+            if (changing |= other)
+            {
+                bp = updated;
+                if (core.Idle) Change();
+                return;
+            }
             ReleaseOutputs();
             last[0] = last[1] = null;
             before = Made;
             core.Destroy();
             bp = updated;
             core = new MachineCore(bp, go.transform, this);
+            if (bp.IsBooth) Dip();
+        }
+
+        bool changing;
+
+        /// <summary>Refaz a máquina de juntar com o par novo, sem perder as peças que lá estavam à espera.</summary>
+        void Change()
+        {
+            changing = false;
+            last[0] = last[1] = null;
+            before = Made;
+            var fresh = new MachineCore(bp, go.transform, this);
+            core.HandOver(fresh);
+            core.Destroy();
+            core = fresh;
+            FactoryGrid.Paint(go, FactoryGrid.Level(center));
         }
 
         /// <summary>Célula do braço. Numa montagem é também a mesa da peça 2.</summary>
@@ -67,12 +150,37 @@ namespace Factory
         /// <summary>Célula antes da entrada, onde o tapete deve acabar.</summary>
         public Vector2Int FeedCell => center - Dir.Cell(rot);
         int OutDir(int slot) => (rot + slot) & 3;
-        public Vector2Int OutCell(int slot) => center + Dir.Cell(OutDir(slot));
+        public Vector2Int OutCell(int slot) => center + Dir.Cell(OutDir(slot)) * (bp.IsBooth ? 2 : 1);
         public bool EmitsTo(Vector2Int cell, int dir) =>
             (dir == OutDir(0) && cell == OutCell(0)) || (bp.UsesSecondOutlet && dir == OutDir(1) && cell == OutCell(1));
 
         public override bool IsInput(Vector2Int cell, int dir) => (dir == rot && cell == center) || IsSecondInput(cell, dir);
+        /// <summary>Porque é que esta peça não pode entrar por aqui, ou null.</summary>
+        string WhyNot(PartItem item, Vector2Int cell)
+        {
+            if (bp.IsBooth) return Booth.Refuses(item.Shape);
+            if (!bp.IsAssembler) return null;
+            // A peça com que se vai juntar pode já lá estar, ou vir a caminho.
+            var other = cell == center ? core.AloneSecond ?? reservedSecond : core.AloneFirst ?? reservedBy;
+            return bp.Refuses(item.Shape.substance, other?.Shape.substance);
+        }
+        public override bool Takes(PartItem item, Vector2Int cell) => WhyNot(item, cell) == null;
+        long refusedAt = -1000;
+        string refused;
+        bool said;
+        /// <summary>Porque é que não aceita a peça que tem à porta, ou null.</summary>
+        public string Refusing => Game.I.Steps - refusedAt < 100 ? refused : null;
+        public override void Refuse(PartItem item, Vector2Int cell)
+        {
+            (refused, refusedAt) = (WhyNot(item, cell), Game.I.Steps);
+            // À espera da outra peça do par é normal. Só avisa se o material não serve mesmo.
+            if (said || !bp.IsBooth && bp.Refuses(item.Shape.substance, null) == null) return;
+            said = true;
+            Game.I.hud.Toast(bp.IsBooth ? $"Uma peça parou antes da cabine de pintura: {refused}." : $"Uma peça de {item.Shape.substance.ToString().ToLower()} parou antes de «{bp.name}»: {refused}.", true);
+        }
+
         public override bool CanEnter(Vector2Int cell, int dir) => IsInput(cell, dir)
+            && Thirst == null && !changing
             && (cell == center ? reservedBy == null && core.HasRoom : reservedSecond == null && core.HasRoomSecond);
         public override void Reserve(PartItem item, Vector2Int cell) { if (cell == center) reservedBy = item; else reservedSecond = item; }
         public override void Unreserve(PartItem item)
@@ -96,6 +204,7 @@ namespace Factory
         public override void Tick(float dt)
         {
             core.Tick(dt);
+            if (changing && core.Idle) Change();
             // Diz a razão uma vez. Depois fica no texto de quem aponta para a máquina.
             if (core.Problem == told) return;
             told = core.Problem;
@@ -115,7 +224,7 @@ namespace Factory
             if (bp.IsFurnace) item.Fire();
             last[slot] = item.Shape;
             if (off || e == null || e.off || !e.CanEnter(c, OutDir(slot))) return false;
-            if (!e.Takes(item)) { (e as Belt)?.Refuse(item); return false; }
+            if (!e.Takes(item, c)) { e.Refuse(item, c); return false; }
             e.Reserve(item, c);
             return true;
         }

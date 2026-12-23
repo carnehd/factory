@@ -6,9 +6,14 @@ using UnityEngine;
 namespace Factory
 {
     // Guardado como número nos desenhos do jogador: ferramentas novas entram sempre no fim.
-    public enum ToolType { Lamina, Broca, Prensa, Rotador, Tinta, Torno, Molde, Junta }
+    public enum ToolType { Lamina, Broca, Prensa, Rotador, Tinta, Torno, Molde, Junta, Fresa }
+    /// <summary>Rasgo segue a linha, caixa escava tudo lá dentro, recorte corta à volta e solta o pedaço.</summary>
+    public enum MillMode { Rasgo, Caixa, Recorte }
+    public enum MillPath { Reta, Retangulo, Circulo, Contorno, Desenho }
+    /// <summary>Silhueta da ponta da fresa: fundo direito, meia bola, em V, ou a que deixa as arestas redondas.</summary>
+    public enum MillTip { Direita, Bola, Bico, Curva }
     /// <summary>Um braço robô com ferramentas, um forno ou uma montagem, que junta duas peças.</summary>
-    public enum MachineKind { Braço, Forno, Montagem }
+    public enum MachineKind { Braço, Forno, Montagem, Pintura }
     public enum Fixing { Cola, Pregos, Solda, Encaixe }
     /// <summary>Lado da peça 1 onde a peça 2 encosta. Aos lados estão o braço e a parede da máquina.</summary>
     public enum JointFace { Topo, Frente, Trás }
@@ -20,12 +25,18 @@ namespace Factory
     public sealed class ToolStep
     {
         public ToolType type;
-        /// <summary>Posição em percentagem da peça (0 a 1 em cada eixo).</summary>
+        /// <summary>A peça em que este passo foi medido, em unidades (1 = 100 cm). Tudo o que está em partes da peça conta-se por esta, e não pela que chega: ver Measures.</summary>
+        public Vector3 made;
+        /// <summary>Fresa: metade da largura da face nessa peça, em cada volta.</summary>
+        public List<Vector2> span = new List<Vector2>();
+        /// <summary>Posição na peça em que foi medido, de 0 a 1 em cada eixo.</summary>
         public Vector3 pos = Vector3.one * 0.5f;
         /// <summary>0 = horizontal / de cima; 90 = vertical / de lado.</summary>
         public float tilt;
         public float yaw;
         public float diameter = 0.4f;
+        /// <summary>Broca: a serra de copo em vez da espiral. Só decide na largura em que servem as duas; nas outras manda a largura: ver Cup.</summary>
+        public bool cup;
         /// <summary>Profundidade do furo, altura final da prensa ou grossura do torno, de 0 a 1.</summary>
         public float amount = 1;
         public int axis = 1;
@@ -51,10 +62,22 @@ namespace Factory
         public Fixing fixing;
         /// <summary>Desvio da peça 2 ao longo da face. Por cima é para o lado e para o fundo; nos outros lados é para o lado e em altura.</summary>
         public float shiftA, shiftB;
-        /// <summary>Quanto a peça 2 pode entrar pela peça 1 dentro. Com 0 avança até parar.</summary>
+        /// <summary>Montagem: quanto a peça 2 pode entrar pela peça 1 dentro (0 avança até parar). Fresa: profundidade, em unidades.</summary>
         public float depth;
         /// <summary>Rotação da peça 2 à volta da vertical, em graus.</summary>
         public float turn;
+
+        // Fresa: a largura da ponta é diameter, o tamanho do caminho é size.x e size.z (parte da face) e turn roda-o na face.
+        public MillMode mill;
+        public MillPath path;
+        public MillTip form;
+        /// <summary>Caminho desenhado: ver MillDrawing. curved liga os pontos com uma curva.</summary>
+        public List<Vector3> pts = new List<Vector3>();
+        public bool curved;
+        /// <summary>O mesmo corte repetido à volta da peça, de 1 a 24 vezes.</summary>
+        public int repeat = 1;
+        /// <summary>No recorte, fica a peça de fora e o pedaço do meio sai.</summary>
+        public bool keepOut;
 
         public const int ProfilePoints = 9;
         /// <summary>Abaixo disto o meio da peça partia-se. Só as pontas podem acabar em bico.</summary>
@@ -94,14 +117,44 @@ namespace Factory
         {
             var c = (ToolStep)MemberwiseClone();
             c.radii = (float[])radii?.Clone();
+            c.pts = new List<Vector3>(pts);
+            c.span = new List<Vector2>(span);
             return c;
         }
+
+        /// <summary>Larguras da broca, em centímetros: a espiral vai da menor à do meio, a serra de copo da do meio à maior.</summary>
+        public const int DrillLeast = 2, DrillSplit = 10, DrillMost = 40;
+        /// <summary>Broca: comprimento da espiral ou fundo do copo, em unidades. Não fura mais do que isto. A 0 é o que o furo precisar.</summary>
+        public float length;
+        /// <summary>Comprimentos que se podem escolher, em centímetros.</summary>
+        public const int DrillShort = 10, DrillLong = 150;
+        /// <summary>Fura com a serra de copo. Sai da largura, por isso as máquinas de antes de haver escolha ficam logo com a ferramenta certa.</summary>
+        public bool Cup => type == ToolType.Broca && (Mathf.Abs(diameter * 100 - DrillSplit) < 0.05f ? cup : diameter * 100 > DrillSplit);
+        /// <summary>Troca de ferramenta. A largura vai para a mais próxima que ela faz.</summary>
+        public void UseCup(bool on)
+        {
+            cup = on;
+            diameter = on ? Mathf.Max(diameter, DrillSplit / 100f) : Mathf.Min(diameter, DrillSplit / 100f);
+        }
+
+        /// <summary>O passo pode soltar um pedaço inteiro, que sai por uma das saídas ou vai para o lixo.</summary>
+        public bool HasOffcut => type == ToolType.Lamina || type == ToolType.Fresa && mill == MillMode.Recorte;
+
+        /// <summary>A fresa repete o corte à volta da peça, ou trabalha num lado onde o braço não chega: precisa da mesa rotativa.</summary>
+        public bool Turns => type == ToolType.Fresa && mill != MillMode.Recorte && (repeat > 1 || Far);
+
+        /// <summary>O lado de trás e o contrário ao do braço. A mesa dá meia volta à peça, e o braço trabalha do lado dele.</summary>
+        public bool Far => type == ToolType.Fresa && mill != MillMode.Recorte && (Direction.x > 0.5f || Direction.z > 0.5f);
 
         /// <summary>Direção da ferramenta: normal do corte, ou de onde vem a broca.</summary>
         public Vector3 Direction => Quaternion.Euler(0, yaw, 0) * Quaternion.Euler(0, 0, -tilt) * Vector3.up;
 
         public string Key() => FormattableString.Invariant(
-            $"{(int)type}|{pos.x:F3},{pos.y:F3},{pos.z:F3}|{tilt:F1}|{yaw:F1}|{diameter:F3}|{amount:F3}|{axis}|{angle:F1}|{color}|{faces}|{(int)profile}|{tip:F3}")
+            $"{(int)type}|{pos.x:F5},{pos.y:F5},{pos.z:F5}|{tilt:F1}|{yaw:F1}|{diameter:F3}|{amount:F5}|{axis}|{angle:F1}|{color}|{faces}|{(int)profile}|{tip:F4}")
+            + (made.x > 0 ? FormattableString.Invariant($"|m{made.x:F4},{made.y:F4},{made.z:F4}") + string.Join(";", span.ConvertAll(h => FormattableString.Invariant($"{h.x:F4},{h.y:F4}"))) : "")
+            + (type == ToolType.Broca && length > 0 ? FormattableString.Invariant($"|{length:F3}") : "")
+            + (type == ToolType.Fresa ? FormattableString.Invariant($"|{(int)mill}|{(int)path}|{(int)form}|{size.x:F5},{size.z:F5}|{turn:F1}|{repeat}|{depth:F3}|{keepOut}") : "")
+            + (type == ToolType.Fresa && path == MillPath.Desenho ? (curved ? "|c" : "|r") + string.Join(";", pts.ConvertAll(p => FormattableString.Invariant($"{p.x:F4},{p.y:F4},{p.z:F0}"))) : "")
             + (type == ToolType.Junta ? FormattableString.Invariant($"|{(int)face}|{(int)fixing}|{shiftA:F3},{shiftB:F3},{depth:F3}|{turn:F1}") : "")
             + (type == ToolType.Molde ? FormattableString.Invariant($"|{size.x:F3},{size.y:F3},{size.z:F3}|{hollow}") : "")
             + ((type is ToolType.Torno or ToolType.Molde) && profile == TurnProfile.Desenho ? (straight ? "|r" : "|c") + string.Join(",", Array.ConvertAll(Radii, r => Mathf.RoundToInt(r * 1000))) : "");
@@ -114,29 +167,92 @@ namespace Factory
         public string name = "Máquina nova";
         public int color;
         public List<ToolStep> steps = new List<ToolStep>();
+        /// <summary>Montagem: as duas peças com que se desenhou, e que dizem os materiais que ela aceita. Vazio nas máquinas de antes de se poderem escolher: essas juntam qualquer par que encaixe.</summary>
+        public List<PairPart> pair = new List<PairPart>();
+        /// <summary>A peça com que se desenhou o braço. No vidro, glass é o forno de onde ela vinha.</summary>
+        public RawForm rawForm;
+        public Substance rawOf;
+        public string glass;
+        /// <summary>A máquina de onde vinha a peça, quando esta continua o trabalho de outra. Vazio: vem da estante.</summary>
+        public string after;
+        /// <summary>Qual das peças dela: 0 é a que ela faz, e n a sobra do passo n.</summary>
+        public int afterOut;
 
-        public const int MaxSteps = 14;
+        /// <summary>Até quantos passos se podem juntar. Uma máquina guardada com mais abre e trabalha na mesma.</summary>
+        public const int MaxSteps = 10;
 
         public MachineBlueprint Clone(bool newId)
         {
-            var c = new MachineBlueprint { name = name, color = color, steps = steps.ConvertAll(s => s.Clone()) };
+            var c = new MachineBlueprint { name = name, color = color, steps = steps.ConvertAll(s => s.Clone()), pair = pair.ConvertAll(p => p.Clone()), rawForm = rawForm, rawOf = rawOf, glass = glass, after = after, afterOut = afterOut };
             if (!newId) c.id = id;
             return c;
         }
 
         /// <summary>O forno e a montagem têm um só passo, que é o que fazem.</summary>
-        public MachineKind Kind => steps.Count == 0 ? MachineKind.Braço : steps[0].type switch
+        public MachineKind Kind => IsBooth ? MachineKind.Pintura : steps.Count == 0 ? MachineKind.Braço : steps[0].type switch
         {
             ToolType.Molde => MachineKind.Forno, ToolType.Junta => MachineKind.Montagem, _ => MachineKind.Braço
         };
+
+        /// <summary>A cabine de pintura não se desenha na Oficina nem fica com as máquinas do jogador: há uma por cor, sempre a mesma.</summary>
+        const string BoothId = "cabine-pintura-";
+        public bool IsBooth => id != null && id.StartsWith(BoothId, StringComparison.Ordinal);
+        static readonly Dictionary<(int color, int faces), MachineBlueprint> booths = new Dictionary<(int, int), MachineBlueprint>();
+        /// <param name="faces">0 tudo, 1 só o topo, 2 só os lados.</param>
+        public static MachineBlueprint Booth(int color, int faces = 0)
+        {
+            var key = (Paints.Exists(color) ? color : 0, Mathf.Clamp(faces, 0, 2));
+            if (!booths.TryGetValue(key, out var b))
+                booths[key] = b = new MachineBlueprint { id = BoothId + key.Item1 + (key.Item2 > 0 ? "-" + key.Item2 : ""), name = "Cabine de pintura", steps = { new ToolStep { type = ToolType.Tinta, color = key.Item1, faces = key.Item2 } } };
+            return b;
+        }
+        /// <summary>A cabine com esta identidade, ou null se não é de uma cabine.</summary>
+        internal static MachineBlueprint BoothOf(string id)
+        {
+            if (id == null || !id.StartsWith(BoothId, StringComparison.Ordinal)) return null;
+            var p = id.Substring(BoothId.Length).Split('-');
+            return Booth(int.TryParse(p[0], out int c) ? c : 0, p.Length > 1 && int.TryParse(p[1], out int f) ? f : 0);
+        }
+
         public bool IsFurnace => Kind == MachineKind.Forno;
         public bool IsAssembler => Kind == MachineKind.Montagem;
-        public bool UsesSecondOutlet => steps.Exists(s => s.type == ToolType.Lamina && s.offcut == Offcut.Saida2);
+        // ---------- Os materiais que uma máquina de juntar aceita ----------
+
+        static string Said(Substance m) => m.ToString().ToLower();
+        /// <summary>"madeira", ou "madeira com ferro".</summary>
+        public static string Pair(Substance a, Substance b) => a == b ? Said(a) : Said(a) + " com " + Said(b);
+        /// <summary>O par de materiais, ou null se aceita todos.</summary>
+        public string Accepts => IsAssembler && pair.Count == 2 ? Pair(pair[0].material, pair[1].material) : null;
+        /// <summary>O mesmo par de materiais. A ordem não conta.</summary>
+        public bool SamePair(MachineBlueprint o)
+        {
+            if (Accepts == null || o.Accepts == null) return Accepts == o.Accepts;
+            Substance a = pair[0].material, b = pair[1].material, x = o.pair[0].material, y = o.pair[1].material;
+            return a == x && b == y || a == y && b == x;
+        }
+
+        /// <summary>Porque é que esta máquina de juntar não aceita uma peça deste material, ou null se aceita.</summary>
+        /// <param name="with">O material da peça com que se vai juntar, se já lá está.</param>
+        public string Refuses(Substance m, Substance? with)
+        {
+            if (Accepts == null) return null;
+            Substance a = pair[0].material, b = pair[1].material;
+            // Uma peça que já lá estava quando se mudou o par acaba-se com outra igual ou com uma das novas: nada fica preso.
+            if (with is Substance w && (w == a || w == b))
+            {
+                var need = w == a ? b : a;
+                return m == need ? null : m == a || m == b ? "a máquina precisa agora de uma peça de " + Said(need) : "só aceita " + Accepts;
+            }
+            return m == a || m == b || m == with ? null : "só aceita " + Accepts;
+        }
+
+        public bool UsesSecondOutlet => steps.Exists(s => s.HasOffcut && s.offcut == Offcut.Saida2);
 
         public int Cost
         {
             get
             {
+                if (IsBooth) return Balance.BoothPrice;
                 int c = 100;
                 foreach (var s in steps) c += Tools.Cost(s.type);
                 return c;
@@ -146,8 +262,9 @@ namespace Factory
         /// <summary>Segundos por peça, com entrada e saída.</summary>
         public float CycleTime(Substance m)
         {
+            if (IsBooth) return Factory.Booth.Cycle;
             float t = 0.7f;
-            foreach (var s in steps) t += Tools.Duration(s, m) + (s.type == ToolType.Lamina && s.offcut != Offcut.Lixo ? 0.3f : 0);
+            foreach (var s in steps) t += Tools.Duration(s, m) + (s.HasOffcut && s.offcut != Offcut.Lixo ? 0.3f : 0);
             return t;
         }
     }
@@ -155,13 +272,14 @@ namespace Factory
     public static class Tools
     {
         /// <summary>Ordem em que aparecem na Oficina.</summary>
-        public static readonly ToolType[] All = { ToolType.Lamina, ToolType.Broca, ToolType.Torno, ToolType.Prensa, ToolType.Rotador, ToolType.Tinta };
+        public static readonly ToolType[] All = { ToolType.Lamina, ToolType.Broca, ToolType.Fresa, ToolType.Torno, ToolType.Prensa, ToolType.Rotador, ToolType.Tinta };
 
         public static string Name(ToolType t) => t switch
         {
             ToolType.Torno => "Torno",
             ToolType.Lamina => "Lâmina",
             ToolType.Broca => "Broca",
+            ToolType.Fresa => "Fresa",
             ToolType.Prensa => "Prensa",
             ToolType.Rotador => "Rotador",
             ToolType.Molde => "Forno",
@@ -174,6 +292,7 @@ namespace Factory
             ToolType.Torno => "Formas redondas",
             ToolType.Lamina => "Corta em qualquer ângulo",
             ToolType.Broca => "Fura em qualquer sítio",
+            ToolType.Fresa => "Abre rasgos, caixas e recortes",
             ToolType.Prensa => "Esmaga a peça",
             ToolType.Rotador => "Roda a peça",
             _ => "Pinta as faces"
@@ -181,16 +300,19 @@ namespace Factory
 
         public static int Cost(ToolType t) => t switch
         {
-            ToolType.Lamina => 60, ToolType.Broca => 50, ToolType.Prensa => 80, ToolType.Torno => 90, ToolType.Rotador => 30, ToolType.Molde => 200, ToolType.Junta => 180, _ => 40
+            ToolType.Lamina => 60, ToolType.Broca => 50, ToolType.Prensa => 80, ToolType.Torno => 90, ToolType.Fresa => 110, ToolType.Rotador => 30, ToolType.Molde => 200, ToolType.Junta => 180, _ => 40
         };
 
-        public static float Duration(ToolStep s, Substance m) => s.type == ToolType.Junta ? Assembly.Duration(s.fixing) : Duration(s.type, m);
+        public static float Duration(ToolStep s, Substance m) => s.type == ToolType.Junta ? Assembly.Duration(s.fixing)
+            // Cada passagem da fresa demora mais um bocado.
+            : s.type == ToolType.Fresa ? (0.7f + 0.35f * Mill.Passes(s) * MillDrawing.Effort(s) * (1 + 0.5f * (s.Turns ? Mathf.Min(s.repeat, 24) - 1 : 0)) + (s.Far ? 0.8f : 0)) * (m == Substance.Ferro ? 1.8f : 1)
+            : Duration(s.type, m);
 
         /// <summary>O ferro é duro: cortar, furar e tornear demora quase o dobro.</summary>
         public static float Duration(ToolType t, Substance m) => t switch
         {
-            ToolType.Lamina => 0.8f, ToolType.Broca => 0.9f, ToolType.Prensa => 0.8f, ToolType.Torno => 1.4f, ToolType.Rotador => 0.5f, ToolType.Molde => 2.4f, _ => 0.6f
-        } * (m == Substance.Ferro && (t is ToolType.Lamina or ToolType.Broca or ToolType.Torno) ? 1.8f : 1);
+            ToolType.Lamina => 0.8f, ToolType.Broca => 0.9f, ToolType.Prensa => 0.8f, ToolType.Torno => 1.4f, ToolType.Rotador => 0.5f, ToolType.Molde => 2.4f, ToolType.Fresa => 1.05f, _ => 0.6f
+        } * (m == Substance.Ferro && (t is ToolType.Lamina or ToolType.Broca or ToolType.Torno or ToolType.Fresa) ? 1.8f : 1);
     }
 
     /// <summary>Máquinas desenhadas pelo jogador. Ficam guardadas entre sessões.</summary>
@@ -205,12 +327,15 @@ namespace Factory
         public BlueprintLibrary(string path)
         {
             this.path = path;
+            bool emptied = false;
             if (path != null && File.Exists(path))
             {
                 try
                 {
                     var d = JsonUtility.FromJson<Data>(File.ReadAllText(path));
                     items.AddRange(d.items);
+                    // Quem removeu todos os desenhos não os quer de volta ao reabrir.
+                    emptied = d.version >= 3 && items.Count == 0;
                     // Quem já jogava antes do vidro recebe também o forno de exemplo.
                     if (d.version < 2 && items.Count > 0) items.Add(GlassPlate());
                     if (d.version < 3 && items.Count > 0) items.Add(GlueOnTop());
@@ -222,10 +347,12 @@ namespace Factory
                     File.Copy(path, path + ".estragado", true);
                 }
             }
-            if (items.Count == 0) items.AddRange(Models());
+            if (items.Count == 0 && !emptied) items.AddRange(Models());
         }
 
-        public MachineBlueprint Find(string id) => items.Find(b => b.id == id);
+        /// <summary>A máquina de que esta continua o trabalho, ou null.</summary>
+        public MachineBlueprint After(MachineBlueprint b) => b == null || b.Kind != MachineKind.Braço || string.IsNullOrEmpty(b.after) || b.after == b.id ? null : items.Find(x => x.id == b.after);
+        public MachineBlueprint Find(string id) => MachineBlueprint.BoothOf(id) ?? items.Find(b => b.id == id);
 
         public void Save(MachineBlueprint b)
         {
@@ -240,9 +367,27 @@ namespace Factory
             Write();
         }
 
+        /// <summary>Volta a pôr na lista um desenho removido, no mesmo lugar.</summary>
+        public void Restore(MachineBlueprint b, int at)
+        {
+            if (items.Exists(x => x.id == b.id)) return;
+            items.Insert(Mathf.Clamp(at, 0, items.Count), b);
+            Write();
+        }
+
+        /// <summary>Passa a centímetros os desenhos de quando as medidas eram percentagens. O ficheiro como estava fica ao lado, uma só vez.</summary>
+        public void ToCentimetres(OrderBook orders)
+        {
+            bool any = false;
+            foreach (var b in items) any |= Measures.Fix(b, orders, this);
+            if (!any || path == null) return;
+            if (File.Exists(path) && !File.Exists(path + ".antes-cm")) File.Copy(path, path + ".antes-cm");
+            Write();
+        }
+
         void Write()
         {
-            if (path != null) File.WriteAllText(path, JsonUtility.ToJson(new Data { version = 3, items = items }, true));
+            if (path != null) File.WriteAllText(path, JsonUtility.ToJson(new Data { version = 4, items = items }, true));
             Changed?.Invoke();
         }
 

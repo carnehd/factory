@@ -35,6 +35,11 @@ namespace Factory
         public abstract bool IsInput(Vector2Int cell, int dir);
         /// <summary>Esta peça serve aqui? Um tapete recusa as que não são para ele.</summary>
         public virtual bool Takes(PartItem item) => true;
+        /// <summary>Uma peça que não serve ficou à porta: guarda-se o motivo, para o dizer.</summary>
+        public virtual void Refuse(PartItem item) { }
+        /// <summary>O mesmo, para quem tem mais do que uma entrada.</summary>
+        public virtual bool Takes(PartItem item, Vector2Int cell) => Takes(item);
+        public virtual void Refuse(PartItem item, Vector2Int cell) => Refuse(item);
         public abstract void Reserve(PartItem item, Vector2Int cell);
         public abstract void Unreserve(PartItem item);
         public abstract void Enter(PartItem item, Vector2Int cell, int dir, float overshoot);
@@ -227,6 +232,8 @@ namespace Factory
 
         public readonly Dictionary<Vector2Int, Entity> map = new Dictionary<Vector2Int, Entity>();
         public readonly List<Entity> entities = new List<Entity>();
+        /// <summary>Os tubos de tinta, que andam no teto: não ocupam o chão. Quem os muda é Tubes.</summary>
+        internal readonly Dictionary<Vector2Int, List<Tube>> tubes = new Dictionary<Vector2Int, List<Tube>>();
 
         public static bool Inside(Vector2Int c) => land.Contains(c);
         public static Vector3 World(Vector2Int c) => new Vector3(c.x, Level(c) * Lift.LevelHeight, Z(c));
@@ -326,8 +333,29 @@ namespace Factory
         {
             if (marks) Object.Destroy(marks);
             Shape = s;
+            seen = null;
             filter.sharedMesh = s.Mesh;
             renderer.sharedMaterials = Mats.ForShape(s);
+        }
+
+        /// <summary>A mesma peça, virada estes graus à volta do eixo de pé. As marcas da solda e dos pregos rodam com ela.</summary>
+        public void Turn(PartShape s, float degrees)
+        {
+            var kept = marks;
+            marks = null;
+            SetShape(s);
+            marks = kept;
+            if (kept) kept.transform.localRotation = Quaternion.Euler(0, degrees, 0) * kept.transform.localRotation;
+        }
+
+        PartShape seen;
+        /// <summary>Mostra a peça a meio de um corte. Para tudo o resto continua a ser a que era.</summary>
+        public void Show(PartShape halfway)
+        {
+            if (seen == halfway) return;
+            seen = halfway;
+            filter.sharedMesh = halfway.Mesh;
+            renderer.sharedMaterials = Mats.ForShape(halfway);
         }
 
         static MaterialPropertyBlock block;

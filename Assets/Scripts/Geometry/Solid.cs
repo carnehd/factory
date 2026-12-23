@@ -28,6 +28,8 @@ namespace Factory
         public readonly double d;
         public PlaneD(V3d normal, V3d point) { n = normal.Normalized; d = V3d.Dot(n, point); }
         PlaneD(V3d n, double d) { this.n = n; this.d = d; }
+        /// <summary>Tal como foi gravado, sem voltar a fazer contas.</summary>
+        public static PlaneD Exact(V3d n, double d) => new PlaneD(n, d);
         public double Distance(V3d p) => V3d.Dot(n, p) - d;
         public PlaneD Flipped => new PlaneD(-n, -d);
     }
@@ -124,8 +126,9 @@ namespace Factory
             public static Bsp Build(List<Poly> polys)
             {
                 if (polys.Count == 0) return null;
-                var node = new Bsp { plane = polys[polys.Count / 2].plane };
-                Divide(polys, node.plane, false, out var f, out var b);
+                var own = polys[polys.Count / 2];
+                var node = new Bsp { plane = own.plane };
+                Divide(polys, node.plane, false, out var f, out var b, own);
                 // Forma grande com reentrâncias (um perfil torneado): parte-a primeiro em fatias direitas,
                 // senão cada face cortava todas as outras.
                 if (polys.Count > 24 && f.Count > 0 && Slice(polys, out var slice))
@@ -139,12 +142,14 @@ namespace Factory
             }
 
             /// <param name="keepCoplanar">O plano não é de nenhuma face: as que lá estiverem ficam do lado do material.</param>
-            static void Divide(List<Poly> polys, in PlaneD plane, bool keepCoplanar, out List<Poly> f, out List<Poly> b)
+            /// <param name="own">A face de onde sai o plano: está nele, mesmo que seja uma lasca e as contas digam que não. Sem isto, uma lasca partia-se para sempre.</param>
+            static void Divide(List<Poly> polys, in PlaneD plane, bool keepCoplanar, out List<Poly> f, out List<Poly> b, Poly own = null)
             {
                 f = new List<Poly>();
                 b = new List<Poly>();
                 foreach (var p in polys)
                 {
+                    if (p == own) continue;
                     switch (Classify(p, plane))
                     {
                         case Side.Front: f.Add(p); break;
@@ -297,6 +302,105 @@ namespace Factory
             foreach (var t in tool) bsp.KeepInside(t, walls);
             foreach (var w in walls) result.Add(new Poly(w.Flipped().v, w.plane.Flipped, capTag, w.smooth));
             return result;
+        }
+
+        /// <summary>
+        /// Retira de uma vez muitos sólidos convexos que se podem sobrepor (o caminho da fresa). Tirá-los um a um partia
+        /// as faces deixadas pelos anteriores, e um círculo repetido chegava a milhares de fragmentos.
+        /// </summary>
+        public static List<Poly> SubtractMany(List<Poly> solid, List<List<Poly>> tools, int capTag)
+        {
+            if (tools.Count == 0) return solid;
+            var boxes = tools.ConvertAll(t => { Bounds(t, out var a, out var b); return (a, b); });
+            Bounds(solid, out var low, out var high);
+            var result = new List<Poly>();
+            List<Poly> parts = new List<Poly>(), next = new List<Poly>();
+            foreach (var p in solid)
+            {
+                parts.Clear();
+                parts.Add(p);
+                var box = BoxOf(p);
+                for (int i = 0; i < tools.Count && parts.Count > 0; i++) if (Touch(box, boxes[i])) Outside(tools[i], true, ref parts, ref next);
+                AddWhole(p, parts, result);
+            }
+            // A superfície nova: as faces das ferramentas que ficam dentro da peça e fora de todas as outras ferramentas.
+            var bsp = Bsp.Build(solid);
+            var kept = new List<Poly>();
+            var near = new List<int>();
+            for (int i = 0; i < tools.Count; i++)
+            {
+                if (!Touch(boxes[i], (low, high))) continue;
+                near.Clear();
+                for (int j = 0; j < tools.Count; j++) if (j != i && Touch(boxes[i], boxes[j])) near.Add(j);
+                foreach (var t in tools[i])
+                {
+                    var box = BoxOf(t);
+                    if (!Touch(box, (low, high))) continue;
+                    parts.Clear();
+                    parts.Add(t);
+                    // Duas ferramentas com a mesma face: fica só a da primeira.
+                    foreach (int j in near)
+                    {
+                        if (parts.Count == 0) break;
+                        if (Touch(box, boxes[j])) Outside(tools[j], j < i, ref parts, ref next);
+                    }
+                    foreach (var w in parts)
+                    {
+                        kept.Clear();
+                        bsp.KeepInside(w, kept);
+                        int from = result.Count;
+                        AddWhole(w, kept, result);
+                        for (int k = from; k < result.Count; k++) result[k] = new Poly(result[k].Flipped().v, result[k].plane.Flipped, capTag, w.smooth);
+                    }
+                }
+            }
+            return result;
+        }
+
+        static (V3d a, V3d b) BoxOf(Poly p)
+        {
+            V3d a = p.v[0], b = a;
+            foreach (var q in p.v)
+            {
+                a = new V3d(Math.Min(a.x, q.x), Math.Min(a.y, q.y), Math.Min(a.z, q.z));
+                b = new V3d(Math.Max(b.x, q.x), Math.Max(b.y, q.y), Math.Max(b.z, q.z));
+            }
+            return (a, b);
+        }
+
+        static bool Touch((V3d a, V3d b) p, (V3d a, V3d b) q) =>
+            p.a.x <= q.b.x + Eps && q.a.x <= p.b.x + Eps && p.a.y <= q.b.y + Eps && q.a.y <= p.b.y + Eps && p.a.z <= q.b.z + Eps && q.a.z <= p.b.z + Eps;
+
+        /// <summary>
+        /// Deixa em <paramref name="parts"/> só o que fica fora de um sólido convexo. Uma face encostada a ele, virada para o
+        /// mesmo lado, sai se <paramref name="dropSame"/>; virada ao contrário sai sempre.
+        /// </summary>
+        static void Outside(List<Poly> tool, bool dropSame, ref List<Poly> parts, ref List<Poly> next)
+        {
+            next.Clear();
+            foreach (var p in parts)
+            {
+                int from = next.Count;
+                Poly rest = p;
+                foreach (var t in tool)
+                {
+                    var s = Classify(rest, t.plane);
+                    if (s == Side.Front || (s == Side.Coplanar && !dropSame && V3d.Dot(rest.plane.n, t.plane.n) > 0))
+                    {
+                        next.Add(rest);
+                        rest = null;
+                        break;
+                    }
+                    if (s != Side.Spanning) continue;
+                    SplitSpanning(rest, t.plane, out var f, out var b);
+                    if (f != null) next.Add(f);
+                    rest = b;
+                    if (rest == null) break;
+                }
+                // Não tinha nada lá dentro: fica inteiro.
+                if (rest == null) { next.RemoveRange(from, next.Count - from); next.Add(p); }
+            }
+            (parts, next) = (next, parts);
         }
 
         /// <summary>
