@@ -285,7 +285,7 @@ namespace Factory
             row.Add(Piece("add-machine", null, "list", "Ver todas", null, () => Open(Window.Add)));
         }
 
-        string KindTip(int i) => $"{Conveyor.Names[i]}. {Conveyor.About[i]}\nBom para: {Lower(BeltRules.Good[i])}.\nAtenção: {Lower(BeltRules.Bad[i])}.";
+        string KindTip(int i) => $"{Conveyor.Names[i]}. {Conveyor.About[i]}\n{BeltRules.Blocked((ConveyorKind)i)}.\nBom para: {Lower(BeltRules.Good[i])}.\nAtenção: {Lower(BeltRules.Bad[i])}.";
 
         /// <summary>Os tipos, os níveis e os cantos, para os tapetes novos ou para os escolhidos. Null é uma mistura.</summary>
         void BeltChoices(VisualElement row, string kindId, string levelId, string cornerId, int? kind, int? level, int? corner, Action<int> onKind, Action<int> onLevel, Action<int> onCorner, Action<VisualElement> between = null)

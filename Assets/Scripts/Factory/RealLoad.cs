@@ -53,7 +53,7 @@ namespace Factory
         {
             (this.substance, this.form, want) = (substance, form, count);
             timber = substance == "Madeira";
-            (side, cut) = substance switch { "Ferro" => ("RealIron", "RealIronCut"), "Alumínio" => ("RealAluRaw", "RealAluCut"), _ => ("RealCopper", "RealCopperCut") };
+            (side, cut) = substance switch { "Ferro" => ("RealIron", "RealIronCut"), "Alumínio" => ("RealAluRaw", "RealAluCut"), "Vidro" => ("Glass", "Glass"), _ => ("RealCopper", "RealCopperCut") };
             // As barras e tábuas de ferro já vêm cortadas há tempo: os topos escureceram como o resto.
             if (substance == "Ferro" && form is Barras or Tábuas) cut = side;
             t = new GameObject($"{form} de {substance}").transform;

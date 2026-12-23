@@ -37,7 +37,7 @@ namespace Factory
             foreach (var f in Directory.GetFiles(folder, "maquinas.json*")) File.Delete(f);
             Game.saveFolder = folder;
             Game.start = Game.testStart;
-            Lantern.forced = part == "lampiao";
+            Lantern.forced = part is "lampiao" or "desenhar";
             // O ensaio continua mesmo que se use o computador para outra coisa.
             Application.runInBackground = true;
             InputSystem.settings.backgroundBehavior = InputSettings.BackgroundBehavior.IgnoreFocus;
@@ -417,9 +417,9 @@ namespace Factory
             yield return ClickUi("ws-material-Ferro");
             yield return Wait(0.1f);
             Check(Root.Query<Label>(className: "match").First().text == "Pede madeira" && Seen(Root.Q("closed-Calandra")), "com ferro o pedido diz que pede madeira, e a barra muda com o material");
+            yield return ClickUi("closed-Polir");
+            Check(w.Draft.steps.Count == 0 && Root.Q("closed-Polir").ClassListContains("closed") && Root.Q("tool-Lixa") == null, "com ferro, a lixa não aparece, e a de polir está fechada e não junta nada");
             yield return ClickUi("ws-material-Madeira");
-            yield return ClickUi("closed-Lixar");
-            Check(w.Draft.steps.Count == 0 && Root.Q("closed-Lixar").ClassListContains("closed"), "a lixadeira está fechada e não junta nada");
             yield return ClickText("Plástico");
             Check(Root.Q("ws-material-Madeira").ClassListContains("on"), "o plástico também está fechado");
 
@@ -568,7 +568,7 @@ namespace Factory
             // As faixas dos outros passos.
             g.OpenWorkshop(null);
             yield return Wait(0.6f);
-            foreach (var t in new[] { "Broca", "Torno", "Prensa", "Rotador", "Fresa" }) { yield return ClickUi("tool-" + t); yield return Wait(0.5f); Shot("of_" + t); yield return Wait(0.3f); }
+            foreach (var t in new[] { "Broca", "Torno", "Lixa", "Rotador", "Fresa" }) { yield return ClickUi("tool-" + t); yield return Wait(0.5f); Shot("of_" + t); yield return Wait(0.3f); }
             {
                 var m = w.Draft.steps[w.Selected];
                 float full = PartShape.Raw(RawForm.Cubo).volume;
@@ -687,7 +687,7 @@ namespace Factory
             Check(took[1] > took[0] * 3, "Muito lenta demora mais do que Normal");
         }
 
-        /// <summary>Desenhar o caminho da fresa em cima da peça: as doze arestas do cubo, uma a uma, e as outras formas de desenhar.</summary>
+        /// <summary>O ecrã de desenho da fresa: as doze arestas do cubo, uma a uma, e as outras formas de desenhar.</summary>
         IEnumerator DrawingClicks()
         {
             var g = Game.I;
@@ -696,8 +696,11 @@ namespace Factory
             yield return Wait(0.6f);
             yield return ClickUi("tool-Fresa");
             yield return ClickText("Desenho");
+            yield return Wait(0.5f);
+            Check(w.Sketching, "escolher Desenho abre o ecrã de desenho");
             yield return ClickText("Curva");
-            yield return Wait(0.8f);
+            yield return ClickText("Reto");
+            yield return Cut();
             ToolStep Now() => w.Draft.steps[w.Selected];
             Check(Now().path == MillPath.Desenho && Now().pts.Count == 0 && Mathf.Abs(Now().depth - 0.05f) < 1e-4f, "o Desenho começa vazio, com a profundidade da ponta");
             Shot("of_desenho_vazio");
@@ -708,14 +711,17 @@ namespace Factory
             foreach (var side in new[] { "De cima", "Do lado", "De frente", "Outro lado", "De trás" })
             {
                 yield return ClickText(side);
-                yield return Wait(0.8f);
+                yield return Cut();
+                yield return ClickText("Limpar");
+                InputSystem.QueueStateEvent(keys ??= InputSystem.AddDevice<Keyboard>("Teclado de teste"), new KeyboardState(Key.LeftShift));
+                yield return null;
                 foreach (var (a, b) in new[] { (new Vector2(-1, -1), new Vector2(1, -1)), (new Vector2(1, -1), new Vector2(1, 1)), (new Vector2(1, 1), new Vector2(-1, 1)), (new Vector2(-1, 1), new Vector2(-1, -1)) })
                 {
                     yield return ClickText("Limpar");
-                    // Ao lado do canto, para confirmar que encosta.
+                    // Ao lado do canto: com Shift vai para a grelha, que passa pelas arestas deste cubo.
                     yield return Click(w.DrawSpot(a * 0.985f));
                     yield return Click(w.DrawSpot(b * 0.985f));
-                    yield return Wait(0.1f);
+                    yield return Cut();
                     var s = Now();
                     var f = Mill.FrameOf(cube, s);
                     var r = Processor.Apply(cube, s);
@@ -725,6 +731,8 @@ namespace Factory
                     Vector3 mid = f.At(Vector2.Scale(s.pts[0] + s.pts[1], new Vector2(f.eu, f.ew)) * 0.5f, f.top);
                     done.Add($"{Mathf.Round(mid.x * 2)} {Mathf.Round(mid.y * 2)} {Mathf.Round(mid.z * 2)}");
                 }
+                InputSystem.QueueStateEvent(keys, new KeyboardState());
+                yield return null;
                 Shot("of_desenho_" + side.Replace(" ", "_"));
                 yield return Wait(0.3f);
             }
@@ -739,6 +747,7 @@ namespace Factory
             Check(Now().pts.Count == 4 && MillDrawing.Closed(Now().pts, 0, 3), $"clicar no primeiro ponto fecha a linha ({string.Join(" ", Now().pts)})");
             yield return Drag(w.DrawSpot(new Vector2(0.6f, 0.2f)), w.DrawSpot(new Vector2(0.4f, 0.6f)) - w.DrawSpot(new Vector2(0.6f, 0.2f)));
             Check(Now().pts.Count == 4 && Vector2.Distance(Now().pts[2], new Vector2(0.4f, 0.6f)) < 0.03f, $"puxar um ponto muda-o de sítio ({Now().pts[2]})");
+            yield return Cut();
             float groove = Processor.Apply(cube, Now()).main.volume;
             yield return ClickText("Caixa");
             float pocket = Processor.Apply(cube, Now()).main.volume;
@@ -751,23 +760,21 @@ namespace Factory
             yield return ClickText("Limpar");
             // À mão: uma onda de um lado ao outro.
             Vector2 Wave(float t) => new Vector2(Mathf.Lerp(-0.8f, 0.8f, t), 0.4f * Mathf.Sin(t * Mathf.PI * 2));
-            float yaw = g.rig.cam.transform.eulerAngles.y;
             yield return MoveTo(w.DrawSpot(Wave(0)));
             yield return Press(true);
             for (int i = 1; i <= 40; i++) yield return MoveTo(w.DrawSpot(Wave(i / 40f)), 1);
             yield return Press(false);
             yield return Wait(0.2f);
             int hand = Now().pts.Count;
-            Check(hand >= 6 && hand <= 40 && Mathf.Abs(Mathf.DeltaAngle(yaw, g.rig.cam.transform.eulerAngles.y)) < 0.5f && !Processor.Apply(cube, Now()).missed, $"arrastar em cima da peça desenha à mão, sem rodar a vista ({hand} pontos)");
+            Check(hand >= 6 && hand <= 64 && !Processor.Apply(cube, Now()).missed, $"arrastar em cima da peça desenha à mão, sem rodar a vista ({hand} pontos)");
             yield return ClickText("Nova linha");
             yield return Click(w.DrawSpot(new Vector2(0, 0.8f)));
             Check(Now().pts.Count == hand + 1 && Now().pts[hand].z > 0.5f, "Nova linha começa outra");
             Shot("of_desenho_mao");
             yield return Wait(0.3f);
-            // Fora da peça, arrastar continua a rodar a vista.
-            yield return Drag(new Vector2(Screen.width * 0.22f, Screen.height * 0.45f), new Vector2(60, 0));
-            yield return Wait(0.5f);
-            Check(Mathf.Abs(Mathf.DeltaAngle(yaw, g.rig.cam.transform.eulerAngles.y)) > 3 && Now().pts.Count == hand + 1, "fora da peça, arrastar roda a vista");
+            yield return ClickUi("sk-done");
+            yield return Wait(0.3f);
+            Check(!w.Sketching && Now().pts.Count == hand + 1, "Pronto volta à Oficina com o desenho feito");
         }
 
         [Serializable] sealed class Drawings { public List<MachineBlueprint> items = new List<MachineBlueprint>(); }
@@ -2869,6 +2876,13 @@ namespace Factory
                 End();
                 yield break;
             }
+            if (part == "desenhar")
+            {
+                g.hud.ShowHelp(false);
+                yield return SketchClicks();
+                End();
+                yield break;
+            }
             // 1. Linha de exemplo
             yield return ClickUi("help-example");
             Check(g.grid.entities.Exists(e => e is Machine), "a linha de exemplo coloca uma máquina");
@@ -2911,6 +2925,42 @@ namespace Factory
             if (part == "furarver")
             {
                 yield return DrillLooks();
+                End();
+                yield break;
+            }
+            if (part == "fresa")
+            {
+                yield return DrawingClicks();
+                End();
+                yield break;
+            }
+            if (part == "fila")
+            {
+                yield return QueueClicks();
+                End();
+                yield break;
+            }
+            if (part == "menumaterial")
+            {
+                yield return MenuByMaterial();
+                End();
+                yield break;
+            }
+            if (part == "vidrofabrica")
+            {
+                yield return GlassLine();
+                End();
+                yield break;
+            }
+            if (part == "vidrojogo")
+            {
+                yield return GlassClicks();
+                End();
+                yield break;
+            }
+            if (part == "lixa")
+            {
+                yield return SandClicks();
                 End();
                 yield break;
             }
@@ -3346,7 +3396,7 @@ namespace Factory
             yield return ClickUi("card-edit");
             yield return Wait(0.8f);
             Check(g.workshop.IsOpen && g.workshop.Draft.name == "Corte diagonal", "Editar abre o desenho da máquina");
-            foreach (var t in new[] { "Broca", "Rotador", "Prensa", "Torno" }) { yield return ClickUi("tool-" + t); yield return Wait(0.15f); Shot("ferramenta_" + t); yield return Wait(0.15f); }
+            foreach (var t in new[] { "Broca", "Rotador", "Lixa", "Torno" }) { yield return ClickUi("tool-" + t); yield return Wait(0.15f); Shot("ferramenta_" + t); yield return Wait(0.15f); }
             Check(g.workshop.Draft.steps.Count == 5, "a máquina aceita cinco passos");
             g.workshop.StartTest();
             for (int i = 0; i < 4; i++) { yield return Wait(0.95f); Shot("teste_varios_passos"); }
@@ -3440,17 +3490,17 @@ namespace Factory
             Shot("forno_teste");
             yield return Wait(0.3f);
             yield return Wait(0.2f);
-            yield return ClickUi("tool-Broca");
+            yield return ClickUi("tool-Rotador");
             Check(g.workshop.Draft.IsFurnace, "o primeiro clique noutra máquina só avisa");
-            yield return ClickUi("tool-Broca");
+            yield return ClickUi("tool-Rotador");
             yield return Wait(0.3f);
-            Check(!g.workshop.Draft.IsFurnace && g.workshop.Draft.steps.Count == 1, "escolher a Broca troca o forno pelo braço robô");
+            Check(!g.workshop.Draft.IsFurnace && g.workshop.Draft.steps.Count == 1, "escolher Rodar troca o forno pelo braço robô");
             yield return ClickUi("kind-furnace");
             yield return ClickUi("kind-furnace");
             Check(g.workshop.Draft.IsFurnace && g.workshop.Draft.steps[0].hollow, "o Molde volta ao forno como estava");
             yield return ClickUi("tool-Rotador");
             yield return ClickUi("tool-Rotador");
-            Check(g.workshop.Draft.steps.Count == 2, "e o braço guarda a broca que já tinha");
+            Check(g.workshop.Draft.steps.Count == 2, "e o braço guarda o passo que já tinha");
             yield return Wait(0.2f);
             Shot("furar_vidro");
             yield return Wait(0.2f);

@@ -55,7 +55,7 @@ namespace Factory
         static (string kind, string icon, string text) StateOf(Machine m) =>
             m.off ? ("hm", "pause", "Desligada")
             : m.Thirst is string dry && m.Core.Empty ? (m.Chosen < 0 ? "no" : "hm", m.Chosen < 0 ? "warn" : "pause", dry)
-            : m.Refusing != null ? ("no", "warn", m.bp.IsBooth ? "A peça não cabe" : "Material errado")
+            : m.Refusing != null ? ("no", "warn", m.bp.IsBooth ? "A peça não cabe" : m.bp.IsGlass ? "A peça não serve" : "Material errado")
             : m.Core.Problem != null ? ("no", "warn", "As peças não juntam")
             : m.Core.Blocked ? ("no", "warn", m.Refused != null ? "O tapete não serve" : "Saída tapada")
             : m.Core.Skipped != null ? ("no", "warn", "A peça não serve")
@@ -542,7 +542,7 @@ namespace Factory
             switch (b.Mode)
             {
                 case BuildMode.Belt: return (cost ?? Ui.Euro(Balance.BeltPrice(b.Kind)), b.Dragging ? "" : "Arrasta", false, true, no);
-                case BuildMode.Machine: return (cost, b.Placing.IsAssembler ? "A peça 1 entra pela frente, a 2 pelo lado do braço" : b.Placing.IsBooth ? "Leva até 3 tubos de tinta" : "", true, true, no);
+                case BuildMode.Machine: return (cost, b.Placing.IsAssembler ? "A peça 1 entra pela frente, a 2 pelo lado do braço" : b.Placing.IsBooth ? "Leva até 3 tubos de tinta" : b.Placing.IsGlass ? b.Placing.UsesSecondOutlet ? "As peças saem ao lado, os restos em frente" : "As peças saem ao lado da mesa" : "", true, true, no);
                 case BuildMode.Pump: return (cost, "Tinta " + Paints.Name(b.PumpInk).ToLower(), true, true, no);
                 case BuildMode.Tube when b.Tubing == TubeTool.Apagar: return (null, no ?? "Clica no tubo que queres apagar", false, true, null);
                 case BuildMode.Tube when b.Tubing == TubeTool.Mudar && b.TubeMoving == null: return (null, no ?? "Clica no tubo que queres mudar", false, true, null);

@@ -1046,10 +1046,37 @@
 .handle:hover { scale: 1.12 1.12; }
 .handle.move { background-color: #E2711D; }
 .handle.aim { background-color: #2F7DD1; }
-.ws-trace { position: absolute; left: 0; right: 0; top: 0; bottom: 0; }
-.ws-point { position: absolute; width: 16px; height: 16px; margin-left: -8px; margin-top: -8px; border-radius: 8px; border-width: 2px; border-color: #FFFFFF; background-color: #E2711D; }
-.ws-point:hover { scale: 1.4 1.4; }
-.ws-point.first { background-color: #2F7DD1; }
+/* O ecrã de desenho da fresa. Folha em Conceitos/ux/folha-desenho.md */
+.sketch { background-color: #1B2531; color: #EEF3F8; }
+.panel.dk.sk-head { left: 16px; top: 14px; width: 240px; height: 46px; padding: 0 5px 0 13px; flex-direction: row; align-items: center; }
+.sk-pen { color: #FFC31F; }
+.sk-title { flex-grow: 1; margin-left: 9px; font-size: 18px; -unity-font-style: bold; }
+.panel.dk.sk-step { left: 16px; top: 66px; width: 240px; height: 40px; padding: 0 13px; flex-direction: row; align-items: center; font-size: 14px; white-space: nowrap; overflow: hidden; }
+.sk-step > .muted { margin-right: 6px; }
+.dk .unity-button.sk-done, .dk .unity-button.sk-done:active:enabled { position: absolute; left: 16px; bottom: 14px; width: 240px; height: 58px; border-radius: 14px; font-size: 18px; -unity-font-style: bold; flex-direction: row; align-items: center; justify-content: center; }
+.dk .sk-done > .unity-label { margin-left: 12px; }
+.sk-pair { position: absolute; left: 264px; right: 16px; top: 14px; bottom: 14px; flex-direction: row; justify-content: space-between; }
+.panel.dk.sk-side { position: relative; width: 50%; margin: 0; padding: 0; overflow: hidden; }
+#sk-order { margin-right: 6px; flex-shrink: 1; }
+#sk-piece { margin-left: 6px; flex-shrink: 1; }
+.sk-view, .sk-lines { position: absolute; left: 0; right: 0; top: 0; bottom: 0; }
+.sk-view { -unity-background-scale-mode: stretch-to-fill; }
+.sk-bar { position: absolute; left: 0; right: 0; top: 0; height: 46px; padding: 0 8px 0 14px; flex-direction: row; align-items: center; background-color: rgba(20, 27, 36, 0.92); }
+.sk-bar > .icon { color: #9DB0C2; flex-shrink: 0; }
+.sk-side-name { margin-left: 10px; font-size: 18px; -unity-font-style: bold; white-space: nowrap; }
+.sk-order-name { flex-grow: 1; flex-shrink: 1; margin-left: 10px; font-size: 14px; color: #9DB0C2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dk .unity-button.sk-word, .dk .unity-button.sk-word:active:enabled { height: 32px; margin: 0 0 0 8px; padding: 0 12px; border-radius: 9px; font-size: 14px; flex-direction: row; align-items: center; flex-shrink: 0; }
+.dk .sk-word > .unity-label { margin-left: 7px; }
+.sk-share { margin: 0 6px 0 10px; flex-direction: row; align-items: center; flex-shrink: 0; -unity-font-style: bold; font-size: 18px; }
+.sk-share.serves { color: #4FD6BC; }
+.sk-share > .unity-label { min-width: 42px; margin-left: 9px; -unity-text-align: middle-right; }
+.sk-track { width: 90px; height: 9px; border-radius: 3px; background-color: #4A5B6E; overflow: hidden; }
+.sk-foot { position: absolute; left: 0; right: 0; bottom: 12px; -unity-text-align: middle-center; font-size: 14px; color: #9DB0C2; }
+.sk-foot.bold { color: #FFC31F; -unity-font-style: bold; }
+.sk-mark { position: absolute; translate: -50% -50%; margin: 0; padding: 0; font-size: 11px; -unity-font-style: bold; color: #C3D0DC; white-space: nowrap; }
+.sk-mark.big { font-size: 14px; color: #EEF3F8; padding: 3px 8px; border-radius: 7px; background-color: rgba(20, 27, 36, 0.92); }
+.dk .ws-left .sk-strokes > .unity-button.ws-option, .dk .ws-left .sk-strokes > .unity-button.ws-option:active:enabled { height: 28px; border-radius: 7px; }
+.dk .ws-left .sk-strokes > .ws-option > .unity-label { margin: 0; font-size: 12.5px; }
 .ws-says { position: absolute; padding: 4px 11px; font-size: 18px; -unity-font-style: bold; border-radius: 9px; background-color: rgba(20, 27, 36, 0.95); }
 .testing > .ws-head, .testing > .ws-film-place, .testing > .handles { display: none; }
 .testing > .ws-tabs, .testing > .ws-pop, .testing > .ws-drawing, .testing > .ws-left, .testing > .ws-machine, .testing > .ws-low { visibility: hidden; }

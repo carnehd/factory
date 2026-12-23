@@ -220,6 +220,7 @@ namespace Factory
         {
             var of = Of(s);
             foreach (var m in of) Chip(to, Workshop.Ball(Workshop.ColourOf(m)), m + (of.Count > 1 ? $" {Mathf.Max(1, Mathf.RoundToInt(s.Share(m) * 100))}%" : ""));
+            if (Sanding.Say(s) is string smooth) Chip(to, new Icon("sand", 13), smooth);
             foreach (int i in Paint(s)) Chip(to, Workshop.Ball(FaceTag.PaintColors[i]), "Tinta: " + FaceTag.PaintNames[i].ToLower());
         }
 

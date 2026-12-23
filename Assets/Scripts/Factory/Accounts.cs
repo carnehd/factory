@@ -146,7 +146,7 @@ namespace Factory
             {
                 case Machine m:
                     bool oven = m.bp.IsFurnace;
-                    return new Rates { light = working ? oven ? Balance.OvenLight : Balance.MachineLight : Balance.MachineIdle, water = oven && working ? Balance.OvenWater : 0, upkeep = Balance.MachineUpkeep };
+                    return new Rates { light = working ? oven ? Balance.OvenLight : m.bp.IsGlass ? Balance.GlassLight : Balance.MachineLight : Balance.MachineIdle, water = !working ? 0 : oven ? Balance.OvenWater : m.bp.IsGlass ? Balance.GlassWater : 0, upkeep = Balance.MachineUpkeep };
                 case Belt _: return new Rates { light = working ? Balance.BeltLight : Balance.BeltIdle, upkeep = Balance.BeltUpkeep };
                 case LiftStation _: return new Rates { light = working ? Balance.LiftLight : Balance.LiftIdle, upkeep = Balance.LiftUpkeep };
                 case Pump _: return new Rates { light = working ? Balance.PumpLight : Balance.PumpIdle };

@@ -104,6 +104,7 @@ namespace Factory.Dev
             G.PlaceBelts(Way(C(6, 9), C(6, 13)), true);
             Check(!w.Reaches(second) && w.Reaches(G.dock), "um tapete à frente da segunda entrada corta-lhe o caminho, e o da primeira fica");
             G.PlaceBelts(Way(second.OutCell, Delivery.In), true);
+            Drain();
             yield return Run(60, null, Tables);
             void Refill() { foreach (var s in w.shelves) s.Add(24); }
             Refill();
@@ -121,13 +122,18 @@ namespace Factory.Dev
             Forklift[] both = { w.feeder, w.receiver };
             Forklift Inside(float x0, float x1) => both.FirstOrDefault(f => f.Position.x > x0 && f.Position.x < x1);
             bool NoBars() => both.All(f => f.Load == null || f.Load.kind != bar);
+            Refill();
             yield return Run(120, () => Inside(0.6f, 99)?.Load?.kind == bar, Tables);
             bool inside = Inside(0.6f, 99) != null;
             G.PlaceBelts(Way(C(6, 10), C(6, 12)), true);
+            // A entrada deixa de ter por onde mandar peças, para se poderem contar.
+            G.RemoveEntity(G.grid[second.OutCell]);
+            yield return Run(2);
             int bars = All(bar);
             yield return Run(40);
             Check(inside && NoBars() && Inside(0, 99) == null && All(bar) == bars, $"cortado a meio da viagem, a carga volta para a estante ({inside}, {All(bar)} de {bars})");
             foreach (int z in new[] { 10, 11, 12 }) G.RemoveEntity(G.grid[C(6, z)]);
+            G.PlaceBelts(new[] { second.OutCell, second.OutCell + Dir.Cell(1) }, true);
 
             // Fechada dentro da fábrica.
             Refill();
@@ -143,6 +149,7 @@ namespace Factory.Dev
             // O botão de stop.
             Refill();
             G.PlaceBelts(Way(second.OutCell, Delivery.In), true);
+            Drain();
             yield return Run(20, null, Tables);
             G.HaltEntry(second, true);
             yield return Run(15);

@@ -138,6 +138,9 @@ namespace Factory.Dev
             else if (part == "materiais") yield return PairMaterials();
             else if (part == "lixo") yield return BinRules();
             else if (part == "mesa") yield return TurnerRules();
+            else if (part == "lixa") yield return SandRules();
+            else if (part == "vidrojogo") yield return GlassRules();
+            else if (part == "desenhar") yield return SketchRules();
             else if (part == "medidas") yield return MeasureRules();
             else if (part == "inspecao") yield return InspectorRules();
             else if (part == "remover") yield return RemovedDesign();
@@ -149,6 +152,8 @@ namespace Factory.Dev
             else if (part == "tudolargo") yield return WideChance();
             else if (part == "sala") yield return ClosedStore();
             else if (part == "tapetereal") yield return RealBelts();
+            else if (part == "tapeteparado") yield return BeltStops();
+            else if (part == "fila") yield return BeltQueues();
             else yield return Rest();
             Debug.Log($"[Jogo] Ensaio: {(bad == 0 && checks > 0 ? "passou" : "FALHOU")}, {checks} verificações, {bad} problemas");
             Application.Quit();

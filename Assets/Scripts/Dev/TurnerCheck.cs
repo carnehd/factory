@@ -79,7 +79,8 @@ namespace Factory.Dev
             yield return Run(8, () => t.Made == 1 && !t.Blocked && !t.Busy);
             Check(!t.Blocked && stay.t, "posto o tapete, segue");
 
-            // Várias seguidas, sem se perder nenhuma.
+            // Várias seguidas, sem se perder nenhuma. Num tapete sem saída paravam todas atrás da primeira.
+            Drain();
             int sent = 0;
             for (int i = 0; i < 6; i++)
             {

@@ -70,6 +70,7 @@ namespace Factory
                     if (k > 0.999) return Missed(shape);
                     return Each(shape, b => Solid.Map(b, v => new V3d(v.x * w, v.y * k, v.z * w)), moves: true);
                 }
+                case ToolType.Lixa: return Sanding.Apply(shape, s);
                 case ToolType.Rotador: return Mathf.Approximately(s.angle, 0) ? Missed(shape) : Each(shape, b => Rotate(b, s.axis, s.angle), moves: true);
                 default:
                     return Each(shape, b => b.ConvertAll(p =>
@@ -167,9 +168,36 @@ namespace Factory
         static StepResult Drill(PartShape shape, ToolStep s)
         {
             DrillSegment(shape, s, out var a, out var b);
+            if (s.ring) return Core(shape, s, a, b);
             var tool = DrillTool(s, a, b);
             // A espiral mais fina, num furo pouco fundo, tira muito pouco.
             return Each(shape, p => Solid.SubtractConvex(p, tool, FaceTag.Cut), 1e-6f);
+        }
+
+        /// <summary>Paredes da coroa da broca de diamante, em unidades.</summary>
+        const float CrownWall = 0.004f;
+        const int CrownSides = 32;
+
+        /// <summary>A coroa corta só a volta: fica o furo na peça, e o miolo sai inteiro.</summary>
+        static StepResult Core(PartShape shape, ToolStep s, Vector3 a, Vector3 b)
+        {
+            double grow = 1 / System.Math.Cos(System.Math.PI / CrownSides), r = s.diameter * 0.5;
+            var hole = Solid.Cylinder(new V3d(a), new V3d(b), r * grow, CrownSides, FaceTag.Cut);
+            var cut = Each(shape, p => Solid.SubtractConvex(p, hole, FaceTag.Cut), 1e-6f);
+            if (cut.missed) return cut;
+            var parts = new List<SolidPart>();
+            foreach (var body in shape.bodies)
+            {
+                var kept = body.polys;
+                foreach (var p in Solid.Cylinder(new V3d(a), new V3d(b), (r - CrownWall) * grow, CrownSides, FaceTag.Cut))
+                {
+                    if (kept.Count == 0) break;
+                    Solid.Split(kept, p.plane, FaceTag.Cut, out _, out kept);
+                }
+                Keep(parts, kept, body);
+            }
+            if (parts.Count > 0) cut.offcut = new PartShape(parts, out cut.offcutCenter);
+            return cut;
         }
 
         static StepResult MillCut(PartShape shape, ToolStep s)

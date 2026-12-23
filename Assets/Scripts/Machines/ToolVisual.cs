@@ -123,6 +123,16 @@ namespace Factory
                     Grip(PartShape.Raw(RawForm.Cubo));
                     break;
                 }
+                case ToolType.Lixa:
+                    Part.Get("Lixadeira", RealTips.Sander).Show(body, g);
+                    spin = Part.Get("Prato da lixa", RealTips.SandPad).Show(body, g);
+                    Part.Get("Encaixe", RealTips.Neck).Show(neck, g);
+                    hub = new Vector3(0, 0.145f, 0);
+                    hubRadius = 0.06f;
+                    (plug, plugDir, plugged) = (new Vector3(0.112f, 0.2f, 0), Vector3.up, true);
+                    // Para os lados, a mesa roda a peça e a lixa trabalha sempre do mesmo sítio.
+                    if (step.faces != 1) Turntable();
+                    break;
                 case ToolType.Molde:
                 {
                     // Chamas encostadas às paredes do forno; a peça passa pelo meio.
@@ -604,6 +614,27 @@ namespace Factory
                     Heads(shape, u);
                     break;
                 }
+                case ToolType.Lixa:
+                {
+                    if (shape != sandFor) (sandFor, sandIdle, rubbed) = (shape, Processor.ApplyCached(shape, step).missed, -1);
+                    var k = SandAt(shape, u);
+                    outward = k.normal;
+                    rot = Quaternion.FromToRotation(Vector3.up, outward);
+                    pos = c + (k.at + Vector3.up * k.lift) * S;
+                    (Mouth, Outward, rubbing) = (pos, outward, k.on);
+                    if (plate)
+                    {
+                        plate.localPosition = Vector3.up * k.lift * S;
+                        plate.localRotation = Quaternion.Euler(0, k.angle, 0);
+                    }
+                    // Roda e treme ao mesmo tempo, como uma lixadeira orbital.
+                    if (working && !sandIdle)
+                    {
+                        spin.Rotate(0, 900 * Time.deltaTime, 0, Space.Self);
+                        spin.localPosition = Quaternion.Euler(0, Time.time * 2900, 0) * new Vector3(0.003f, 0, 0);
+                    }
+                    break;
+                }
                 case ToolType.Prensa:
                     pos = new Vector3(0, PlateHeight(shape, u), 0);
                     break;
@@ -737,10 +768,31 @@ namespace Factory
         Mill.Frame[] millFrames;
         Mill.Route[] millRoutes;
 
+        // ---------- Lixa ----------
+
+        /// <summary>Entre estes momentos a lixa anda pela peça.</summary>
+        const float SandStart = 0.1f, SandEnd = 0.93f;
+        PartShape sandFor;
+        /// <summary>Não há nada para lixar: a ponta chega, espera, e deixa passar a peça.</summary>
+        bool sandIdle;
+        bool rubbing;
+        int rubbed = -1;
+        Sanding.Key SandAt(PartShape shape, float u) => Sanding.Path.For(shape, step.faces).At(sandIdle ? 0 : Mathf.InverseLerp(SandStart, SandEnd, u));
+        /// <summary>A peça já lisa até onde a lixa passou.</summary>
+        public PartShape Sanded(PartShape shape, float u) => Sanding.Path.For(shape, step.faces).Now(Mathf.InverseLerp(SandStart, SandEnd, u));
+        /// <summary>Se é altura de sair mais pó.</summary>
+        public bool Rubs(float u)
+        {
+            int n = rubbing ? (int)(u * 50) : -1;
+            bool yes = n >= 0 && n != rubbed;
+            rubbed = n;
+            return yes;
+        }
+
         /// <summary>Momento do passo em que a forma muda.</summary>
         public static float SwapAt(ToolType t) => t switch
         {
-            ToolType.Lamina => 0.8f, ToolType.Fresa => MillEnd + 0.02f, ToolType.Broca => DrillEnd + 0.01f, ToolType.Rotador => 1f, ToolType.Torno => 0.55f, _ => 0.5f
+            ToolType.Lamina => 0.8f, ToolType.Fresa => MillEnd + 0.02f, ToolType.Broca => DrillEnd + 0.01f, ToolType.Rotador => 1f, ToolType.Torno => 0.55f, ToolType.Lixa => SandEnd, _ => 0.5f
         };
 
         /// <summary>Anima a própria peça antes da troca: rodar ou esmagar.</summary>
@@ -759,6 +811,12 @@ namespace Factory
                 var (at, tilt, spin) = Held(shape, u);
                 localPos = at;
                 localRot = tilt * Quaternion.AngleAxis(spin, Axis(step.axis));
+            }
+            else if (step.type == ToolType.Lixa)
+            {
+                var k = SandAt(shape, u);
+                localPos += Vector3.up * k.lift * S;
+                localRot = Quaternion.Euler(0, k.angle, 0);
             }
             else if (step.Turns)
             {

@@ -4,6 +4,15 @@ using UnityEngine;
 
 namespace Factory
 {
+    /// <summary>Um tapete inteiro, de uma ponta à outra: a tela é uma só, por isso anda ou para toda.</summary>
+    public sealed class BeltLine
+    {
+        public Belt first;
+        public bool halted;
+        /// <summary>Rolos e roldanas: cada peça para por si e as de trás avançam até encostar.</summary>
+        public bool queue;
+    }
+
     /// <summary>
     /// Os tapetes realistas do jogo. As células seguidas fazem um só tapete, com rolos e chumaceiras nas pontas (RealBelt), e
     /// onde as linhas se dividem ou juntam fica o cruzamento de rolos da estação de controlo. Não mexe nas peças: é só o que se vê.
@@ -20,6 +29,8 @@ namespace Factory
             public void Destroy() { belt?.Destroy(); crossing?.Destroy(); }
         }
 
+        /// <summary>O estado de cada tapete inteiro, pela ordem de Pieces.</summary>
+        public readonly List<BeltLine> Lines = new List<BeltLine>();
         readonly FactoryGrid grid;
         readonly Dictionary<string, Run> runs = new Dictionary<string, Run>();
         /// <summary>A fábrica mudou: acerta-se na próxima imagem, uma só vez.</summary>
@@ -45,12 +56,29 @@ namespace Factory
             if (time <= 0) return;
             foreach (var r in runs.Values)
             {
-                if (r.still) continue;
+                if (r.still || r.cells[0].Halted) continue;
                 float move = r.cells[0].Speed * time;
                 if (move <= 0) continue;
+                if (r.belt != null && r.cells[0].Queues) { Turn(r, move); continue; }
                 r.belt?.Move(move);
                 r.crossing?.Move(move);
             }
+        }
+
+        readonly List<RealBelt.Load> loads = new List<RealBelt.Load>();
+        /// <summary>
+        /// Nos rolos com motor só param os que têm uma peça parada em cima. As rodinhas não têm motor: só rodam com uma peça a passar.
+        /// </summary>
+        void Turn(Run r, float move)
+        {
+            loads.Clear();
+            foreach (var b in r.cells)
+                foreach (var o in b.on)
+                {
+                    o.item.Halves(out float along, out _);
+                    loads.Add(new RealBelt.Load { s = b.from + o.t * b.run, half = along * b.run / b.Path, lane = b.Side > 0 ? b.Lane : b.Wide - 1 - b.Lane, still = o.still });
+                }
+            r.belt.Turn(move, r.cells[0].kind == ConveyorKind.Rolos, loads);
         }
 
         Belt At(Vector2Int c) => grid[c] as Belt;
@@ -84,6 +112,21 @@ namespace Factory
             var gone = new List<string>();
             foreach (var r in runs) if (!r.Value.used) gone.Add(r.Key);
             foreach (var k in gone) { runs[k].Destroy(); runs.Remove(k); }
+            Lines.Clear();
+            foreach (var p in Pieces)
+            {
+                var line = new BeltLine { first = p[0], halted = p[0].Halted, queue = BeltRules.Queues(p[0].kind) && p[0].InRun && !Joint(p[0]) };
+                Lines.Add(line);
+                foreach (var b in p) b.line = line;
+                foreach (var b in p)
+                {
+                    int d = b.SingleOut;
+                    b.after = line.queue && d >= 0 && At(b.cell + Dir.Cell(d)) is Belt n && n.line == line && n != b && n.IsInput(n.cell, d) ? n : null;
+                    // O lugar de uma célula que passou a juntar peças fica livre para quem chega; na que deixou de as juntar é da que lá espera.
+                    if (line.queue) { if (b.occupant != null && b.on.Exists(o => o.item == b.occupant)) b.occupant = null; }
+                    else if (b.occupant == null) b.occupant = b.on.Find(o => o.outDir < 0)?.item;
+                }
+            }
             // Ao juntar tapetes, o desgaste reparte-se.
             foreach (var p in Pieces)
             {
@@ -120,6 +163,13 @@ namespace Factory
             var last = rows[rows.Count - 1];
             bool start = first.prev != null && rolled.Contains(first.prev), end = last.next != null && rolled.Contains(last.next);
             bool stop = last.next == null && last.cells.TrueForAll(b => b.outs == 0) && last.first.Ins != 0;
+            float at = start ? RealBelt.Reach : 0;
+            foreach (var r in rows)
+            {
+                float length = r.Corner ? Mathf.PI / 4 * r.wide : 1;
+                foreach (var b in r.cells) (b.from, b.run) = b.bend == null ? (at, length) : (at + length * b.bend.index / b.bend.count, length / b.bend.count);
+                at += length;
+            }
             Finish("l" + first.wide, cells, rows.ConvertAll(r => (r.mid, r.a, r.b)), start, end, stop, first.wide);
         }
 
@@ -131,6 +181,8 @@ namespace Factory
             bool start = At(first.cell - Dir.Cell(first.From)) is Belt p && Joint(p) && p.HasOut(first.From);
             bool end = last.outs != 0 && At(last.cell + Dir.Cell(last.To)) is Belt n && Joint(n);
             bool stop = last.outs == 0 && last.Ins != 0;
+            float at = start ? RealBelt.Reach : 0;
+            foreach (var b in cells) { (b.from, b.run) = (at, b.From != b.To ? Mathf.PI / 4 : 1); at += b.run; }
             Finish("t", cells, cells.ConvertAll(b => (FactoryGrid.World(b.cell), b.From, b.To)), start, end, stop, 1);
         }
 

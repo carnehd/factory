@@ -12,6 +12,8 @@ namespace Factory
     {
         /// <summary>Só estas pontas têm medidas na peça. As outras rodam, pintam, ou já guardam tudo em centímetros.</summary>
         public static bool Needs(ToolStep s) => s.type is ToolType.Lamina or ToolType.Broca or ToolType.Fresa or ToolType.Torno or ToolType.Prensa;
+        /// <summary>Estas pontas, quando não servem para a peça, dizem porquê no cartão da máquina.</summary>
+        public static bool Tells(ToolStep s) => Needs(s) || s.type == ToolType.Lixa;
         public static bool Missing(ToolStep s) => Needs(s) && s.made.x <= 0;
 
         /// <summary>A peça em que os números deste passo valem.</summary>
@@ -84,7 +86,7 @@ namespace Factory
         /// </summary>
         public static bool Fix(MachineBlueprint b, OrderBook orders, BlueprintLibrary library)
         {
-            if (b.Kind != MachineKind.Braço || !b.steps.Exists(Missing)) return false;
+            if (!b.Shapes || !b.steps.Exists(Missing)) return false;
             var shape = PairPart.Input(b, orders, library);
             foreach (var s in b.steps)
             {
@@ -101,6 +103,8 @@ namespace Factory
         /// <summary>Porque é que esta ponta não fez nada a esta peça.</summary>
         public static string Why(PartShape p, ToolStep s)
         {
+            if (s.type == ToolType.Lixa) return Sanding.Why(p, s);
+            if (GlassCell.Jets(s) || s.ring) return GlassCell.Why(s);
             if (p.Has(Substance.Areia)) return "a areia solta não se trabalha";
             float tall = p.size.y;
             if (s.type == ToolType.Prensa)

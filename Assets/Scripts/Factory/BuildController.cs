@@ -21,6 +21,8 @@ namespace Factory
         readonly List<Vector2Int> path = new List<Vector2Int>();
         readonly List<GameObject> marks = new List<GameObject>();
         readonly Transform ghostRoot;
+        /// <summary>Uma máquina de vidro na mão: os braços e os tapetes dela.</summary>
+        GlassCell ghostCell;
         GameObject machineGhost, shelfGhost, dockGhost, pumpGhost, tubeGhost;
         MeshRenderer footprint;
         Mesh cellMesh, arrowMesh;
@@ -526,6 +528,8 @@ namespace Factory
             ShowSpace(null);
             ShowSpaceGrid(m == BuildMode.Space);
             game.rig.beyond = m == BuildMode.Space ? 40 : 0;
+            ghostCell?.Destroy();
+            ghostCell = null;
             if (machineGhost) Kit.DestroyTree(machineGhost);
             machineGhost = null;
             if (shelfGhost) Kit.DestroyTree(shelfGhost);
@@ -591,10 +595,13 @@ namespace Factory
             {
                 machineGhost = MachineModel.Body(body, ghostRoot);
                 RobotArm.For(body, machineGhost.transform);
-                footprint = Kit.Show("Base", machineGhost.transform, new Kit().Box(new Vector3(-0.5f, 0.02f, body.IsBooth ? 0.5f : 0), new Vector3(2, 0.04f, body.IsBooth ? 2 : 1), Pal.Cream).ToMesh("Base", out _), Mats.Ghost(good)).GetComponent<MeshRenderer>();
+                bool wide = body.IsGlass;
+                if (wide) ghostCell = new GlassCell(body, machineGhost.transform, null);
+                footprint = Kit.Show("Base", machineGhost.transform, new Kit().Box(new Vector3(wide ? 0 : -0.5f, 0.02f, body.IsBooth ? 0.5f : 0), wide ? new Vector3(3, 0.04f, 3) : new Vector3(2, 0.04f, body.IsBooth ? 2 : 1), Pal.Cream).ToMesh("Base", out _), Mats.Ghost(good)).GetComponent<MeshRenderer>();
                 // Setas nas células vizinhas: onde o tapete chega e de onde sai.
-                var arrows = new Kit().Arrow(new Vector3(0, BeltPath.Top + 0.06f, -1), 0, 0.6f, Pal.Green).Arrow(new Vector3(0, BeltPath.Top + 0.06f, body.IsBooth ? 2 : 1), 0, 0.6f, Pal.Orange);
-                if (body.UsesSecondOutlet) arrows.Arrow(new Vector3(1, BeltPath.Top + 0.06f, 0), 90, 0.6f, Pal.Orange);
+                var arrows = new Kit().Arrow(new Vector3(0, BeltPath.Top + 0.06f, wide ? -2 : -1), 0, 0.6f, Pal.Green).Arrow(new Vector3(wide ? 1 : 0, BeltPath.Top + 0.06f, wide || body.IsBooth ? 2 : 1), 0, 0.6f, Pal.Orange);
+                if (wide && body.UsesSecondOutlet) arrows.Arrow(new Vector3(0, BeltPath.Top + 0.06f, 2), 0, 0.6f, Pal.Orange);
+                else if (body.UsesSecondOutlet) arrows.Arrow(new Vector3(1, BeltPath.Top + 0.06f, 0), 90, 0.6f, Pal.Orange);
                 if (body.IsAssembler) arrows.Arrow(new Vector3(-1, BeltPath.Top + 0.06f, -1), 0, 0.6f, Pal.Green).Arrow(new Vector3(-2, BeltPath.Top + 0.06f, 0), 90, 0.6f, Pal.Green);
                 arrows.Build("Setas", machineGhost.transform);
                 machineGhost.SetActive(false);

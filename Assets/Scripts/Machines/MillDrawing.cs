@@ -9,7 +9,11 @@ namespace Factory
     /// </summary>
     public static class MillDrawing
     {
-        public const int MaxPoints = 64;
+        /// <summary>O máximo de um desenho que se corta uma vez. Repetido à volta leva menos, porque cada cópia se corta por inteiro.</summary>
+        public const int MaxPoints = 256;
+        /// <summary>Até aqui, o de sempre: qualquer desenho os pode ter, repetido as vezes que for.</summary>
+        public const int Plain = 64;
+        public static int Most(ToolStep s) => Mathf.Max(Plain, MaxPoints / Mill.Copies(s));
         /// <summary>Até onde se pode desenhar fora da peça, para a ponta entrar e sair dela.</summary>
         public const float Beyond = 1.25f;
 
@@ -28,7 +32,24 @@ namespace Factory
 
         public static bool Closed(List<Vector3> pts, int first, int last) => last - first >= 3 && (Vector2)pts[first] == (Vector2)pts[last];
 
-        /// <summary>As linhas em unidades da peça, já com as curvas. Uma caixa ou um recorte fecham sempre a linha.</summary>
+        /// <summary>
+        /// Os desenhos de antes fechavam as linhas sozinhos numa caixa ou num recorte. Ao mexer num deles no ecrã de desenho, as linhas ficam
+        /// fechadas de verdade, e a partir daí só corta o que o jogador fechar.
+        /// </summary>
+        public static void Shut(ToolStep s)
+        {
+            if (s.shut) return;
+            s.shut = true;
+            if (s.mill == MillMode.Rasgo) return;
+            for (int i = 0; i < s.pts.Count;)
+            {
+                var (a, b) = LineOf(s.pts, i);
+                if (b - a >= 2 && !Closed(s.pts, a, b)) s.pts.Insert(++b, new Vector3(s.pts[a].x, s.pts[a].y, 0));
+                i = b + 1;
+            }
+        }
+
+        /// <summary>As linhas em unidades da peça, já com as curvas. Uma caixa ou um recorte só cortam linhas fechadas.</summary>
         public static List<Stroke> Strokes(ToolStep s, Vector2 half)
         {
             var list = new List<Stroke>();
@@ -43,31 +64,35 @@ namespace Factory
                     var q = Vector2.Scale(pts[k], half);
                     if (l.pts.Count == 0 || Vector2.Distance(l.pts[l.pts.Count - 1], q) > 2e-3f) l.pts.Add(q);
                 }
-                if (s.mill != MillMode.Rasgo) l.closed = true;
+                if (s.mill != MillMode.Rasgo && !s.shut) l.closed = true;
                 if (l.closed && l.pts.Count > 1 && Vector2.Distance(l.pts[0], l.pts[l.pts.Count - 1]) <= 2e-3f) l.pts.RemoveAt(l.pts.Count - 1);
                 if (l.pts.Count < 3) l.closed = false;
                 // Uma caixa ou um recorte precisam de uma área.
                 if (s.mill != MillMode.Rasgo && !l.closed) continue;
-                if (s.curved && l.pts.Count > 2) l.pts = Bend(l.pts, l.closed, Mathf.Clamp(160 / pts.Count, 2, 6));
+                if (s.curved && l.pts.Count > 2) l.pts = Bend(l.pts, l.closed, pts.Count > Plain ? 0 : Mathf.Clamp(160 / pts.Count, 2, 6));
                 list.Add(l);
             }
             return list;
         }
 
         /// <summary>Curva que passa por todos os pontos.</summary>
+        /// <param name="parts">Troços entre dois pontos. Com 0 depende de quanto a linha vira ali: um traço com muitos pontos não fica mais pesado do que precisa.</param>
         static List<Vector2> Bend(List<Vector2> p, bool closed, int parts)
         {
             var r = new List<Vector2>();
             int n = p.Count;
             Vector2 At(int i) => closed ? p[(i + n) % n] : i < 0 ? p[0] * 2 - p[1] : i >= n ? p[n - 1] * 2 - p[n - 2] : p[i];
             for (int i = 0; i < (closed ? n : n - 1); i++)
-                for (int k = 0; k < parts; k++)
+            {
+                int cuts = parts > 0 ? parts : Mathf.Clamp(Mathf.CeilToInt(Vector2.Angle(At(i + 1) - At(i - 1), At(i + 2) - At(i)) / 18), 1, 3);
+                for (int k = 0; k < cuts; k++)
                 {
-                    float t = k / (float)parts;
+                    float t = k / (float)cuts;
                     Vector2 a = At(i - 1), b = At(i), c = At(i + 1), d = At(i + 2);
                     var q = 0.5f * (2 * b + (c - a) * t + (2 * a - 5 * b + 4 * c - d) * t * t + (3 * b - a - 3 * c + d) * t * t * t);
                     if (r.Count == 0 || Vector2.Distance(r[r.Count - 1], q) > 2e-3f) r.Add(q);
                 }
+            }
             if (!closed) r.Add(p[n - 1]);
             return r;
         }
@@ -143,9 +168,9 @@ namespace Factory
         }
 
         /// <summary>Tira pontos a um traço feito à mão, até ficarem no máximo <paramref name="most"/>.</summary>
-        public static List<Vector2> Simplify(List<Vector2> ink, int most)
+        public static List<Vector2> Simplify(List<Vector2> ink, int most, float slack = 0.008f)
         {
-            for (float slack = 0.008f; ; slack *= 1.4f)
+            for (; ; slack *= 1.4f)
             {
                 var keep = new bool[ink.Count];
                 keep[0] = keep[ink.Count - 1] = true;

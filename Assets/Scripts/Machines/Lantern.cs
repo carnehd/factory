@@ -14,7 +14,7 @@ namespace Factory
         public const int Green = 3, Red = 0;
         /// <summary>Os ensaios ligam-no sem a linha de comandos.</summary>
         public static bool forced;
-        public static bool On => forced || Array.IndexOf(Environment.GetCommandLineArgs(), "-lampiao") >= 0;
+        public static bool On => forced || SketchTrial.On || Array.IndexOf(Environment.GetCommandLineArgs(), "-lampiao") >= 0;
 
         public sealed class Piece
         {

@@ -204,20 +204,24 @@ namespace Factory
             if (Trying && purse >= 0 && purse + 1 < args2.Length && int.TryParse(args2[purse + 1], out int n)) Money = n;
             else if (saveFolder == null && !Application.isEditor) Money = Mathf.Max(Money, TrialMoney);
             if (InspectorTrial.On) InspectorTrial.Begin(this);
+            if (SandTrial.On) SandTrial.Begin(this);
+            if (QueueTrial.On) QueueTrial.Begin(this);
+            if (SketchTrial.On) SketchTrial.Begin(this);
+            if (GlassTrial.On) GlassTrial.Begin(this);
         }
 
         // ---------- Guardar ----------
 
         /// <summary>Factory.exe -teste: joga-se numa cópia da fábrica, para experimentar uma versão sem mexer na que se guarda.</summary>
-        static bool Trying => System.Array.IndexOf(System.Environment.GetCommandLineArgs(), "-teste") >= 0 || Lantern.On || InspectorTrial.On;
+        static bool Trying => System.Array.IndexOf(System.Environment.GetCommandLineArgs(), "-teste") >= 0 || Lantern.On || InspectorTrial.On || SandTrial.On || SketchTrial.On || QueueTrial.On || GlassTrial.On;
 
         static string TryFolder()
         {
-            string to = Path.Combine(Application.persistentDataPath, InspectorTrial.Again ? "teste-centimetros" : InspectorTrial.On ? "teste-inspecao" : Lantern.On ? "teste-lampiao" : "teste");
+            string to = Path.Combine(Application.persistentDataPath, GlassTrial.On ? "teste-vidro-2" : QueueTrial.On ? "teste-fila" : SketchTrial.On ? "teste-desenho" : SandTrial.On ? "teste-lixa" : InspectorTrial.Again ? "teste-centimetros" : InspectorTrial.On ? "teste-inspecao" : Lantern.On ? "teste-lampiao" : "teste");
             if (Directory.Exists(to)) return to;
             Directory.CreateDirectory(to);
             // Esta começa vazia, para montar a linha de experiência.
-            if (InspectorTrial.On && !InspectorTrial.Again) return to;
+            if (InspectorTrial.On && !InspectorTrial.Again || SandTrial.On || SketchTrial.On || QueueTrial.On || GlassTrial.On) return to;
             string origin = InspectorTrial.Again ? Path.Combine(Application.persistentDataPath, "teste-inspecao") : Application.persistentDataPath;
             InspectorTrial.copied = InspectorTrial.Again;
             foreach (string f in new[] { "fabrica.json", "maquinas.json" })
@@ -908,7 +912,7 @@ namespace Factory
 
         public Machine PlaceMachine(MachineBlueprint bp, Vector2Int c, int rot)
         {
-            if (!CanPlace(c, rot, bp)) { hud.Toast(tubes.Refuse(bp, c, rot) is string over ? over : bp.IsBooth ? "Aqui não cabe. A cabine ocupa 2 por 2 células." : "Aqui não cabe. São precisas 2 células livres: a do tapete e a do braço.", true); return null; }
+            if (!CanPlace(c, rot, bp)) { hud.Toast(tubes.Refuse(bp, c, rot) is string over ? over : bp.IsBooth ? "Aqui não cabe. A cabine ocupa 2 por 2 células." : bp.IsGlass ? "Aqui não cabe. Esta máquina ocupa 3 por 3 células." : "Aqui não cabe. São precisas 2 células livres: a do tapete e a do braço.", true); return null; }
             if (FloorNo(bp, c, rot) is string no) { hud.Toast(no, true); return null; }
             if (Money < bp.Cost) { hud.Toast(Short(bp.Cost), true); return null; }
             Spend(bp.Cost);
@@ -1737,6 +1741,12 @@ namespace Factory
                 string name = saved.name;
                 for (int n = 2; library.items.Exists(b => b.name == saved.name); n++) saved.name = name + " " + n;
                 library.Save(saved);
+                if (only.bp.IsGlass != saved.IsGlass)
+                {
+                    hud.Toast("Essa máquina ocupa outro espaço, por isso fica como nova. Escolhe onde a pôr.", false);
+                    build.SetMode(BuildMode.Machine, saved);
+                    return;
+                }
                 if (!fits) { hud.Toast("Essa máquina está num nível de cima sem chapa de aço. O forno ficou só nos teus desenhos.", true); return; }
                 only.Refit(saved);
                 FactoryGrid.Paint(only.go, FactoryGrid.Level(only.center));
@@ -1748,6 +1758,12 @@ namespace Factory
                 // As que já estão montadas num nível de cima, sem chapa de aço, não podem passar a forno.
                 saved = saved.Clone(true);
                 hud.Toast("Há máquinas destas num nível de cima sem chapa de aço, por isso o forno ficou como máquina nova.", true);
+            }
+            if (grid.entities.Exists(e => e is Machine m && m.bp.id == saved.id && m.bp.IsGlass != saved.IsGlass))
+            {
+                // As que já estão no chão ocupam outro espaço: ficam como estavam.
+                saved = saved.Clone(true);
+                hud.Toast("As que já tens na fábrica ocupam outro espaço, por isso esta ficou como máquina nova.", false);
             }
             library.Save(saved);
             foreach (var e in grid.entities) if (e is Machine m && m.bp.id == saved.id) { m.Refit(saved); FactoryGrid.Paint(m.go, FactoryGrid.Level(m.center)); }

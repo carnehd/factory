@@ -41,8 +41,8 @@ namespace Factory
 
         string FamilyIcon(string name) => name switch
         {
-            "Acessório" => Selected >= 0 && Selected < Draft.steps.Count ? Hud.ToolIcon(Draft.steps[Selected].type) : "wrench",
-            "Modo" => "gear", "Máquina" => "arm", "Caminho" => "pathLine", "Forma" => "curve", "Traço" => "pen", "Medidas" => "gauge", "Ângulo" => "bend", "Direção" => "rot", "Posição" => "move",
+            "Acessório" => Selected >= 0 && Selected < Draft.steps.Count ? Hud.ToolIcon(Draft.steps[Selected]) : "wrench",
+            "Modo" => "gear", "Máquina" => "arm", "Peça deste corte" => "jet", "Resto da chapa" => "sheet", "Miolo do furo" => "corebit", "Caminho" => "pathLine", "Forma" => "curve", "Traço" => "pen", "Medidas" => "gauge", "Ângulo" => "bend", "Direção" => "rot", "Posição" => "move",
             "Nas estantes" => "shelf", _ => "box"
         };
 
@@ -162,6 +162,7 @@ namespace Factory
                     Aim(s);
                     Position(s);
                     break;
+                case ToolType.Broca when Draft.IsGlass: CoreOptions(s); break;
                 case ToolType.Broca:
                     var from = Family(optLeft, "Peça", "Lado");
                     Way(from, s, "holeT", "De cima", 0, 0);
@@ -198,6 +199,10 @@ namespace Factory
                         Figure(Option(turn, null, null, Mathf.Abs(s.angle - a) < 0.5f, () => Do(() => s.angle = aa)), a < 0 ? "−" + -a + "°" : a + "°");
                     }
                     Number(turn, "Ângulo", -180, 180, 5, "°", () => s.angle, v => s.angle = v);
+                    break;
+                case ToolType.Lixa:
+                    var smooth = Family(optLeft, "Peça", "Onde lixa");
+                    foreach (var (icon, name, i) in new[] { ("pAll", "Tudo", 0), ("pTop", "Topo", 1), ("pSide", "Lados", 2) }) Option(smooth, icon, name, s.faces == i, () => Do(() => s.faces = i));
                     break;
                 case ToolType.Tinta:
                     var faces = Family(optLeft, "Peça", "Onde pinta");
@@ -252,7 +257,9 @@ namespace Factory
             }
             // O vidro vem dos fornos que o jogador já desenhou.
             var ovens = game.library.items.FindAll(b => b.IsFurnace);
-            int fit = Mathf.Clamp(ovens.Count, 2, 6);
+            var sheet = new RawKind(RawForm.Chapa, Substance.Vidro);
+            Option(shapes, null, "Chapa", Sheet && afterFrom == null, () => Do(() => (glassFrom, afterFrom) = (bought, null)), $"Chapa de vidro comprada, a {Ui.Euro(Balance.RawPrice(sheet))}: não precisa de forno", Framed(game.hud.Thumbs.Raw(sheet))).name = "ws-glass-chapa";
+            int fit = Mathf.Clamp(ovens.Count, 2, 5);
             Pages(shapes, "fornos", ovens, fit, b =>
             {
                 var pic = game.hud.Thumbs.Part("vidro" + b.steps[0].Key(), Processor.ApplyCached(PartShape.Raw(RawKind.Sand), b.steps[0]).main);
@@ -261,7 +268,7 @@ namespace Factory
                 o.AddToClassList("long");
             });
             if (glassFrom == null) shapes.Add(Ui.Text("Ainda não desenhaste nenhum forno. Esta peça é só um exemplo.", "ws-note"));
-            FromMachines(width, glassFrom == null ? 6 : fit);
+            FromMachines(width, (glassFrom == null ? 6 : fit) + 1);
         }
 
         /// <summary>As peças que saem das outras máquinas do jogador: esta continua o trabalho da que se escolher.</summary>
@@ -302,17 +309,79 @@ namespace Factory
         {
             if (m == material && afterFrom == null) return;
             // O forno só faz vidro: mudar de material é começar uma máquina de braço.
-            if (Draft.IsFurnace && !Sure("material" + m, "O forno só faz vidro. Clica outra vez para trocar por um braço robô.")) return;
+            if ((Draft.IsFurnace || Draft.IsGlass) && m != Substance.Vidro && !Sure("material" + m, $"{(Draft.IsFurnace ? "O forno só faz" : "Esta máquina só trabalha")} vidro. Clica outra vez para trocar por um braço robô.")) return;
             Do(() =>
             {
-                if (Draft.IsFurnace) { SetKind(MachineKind.Braço); Selected = -1; }
+                if ((Draft.IsFurnace || Draft.IsGlass) && m != Substance.Vidro) { SetKind(MachineKind.Braço); Selected = -1; }
                 material = m;
                 afterFrom = null;
             });
         }
 
+        /// <summary>As duas partes em que uma máquina de vidro separa a chapa: a peça vai para a saída A; o resto escolhe-se.</summary>
+        void GlassRest(string detail, Offcut now, Action<Offcut> to, bool aFirst, Action swap)
+        {
+            var rest = Family(optMachine, detail, null, 4);
+            string id = detail.StartsWith("Resto") ? "ws-sheet-" : "ws-piece-";
+            void One(string icon, string name, Offcut o, string say) => Option(rest, icon, name, now == o, () => Do(() => to(o)), say).name = id + o;
+            if (aFirst) One("out1", "Saída A", Offcut.Saida1, "As ventosas pousam-na na saída A");
+            One("out2", "Saída B", Offcut.Saida2, "Segue em frente, para a saída B");
+            if (!aFirst) One("out1", "Saída A", Offcut.Saida1, "As ventosas levam-no também para a saída A");
+            One("trash", "Deitar fora", Offcut.Lixo, "Vai para o lixo");
+            if (swap != null) Option(rest, "swap", "Trocar", false, () => Do(swap), "Tira a outra metade");
+        }
+
+        static string JetWay(ToolStep s) => s.path switch { MillPath.Reta => "a direito", MillPath.Circulo => "círculo", MillPath.Desenho => "desenho", _ => "retângulo" };
+
+        /// <summary>Jato de água: só o caminho e o tamanho. Corta sempre de cima, a chapa toda, e o risco é fino de mais para se escolher.</summary>
+        void JetOptions(ToolStep s)
+        {
+            if (Sketching) { DrawOptions(s); return; }
+            var way = Family(optMiddle, "Caminho");
+            foreach (var (icon, name, p, say) in new[]
+                     {
+                         ("pathLine", "Reta", MillPath.Reta, "Corta a chapa em duas"), ("pathRect", "Retângulo", MillPath.Retangulo, "Corta uma peça de quatro lados"), ("pathRound", "Círculo", MillPath.Circulo, "Corta um disco"),
+                     })
+                Option(way, icon, name, s.path == p, () => { if (s.path != p) Do(() => s.path = p); }, say).name = "ws-jet-" + p;
+            Option(way, "pen", "Desenho", s.path == MillPath.Desenho, () =>
+            {
+                if (s.path != MillPath.Desenho) Do(() => { s.path = MillPath.Desenho; if (s.pts.Count == 0) s.curved = true; });
+                OpenSketch();
+            }, "Desenha tu a forma da peça, com o pedido ao lado").name = "ws-jet-Desenho";
+            Option(way, "plus", "Outro corte", false, MoreGlass, "Tira mais uma peça da mesma chapa").name = "ws-glass-more";
+            // A peça que este corte tira, e o que fica da chapa no fim de todos.
+            GlassRest("Peça deste corte", s.offcut, o => s.offcut = o, true, s.path == MillPath.Reta ? () => s.keepOut = !s.keepOut : null);
+            GlassRest("Resto da chapa", Draft.sheet, o => Draft.sheet = o, false, null);
+            if (s.path == MillPath.Desenho) return;
+            var size = Family(optRight, "Medidas");
+            Vector2 Side() { var f = Mill.FrameOf(DrillInput, s).half * 200; return s.path == MillPath.Circulo ? Vector2.one * Mathf.Min(f.x, f.y) : f; }
+            if (s.path == MillPath.Circulo) Number(size, "Diâmetro", 4, Side().x, 1, " cm", () => s.size.x * Side().x, v => s.size.x = v / Side().x);
+            if (s.path == MillPath.Retangulo)
+            {
+                Number(size, "Largo", 4, Side().y, 1, " cm", () => s.size.z * Side().y, v => s.size.z = v / Side().y);
+                Number(size, "Comprido", 4, Side().x, 1, " cm", () => s.size.x * Side().x, v => s.size.x = v / Side().x);
+            }
+            if (s.path != MillPath.Circulo) Number(size, "Rodar", 0, 180, 5, "°", () => s.turn, v => s.turn = v);
+            Position(s);
+        }
+
+        /// <summary>Broca de diamante: a largura da coroa e o sítio do furo. Fura sempre de cima, de lado a lado.</summary>
+        void CoreOptions(ToolStep s)
+        {
+            var width = Family(optLeft, "Acessório", "Largura do furo", 3);
+            foreach (int cm in GlassCell.Bores)
+            {
+                int c = cm;
+                Figure(Option(width, null, "cm", Mathf.Abs(s.diameter * 100 - cm) < 0.5f, () => Do(() => s.diameter = c / 100f), $"Um furo de {cm} cm"), cm.ToString());
+            }
+            Option(width, "plus", "Outro", false, MoreGlass, "Mais um furo na mesma chapa").name = "ws-glass-more";
+            GlassRest("Miolo do furo", s.offcut, o => s.offcut = o, false, null);
+            Position(s);
+        }
+
         void MillOptions(ToolStep s)
         {
+            if (Draft.IsGlass) { JetOptions(s); return; }
             bool cutOut = s.mill == MillMode.Recorte, contour = s.path == MillPath.Contorno, drawn = s.path == MillPath.Desenho;
             const string through = "O recorte passa de lado a lado";
             var side = Family(optLeft, "Peça", "Lado");
@@ -353,6 +422,8 @@ namespace Factory
                     if (s.path == MillPath.Reta && m != MillMode.Rasgo && s.mill != m) Dim(mode, icon, name, "Só num caminho fechado: retângulo, círculo ou desenho");
                     else Option(mode, icon, name, s.mill == m, () => Do(() => { if (m == MillMode.Recorte && s.Far) NearSide(s); s.mill = m; }), say);
             }
+            // No ecrã de desenho o caminho já está escolhido, e para onde vai a sobra decide-se na Oficina, depois de Pronto.
+            if (Sketching) { DrawOptions(s); MillNumbers(s, cutOut, contour, through); return; }
             if (cutOut) Leftover(s, () => s.keepOut = !s.keepOut);
 
             var way = Family(optMiddle, "Caminho");
@@ -364,14 +435,17 @@ namespace Factory
                 Option(way, icon, name, s.path == p, () => { if (s.path != p) Do(() => { s.path = p; if (p is MillPath.Contorno or MillPath.Reta) s.mill = MillMode.Rasgo; Fit(); }); }, say);
             Option(way, "pen", "Desenho", drawn, () =>
             {
-                if (s.path == MillPath.Desenho) return;
-                fresh = false;
-                Do(() => { s.path = MillPath.Desenho; if (s.pts.Count == 0) s.depth = Mill.FullDepth(s); });
-                LookAtFace(s);
-            }, "Desenha tu o movimento da ponta, em cima da peça");
-            if (drawn) DrawOptions(s);
+                if (s.path != MillPath.Desenho) Do(() => { s.path = MillPath.Desenho; if (s.pts.Count == 0) { s.depth = Mill.FullDepth(s); s.curved = true; } });
+                OpenSketch();
+            }, "Desenha tu o movimento da ponta, com o pedido ao lado");
+            MillNumbers(s, cutOut, contour, through);
+        }
 
-            var size = Family(optRight, "Medidas");
+        void MillNumbers(ToolStep s, bool cutOut, bool contour, string through)
+        {
+            bool drawn = s.path == MillPath.Desenho;
+
+            var size = Family(optRight, "Medidas", null, Sketching ? 3 : 0);
             // A largura da face para onde a ponta olha, já com o caminho rodado.
             Vector2 Side() { var f = Mill.FrameOf(DrillInput, s).half * 200; return s.path == MillPath.Circulo ? Vector2.one * Mathf.Min(f.x, f.y) : f; }
             if (s.path == MillPath.Circulo) Number(size, "Diâmetro", 1, Side().x, 1, " cm", () => s.size.x * Side().x, v => s.size.x = v / Side().x, null, null, () => Share(s.size.x, "face"));
@@ -385,10 +459,21 @@ namespace Factory
             else Number(size, "Fundura", 1, 100, 0.5f, "", () => s.depth * 100, v => s.depth = v / 100, () => (s.depth * 100).ToString("0.#") + " cm", contour ? "Sai a forma inteira com metade da largura da ponta" : null);
             Reading(size, "Passagens", () => Mill.Passes(s).ToString(), "A máquina divide a fundura sozinha");
             if (cutOut) Reading(size, "À volta", () => "–", through + ": não se repete", true);
-            else Number(size, "À volta", 1, 24, 1, "x", () => s.repeat, v => s.repeat = Mathf.RoundToInt(v), null, "Repete o mesmo corte à volta da peça, como os dentes de uma engrenagem. Com mais de um, a máquina ganha uma mesa rotativa");
+            else Number(size, "À volta", 1, 24, 1, "x", () => s.repeat, v => Around(s, Mathf.RoundToInt(v)), null, "Repete o mesmo corte à volta da peça, como os dentes de uma engrenagem. Com mais de um, a máquina ganha uma mesa rotativa");
+            if (Sketching) return;
             if (!contour && !drawn) { Position(s); return; }
             var place = Family(optRight, "Posição");
             foreach (string name in Places) Reading(place, name, () => "–", "O caminho segue a peça toda", true);
+        }
+
+        /// <summary>Um desenho com muitos pontos repete-se menos vezes: cada cópia corta-se por inteiro.</summary>
+        void Around(ToolStep s, int times)
+        {
+            int was = s.repeat;
+            s.repeat = times;
+            if (s.path != MillPath.Desenho || times <= was || s.pts.Count <= MillDrawing.Most(s)) return;
+            while (s.repeat > was && s.pts.Count > MillDrawing.Most(s)) s.repeat--;
+            game.hud.Toast($"Com {s.pts.Count} pontos, este desenho repete-se até {s.repeat} vezes. Com {MillDrawing.Plain} ou menos, repete-se até 24.", true);
         }
 
         /// <summary>Por onde sai a sobra: a mesma família na lâmina e no recorte da fresa.</summary>
@@ -465,6 +550,8 @@ namespace Factory
             for (int a = 0; a < 3; a++)
             {
                 int k = a;
+                // As máquinas de vidro trabalham sempre a chapa de lado a lado.
+                if (Draft.IsGlass && k == 1) continue;
                 float all = DrillInput.size[k] * 100, from = s.type == ToolType.Lamina ? 0 : -all / 2;
                 Number(row, Places[a], from, from + all, 1, " cm", () => Place(s, k), v => s.pos[k] = (v - from) / all, null,
                     s.type == ToolType.Lamina ? k == 1 ? "A contar de baixo" : k == 0 ? "A contar do lado do braço" : "A contar da frente" : "A contar do meio da peça", () => Share(s.pos[k], Sides[k]));

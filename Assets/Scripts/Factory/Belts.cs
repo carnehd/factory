@@ -123,6 +123,28 @@ namespace Factory
         int deviceIn;
         /// <summary>Peça que está mesmo em cima desta célula.</summary>
         public PartItem inside;
+        /// <summary>O tapete inteiro de que esta célula faz parte: anda e para de uma vez.</summary>
+        public BeltLine line;
+        /// <summary>As peças que estão em cima desta célula, a da frente primeiro.</summary>
+        internal readonly List<Rider> on = new List<Rider>();
+        /// <summary>Num tapete que junta peças: a célula a seguir, onde esta começa no modelo, e quanto ela mede nele.</summary>
+        internal Belt after;
+        internal float from, run = 1;
+        /// <summary>As peças encostam umas às outras, e pode haver mais do que uma por célula.</summary>
+        public bool Queues => line != null && line.queue;
+        internal bool Turns => bend != null || From != To;
+        /// <summary>Quanto a peça anda nesta célula, em metros.</summary>
+        internal float Path => Turns ? Mathf.PI / 4 : 1;
+        internal float Radius => !Turns ? 0 : bend != null ? bend.count / 2f : 0.5f;
+        /// <summary>O tapete inteiro está parado porque a peça da ponta não tem saída, ou porque avariou.</summary>
+        public bool Halted => line != null && line.halted;
+        /// <summary>Os tapetes que não fazem parte de um modelo inteiro andam e param sozinhos.</summary>
+        internal void Show(float time)
+        {
+            if (off || InRun || Crossing) return;
+            Still(Halted);
+            if (!Halted) Spin(Speed * time);
+        }
         readonly List<Spinner> spin = new List<Spinner>();
 
         public CornerDevice DeviceFrom(int dir) => dir == deviceIn ? Device : null;
@@ -165,8 +187,9 @@ namespace Factory
 
         // Não aceita peças que venham de frente contra uma das suas saídas.
         public override bool IsInput(Vector2Int c, int dir) => !HasOut(Dir.Opposite(dir));
-        // Num canto com mecanismo só entra outra peça depois de ele voltar à posição de receber.
-        public override bool CanEnter(Vector2Int c, int dir) => occupant == null && IsInput(c, dir) && (Device == null || inside == null && Device.Ready);
+        // Um tapete parado não recebe peças, e um que as junta recebe enquanto houver lugar. Num canto com mecanismo só entra outra peça depois de ele voltar à posição de receber.
+        public override bool CanEnter(Vector2Int c, int dir) => occupant == null && !Halted && IsInput(c, dir) && (Device == null || inside == null && Device.Ready) && (!Queues || Game.I.belts.Room(this, null));
+        public override bool HasRoom(PartItem item, Vector2Int c, int dir) => Queues ? occupant == null && !Halted && IsInput(c, dir) && Game.I.belts.Room(this, item) : CanEnter(c, dir);
         public override void Reserve(PartItem item, Vector2Int c) => occupant = item;
         public override void Unreserve(PartItem item) { if (occupant == item) occupant = null; }
         public override void Enter(PartItem item, Vector2Int c, int dir, float overshoot) => Game.I.belts.Ride(item, this, dir, overshoot);
@@ -239,18 +262,21 @@ namespace Factory
     /// <summary>Entidades que largam peças em tapetes.</summary>
     public interface IEmitter { bool EmitsTo(Vector2Int cell, int dir); }
 
-    /// <summary>Move as peças pelos tapetes, sem física. Cada célula leva uma peça de cada vez.</summary>
+    /// <summary>Uma peça em cima de um tapete.</summary>
+    sealed class Rider
+    {
+        public PartItem item;
+        public Belt belt;
+        public int inDir, outDir;
+        public float t;
+        public Entity next;
+        /// <summary>Não andou neste passo.</summary>
+        public bool still;
+    }
+
+    /// <summary>Move as peças pelos tapetes, sem física. Cada célula leva uma peça de cada vez, menos nos tapetes que as juntam em fila.</summary>
     public sealed class BeltSystem
     {
-        sealed class Rider
-        {
-            public PartItem item;
-            public Belt belt;
-            public int inDir, outDir;
-            public float t;
-            public Entity next;
-        }
-
         readonly FactoryGrid grid;
         readonly List<Rider> riders = new List<Rider>();
         static readonly Dictionary<(ConveyorKind kind, int level), Material> surfaces = new Dictionary<(ConveyorKind kind, int level), Material>();
@@ -282,11 +308,14 @@ namespace Factory
         public void Ride(PartItem item, Belt belt, int dir, float t)
         {
             if (belt.removed) { item.Destroy(); return; }
-            belt.occupant = belt.inside = item;
+            belt.inside = item;
+            if (!belt.Queues) belt.occupant = item;
+            else if (belt.occupant == item) belt.occupant = null;
             FactoryGrid.Paint(item.t.gameObject, FactoryGrid.Level(belt.cell));
             var r = new Rider { item = item, belt = belt, inDir = dir, outDir = -1, t = Mathf.Min(t, 0.4f) };
             item.t.localScale = Vector3.one * PartItem.Scale;
             riders.Add(r);
+            belt.on.Add(r);
             Place(r);
         }
 
@@ -297,6 +326,7 @@ namespace Factory
                 var r = riders[i];
                 if (r.belt != b) continue;
                 r.next?.Unreserve(r.item);
+                Off(r);
                 r.item.Destroy();
                 riders.RemoveAt(i);
             }
@@ -306,15 +336,18 @@ namespace Factory
         {
             // Os tapetes inteiros contam para o desgaste e para as avarias.
             if (runs.Dirty) runs.Fit();
+            Halt();
             // Quem muda de tapete passa para o fim da lista e já andou neste passo: só conta no próximo.
             int count = riders.Count;
             for (int i = 0; i < count; i++)
             {
                 var r = riders[i];
-                if (r.belt.off && r.outDir < 0) continue;
+                if (r.belt.off && r.outDir < 0) { r.still = true; continue; }
+                if (r.belt.Queues) { if (!Flow(r, dt)) { riders.RemoveAt(i--); count--; } continue; }
                 var dev = r.belt.DeviceFrom(r.inDir);
-                float wait = dev != null ? dev.Handoff : 0.5f;
-                r.t += dev != null ? dt / dev.Duration * r.belt.Speed / CornerDevice.Speed : r.belt.Speed * dt;
+                float wait = Wait(r), was = r.t;
+                bool stop = r.belt.Halted, back = false;
+                if (!stop) r.t += dev != null ? dt / dev.Duration * r.belt.Speed / CornerDevice.Speed : r.belt.Speed * dt;
 
                 // O destino foi apagado a meio do caminho: volta a esperar no centro.
                 if (r.outDir >= 0 && r.next.removed)
@@ -322,10 +355,22 @@ namespace Factory
                     if (r.belt.occupant != null) { Off(r); r.item.Destroy(); riders.RemoveAt(i--); count--; continue; }
                     r.belt.occupant = r.item;
                     r.outDir = -1;
-                    r.t = wait;
+                    r.t = was = wait;
+                    back = true;
                 }
 
-                if (r.outDir < 0 && r.t >= wait && !ChooseExit(r)) r.t = wait;
+                // Parado o tapete, nada do que leva em cima se mexe.
+                r.still = stop;
+                if (stop) { if (back) Place(r); continue; }
+
+                if (r.outDir < 0 && r.t >= wait && !ChooseExit(r))
+                {
+                    Moments++;
+                    if (r.t - wait > 1e-4f && !Leaves(r)) Slips++;
+                    // Um tapete que juntava peças e mudou de tipo pode ter alguma já passada do meio: não volta atrás.
+                    r.t = Mathf.Max(wait, was);
+                    r.still = r.t == was;
+                }
 
                 if (r.outDir >= 0 && r.t >= 1)
                 {
@@ -346,6 +391,51 @@ namespace Factory
                 if (e is Belt b && b.Device != null) b.Animate(dt * b.Speed / CornerDevice.Speed, progress.TryGetValue(b, out float p) ? p : -1);
         }
 
+        /// <summary>Onde a peça espera por uma saída.</summary>
+        static float Wait(Rider r) => r.belt.DeviceFrom(r.inDir) is CornerDevice dev ? dev.Handoff : 0.5f;
+
+        /// <summary>Para os ensaios: passos em que uma peça esperou, e os que esperou a meio de um tapete que continuava a andar.</summary>
+        internal int Moments, Slips;
+        readonly List<Rider> fronts = new List<Rider>();
+
+        /// <summary>
+        /// Um tapete para inteiro quando a peça da ponta não tem saída, e quem está atrás dele para quando lá chega: pode ficar tudo parado em cadeia.
+        /// Faz-se de novo a cada passo, a partir de tudo a andar, para um tapete nunca ficar parado por causa de si próprio.
+        /// </summary>
+        void Halt()
+        {
+            // Num tapete que junta peças cada uma para por si: só para inteiro se avariar.
+            foreach (var l in runs.Lines) l.halted = l.first.broken > 0;
+            fronts.Clear();
+            foreach (var r in riders)
+            {
+                if (r.belt.off || r.belt.line == null || r.belt.line.halted || r.belt.line.queue) continue;
+                if (r.outDir >= 0 ? !r.next.removed && r.next is Belt n && n.line != r.belt.line : r.t >= Wait(r) && Leaves(r)) fronts.Add(r);
+            }
+            for (bool more = true; more;)
+            {
+                more = false;
+                for (int i = fronts.Count - 1; i >= 0; i--)
+                {
+                    var r = fronts[i];
+                    if (!r.belt.line.halted)
+                    {
+                        // A meio da passagem para um tapete parado, a peça espera entre os dois.
+                        if (r.outDir >= 0 ? !r.next.off && !((Belt)r.next).Halted : Exit(r) >= 0) continue;
+                        r.belt.line.halted = more = true;
+                    }
+                    fronts.RemoveAt(i);
+                }
+            }
+        }
+
+        /// <summary>A peça está na ponta: dali não continua no mesmo tapete.</summary>
+        bool Leaves(Rider r)
+        {
+            for (int d = 0; d < 4; d++) if (r.belt.HasOut(d) && grid[r.belt.cell + Dir.Cell(d)] is Belt n && n.line == r.belt.line) return false;
+            return true;
+        }
+
         /// <summary>O que se vê a andar nos tapetes, uma vez por imagem, com o tempo de jogo que passou.</summary>
         public void Show(float time)
         {
@@ -353,12 +443,17 @@ namespace Factory
             if (time <= 0) return;
             foreach (var s in surfaces)
                 if (s.Value) s.Value.SetTextureOffset("_BaseMap", new Vector2(0, Mathf.Repeat(s.Value.GetTextureOffset("_BaseMap").y - Balance.BeltSpeed(s.Key.kind, s.Key.level) * time, 1)));
-            foreach (var e in grid.entities) if (e is Belt b && !b.off) b.Spin(b.Speed * time);
+            foreach (var e in grid.entities) if (e is Belt b) b.Show(time);
         }
 
         readonly Dictionary<Belt, float> progress = new Dictionary<Belt, float>();
 
-        static void Off(Rider r) { if (r.belt.inside == r.item) r.belt.inside = null; }
+        static void Off(Rider r)
+        {
+            var on = r.belt.on;
+            on.Remove(r);
+            if (r.belt.inside == r.item) r.belt.inside = on.Count > 0 ? on[on.Count - 1].item : null;
+        }
 
         /// <summary>Quanto a peça fica virada em relação ao tapete por onde sai de um canto com mecanismo.</summary>
         static float Leaving(Rider r, CornerDevice dev)
@@ -368,7 +463,159 @@ namespace Factory
             return Mathf.DeltaAngle(r.outDir * 90, turn.eulerAngles.y + r.item.twist);
         }
 
-        bool ChooseExit(Rider r)
+        // ---------- Peças em fila ----------
+
+        /// <summary>Folga entre duas peças encostadas.</summary>
+        const float Touch = 0.01f;
+
+        /// <summary>O comprimento que cada curva faz perder a uma fila, por os cantos de dentro das peças se tocarem primeiro.</summary>
+        static float Lost(Belt b, float half, float wide)
+        {
+            float r = b.Radius;
+            return r == 0 ? 0 : 2 * Mathf.Max(0, 2 * r * Mathf.Atan(half / Mathf.Max(0.1f, r - wide)) - 2 * half) / (b.bend?.count ?? 1);
+        }
+
+        /// <summary>Meio comprimento da peça. A que ainda está a endireitar-se conta pelo lado maior.</summary>
+        static float Half(PartItem p, out float across)
+        {
+            p.Halves(out float along, out across);
+            if (p.twist != 0) along = across = Mathf.Max(along, across);
+            return along;
+        }
+
+        /// <summary>A peça que vai à frente, até três células adiante, e a distância pelo caminho. Null se não há.</summary>
+        Rider Ahead(Rider r, out float away, out bool turns)
+        {
+            Belt b = r.belt;
+            int i = b.on.IndexOf(r);
+            turns = b.Turns;
+            away = 0;
+            if (i > 0)
+            {
+                away = (b.on[i - 1].t - r.t) * b.Path;
+                return b.on[i - 1];
+            }
+            int d = b.SingleOut;
+            if (d < 0) return null;
+            away = (1 - r.t) * b.Path;
+            var n = b.after ?? grid[b.cell + Dir.Cell(d)] as Belt;
+            for (int k = 0; k < 3 && n != null && n != b; k++, d = n.SingleOut, n = n.after)
+            {
+                turns |= n.Turns;
+                if (n.on.Count == 0) { away += n.Path; continue; }
+                var a = n.on[n.on.Count - 1];
+                if (n.Device != null || a.inDir != d) return null;
+                away += a.t * n.Path;
+                return a;
+            }
+            return null;
+        }
+
+        /// <summary>Quanto falta para se tocarem, vistas de cima, com esta peça num certo ponto do caminho.</summary>
+        static float Gap(Rider r, float t, PartItem other)
+        {
+            float was = r.t;
+            r.t = t;
+            Pose(r, out var p, out var q);
+            r.t = was;
+            Vector3 x = q * Vector3.right, z = q * Vector3.forward, ox = other.t.right, oz = other.t.forward, d = other.t.position - p;
+            Vector3 mine = r.item.Shape.size * (PartItem.Scale / 2), its = other.Shape.size * (PartItem.Scale / 2);
+            float gap = -9;
+            for (int k = 0; k < 4; k++)
+            {
+                var axis = k == 0 ? x : k == 1 ? z : k == 2 ? ox : oz;
+                float reach = Mathf.Abs(Vector3.Dot(x, axis)) * mine.x + Mathf.Abs(Vector3.Dot(z, axis)) * mine.z + Mathf.Abs(Vector3.Dot(ox, axis)) * its.x + Mathf.Abs(Vector3.Dot(oz, axis)) * its.z;
+                gap = Mathf.Max(gap, Mathf.Abs(Vector3.Dot(d, axis)) - reach);
+            }
+            return gap;
+        }
+
+        /// <summary>Até onde a peça vai neste passo sem tocar na da frente.</summary>
+        float Forward(Rider r, float step)
+        {
+            var a = Ahead(r, out float away, out bool turns);
+            if (a == null) return r.t + step;
+            float need = Half(r.item, out _) + Half(a.item, out _) + Touch, room = (away - need) / r.belt.Path;
+            // A direito basta a distância pelo caminho; numa curva os cantos de dentro aproximam-se.
+            if (!turns || away > 2 * need + 0.5f) return r.t + Mathf.Min(step, room);
+            float now = Gap(r, r.t, a.item);
+            for (int k = 0; k < 4; k++, step /= 2)
+            {
+                float then = Gap(r, r.t + step, a.item);
+                if (then >= Touch || then > now) return r.t + step;
+            }
+            return r.t;
+        }
+
+        /// <summary>
+        /// Cabe mais uma peça no princípio desta fila? Mesmo que tudo à frente pare e encoste, ela tem de ficar toda em cima do tapete.
+        /// Com a fila a andar, espera-se como nos outros tapetes que a última passe do meio.
+        /// </summary>
+        internal bool Room(Belt first, PartItem item)
+        {
+            float wide = 0.3f, mine = item != null ? Half(item, out wide) : 0.3f;
+            if (first.on.Count > 0)
+            {
+                var last = first.on[first.on.Count - 1];
+                if (!last.still && last.t < 0.5f) return false;
+            }
+            float room = mine, load = 0, front = 0, away = 0;
+            bool met = false;
+            for (var b = first; b != null; b = b.after != first ? b.after : null)
+            {
+                room += (b.after != null ? b.Path : b.Path / 2) - Lost(b, mine, wide);
+                for (int i = b.on.Count - 1; i >= 0; i--)
+                {
+                    var r = b.on[i];
+                    // A última, se está parada, já está encostada: o lugar que se vê é o que há.
+                    if (!met && r.still) return away + r.t * b.Path >= Half(r.item, out _) + 2 * mine + Touch;
+                    met = true;
+                    // A que já vai a sair tem lugar noutro sítio.
+                    if (r.outDir >= 0 && !(r.next is Belt n && n.Halted)) continue;
+                    front = Half(r.item, out _);
+                    load += 2 * front + Touch;
+                }
+                away += b.Path;
+            }
+            return load == 0 || room - mine + front >= load + 2 * mine;
+        }
+
+        /// <summary>Um passo de uma peça num tapete que as junta: avança até encostar à da frente. Falso se saiu desta célula.</summary>
+        bool Flow(Rider r, float dt)
+        {
+            var b = r.belt;
+            // O destino foi apagado a meio do caminho: volta ao meio, se ninguém lhe ocupou o lugar.
+            if (r.outDir >= 0 && r.next.removed)
+            {
+                r.outDir = -1;
+                r.next = null;
+                if (b.after == null && r.t > 0.5f)
+                {
+                    float half = Half(r.item, out _), at = 0.5f;
+                    if (b.on.Exists(o => o != r && b.on.IndexOf(o) > b.on.IndexOf(r) && (at - o.t) * b.Path < half + Half(o.item, out _))) { Off(r); r.item.Destroy(); return false; }
+                    r.t = at;
+                }
+            }
+            float was = r.t;
+            if (!b.Halted && !(r.outDir >= 0 && r.next is Belt to && (to.off || to.Halted))) r.t = Mathf.Max(was, Forward(r, b.Speed * dt));
+            if (r.outDir < 0 && b.after == null && r.t >= 0.5f && !b.Halted && !ChooseExit(r)) r.t = Mathf.Max(was, 0.5f);
+            r.still = r.t - was < 1e-5f;
+            if (r.t >= 1 && (r.outDir >= 0 || b.after != null))
+            {
+                int d = r.outDir >= 0 ? r.outDir : b.SingleOut;
+                Off(r);
+                r.item.offset = Vector3.zero;
+                r.item.twist = 0;
+                if (r.outDir >= 0) r.next.Enter(r.item, b.cell + Dir.Cell(d), d, r.t - 1);
+                else Ride(r.item, b.after, d, r.t - 1);
+                return false;
+            }
+            Place(r);
+            return true;
+        }
+
+        /// <summary>A direção por onde a peça pode sair agora, ou -1.</summary>
+        int Exit(Rider r)
         {
             for (int k = 0; k < 4; k++)
             {
@@ -376,32 +623,47 @@ namespace Factory
                 if (!r.belt.HasOut(d) || d == Dir.Opposite(r.inDir)) continue;
                 var c = r.belt.cell + Dir.Cell(d);
                 var e = grid[c];
-                if (e == null || e.off || !e.CanEnter(c, d)) continue;
+                if (e == null || e.off || !e.HasRoom(r.item, c, d)) continue;
                 // Dentro do mesmo tapete já não se recusa: a peça segue, mas gasta-o mais.
                 if (!(e is Belt n && n.kind == r.belt.kind && n.resist >= r.belt.resist) && !e.Takes(r.item, c)) { e.Refuse(r.item, c); continue; }
-                e.Reserve(r.item, c);
-                r.belt.occupant = null;
-                r.outDir = d;
-                r.next = e;
-                r.belt.nextOut = (d + 1) & 3;
-                return true;
+                return d;
             }
-            return false;
+            return -1;
+        }
+
+        bool ChooseExit(Rider r)
+        {
+            int d = Exit(r);
+            if (d < 0) return false;
+            var c = r.belt.cell + Dir.Cell(d);
+            r.next = grid[c];
+            r.next.Reserve(r.item, c);
+            // Num tapete que junta peças o lugar guardado é o de quem vem a chegar.
+            if (!r.belt.Queues) r.belt.occupant = r.belt.on.Find(o => o != r && o.outDir < 0)?.item;
+            r.outDir = d;
+            r.belt.nextOut = (d + 1) & 3;
+            return true;
         }
 
         static void Place(Rider r)
+        {
+            Pose(r, out var p, out var q);
+            r.item.t.SetPositionAndRotation(p, q);
+        }
+
+        static void Pose(Rider r, out Vector3 p, out Quaternion q)
         {
             var dev = r.belt.DeviceFrom(r.inDir);
             if (dev != null)
             {
                 r.item.Halves(out float along, out float across);
                 dev.Pose(Mathf.Min(r.t, 1), along, across, out var at, out var turn);
-                r.item.t.SetPositionAndRotation(FactoryGrid.World(r.belt.cell) + at + Vector3.up * (BeltPath.Top + r.item.HalfHeight), turn * Quaternion.Euler(0, r.item.twist, 0));
+                (p, q) = (FactoryGrid.World(r.belt.cell) + at + Vector3.up * (BeltPath.Top + r.item.HalfHeight), turn * Quaternion.Euler(0, r.item.twist, 0));
                 return;
             }
             int single = r.belt.SingleOut;
             int o = r.outDir >= 0 ? r.outDir : single >= 0 && single != Dir.Opposite(r.inDir) ? single : r.inDir;
-            BeltPath.Eval(r.inDir, o, r.t, single < 0, out var p, out var q);
+            BeltPath.Eval(r.inDir, o, r.t, single < 0, out p, out q);
             if (r.belt.bend != null && r.inDir == r.belt.A && o == r.belt.B)
             {
                 r.belt.bend.Eval(r.t, out p, out q);
@@ -409,7 +671,7 @@ namespace Factory
             }
             p += r.item.offset * (1 - Mathf.SmoothStep(0, 1, Mathf.InverseLerp(0.15f, 0.45f, r.t)));
             if (r.item.twist != 0) q *= Quaternion.Euler(0, r.item.twist * (1 - Mathf.SmoothStep(0, 1, r.t / 0.9f)), 0);
-            r.item.t.SetPositionAndRotation(FactoryGrid.World(r.belt.cell) + p + Vector3.up * (BeltPath.Top + r.item.HalfHeight), q);
+            p += FactoryGrid.World(r.belt.cell) + Vector3.up * (BeltPath.Top + r.item.HalfHeight);
         }
     }
 

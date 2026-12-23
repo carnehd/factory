@@ -38,6 +38,8 @@ namespace Factory
         readonly GameObject[] lamps = new GameObject[3];
         /// <summary>Só na cabine de pintura: a caixa, a pistola e as cortinas.</summary>
         readonly Booth booth;
+        /// <summary>Só nas máquinas de vidro: a mesa, os dois braços e as saídas.</summary>
+        readonly GlassCell glass;
         /// <summary>Um forno não tem braço.</summary>
         readonly RobotArm arm;
         /// <summary>Segundos que o braço demora a recolher, e há quanto tempo está a fazê-lo.</summary>
@@ -85,6 +87,7 @@ namespace Factory
             for (int i = 0; i < 3; i++) lamps[i] = MachineModel.Lamp(bp, root.transform, i);
             arm = RobotArm.For(bp, root.transform);
             if (bp.IsBooth) booth = new Booth(bp, root.transform, arm);
+            else if (bp.IsGlass) glass = new GlassCell(bp, root.transform, host);
             else if (bp.IsAssembler) { assembly = new Assembly(bp.steps[0], root.transform, arm); assembly.Rest(1); }
             else foreach (var s in bp.steps) tools.Add(new ToolVisual(s, root.transform));
             foreach (var tv in tools) tv.Keep(root.transform, tools);
@@ -94,9 +97,9 @@ namespace Factory
         }
 
         /// <summary>As mangueiras só se fazem quando alguém as vê: para uma fotografia têm de estar já prontas.</summary>
-        public void Dress() => arm?.Dress();
+        public void Dress() { arm?.Dress(); glass?.Dress(); }
 
-        public bool HasRoom => main == null && (slots[0].item == null || slots[0].reserved);
+        public bool HasRoom => glass != null ? glass.HasRoom : main == null && (slots[0].item == null || slots[0].reserved);
         public bool HasRoomSecond => assembly != null && second == null;
         /// <summary>A peça 1 que espera pela 2, e a 2 que espera pela 1.</summary>
         public PartItem AloneFirst => assembly != null && main != null && carried == null && step == 0 && t0 ? main : null;
@@ -104,7 +107,7 @@ namespace Factory
         /// <summary>O braço ainda não pegou em nada: a peça 1 pode ter chegado, mas falta-lhe a outra.</summary>
         bool t0 => entering || t == 0;
         /// <summary>Não há nenhum trabalho a meio, só peças à espera.</summary>
-        public bool Idle => slots[0].item == null && slots[1].item == null && carried == null && (main == null || AloneFirst != null);
+        public bool Idle => glass != null ? glass.Empty : slots[0].item == null && slots[1].item == null && carried == null && (main == null || AloneFirst != null);
 
         /// <summary>Passa as peças que estão à espera para a máquina refeita, no mesmo sítio.</summary>
         public void HandOver(MachineCore to)
@@ -127,7 +130,7 @@ namespace Factory
             main = second = null;
         }
 
-        public bool Empty => main == null && second == null && carried == null && slots[0].item == null && slots[1].item == null;
+        public bool Empty => glass != null ? glass.Empty : main == null && second == null && carried == null && slots[0].item == null && slots[1].item == null;
 
         void SetLamp(int on)
         {
@@ -156,6 +159,7 @@ namespace Factory
 
         public void Receive(PartItem item)
         {
+            if (glass != null) { glass.Receive(item); return; }
             main = item;
             item.t.SetParent(root.transform, true);
             item.t.localScale = Vector3.one * S;
@@ -222,6 +226,13 @@ namespace Factory
         {
             Blocked = Waiting = false;
             if (booth != null) { TickBooth(dt); return; }
+            if (glass != null)
+            {
+                glass.Tick(dt);
+                (Blocked, Processed, Skipped) = (glass.Blocked, glass.Processed, glass.Skipped);
+                SetLamp(Blocked ? 2 : glass.Empty ? 0 : 1);
+                return;
+            }
             if (second != null && secondT < 1)
             {
                 secondT = Mathf.Min(1, secondT + dt * Feed / Edge);
@@ -318,7 +329,7 @@ namespace Factory
             if (i >= bp.steps.Count) { resting = 0; return; }
             if (assembly != null) return;
             result = Processor.ApplyCached(before, bp.steps[i]);
-            if (result.missed && Measures.Needs(bp.steps[i])) Skipped ??= (bp.steps.Count > 1 ? $"No passo {i + 1}, " : "") + Measures.Why(before, bp.steps[i]);
+            if (result.missed && Measures.Tells(bp.steps[i])) Skipped ??= (bp.steps.Count > 1 ? $"No passo {i + 1}, " : "") + Measures.Why(before, bp.steps[i]);
             if (bp.steps[i].type is ToolType.Fresa or ToolType.Broca && !result.missed) live = Mill.Live.Take(before, bp.steps[i], fine);
             ShowTool(i);
             // Encaixa já a ponta no braço: o passo pode ter de esperar pela saída.
@@ -351,12 +362,15 @@ namespace Factory
             // As aparas saem da boca do furo enquanto a broca desce.
             if (s.type == ToolType.Broca && !result.missed && arm.Seen && tools[step].Chip(u))
                 Fx.Shavings(root.transform.TransformPoint(tools[step].Mouth), root.transform.TransformDirection(tools[step].Outward), s.diameter * 0.5f * S, Mats.ForTag(FaceTag.Cut, before.substance));
+            if (s.type == ToolType.Lixa && !result.missed && arm.Seen && tools[step].Rubs(u))
+                Fx.Shavings(root.transform.TransformPoint(tools[step].Mouth), root.transform.TransformDirection(tools[step].Outward), Sanding.Pad * S, Mats.WoodSanded);
             if (!swapped)
             {
                 tools[step].DeformPart(main, before, u, out var p, out var q);
                 main.t.localPosition = p;
                 main.t.localRotation = q;
                 if (u >= swap) Swap(s);
+                else if (s.type == ToolType.Lixa) { if (!result.missed && arm.Seen && tools[step].Sanded(before, u) is PartShape smooth) main.Show(smooth); }
                 else if (live?.At(tools[step].Milled(u)) is PartShape now) main.Show(now);
             }
             if (swapped && s.type == ToolType.Torno)
@@ -421,7 +435,7 @@ namespace Factory
             settleFrom = cuts ? c + result.mainCenter * S : ToolVisual.Center(result.main);
             main.t.localPosition = settleFrom;
             if (result.missed) return;
-            if (cuts && before.substance == Substance.Madeira) Dust(s.type == ToolType.Torno);
+            if (cuts && before.substance == Substance.Madeira || s.type == ToolType.Lixa) Dust(s.type == ToolType.Torno);
             if (cuts) Fx.Chips(root.transform.TransformPoint(c + Processor.ToolPoint(before, s) * S), Mats.ForTag(FaceTag.Cut, before.substance));
             if (result.offcut == null) return;
             Vector3 at = c + result.offcutCenter * S;
@@ -474,6 +488,7 @@ namespace Factory
             live?.Leave();
             live = null;
             booth?.Finish();
+            glass?.Destroy();
             main?.Destroy();
             second?.Destroy();
             carried?.Destroy();
@@ -483,7 +498,7 @@ namespace Factory
         }
 
         /// <summary>Peça com lugar marcado no tapete seguinte, para o libertar se a máquina for apagada.</summary>
-        public PartItem ReservedAt(int slot) => slots[slot].reserved ? slots[slot].item : null;
+        public PartItem ReservedAt(int slot) => glass != null ? glass.ReservedAt(slot) : slots[slot].reserved ? slots[slot].item : null;
     }
 
     public static class MachineModel
@@ -494,6 +509,17 @@ namespace Factory
         public static GameObject Body(MachineBlueprint bp, Transform parent)
         {
             if (bp.IsBooth) return Booth.Body(bp, parent);
+            if (bp.IsGlass)
+            {
+                var cell = GlassCell.Body(bp, parent);
+                var g2 = new Part.Group();
+                var holder = new GameObject("Quadro") { layer = cell.layer };
+                holder.transform.SetParent(cell.transform, false);
+                (holder.transform.localPosition, holder.transform.localRotation) = Panel(bp);
+                Part.Get("Quadro", k => RealSaw.Cabinet(k, default)).Show(holder.transform, g2, bp.color);
+                g2.Close(holder);
+                return cell;
+            }
             if (bp.IsFurnace) return Furnace(bp, Pal.MachineColors[Mathf.Clamp(bp.color, 0, Pal.MachineColors.Length - 1)], parent);
             var root = new GameObject((bp.IsAssembler ? "Montagem " : "Máquina ") + bp.name);
             root.transform.SetParent(parent, false);

@@ -77,7 +77,26 @@ namespace Factory
             public readonly Mold galva = new Mold(), bolts = new Mold(), steel = new Mold(), rubber = new Mold(), cast = new Mold(), far = new Mold();
             /// <summary>O que roda, com a textura a andar à volta: de perto e ao longe.</summary>
             public readonly Mold spin = new Mold(), spinFar = new Mold();
+            /// <summary>Os rolos deste bocado: onde estão, em que faixa (-1 em todas) e quanto já rodaram.</summary>
+            public readonly List<(float s, int lane)> rolls = new List<(float, int)>();
+            public float[] turned;
+            public Material skin;
+            /// <summary>O número deste rolo. Os que ficam quase no mesmo sítio rodam juntos.</summary>
+            public int Roll(float s, int lane)
+            {
+                int i = rolls.FindIndex(r => r.lane == lane && Mathf.Abs(r.s - s) < 0.01f);
+                if (i >= 0) return i;
+                if (rolls.Count == Slots) return Slots - 1;
+                rolls.Add((s, lane));
+                return rolls.Count - 1;
+            }
         }
+        /// <summary>Quantos rolos de um bocado podem rodar cada um por si: dez vetores de quatro no shader.</summary>
+        const int Slots = 40;
+        static readonly int[] TurnIds = System.Array.ConvertAll(new[] { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9 }, i => Shader.PropertyToID("_Turn" + i));
+        static readonly int RollsId = Shader.PropertyToID("_Rolls");
+        /// <summary>Uma peça em cima dos rolos: onde está, meio comprimento, faixa contada da esquerda, e se está parada.</summary>
+        public struct Load { public float s, half; public int lane; public bool still; }
         const float Chunk = 4;
         /// <summary>Até que distância da câmara se vê o pormenor. Mais longe um parafuso tem menos de dois pontos no ecrã.</summary>
         internal const float Detail = 18;
@@ -91,7 +110,8 @@ namespace Factory
         readonly SortedDictionary<int, Set> sets = new SortedDictionary<int, Set>();
         Set Near(float s)
         {
-            int k = Mathf.FloorToInt(Mathf.Clamp(s, 0, Length - 0.01f) / Chunk);
+            // Num tapete largo de rolos cada faixa tem os seus: os bocados são mais curtos, para caberem no shader.
+            int k = Mathf.FloorToInt(Mathf.Clamp(s, 0, Length - 0.01f) / (Rolls ? Chunk / wide : Chunk));
             if (!sets.TryGetValue(k, out var l)) sets[k] = l = new Set();
             return l;
         }
@@ -166,11 +186,17 @@ namespace Factory
 
         void Split(Set s)
         {
+            if (Rolls)
+            {
+                s.skin = Mats.Copy(Surface(kind));
+                s.skin.SetFloat(RollsId, 1);
+                s.turned = new float[Slots];
+            }
             var root = new GameObject("Pormenor").transform;
             root.SetParent(t, false);
             Renderer Put(string name, Mold mold, string mat, bool shadow)
             {
-                var r = mold.Show(name, root, mat == null ? skin : Mats.Sample(mat)).GetComponent<Renderer>();
+                var r = mold.Show(name, root, mat == null ? s.skin ? s.skin : skin : Mats.Sample(mat)).GetComponent<Renderer>();
                 if (!shadow) r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
                 Triangles += mold.Triangles;
                 return r;
@@ -651,8 +677,7 @@ namespace Factory
         {
             if (Rolls)
             {
-                moved = Mathf.Repeat(moved + distance / (Mathf.PI * 2 * Barrel), 1);
-                skin.SetTextureOffset("_BaseMap", new Vector2(0, moved));
+                Turn(distance, true, null);
                 return;
             }
             foreach (var (d, r) in drums) d.localRotation *= Quaternion.Euler(0, 0, distance / r * Mathf.Rad2Deg);
@@ -661,9 +686,35 @@ namespace Factory
             skin.SetTextureOffset("_BaseMap", new Vector2(0, -moved / loop * repeats));
         }
 
+        /// <summary>
+        /// Roda os rolos, cada um por si. Com motor andam todos menos os que têm uma peça parada em cima; sem motor, só os que têm uma a passar.
+        /// </summary>
+        public void Turn(float distance, bool driven, List<Load> loads)
+        {
+            float step = distance / (Mathf.PI * 2 * Barrel);
+            foreach (var s in sets.Values)
+            {
+                if (s.rolls.Count == 0) continue;
+                bool any = false;
+                for (int i = 0; i < s.rolls.Count; i++)
+                {
+                    bool passing = false, stuck = false;
+                    if (loads != null)
+                        foreach (var l in loads)
+                            if (Mathf.Abs(l.s - s.rolls[i].s) < l.half && (s.rolls[i].lane < 0 || s.rolls[i].lane == l.lane)) { if (l.still) stuck = true; else passing = true; }
+                    if (stuck || !driven && !passing) continue;
+                    s.turned[i] = Mathf.Repeat(s.turned[i] + step, 1);
+                    any = true;
+                }
+                if (!any) continue;
+                for (int i = 0; i < s.rolls.Count; i += 4) s.skin.SetVector(TurnIds[i / 4], new Vector4(s.turned[i], s.turned[i + 1], s.turned[i + 2], s.turned[i + 3]));
+            }
+        }
+
         public void Destroy()
         {
             Object.Destroy(skin);
+            foreach (var s in sets.Values) if (s.skin) Object.Destroy(s.skin);
             Kit.DestroyTree(t.gameObject);
         }
     }

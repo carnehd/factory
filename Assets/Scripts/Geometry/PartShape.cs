@@ -97,6 +97,8 @@ namespace Factory
         public const int FirstPaint = 2;
         /// <summary>Casca de um tronco. Sai com o torno ou com a tinta; um corte deixa-a onde não tocou.</summary>
         public const int Bark = 98;
+        /// <summary>Madeira passada pela lixa.</summary>
+        public const int Sanded = 97;
         public const int Sand = 99;
 
         public static readonly string[] PaintNames = { "Vermelho", "Azul", "Amarelo", "Verde", "Branco", "Preto" };

@@ -90,25 +90,29 @@ namespace Factory
         public static string FinalKey(MachineBlueprint b, BlueprintLibrary library, int deep = 0)
         {
             if (b == null || deep > Deepest) return "";
-            string k = $"{(int)b.rawForm}{(int)b.rawOf}" + (b.rawOf == Substance.Vidro ? library?.Find(b.glass)?.steps[0].Key() : "") + "/" + string.Join("/", b.steps.ConvertAll(s => s.Key()));
+            string k = $"{(int)b.rawForm}{(int)b.rawOf}" + (b.rawOf == Substance.Vidro ? b.glass == MachineBlueprint.Bought ? b.glass : library?.Find(b.glass)?.steps[0].Key() : "") + "/" + string.Join("/", b.steps.ConvertAll(s => s.Key()));
             if (library?.After(b) is MachineBlueprint before) k += "<" + FinalKey(before, library, deep + 1) + (b.afterOut > 0 ? "#" + b.afterOut : "") + ">";
             if (b.IsAssembler) foreach (var p in b.pair) k += "[" + p.Key() + (p.from == PairFrom.Máquina ? FinalKey(library?.Find(p.machine), library, deep + 1) : "") + "]";
             return k;
         }
 
-        /// <summary>As peças que saem de uma máquina: 0 é a que ela faz, e n a sobra do passo n, se for para uma saída.</summary>
+        /// <summary>A peça que mais conta das que saem de uma máquina: no jato de água, a primeira que ele corta.</summary>
+        public static int Main(MachineBlueprint b) { foreach (int n in Outs(b)) return n; return 0; }
+
+        /// <summary>As peças que saem de uma máquina: 0 é a que ela faz, e n a sobra do passo n, se for para uma saída. No jato, n é a peça que o corte n tirou e 0 é o resto da chapa.</summary>
         public static System.Collections.Generic.IEnumerable<int> Outs(MachineBlueprint b)
         {
-            yield return 0;
+            if (!b.Nests) yield return 0;
             if (b.IsAssembler || b.IsFurnace || b.IsBooth) yield break;
             for (int i = 0; i < b.steps.Count; i++) if (b.steps[i].HasOffcut && b.steps[i].offcut != Offcut.Lixo) yield return i + 1;
+            if (b.Nests && b.sheet != Offcut.Lixo) yield return 0;
         }
 
         /// <summary>A peça com que a máquina foi desenhada: o que entra no primeiro passo dela.</summary>
         public static PartShape Input(MachineBlueprint b, OrderBook orders, BlueprintLibrary library, int deep = 0) =>
             b.IsFurnace ? PartShape.Raw(RawKind.Sand)
             : library?.After(b) is MachineBlueprint before && Final(before, orders, library, deep + 1, b.afterOut) is PartShape came ? came
-            : b.rawOf == Substance.Vidro ? Processor.ApplyCached(PartShape.Raw(RawKind.Sand), library?.Find(b.glass) is MachineBlueprint { IsFurnace: true } oven ? oven.steps[0] : plainMold).main
+            : b.rawOf == Substance.Vidro && b.glass != MachineBlueprint.Bought ? Processor.ApplyCached(PartShape.Raw(RawKind.Sand), library?.Find(b.glass) is MachineBlueprint { IsFurnace: true } oven ? oven.steps[0] : plainMold).main
             : PartShape.Raw(new RawKind(b.rawForm, b.rawOf));
 
         /// <summary>A peça que sai no fim da máquina, feita com o que se escolheu quando ela foi desenhada. Null se ela não faz nenhuma.</summary>

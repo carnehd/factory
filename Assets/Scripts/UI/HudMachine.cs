@@ -171,7 +171,7 @@ namespace Factory
             void Cost(string name, Func<Accounts.Rates, double> of, string look = null) => Row(name, () => Ui.Euro(Whole(of(SpendsOf(m)))), () => Each(m, of(SpendsOf(m))), look);
             Row("", () => "por dia", () => "por peça", "titles");
             Cost("Luz", r => r.light);
-            if (m.bp.IsFurnace) Cost("Água", r => r.water);
+            if (m.bp.IsFurnace || m.bp.IsGlass) Cost("Água", r => r.water);
             Cost("Manutenção", r => r.upkeep);
             Cost("Total", r => r.light + r.water + r.upkeep, "total");
             void Line(string name, string value)
@@ -193,6 +193,7 @@ namespace Factory
         Substance Working(Machine m)
         {
             if (m.bp.IsFurnace) return Substance.Areia;
+            if (m.bp.IsGlass) return Substance.Vidro;
             var s = m.LastOut(m.OutCell(0))?.substance ?? game.warehouse.Wanted.substance;
             return s == Substance.Areia ? Substance.Vidro : s;
         }
@@ -200,7 +201,7 @@ namespace Factory
         string MaterialOf(Machine m) => m.bp.IsBooth ? "Aceita todos" : m.bp.IsAssembler ? m.bp.Accepts is string pair ? Capital(pair) : "Aceita todos" : Working(m).ToString();
 
         /// <summary>Peças por minuto a trabalhar sem parar.</summary>
-        int PaceOf(Machine m) => Mathf.Max(1, Mathf.FloorToInt(60 / m.bp.CycleTime(Working(m))));
+        int PaceOf(Machine m) => Mathf.Max(1, Mathf.FloorToInt(60 / m.bp.CycleTime(Working(m), m.bp.IsGlass ? PairPart.Input(m.bp, game.orders, game.library) : null)));
 
         /// <summary>A saída parada por não ter tapete, ou null.</summary>
         Vector2Int? NoBelt(Machine m)

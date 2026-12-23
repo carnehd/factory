@@ -166,13 +166,13 @@ namespace Factory
         public void Pick(RawKind k)
         {
             Picked = k;
-            if (k.substance != Substance.Areia) lastForm = k.form;
+            if (k.substance is not (Substance.Areia or Substance.Vidro)) lastForm = k.form;
             // A estante que se tem na mão passa a ser deste material.
             if (game.build.Mode == BuildMode.Shelf) game.build.SetMode(BuildMode.Shelf);
             RefreshRaw();
         }
 
-        void PickMaterial(Substance m) => Pick(m == Substance.Areia ? RawKind.Sand : new RawKind(lastForm, m));
+        void PickMaterial(Substance m) => Pick(Warehouse.Kind(lastForm, m));
 
         public void RefreshRaw() { if (opened == Window.Material) Rebuild(); }
 
@@ -226,6 +226,16 @@ namespace Factory
             Substance.Madeira => new RawKind(RawForm.Rolo, m), Substance.Ferro => new RawKind(RawForm.Barra, m), Substance.Areia => RawKind.Sand, _ => new RawKind(RawForm.Chapa, m)
         };
 
+        /// <summary>O vidro só se vende numa forma: em vez das formas, mostra-a e diz para que serve.</summary>
+        VisualElement GlassSheet(string say)
+        {
+            var box = Ui.Box("inner", "grow", "sand");
+            box.name = "raw-sheet";
+            box.Add(thumbs.Load(new RawKind(RawForm.Chapa, Substance.Vidro)));
+            box.Add(Ui.Text(say, "wrap"));
+            return box;
+        }
+
         void BuildMaterial()
         {
             var body = Frame("Encomendar material");
@@ -251,6 +261,7 @@ namespace Factory
                 sand.Add(Ui.Text("A areia chega em caixas. Com um forno na linha, sai vidro com a forma que desenhares.", "wrap"));
                 middle.Add(sand);
             }
+            else if (Picked.substance == Substance.Vidro) middle.Add(GlassSheet($"Chapas de vidro já feitas, a {Ui.Euro(Balance.RawPrice(Picked))} cada uma. Cortam-se com jato de água e furam-se com a broca de diamante. No forno, com areia, saem mais baratas."));
             else
             {
                 var forms = new List<VisualElement>();
@@ -552,7 +563,7 @@ namespace Factory
             foreach (var m in Warehouse.Materials)
             {
                 var mm = m;
-                var b = Ui.Button("", () => { game.SetRaw(mm == Substance.Areia ? RawKind.Sand : new RawKind(now.substance == Substance.Areia ? Typical(mm).form : now.form, mm), d); Rebuild(); }, "material");
+                var b = Ui.Button("", () => { game.SetRaw(Warehouse.Kind(now.substance is Substance.Areia or Substance.Vidro ? Typical(mm).form : now.form, mm), d); Rebuild(); }, "material");
                 b.name = "entry-" + m;
                 b.Add(thumbs.Load(Typical(m)));
                 b.Add(Ui.Text(m.ToString(), "icon-name"));
@@ -570,6 +581,7 @@ namespace Factory
                 sand.Add(Ui.Text("A areia chega em caixas.", "wrap"));
                 middle.Add(sand);
             }
+            else if (now.substance == Substance.Vidro) middle.Add(GlassSheet("O vidro comprado chega em chapas."));
             else
             {
                 var forms = new List<VisualElement>();
@@ -711,7 +723,7 @@ namespace Factory
                 top.Add(Pic(thumbs.Machine(bp), IconOf(bp), "design-pic"));
                 var facts = Ui.Box("design-facts");
                 facts.Add(Ui.Text(Ui.Euro(bp.Cost), "big-title"));
-                facts.Add(Ui.Text(bp.IsBooth ? "2 por 2 células" : bp.steps.Count == 1 ? "1 passo" : bp.steps.Count + " passos", "muted"));
+                facts.Add(Ui.Text(bp.IsBooth ? "2 por 2 células" : bp.IsGlass ? "3 por 3 células" : bp.steps.Count == 1 ? "1 passo" : bp.steps.Count + " passos", "muted"));
                 int there = game.grid.entities.FindAll(e => e is Machine m && (m.bp.id == b.id || m.bp.IsBooth && b.IsBooth)).Count;
                 if (there > 0) facts.Add(Ui.Text(there + " na fábrica", "muted"));
                 top.Add(facts);

@@ -12,8 +12,13 @@ namespace Factory
         /// <summary>Peças em cada carga, que é o que uma empilhadora leva de uma vez.</summary>
         public const int LoadSize = 6;
         public static readonly int[] Amounts = { 6, 12, 18, 24, 36, 48 };
-        public static readonly Substance[] Materials = { Substance.Madeira, Substance.Ferro, Substance.Alumínio, Substance.Areia };
+        public static readonly Substance[] Materials = { Substance.Madeira, Substance.Ferro, Substance.Alumínio, Substance.Vidro, Substance.Areia };
         public static readonly RawForm[] Forms = { RawForm.Cubo, RawForm.Cilindro, RawForm.Barra, RawForm.Varão, RawForm.Rolo, RawForm.Tábua, RawForm.Chapa };
+        static readonly RawForm[] onlySheets = { RawForm.Chapa };
+        /// <summary>As formas em que se compra cada material. O vidro só vem em chapas: as outras fazem-se no forno.</summary>
+        public static RawForm[] FormsOf(Substance m) => m == Substance.Vidro ? onlySheets : Forms;
+        /// <summary>Esta forma neste material ou, se não se vender assim, a que se vende.</summary>
+        public static RawKind Kind(RawForm f, Substance m) => m == Substance.Areia ? RawKind.Sand : new RawKind(m == Substance.Vidro ? RawForm.Chapa : f, m);
 
         /// <summary>Portão na parede da frente e corredor lá fora, ao longo das cargas.</summary>
         public const int GateWest = -9, GateEast = -7, LaneSouth = -5;

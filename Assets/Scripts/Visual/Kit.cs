@@ -45,6 +45,8 @@ namespace Factory
         public static Material Wall => wall ? wall : wall = Load("Wall");
         public static Material Wood => wood ? wood : wood = Load("Wood");
         public static Material WoodCut => woodCut ? woodCut : woodCut = Load("WoodCut");
+        static Material woodSanded;
+        public static Material WoodSanded => woodSanded ? woodSanded : woodSanded = Load("WoodSanded");
         public static Material Iron => iron ? iron : iron = Load("Iron");
         public static Material IronCut => ironCut ? ironCut : ironCut = Load("IronCut");
         public static Material Glass => glass ? glass : glass = Load("Glass");
@@ -81,6 +83,7 @@ namespace Factory
         {
             if (tag == FaceTag.Sand) return Sand;
             if (tag == FaceTag.Bark) return Bark;
+            if (tag == FaceTag.Sanded) return WoodSanded;
             if (tag == FaceTag.Raw || tag == FaceTag.Cut)
                 return m switch
                 {

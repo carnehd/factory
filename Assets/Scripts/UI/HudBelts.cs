@@ -110,7 +110,7 @@ namespace Factory
             Stat("worth", "Valor", () => Ui.Euro(l.Sum(b => b.Refund)));
             to.Add(row);
             string good = OneKind(l, BeltRules.Good), bad = OneKind(l, BeltRules.Bad);
-            to.Add(Ui.Text((good == null ? "" : $"Bom para: {Lower(good)}. Atenção: {Lower(bad)}. ") + "Cada nível de resistência tira 25% ao desgaste e deixa levar mais 25% de peso sem gastar mais.", "muted", "wrap", "belt-use"));
+            to.Add(Ui.Text((l.TrueForAll(b => BeltRules.Queues(b.kind) == BeltRules.Queues(l[0].kind)) ? BeltRules.Blocked(l[0].kind) + ". " : "") + (good == null ? "" : $"Bom para: {Lower(good)}. Atenção: {Lower(bad)}. ") + "Cada nível de resistência tira 25% ao desgaste e deixa levar mais 25% de peso sem gastar mais.", "muted", "wrap", "belt-use"));
             to.Add(LiveText(live, () => TroubleOf(l), "warning", "wrap", "belt-trouble"));
         }
 

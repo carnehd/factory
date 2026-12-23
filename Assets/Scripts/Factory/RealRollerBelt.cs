@@ -5,7 +5,7 @@ namespace Factory
 {
     /// <summary>
     /// Tapetes sem tela: rolos de aço entre calhas azuis e rodinhas cor de laranja em eixos finos (ver Conceitos/tapete-3 e 4).
-    /// Os rolos de cada bocado são uma só malha. O que roda é a textura à volta deles, por isso não custam nada a andar.
+    /// Os rolos de cada bocado são uma só malha. O que roda é a textura à volta deles, no shader, e cada um pode estar parado ou a andar.
     /// </summary>
     public sealed partial class RealBelt
     {
@@ -21,11 +21,15 @@ namespace Factory
         }
 
         /// <param name="name">Cada largura tem os seus: já vêm feitos com o comprimento certo.</param>
-        void Roller(Set to, string name, System.Action<Mold, bool> make, Vector3 at, Vector3 x, Vector3 y, Vector3 z)
+        /// <param name="s">Onde está, para se saber que peças tem em cima.</param>
+        /// <param name="lane">A faixa, contada da esquerda, ou -1 se vai de um lado ao outro.</param>
+        void Roller(Set to, string name, System.Action<Mold, bool> make, Vector3 at, Vector3 x, Vector3 y, Vector3 z, float s, int lane)
         {
+            // O número do rolo vai na textura, em voltas inteiras: não a muda, e o shader lê-o de lá.
+            var slot = new Vector2(2 * to.Roll(s, lane), 0);
             var k = Plain(name + " " + wide, s => { make(s.spin, true); make(s.spinFar, false); });
-            to.spin.Stamp(k.spin, at, x, y, z);
-            to.spinFar.Stamp(k.spinFar, at, x, y, z);
+            to.spin.Stamp(k.spin, at, x, y, z, slot);
+            to.spinFar.Stamp(k.spinFar, at, x, y, z, slot);
         }
 
         /// <summary>Um rolo à volta de Z, com um raio em cada ponta.</summary>
@@ -52,7 +56,12 @@ namespace Factory
                 At(g, s, out var p, out var right, out var fwd);
                 var near = Near(s);
                 Vector3 c = p + Vector3.up * (T - Barrel);
-                Roller(near, "rolo", (m, d) => Cylinder(m, d, Tube + more, Barrel, Barrel), c, fwd, Vector3.up, right);
+                // Num tapete largo cada faixa tem o seu rolo no mesmo veio: uma pode estar parada e a do lado a andar.
+                for (int k = 0; k < wide; k++)
+                {
+                    float a = k == 0 ? -Tube - more : k - wide / 2f + 0.006f, b = k == wide - 1 ? Tube + more : k + 1 - wide / 2f - 0.006f, half = (b - a) / 2;
+                    Roller(near, "rolo " + half.ToString("0.000"), (m, d) => Cylinder(m, d, half, Barrel, Barrel), c + right * ((a + b) / 2), fwd, Vector3.up, right, s, k);
+                }
                 foreach (int e in Sides) Stamp(near, Piece("veio", Stub), c, fwd, Vector3.up, right * e);
             }
         }
@@ -66,14 +75,14 @@ namespace Factory
             // O raio cresce com a distância ao centro da curva.
             float Fat(float x) => Mathf.Lerp(thin, thick, (x + reach) / (2 * reach));
             int o = -g.path.inner;
-            void One(float s, float from, float to, float a, float b)
+            void One(float s, float from, float to, float a, float b, float with)
             {
                 At(g, s, out var p, out var right, out var fwd);
                 var near = Near(s);
                 // O eixo inclina-se para o cimo ficar plano: de from (dentro, raio a) a to (fora, raio b).
                 Vector3 q0 = p + right * (o * from) + Vector3.up * (T - a), q1 = p + right * (o * to) + Vector3.up * (T - b), z = (q1 - q0).normalized;
                 float half = (q1 - q0).magnitude / 2;
-                Roller(near, from <= -reach ? "rolo cónico" : "rolo curto " + from.ToString("0.00"), (m, d) => Cylinder(m, d, half, a, b), (q0 + q1) / 2, fwd, Vector3.Cross(fwd, z) * o, z);
+                Roller(near, from <= -reach ? "rolo cónico" : "rolo curto " + from.ToString("0.00"), (m, d) => Cylinder(m, d, half, a, b), (q0 + q1) / 2, fwd, Vector3.Cross(fwd, z) * o, z, with, -1);
                 foreach (int e in Sides)
                 {
                     if (from > -reach && e != o) continue;
@@ -82,14 +91,16 @@ namespace Factory
                     BoltAt(g, s, e, T - Mathf.Max(r, 0.026f), Face, 0.017f);
                 }
             }
-            for (int i = 0; i < full; i++) One(g.from + g.length * (i + 0.5f) / full, -reach, reach, thin, thick);
-            if (wide == 1) for (int i = 1; i < full; i++) One(g.from + g.length * i / full, shortFrom, reach, shortIn, thick);
+            // Os rolos curtos rodam com o comprido que está antes deles.
+            float Full(int i) => g.from + g.length * (i + 0.5f) / full;
+            for (int i = 0; i < full; i++) One(Full(i), -reach, reach, thin, thick, Full(i));
+            if (wide == 1) for (int i = 1; i < full; i++) One(g.from + g.length * i / full, shortFrom, reach, shortIn, thick, Full(i - 1));
             else
             {
                 // Numa curva larga há mais filas de rolos curtos, cada uma a começar mais para fora.
                 float first = 0.56f - 0.5f * wide, second = 1.06f - 0.5f * wide;
-                for (int i = 1; i < full; i++) One(g.from + g.length * i / full, first, reach, Fat(first), thick);
-                for (int i = 0; i < full * 2; i++) One(g.from + g.length * (i + 0.5f) / (full * 2), second, reach, Fat(second), thick);
+                for (int i = 1; i < full; i++) One(g.from + g.length * i / full, first, reach, Fat(first), thick, Full(i - 1));
+                for (int i = 0; i < full * 2; i++) One(g.from + g.length * (i + 0.5f) / (full * 2), second, reach, Fat(second), thick, Full(i / 2));
                 galva.Sweep(Offset(Mold.Rect(0.014f, 0.07f, 0.002f, 1), o * (second - 0.017f), T - 0.112f), Cuts(g, g.from, g.from + g.length), 99, 1);
             }
             // Barra a meio, que segura os rolos curtos.
@@ -109,7 +120,11 @@ namespace Factory
                 var near = Near(s);
                 Vector3 c = p + Vector3.up * (T - Barrel);
                 int way = i % 2 == 0 ? 1 : -1;
-                Roller(near, "rodinhas", (m, d) => Four(m, d, at), c, fwd, Vector3.up, right * way);
+                for (int k = 0; k < wide; k++)
+                {
+                    var mine = System.Array.FindAll(at, x => Mathf.Clamp(Mathf.FloorToInt(x * way + wide / 2f), 0, wide - 1) == k);
+                    Roller(near, "rodinhas " + k + way, (m, d) => Four(m, d, mine), c, fwd, Vector3.up, right * way, s, k);
+                }
                 Stamp(near, Plain("eixo " + wide, k => Spindle(k, at, Face + more)), c, fwd, Vector3.up, right * way);
                 // Porcas lisas: são doze por célula.
                 foreach (int e in Sides) Near(s).bolts.Stamp(Plain("porca do eixo", k => k.bolts.Turn(10, (0.002f, 0.0155f), (0.0025f, 0.0105f)).Plate(Mold.Hex(0.02f, 0.5f), 0.002f, 0.011f).Turn(6, (0.011f, 0.0055f), (0.016f, 0.0055f), (0.016f, 0))).bolts, c + right * (e * (Face + more)), fwd, Vector3.up, right * e);

@@ -22,6 +22,18 @@ Shader "Factory/Surface"
         _Smoothness("Brilho", Range(0, 1)) = 0.3
         _Uneven("Brilho irregular", Range(0, 1)) = 0.3
         _Cutout("Recorte pelo alfa da cor", Range(0, 1)) = 0
+        // Rolos de um tapete: quanto rodou cada um, em voltas. O número do rolo vem na textura (ver RealBelt.Turn).
+        [HideInInspector] _Rolls("Rolos", Float) = 0
+        [HideInInspector] _Turn0("", Vector) = (0, 0, 0, 0)
+        [HideInInspector] _Turn1("", Vector) = (0, 0, 0, 0)
+        [HideInInspector] _Turn2("", Vector) = (0, 0, 0, 0)
+        [HideInInspector] _Turn3("", Vector) = (0, 0, 0, 0)
+        [HideInInspector] _Turn4("", Vector) = (0, 0, 0, 0)
+        [HideInInspector] _Turn5("", Vector) = (0, 0, 0, 0)
+        [HideInInspector] _Turn6("", Vector) = (0, 0, 0, 0)
+        [HideInInspector] _Turn7("", Vector) = (0, 0, 0, 0)
+        [HideInInspector] _Turn8("", Vector) = (0, 0, 0, 0)
+        [HideInInspector] _Turn9("", Vector) = (0, 0, 0, 0)
     }
 
     HLSLINCLUDE
@@ -43,6 +55,8 @@ Shader "Factory/Surface"
         half _Smoothness;
         half _Uneven;
         half _Cutout;
+        float _Rolls;
+        float4 _Turn0, _Turn1, _Turn2, _Turn3, _Turn4, _Turn5, _Turn6, _Turn7, _Turn8, _Turn9;
     CBUFFER_END
     ENDHLSL
 
@@ -104,7 +118,14 @@ Shader "Factory/Surface"
                 o.positionWS = TransformObjectToWorld(v.positionOS.xyz);
                 o.positionCS = TransformWorldToHClip(o.positionWS);
                 o.normalWS = TransformObjectToWorldNormal(v.normalOS);
-                o.uv.xy = TRANSFORM_TEX(v.uv, _BaseMap);
+                float2 uv = v.uv;
+                if (_Rolls > 0)
+                {
+                    float4 turns[10] = { _Turn0, _Turn1, _Turn2, _Turn3, _Turn4, _Turn5, _Turn6, _Turn7, _Turn8, _Turn9 };
+                    uint roll = (uint)clamp(floor((uv.x + 0.5) * 0.5), 0, 39);
+                    uv.y += turns[roll >> 2][roll & 3];
+                }
+                o.uv.xy = TRANSFORM_TEX(uv, _BaseMap);
                 o.uv.zw = lerp(v.place * _Scale, o.uv.xy, _OwnUv);
                 o.edgeAndHeight = half2(v.color.r, v.place.y);
                 o.fogAndLight = FogAndLight(o.positionWS, o.positionCS, o.normalWS);

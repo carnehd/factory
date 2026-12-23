@@ -48,10 +48,16 @@ namespace Factory
             core = new MachineCore(bp, go.transform, this);
         }
 
-        /// <summary>A célula da peça e a do braço. A cabine de pintura ocupa mais duas, à frente dessas.</summary>
+        /// <summary>A célula da peça e a do braço. A cabine de pintura ocupa mais duas, à frente dessas; as máquinas de vidro, as nove à volta da mesa.</summary>
         public static Vector2Int[] Footprint(Vector2Int c, int rot, MachineBlueprint bp = null)
         {
             Vector2Int side = Dir.Cell(rot + 3), ahead = Dir.Cell(rot);
+            if (bp != null && bp.IsGlass)
+            {
+                var all = new List<Vector2Int> { c };
+                for (int i = -1; i <= 1; i++) for (int j = -1; j <= 1; j++) if (i != 0 || j != 0) all.Add(c + ahead * i - side * j);
+                return all.ToArray();
+            }
             return bp != null && bp.IsBooth ? new[] { c, c + side, c + ahead, c + side + ahead } : new[] { c, c + side };
         }
 
@@ -148,17 +154,21 @@ namespace Factory
         bool IsSecondInput(Vector2Int cell, int dir) => bp.IsAssembler && cell == Second && (dir == rot || dir == ((rot + 1) & 3));
 
         /// <summary>Célula antes da entrada, onde o tapete deve acabar.</summary>
-        public Vector2Int FeedCell => center - Dir.Cell(rot);
-        int OutDir(int slot) => (rot + slot) & 3;
-        public Vector2Int OutCell(int slot) => center + Dir.Cell(OutDir(slot)) * (bp.IsBooth ? 2 : 1);
+        public Vector2Int FeedCell => InCell - Dir.Cell(rot);
+        /// <summary>A célula por onde a peça entra. Nas máquinas de vidro é a que está antes da mesa.</summary>
+        Vector2Int InCell => bp.IsGlass ? center - Dir.Cell(rot) : center;
+        int OutDir(int slot) => bp.IsGlass ? rot : (rot + slot) & 3;
+        /// <summary>Nas de vidro saem as duas para a frente: a 0 (A) ao lado da mesa, do lado das ventosas, e a 1 (B) a direito.</summary>
+        public Vector2Int OutCell(int slot) => bp.IsGlass ? center + Dir.Cell(rot) * 2 + (slot == 0 ? Dir.Cell(rot + 1) : Vector2Int.zero) : center + Dir.Cell(OutDir(slot)) * (bp.IsBooth ? 2 : 1);
         public bool EmitsTo(Vector2Int cell, int dir) =>
             (dir == OutDir(0) && cell == OutCell(0)) || (bp.UsesSecondOutlet && dir == OutDir(1) && cell == OutCell(1));
 
-        public override bool IsInput(Vector2Int cell, int dir) => (dir == rot && cell == center) || IsSecondInput(cell, dir);
+        public override bool IsInput(Vector2Int cell, int dir) => (dir == rot && cell == InCell) || IsSecondInput(cell, dir);
         /// <summary>Porque é que esta peça não pode entrar por aqui, ou null.</summary>
         string WhyNot(PartItem item, Vector2Int cell)
         {
             if (bp.IsBooth) return Booth.Refuses(item.Shape);
+            if (bp.IsGlass) return GlassCell.Refuses(item.Shape);
             if (!bp.IsAssembler) return null;
             // A peça com que se vai juntar pode já lá estar, ou vir a caminho.
             var other = cell == center ? core.AloneSecond ?? reservedSecond : core.AloneFirst ?? reservedBy;
@@ -174,15 +184,15 @@ namespace Factory
         {
             (refused, refusedAt) = (WhyNot(item, cell), Game.I.Steps);
             // À espera da outra peça do par é normal. Só avisa se o material não serve mesmo.
-            if (said || !bp.IsBooth && bp.Refuses(item.Shape.substance, null) == null) return;
+            if (said || !bp.IsBooth && !bp.IsGlass && bp.Refuses(item.Shape.substance, null) == null) return;
             said = true;
             Game.I.hud.Toast(bp.IsBooth ? $"Uma peça parou antes da cabine de pintura: {refused}." : $"Uma peça de {item.Shape.substance.ToString().ToLower()} parou antes de «{bp.name}»: {refused}.", true);
         }
 
         public override bool CanEnter(Vector2Int cell, int dir) => IsInput(cell, dir)
             && Thirst == null && !changing
-            && (cell == center ? reservedBy == null && core.HasRoom : reservedSecond == null && core.HasRoomSecond);
-        public override void Reserve(PartItem item, Vector2Int cell) { if (cell == center) reservedBy = item; else reservedSecond = item; }
+            && (cell == InCell ? reservedBy == null && core.HasRoom : reservedSecond == null && core.HasRoomSecond);
+        public override void Reserve(PartItem item, Vector2Int cell) { if (cell == InCell) reservedBy = item; else reservedSecond = item; }
         public override void Unreserve(PartItem item)
         {
             if (reservedBy == item) reservedBy = null;
@@ -190,7 +200,7 @@ namespace Factory
         }
         public override void Enter(PartItem item, Vector2Int cell, int dir, float overshoot)
         {
-            if (cell != center)
+            if (cell != InCell)
             {
                 reservedSecond = null;
                 // O desenho pode ter mudado para outra máquina enquanto a peça vinha a caminho.
@@ -223,7 +233,7 @@ namespace Factory
             var e = Game.I.grid[c];
             if (bp.IsFurnace) item.Fire();
             last[slot] = item.Shape;
-            if (off || e == null || e.off || !e.CanEnter(c, OutDir(slot))) return false;
+            if (off || e == null || e.off || !e.HasRoom(item, c, OutDir(slot))) return false;
             if (!e.Takes(item, c)) { e.Refuse(item, c); return false; }
             e.Reserve(item, c);
             return true;

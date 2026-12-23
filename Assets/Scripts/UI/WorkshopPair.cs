@@ -193,7 +193,7 @@ namespace Factory
                 int first = all.Count;
                 foreach (int n in PairPart.Outs(b))
                     if (PairPart.Final(b, game.orders, game.library, 0, n) is PartShape s && s.substance != Substance.Areia)
-                        all.Add(new Out { bp = b, made = s, which = n, id = b.id + (n > 0 ? "-" + n : ""), pic = "sai" + PairPart.FinalKey(b, game.library) + "#" + n, say = b.name + (n > 0 ? ", sobra do corte" : "") });
+                        all.Add(new Out { bp = b, made = s, which = n, id = b.id + (n > 0 ? "-" + n : ""), pic = "sai" + PairPart.FinalKey(b, game.library) + "#" + n, say = b.name + (b.Nests ? n > 0 ? $", peça do corte {n}" : ", resto da chapa" : n > 0 ? ", sobra do corte" : "") });
                 if (all.Count - first > 1) for (int i = first; i < all.Count; i++) all[i].nr = i - first + 1;
             }
             return all;

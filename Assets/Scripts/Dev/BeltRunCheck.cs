@@ -185,7 +185,7 @@ namespace Factory.Dev
                 // Anda: o que se mexe continua dentro do tapete, e parado não mexe.
                 var line = Named("Tapete realista").First(t => t.GetComponentsInChildren<MeshRenderer>().Any(r => Mathf.Abs(r.bounds.center.z - 11) < 0.05f && r.bounds.size.x > 5.5f));
                 var spots = line.GetComponentsInChildren<MeshRenderer>();
-                string Pose() => string.Join(" ", spots.Select(r => r.transform.position.ToString("F4") + r.transform.rotation.ToString("F4"))) + spots.First(r => r.name == "Tela").sharedMaterial.GetTextureOffset("_BaseMap").ToString("F4");
+                string Pose() => string.Join(" ", spots.Select(r => r.transform.position.ToString("F4") + r.transform.rotation.ToString("F4"))) + spots.First(r => r.name == "Tela").sharedMaterial.GetVector("_Turn0").ToString("F4") + spots.First(r => r.name == "Tela").sharedMaterial.GetTextureOffset("_BaseMap").ToString("F4");
                 var seen = new HashSet<string>();
                 bool inside = true;
                 for (int i = 0; i < 40; i++)
@@ -195,7 +195,8 @@ namespace Factory.Dev
                     // A caixa de um rolo a rodar cresce sem ele crescer.
                     foreach (var r in spots) if (r.name != "Rolo") inside &= r.bounds.min.x > 1.47f && r.bounds.max.x < 7.53f && r.bounds.min.y > -0.005f;
                 }
-                Check(inside && seen.Count > 35, $"{name}: anda sem sair do sítio ({seen.Count} posições)");
+                // As rodinhas não têm motor: sem peças em cima ficam paradas.
+                Check(inside && (kind == ConveyorKind.Roldanas ? seen.Count == 1 : seen.Count > 35), $"{name}: anda sem sair do sítio ({seen.Count} posições)");
                 G.power.Switch(0, new RectInt(2, 11, 6, 1), false);
                 yield return Look();
                 line = Named("Tapete realista").First(t => t.GetComponentsInChildren<MeshRenderer>().Any(r => Mathf.Abs(r.bounds.center.z - 11) < 0.05f && r.bounds.size.x > 5.5f));

@@ -78,6 +78,7 @@ namespace Factory.EditorTools
             // Pinho em bruto, pinho acabado de cortar e tinta por cima de madeira.
             Wood("Wood", new Color(0.80f, 0.59f, 0.36f), new Color(0.50f, 0.28f, 0.13f), 0.24f, 0.0045f, 1, 0);
             Wood("WoodCut", new Color(0.92f, 0.75f, 0.52f), new Color(0.68f, 0.43f, 0.22f), 0.2f, 0.003f, 0, 0);
+            Wood("WoodSanded", new Color(0.98f, 0.87f, 0.69f), new Color(0.87f, 0.68f, 0.45f), 0.46f, 0.0004f, 0, 0);
             Wood("Paint", new Color(0.80f, 0.59f, 0.36f), new Color(0.50f, 0.28f, 0.13f), 0.5f, 0.002f, 0, 1);
             Coat("Belt", belt, rubber, 1, 0.3f, 0).Set(relief: 0.9f, dirt: 0.08f, wear: 0, uneven: 0.4f, ownUv: 1);
             // Variantes de tapete: lâminas de aço, elos de plástico e rede de arame, recortada pelo alfa.

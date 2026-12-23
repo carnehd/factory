@@ -16,6 +16,11 @@ namespace Factory
             "Não leva peças muito pequenas", "Peças pesadas gastam-no depressa", "Peças muito quentes ou pesadas gastam-no depressa"
         };
 
+        /// <summary>Sem tela, com rolos por zonas ou rodinhas soltas: com a ponta presa as peças avançam até encostarem.</summary>
+        public static bool Queues(ConveyorKind k) => k == ConveyorKind.Rolos || k == ConveyorKind.Roldanas;
+        /// <summary>O que acontece quando a peça da ponta não tem saída, numa frase curta.</summary>
+        public static string Blocked(ConveyorKind k) => Queues(k) ? "Junta peças em fila" : "Para por inteiro";
+
         /// <summary>Peso de uma peça, em quilos.</summary>
         public static float Weight(PartShape s)
         {

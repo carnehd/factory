@@ -131,6 +131,9 @@ namespace Factory
         /// <summary>O braço vê-se do lado da entrada; o forno do lado da saída, onde aparece o vidro.</summary>
         public void FaceWorkshopExit(bool exit) => workshop.yaw = exit ? 214 : -34;
 
+        /// <summary>Na Oficina, afasta-se pelo menos até esta distância, para uma máquina grande caber.</summary>
+        public void WorkshopRoom(float dist) => workshop.dist = Mathf.Max(workshop.dist, dist);
+
         /// <summary>Na Oficina, roda devagar até este ângulo.</summary>
         public void FaceWorkshop(float yaw, float pitch)
         {

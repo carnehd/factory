@@ -324,8 +324,8 @@ namespace Factory
             if (!off && leaving == null && middle.Count > 0 && middle[0].z == Ready)
             {
                 var e = Game.I.grid[OutCell];
-                if (e != null && !e.off && e.CanEnter(OutCell, rot) && !e.Takes(middle[0].p, OutCell)) e.Refuse(middle[0].p, OutCell);
-                else if (e != null && !e.off && e.CanEnter(OutCell, rot))
+                if (e != null && !e.off && e.HasRoom(middle[0].p, OutCell, rot) && !e.Takes(middle[0].p, OutCell)) e.Refuse(middle[0].p, OutCell);
+                else if (e != null && !e.off && e.HasRoom(middle[0].p, OutCell, rot))
                 {
                     leaving = middle[0];
                     middle.RemoveAt(0);

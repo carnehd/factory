@@ -410,10 +410,13 @@ namespace Factory
         public static string ToolIcon(ToolType t) => t switch
         {
             ToolType.Lamina => "saw", ToolType.Broca => "drill", ToolType.Prensa => "press", ToolType.Rotador => "rot",
-            ToolType.Tinta => "paint", ToolType.Torno => "lathe", ToolType.Fresa => "mill", ToolType.Molde => "mould", _ => "join"
+            ToolType.Tinta => "paint", ToolType.Torno => "lathe", ToolType.Fresa => "mill", ToolType.Molde => "mould", ToolType.Lixa => "sand", _ => "join"
         };
 
-        static string IconOf(MachineBlueprint bp) => bp.steps.Count > 0 ? ToolIcon(bp.steps[0].type) : "arm";
+        /// <summary>O ícone de um passo: as pontas do vidro têm o delas.</summary>
+        public static string ToolIcon(ToolStep s) => GlassCell.Jets(s) ? "jet" : s.ring ? "corebit" : ToolIcon(s.type);
+
+        static string IconOf(MachineBlueprint bp) => bp.steps.Count > 0 ? ToolIcon(bp.steps[0]) : "arm";
 
         /// <summary>Miniatura com o ícone da ferramenta no canto.</summary>
         static VisualElement Pic(VisualElement thumb, string icon, params string[] classes)
@@ -484,7 +487,7 @@ namespace Factory
             if (build.Mode == BuildMode.Shelf)
             {
                 Choices("Para", "shelf-material-", Array.ConvertAll(Warehouse.Materials, m => m.ToString()), Array.IndexOf(Warehouse.Materials, Picked.substance), i => PickMaterial(Warehouse.Materials[i]));
-                if (Picked.substance != Substance.Areia)
+                if (Picked.substance is not (Substance.Areia or Substance.Vidro))
                     Choices("Forma", "shelf-form-", Array.ConvertAll(Warehouse.Forms, f => RawLoad.FormName(f, Picked.substance)), Array.IndexOf(Warehouse.Forms, Picked.form), i => Pick(new RawKind(Warehouse.Forms[i], Picked.substance)));
                 return;
             }

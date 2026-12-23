@@ -241,6 +241,30 @@ namespace Factory
             k.On(Dark, default, X, Z, Y).Turn(36, (0.05f, w + 0.0025f), (0.052f, w + 0.004f), (0.056f, w + 0.004f), (0.058f, w + 0.0025f));
         }
 
+        // ---------- Lixa ----------
+
+        /// <summary>Lixadeira orbital: saia de borracha, corpo de alumínio, motor, e o tubo que leva o pó.</summary>
+        internal static void Sander(Link k)
+        {
+            k.On(Black, default, X, Z, Y).Turn(40, (0.021f, 0), (0.021f, 0.088f), (0.023f, 0.092f), (0.034f, 0.092f), (0.046f, 0.082f), (0.052f, 0.07f), (0.052f, 0.05f));
+            k.On(Alu, default, X, Z, Y).Turn(40, (0.05f, 0.064f), (0.052f, 0.067f), (0.074f, 0.067f), (0.08f, 0.061f), (0.086f, 0.061f));
+            k.On(Bolt, default, X, Z, Y).Bolts(6, 0.0735f, 0.043f, 0.008f);
+            Finned(k, 0.084f, 0.19f, 0.057f);
+            k.On(Alu, default, X, Z, Y).Turn(32, (0.188f, 0.05f), (0.19f, 0.052f), (0.203f, 0.052f), (0.205f, 0.05f), (0.205f, 0));
+            k.On(Steel, default, X, Z, Y).Turn(36, (0.058f, 0.0675f), (0.06f, 0.069f), (0.066f, 0.069f), (0.068f, 0.0675f));
+            // A boca do pó sai da saia e sobe ao lado do motor.
+            k.On(Alu, default, X, Y, Z).Pipe(0.017f, 0.03f, new Vector3(0.06f, 0.036f, 0), new Vector3(0.112f, 0.05f, 0), new Vector3(0.112f, 0.18f, 0));
+            k.On(Dark, new Vector3(0.112f, 0, 0), X, Z, Y).Turn(24, (0.165f, 0.018f), (0.167f, 0.021f), (0.196f, 0.021f), (0.2f, 0.019f), (0.2f, 0));
+        }
+
+        /// <summary>O que roda: prato, espuma e a folha de lixa, que encosta à peça em y = 0.</summary>
+        internal static void SandPad(Link k)
+        {
+            k.On("RealClay", default, X, Z, -Y).Turn(48, (-0.0035f, 0.0998f), (-0.001f, 0.1f), (0, 0.0992f), (0, 0));
+            k.On(Rubber, default, X, Z, Y).Turn(48, (0.0035f, 0.097f), (0.005f, 0.098f), (0.013f, 0.098f), (0.0145f, 0.096f));
+            k.On(Steel, default, X, Z, Y).Turn(48, (0.0145f, 0.095f), (0.019f, 0.095f), (0.0205f, 0.093f), (0.0205f, 0));
+        }
+
         // ---------- Torno ----------
 
         internal static void Chisel(Link k)

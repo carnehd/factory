@@ -176,7 +176,7 @@ namespace Factory
                 for (int i = 0; i < 3; i++)
                 {
                     // O que já saiu dela conta primeiro: numa linha, a última máquina acaba o que as outras começaram.
-                    var s = i < 2 ? m.LastOut(m.OutCell(i)) : PairPart.Final(m.bp, game.orders, game.library);
+                    var s = i < 2 ? m.LastOut(m.OutCell(i)) : PairPart.Final(m.bp, game.orders, game.library, 0, PairPart.Main(m.bp));
                     if (s == null || Mathf.Min(s.volume, target.volume) < 0.85f * Mathf.Max(s.volume, target.volume)) continue;
                     if (!made.TryGetValue((s, target), out bool yes))
                     {

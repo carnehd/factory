@@ -41,11 +41,13 @@ namespace Factory
                 to.Add(new RealBelt(new[] { (at, dir, dir) }, lanes.transform, false, false, false));
                 k.Arrow(at + Dir.World(dir) * (to == entries ? -1 : 1), dir * 90, 0.6f, color);
             }
-            Lane(entries, Vector3.back, 0, Pal.Green);
+            bool wide = Draft.IsGlass;
+            Lane(entries, Vector3.back * (wide ? 2 : 1), 0, Pal.Green);
             // A peça 2 de uma montagem chega ao lado da 1. Também pode vir de fora, e aí fica só a seta.
             if (Draft.IsAssembler) { Lane(entries, new Vector3(-1, 0, -1), 0, Pal.Green); k.Arrow(new Vector3(-2, 0, 0), 90, 0.6f, Pal.Green); }
-            Lane(exits, Vector3.forward * (Draft.IsBooth ? 2 : 1), 0, Pal.Orange);
-            if (Draft.UsesSecondOutlet) Lane(exits, Vector3.right, 1, Pal.Orange);
+            Lane(exits, wide ? new Vector3(1, 0, 2) : Vector3.forward * (Draft.IsBooth ? 2 : 1), 0, Pal.Orange);
+            if (wide) Lane(exits, Vector3.forward * 2, 0, Pal.Orange);
+            else if (Draft.UsesSecondOutlet) Lane(exits, Vector3.right, 1, Pal.Orange);
             k.Build("Setas", lanes.transform);
         }
 
@@ -66,9 +68,10 @@ namespace Factory
                 {
                     var shape = !Draft.IsAssembler ? TestPiece() : i == 0 ? first : second;
                     r = coming[i] = new Ride { item = new PartItem(shape, stage), belt = entries[i], way = Vector3.forward };
-                    r.from = ToolVisual.Center(shape) + new Vector3(-i, 0, -1.5f);
+                    r.from = ToolVisual.Center(shape) + new Vector3(-i, 0, Draft.IsGlass ? -2.5f : -1.5f);
                 }
-                Carry(r, dt);
+                // Uma chapa é comprida: espera mais atrás, para não entrar na que está à frente.
+                Carry(r, dt, Draft.IsGlass && !test.HasRoom ? 0.62f : 1);
                 if (r.at < 1 || !(i == 0 ? test.HasRoom : test.HasRoomSecond)) continue;
                 coming[i] = null;
                 if (i == 0) test.Receive(r.item); else test.ReceiveSecond(r.item, 0);
@@ -82,9 +85,9 @@ namespace Factory
             }
         }
 
-        static void Carry(Ride r, float dt)
+        static void Carry(Ride r, float dt, float upTo = 1)
         {
-            float go = Mathf.Min(1 - r.at, dt * Pace);
+            float go = Mathf.Clamp(upTo - r.at, 0, dt * Pace);
             r.at += go;
             r.belt.Move(go);
             r.item.t.localPosition = r.from + r.way * r.at;
@@ -93,7 +96,7 @@ namespace Factory
         void Leave(int slot, PartItem item)
         {
             item.t.SetParent(stage, true);
-            going.Add(new Ride { item = item, belt = exits[Mathf.Min(slot, exits.Count - 1)], from = item.t.localPosition, way = slot == 0 ? Vector3.forward : Vector3.right });
+            going.Add(new Ride { item = item, belt = exits[Mathf.Min(slot, exits.Count - 1)], from = item.t.localPosition, way = slot == 0 || Draft.IsGlass ? Vector3.forward : Vector3.right });
         }
 
         // ---------- Medidas em cima da peça ----------
@@ -116,10 +119,10 @@ namespace Factory
             Vector2 On(Vector3 w) => RuntimePanelUtils.CameraTransformWorldToPanel(dims.box.panel, w, game.rig.cam);
             dims.Begin();
             bool lit = Selected >= 0 && Selected < chain.Count && chain[Selected].result.offcut != null;
-            dims.Add(main.t, main.Shape.size, lit ? new Color(0.45f, 1, 0.6f) : Color.white, null, On, 0.13f, false);
+            dims.Add(main.t, main.Shape.size, !lit ? Color.white : Draft.Nests ? new Color(1, 0.7f, 0.35f) : new Color(0.45f, 1, 0.6f), null, On, 0.13f, false);
             // Do que vai para o lixo as medidas não interessam, e no forno a outra peça é a areia.
             if (offcut != null && offcut.t.gameObject.activeSelf && (Draft.IsAssembler || lit && Draft.steps[Selected].offcut != Offcut.Lixo))
-                dims.Add(offcut.t, offcut.Shape.size, new Color(1, 0.7f, 0.35f), main.Shape, On, 0.13f, false);
+                dims.Add(offcut.t, offcut.Shape.size, Draft.Nests ? new Color(0.45f, 1, 0.6f) : new Color(1, 0.7f, 0.35f), main.Shape, On, 0.13f, false);
             dims.End();
         }
     }

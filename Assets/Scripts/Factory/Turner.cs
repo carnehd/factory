@@ -137,7 +137,7 @@ namespace Factory
         bool Free()
         {
             var e = Game.I.grid[OutCell];
-            if (e == null || e.off || !e.CanEnter(OutCell, rot)) return false;
+            if (e == null || e.off || !e.HasRoom(item, OutCell, rot)) return false;
             if (!e.Takes(item, OutCell)) { e.Refuse(item, OutCell); return false; }
             e.Reserve(item, OutCell);
             next = e;

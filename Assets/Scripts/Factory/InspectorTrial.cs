@@ -54,7 +54,7 @@ namespace Factory
             return look;
         }
 
-        static void Line(Game g, params Vector2Int[] corners)
+        internal static void Line(Game g, params Vector2Int[] corners)
         {
             var path = new List<Vector2Int> { corners[0] };
             for (int i = 1; i < corners.Length; i++)

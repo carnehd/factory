@@ -60,7 +60,8 @@ namespace Factory
                     b.seen = item;
                     if (item == null) continue;
                     busy = true;
-                    if (b.stuck >= JamAfter) cause |= Jammed;
+                    // Nos rolos e nas roldanas uma fila parada é uso normal: não os gasta mais.
+                    if (b.stuck >= JamAfter && !BeltRules.Queues(b.kind)) cause |= Jammed;
                     if (BeltRules.Rough(b, item))
                     {
                         rough = true;

@@ -86,7 +86,7 @@ namespace Factory
         {
             foreach (var (substance, back, z, forms) in Plan)
             {
-                if (!System.Enum.TryParse(substance, out Substance s) || System.Array.IndexOf(Warehouse.Materials, s) < 0) continue;
+                if (!System.Enum.TryParse(substance, out Substance s) || s == Substance.Vidro || System.Array.IndexOf(Warehouse.Materials, s) < 0) continue;
                 var rack = new GameObject("Estante atual").transform;
                 rack.SetParent(parent, false);
                 Put(rack, back, z);

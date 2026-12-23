@@ -29,7 +29,7 @@ namespace Factory
 
         public static RobotArm For(MachineBlueprint bp, Transform parent) 
         {
-            if (bp.IsFurnace) return null;
+            if (bp.IsFurnace || bp.IsGlass) return null;
             var a = new RobotArm(bp.color, parent, bp.IsAssembler);
             if (bp.IsBooth) a.root.localPosition = Vector3.forward * Booth.Off;
             return a;
@@ -38,8 +38,25 @@ namespace Factory
         /// <summary>A câmara está a ver o braço de perto.</summary>
         public bool Seen => near.isVisible;
 
-        RobotArm(int color, Transform parent, bool twoTables)
+        // ---------- Com outra ferramenta ----------
+
+        internal Transform Hand => hand;
+        internal Transform Turret => turret;
+        /// <summary>A ferramenta que o punho roda sobre si, para ela ficar sempre direita com a máquina.</summary>
+        internal Transform Tool;
+        /// <summary>Para onde vão as mangueiras com outra ferramenta, e se leva também a da areia.</summary>
+        readonly RealReach.Lines lines;
+        readonly bool sand;
+
+        /// <summary>O mesmo braço, com uma ferramenta própria presa ao punho por <paramref name="dress"/>.</summary>
+        internal static RobotArm WithTool(int color, Transform parent, RealReach.Lines lines, bool sand, System.Action<RobotArm, Part.Group> dress) => new RobotArm(color, parent, false, lines, sand, dress);
+
+        /// <summary>Depois de o braço se mexer: volta a pôr a ferramenta direita.</summary>
+        internal void Square() => Tool.localRotation = Quaternion.Inverse(hand.localRotation) * Quaternion.Euler(0, 90, 0);
+
+        RobotArm(int color, Transform parent, bool twoTables, RealReach.Lines lines = null, bool sand = false, System.Action<RobotArm, Part.Group> dress = null)
         {
+            (this.lines, this.sand) = (lines, sand);
             foot = twoTables ? Between : Beside;
             at = restAt = twoTables ? new Vector3(-0.5f, 1.75f, -0.1f) : new Vector3(-0.5f, 1.7f, 0);
             root = new GameObject("Braço robô").transform;
@@ -55,6 +72,7 @@ namespace Factory
             // Entre as mesas há menos espaço. Tudo lá dentro roda à volta do X, por isso estreitar não deforma nada.
             if (twoTables) turret.localScale = new Vector3(0.94f, 1, 1);
             Reach(at, dir);
+            dress?.Invoke(this, g);
             g.Close(root.gameObject);
             root.gameObject.AddComponent<Flow>().arm = this;
         }
@@ -136,7 +154,7 @@ namespace Factory
         // ---------- Mangueiras ----------
 
         /// <summary>As mangueiras dobram-se com o braço e são milhares de vértices: só existem nos braços que se veem de perto.</summary>
-        Hose main, air, cable;
+        Hose main, air, cable, feed;
         Transform tubes;
         bool moved;
         float away;
@@ -177,8 +195,9 @@ namespace Factory
             tubes = new GameObject("Mangueiras").transform;
             tubes.SetParent(root, false);
             tubes.gameObject.layer = root.gameObject.layer;
-            main = new Hose("Mangueira", tubes, Mats.Sample("RealHose"), 0.0215f, 2.15f, true);
-            air = new Hose("Tubo de ar", tubes, Mats.Sample("RealAir"), 0.0055f, 2.2f, false);
+            main = new Hose("Mangueira", tubes, Mats.Sample(lines?.main ?? "RealHose"), lines?.mainR ?? 0.0215f, 2.15f, lines?.ribs ?? true);
+            air = new Hose("Tubo de ar", tubes, Mats.Sample(lines?.air ?? "RealAir"), 0.0055f, 2.2f, false);
+            if (sand) feed = new Hose("Mangueira da areia", tubes, Mats.Sample("RealCabinet"), 0.0065f, 2.6f, false);
             cable = new Hose("Cabo", tubes, Mats.Sample("RealHose"), 0.0075f, 1.2f, false);
             Flex();
         }
@@ -192,13 +211,29 @@ namespace Factory
             Vector3 F(float a, float b, float c) => fore.localPosition + fore.localRotation * new Vector3(a, b * fore.localScale.y, c);
             Vector3 H(float a, float b, float c) => hand.localPosition + hand.localRotation * new Vector3(a, b, c);
             Vector3 end = plugged ? plug : H(0.045f, -0.085f, -0.03f), way = plugged ? plugDir : (hand.localRotation * new Vector3(1, 0.5f, -0.5f)).normalized;
+            if (lines != null) (end, way) = (H(0.077f, -Flange + 0.002f, 0), dir);
             // A caminho da ponta passa ao lado do punho, do lado em que ela tem a ligação.
             Vector3 side = Vector3.ProjectOnPlane(end - hand.localPosition, dir);
             side = side.sqrMagnitude > 1e-4f ? side.normalized : fork.localRotation * Vector3.right;
             Vector3 by = hand.localPosition + side * 0.125f + dir * 0.02f;
             main.Set(T(-0.055f, 0.74f, -0.145f), T(-0.055f, 0.82f, -0.15f), U(-0.055f, 0.19f, -0.125f), U(-0.055f, 0.35f, -0.122f), U(-0.055f, 0.5f, -0.125f), U(-0.055f, 0.69f, -0.155f),
                 F(-0.05f, 0.1f, -0.15f), F(-0.045f, 0.31f, -0.12f), F(-0.045f, 0.44f, -0.11f), F(-0.045f, 0.56f, -0.108f), Vector3.Lerp(F(-0.02f, 0.68f, -0.14f), by, 0.35f), by, end + way * 0.05f, end);
-            air.Set(T(0.005f, 0.74f, -0.145f), T(0.005f, 0.82f, -0.145f), U(-0.018f, 0.19f, -0.115f), U(-0.02f, 0.35f, -0.104f), U(-0.02f, 0.5f, -0.112f), U(-0.018f, 0.7f, -0.13f),
+            if (lines != null)
+            {
+                // No espaço da flange. Com a ferramenta rodada no punho, o tubo acompanha-a aos poucos.
+                var spun = Tool ? Tool.localRotation : Quaternion.identity;
+                Vector3 E(int i) => hand.localPosition + hand.localRotation * (Quaternion.Slerp(Quaternion.identity, spun, (i + 1f) / lines.airEnd.Length) * lines.airEnd[i] - Vector3.up * Flange);
+                air.Set(T(0.005f, 0.74f, -0.145f), T(0.005f, 0.82f, -0.145f), U(-0.018f, 0.19f, -0.115f), U(-0.02f, 0.35f, -0.104f), U(-0.02f, 0.5f, -0.112f), U(-0.018f, 0.7f, -0.13f),
+                    F(-0.012f, 0.1f, -0.125f), F(-0.01f, 0.31f, -0.105f), F(-0.014f, 0.44f, -0.088f), F(-0.01f, 0.56f, -0.095f), F(-0.03f, 0.72f, -0.1f), H(-0.06f, 0.03f, 0.075f), E(0), E(1), E(2), E(3));
+                if (sand)
+                {
+                    Vector3 o = RealGlass.SandOut, p = RealGlass.SandIn;
+                    Vector3 G(float b, float c) => H(p.x, p.y + b - Flange, p.z + c);
+                    feed.Set(T(o.x, o.y, o.z), T(o.x + 0.03f, o.y + 0.12f, o.z - 0.06f), T(-0.13f, 0.78f, -0.17f), U(-0.085f, 0.19f, -0.13f), U(-0.085f, 0.5f, -0.135f), U(-0.08f, 0.69f, -0.16f),
+                        F(-0.075f, 0.1f, -0.155f), F(-0.07f, 0.31f, -0.13f), F(-0.07f, 0.56f, -0.12f), G(0.16f, 0.06f), G(0.05f, 0.035f), G(0.015f, 0.009f), G(0, 0));
+                }
+            }
+            else air.Set(T(0.005f, 0.74f, -0.145f), T(0.005f, 0.82f, -0.145f), U(-0.018f, 0.19f, -0.115f), U(-0.02f, 0.35f, -0.104f), U(-0.02f, 0.5f, -0.112f), U(-0.018f, 0.7f, -0.13f),
                 F(-0.012f, 0.1f, -0.125f), F(-0.01f, 0.31f, -0.105f), F(-0.014f, 0.44f, -0.088f), F(-0.01f, 0.56f, -0.095f), F(-0.03f, 0.72f, -0.1f), H(-0.06f, 0.03f, 0.075f), H(-0.035f, -0.06f, 0.075f), H(-0.015f, -0.1f, 0.047f));
             cable.Set(T(0.045f, 0.74f, -0.145f), T(0.045f, 0.82f, -0.145f), U(0.012f, 0.19f, -0.105f), U(0.012f, 0.35f, -0.094f), U(0.012f, 0.5f, -0.1f), U(0.02f, 0.72f, -0.115f),
                 F(0.03f, 0.03f, -0.19f), F(0.048f, 0.07f, -0.2f), F(0.048f, 0.07f, -0.18f));

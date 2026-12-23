@@ -31,6 +31,8 @@ namespace Factory
 
         /// <summary>Pode entrar agora uma peça nesta célula, a andar nesta direção?</summary>
         public abstract bool CanEnter(Vector2Int cell, int dir);
+        /// <summary>O mesmo, para uma peça em concreto: onde elas se encostam conta o comprimento.</summary>
+        public virtual bool HasRoom(PartItem item, Vector2Int cell, int dir) => CanEnter(cell, dir);
         /// <summary>É uma entrada, mesmo que agora esteja ocupada?</summary>
         public abstract bool IsInput(Vector2Int cell, int dir);
         /// <summary>Esta peça serve aqui? Um tapete recusa as que não são para ele.</summary>

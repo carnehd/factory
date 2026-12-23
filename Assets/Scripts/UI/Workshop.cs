@@ -29,7 +29,10 @@ namespace Factory
         MachineBlueprint afterFrom;
         /// <summary>Qual das peças que saem dela, como em PairPart.Outs.</summary>
         int afterOut;
-        RawKind Raw => material == Substance.Vidro ? RawKind.Sand : new RawKind(form, material);
+        RawKind Raw => material != Substance.Vidro ? new RawKind(form, material) : Sheet ? new RawKind(RawForm.Chapa, material) : RawKind.Sand;
+        /// <summary>O vidro é a chapa que se compra, e não o de um forno.</summary>
+        bool Sheet => glassFrom == bought;
+        static readonly MachineBlueprint bought = new MachineBlueprint { id = MachineBlueprint.Bought, name = "Chapa comprada" };
         /// <summary>A máquina da fábrica de onde se abriu o desenho, para se poder mudar só essa.</summary>
         Machine from;
         /// <summary>Passos guardados ao trocar de tipo de máquina, para nada se perder.</summary>
@@ -37,6 +40,8 @@ namespace Factory
         /// <summary>O desenho que se estava a fazer antes de se passar à cabine de pintura, que tem identidade própria.</summary>
         (string id, string name, int color) own;
         Booth cabin;
+        /// <summary>O jato ou a broca de diamante: os dois braços, com a ponta no sítio do passo escolhido.</summary>
+        GlassCell glassCell;
         JointResult joint;
         /// <summary>As duas peças escolhidas para uma montagem.</summary>
         PartShape first, second;
@@ -110,10 +115,11 @@ namespace Factory
             afterFrom = isNew ? null : game.library.After(bp);
             afterOut = afterFrom != null ? bp.afterOut : 0;
             // Num pedido com muitas peças, cada desenho abre com o material da peça que faz, e não com o da primeira.
-            if (!isNew && (order.stages != null || afterFrom != null) && Draft.Kind == MachineKind.Braço)
+            if (!isNew && (order.stages != null || afterFrom != null || Draft.IsGlass) && Draft.Shapes)
             {
                 (form, material) = (bp.rawForm, bp.rawOf);
-                if (material == Substance.Vidro && game.library.Find(bp.glass) is MachineBlueprint { IsFurnace: true } oven) glassFrom = oven;
+                if (material == Substance.Vidro && bp.glass == MachineBlueprint.Bought) glassFrom = bought;
+                else if (material == Substance.Vidro && game.library.Find(bp.glass) is MachineBlueprint { IsFurnace: true } oven) glassFrom = oven;
             }
             opened = (form, material, glassFrom, afterFrom, afterOut);
             if (part is int p && order.project == null && looking >= 0) (wantOrder, looking) = (order.title, p < 0 ? 0 : p + 1);
@@ -133,6 +139,7 @@ namespace Factory
         {
             StopTest();
             HideLook();
+            HideSketch();
             IsOpen = false;
             bodyKey = null;
             ui.style.display = DisplayStyle.None;
@@ -154,6 +161,8 @@ namespace Factory
             if (Draft.Kind == kind) return;
             if (Draft.steps.Count > 0) otherKinds[Draft.Kind] = Draft.steps;
             LeaveBooth();
+            bool glassy = kind is MachineKind.Jato or MachineKind.Diamante;
+            Draft.cell = glassy ? kind : MachineKind.Braço;
             Draft.steps = otherKinds.TryGetValue(kind, out var kept) ? kept : new List<ToolStep>();
             if (kind == MachineKind.Pintura)
             {
@@ -161,6 +170,15 @@ namespace Factory
                 var booth = MachineBlueprint.Booth(Mathf.Max(0, game.orders.Current.paint)).Clone(false);
                 (Draft.id, Draft.name, Draft.color) = (booth.id, booth.name, booth.color);
                 if (Draft.steps.Count == 0) Draft.steps = booth.steps;
+            }
+            else if (glassy)
+            {
+                Draft.sheet = kind == MachineKind.Jato ? Offcut.Saida2 : Offcut.Saida1;
+                if (material != Substance.Vidro) (material, afterFrom) = (Substance.Vidro, null);
+                // Sem uma peça que caiba na mesa, começa-se com a chapa que se compra.
+                if (GlassCell.Refuses(TestPiece()) != null) (glassFrom, afterFrom) = (bought, null);
+                if (Draft.steps.Count == 0) InsertGlass();
+                game.rig.WorkshopRoom(6.4f);
             }
             else if (Draft.steps.Count == 0 && kind != MachineKind.Braço) Draft.steps.Add(kind == MachineKind.Forno ? NewMold() : NewJoint());
             Selected = Draft.steps.Count - 1;
@@ -181,11 +199,90 @@ namespace Factory
 
         PartShape TestPiece() => Draft.IsFurnace ? PartShape.Raw(RawKind.Sand)
             : afterFrom != null && PairPart.Final(afterFrom, game.orders, game.library, 0, afterOut) is PartShape made ? made
-            : material == Substance.Vidro ? Processor.ApplyCached(PartShape.Raw(RawKind.Sand), glassFrom != null ? glassFrom.steps[0] : plainMold).main
+            : material == Substance.Vidro && !Sheet ? Processor.ApplyCached(PartShape.Raw(RawKind.Sand), glassFrom != null ? glassFrom.steps[0] : plainMold).main
             : PartShape.Raw(Raw);
         static readonly ToolStep plainMold = NewMold();
 
         // ---------- Passos ----------
+
+        /// <summary>Mais um corte ou mais um furo, ao lado do último para se ver logo.</summary>
+        void InsertGlass()
+        {
+            var last = Selected >= 0 && Selected < Draft.steps.Count ? Draft.steps[Selected] : null;
+            ToolStep s;
+            if (Draft.Nests)
+            {
+                // Vai para o fim: assim nunca tira vidro a um corte que já lá estava.
+                Selected = Draft.steps.Count;
+                Draft.steps.Add(NextCut(last));
+                return;
+            }
+            if (last != null)
+            {
+                s = last.Clone();
+                s.pos.x = Mathf.Repeat(s.pos.x + 0.25f, 1);
+                if (s.pos.x < 0.1f || s.pos.x > 0.9f) s.pos.x = 0.25f;
+            }
+            else s = new ToolStep { type = ToolType.Broca, ring = true, diameter = 0.06f, offcut = Offcut.Saida2 };
+            Selected = Mathf.Clamp(Selected + 1, 0, Draft.steps.Count);
+            Draft.steps.Insert(Selected, s);
+        }
+
+        /// <summary>Outro corte igual ao último, no primeiro sítio da chapa onde caiba inteiro, encostado aos que já lá estão.</summary>
+        ToolStep NextCut(ToolStep last)
+        {
+            var full = TestPiece();
+            var sheet = full;
+            for (int i = 0; i < Selected; i++) sheet = Processor.ApplyCached(sheet, Draft.steps[i]).main;
+            if (last != null && last.path == MillPath.Reta)
+            {
+                // Mais um corte a direito divide ao meio o que sobrou.
+                var line = last.Clone();
+                (line.pos, line.made) = (Vector3.one * 0.5f, default);
+                line.span.Clear();
+                Measures.Take(line, sheet);
+                return line;
+            }
+            ToolStep s;
+            if (last != null && last.path != MillPath.Desenho) Measures.Move(s = last.Clone(), full);
+            else
+            {
+                float side = Mathf.Min(full.size.x, full.size.z) * 0.4f;
+                s = new ToolStep { type = ToolType.Fresa, mill = MillMode.Recorte, path = MillPath.Retangulo, diameter = GlassCell.Kerf, depth = 1, keepOut = true, offcut = Offcut.Saida1 };
+                Measures.Take(s, full);
+                var f = Mill.FrameOf(full, s).half * 2;
+                s.size = new Vector3(side / f.x, 1, side / f.y);
+            }
+            const float gap = 0.03f;
+            for (int smaller = 0; smaller < 3; smaller++)
+            {
+                s.pos = Vector3.one * 0.5f;
+                var whole = Processor.Apply(full, s);
+                if (whole.missed || whole.offcut == null) break;
+                Vector3 piece = whole.offcut.size, room = full.size;
+                for (float z = gap + piece.z / 2; z + piece.z / 2 < room.z; z += piece.z + gap)
+                    for (float x = gap + piece.x / 2; x + piece.x / 2 < room.x; x += piece.x + gap)
+                    {
+                        s.pos = new Vector3(x / room.x, 0.5f, z / room.z);
+                        var r = Processor.Apply(sheet, s);
+                        if (!r.missed && r.offcut != null && r.offcut.volume > whole.offcut.volume * 0.985f) return s;
+                    }
+                s.size = new Vector3(s.size.x * 0.6f, 1, s.size.z * 0.6f);
+            }
+            game.hud.Toast("Não achei na chapa um sítio livre para mais uma peça. Muda as medidas ou a posição.", true);
+            s.pos = Vector3.one * 0.5f;
+            return s;
+        }
+
+        /// <summary>A peça com que se compara o pedido: num jato, a que o corte escolhido tira da chapa.</summary>
+        PartShape Product(PartShape last)
+        {
+            if (!Draft.Nests) return last;
+            PartShape At(int i) => i >= 0 && i < chain.Count && Draft.steps[i].offcut != Offcut.Lixo ? chain[i].result.offcut : null;
+            var made = At(Selected);
+            for (int i = 0; i < chain.Count && made == null; i++) made = At(i);
+            return made ?? last;
+        }
 
         void Insert(ToolType type)
         {
@@ -214,19 +311,28 @@ namespace Factory
         public void Changed(bool panels)
         {
             StopTest();
+            // No ecrã de desenho só se corta de novo este passo e os seguintes, sem parar o ecrã.
+            if (Sketching && Drawn != null) { Recut(); if (panels) BuildSketchOptions(); return; }
             Refresh();
+            if (Sketching) { EndSketch(); return; }
             if (panels) BuildPanels(); else (stale, changedAt) = (true, Time.unscaledTime);
         }
 
         // ---------- Vista 3D ----------
 
+        /// <summary>Como estava cada passo quando se fez o resultado que está em chain.</summary>
+        readonly List<string> chainKeys = new List<string>();
+
         void Refresh()
         {
-            foreach (var s in temp) s.ReleaseMesh();
+            // Os passos que não mudaram já estão cortados.
+            for (int i = 0; i < chain.Count; i++) baked[(chain[i].input, chainKeys[i])] = chain[i].result;
+            chainKeys.Clear();
+            var old = new List<PartShape>(temp);
             temp.Clear();
             chain.Clear();
             joint = null;
-            if (Draft.steps.Count == 0) LeaveBooth();
+            if (Draft.steps.Count == 0) { LeaveBooth(); Draft.cell = MachineKind.Braço; }
             if (Draft.IsAssembler)
             {
                 first = PairShape(0);
@@ -240,20 +346,24 @@ namespace Factory
                 if (joint != null) break;
                 // Os números do passo escolhido andam pela peça que lhe chega. Os outros ficam como foram medidos.
                 if (Selected >= 0 && Selected < Draft.steps.Count && s == Draft.steps[Selected]) Measures.Move(s, shape); else if (Measures.Missing(s)) Measures.Take(s, shape);
-                var r = Processor.Apply(shape, s);
+                string key = s.Key();
+                if (!baked.TryGetValue((shape, key), out var r)) r = Processor.Apply(shape, s);
+                chainKeys.Add(key);
                 if (!r.missed) { temp.Add(r.main); if (r.offcut != null) temp.Add(r.offcut); }
                 chain.Add((shape, r));
                 shape = r.main;
             }
+            baked.Clear();
+            foreach (var s in old) if (!temp.Contains(s)) s.ReleaseMesh();
             ShowBody();
             ShowStep();
-            Judge(shape);
+            Judge(Product(shape));
         }
 
         void ShowBody()
         {
             if (Draft.IsFurnace != exitView) game.rig.FaceWorkshopExit(exitView = Draft.IsFurnace);
-            string key = Draft.color + "|" + Draft.UsesSecondOutlet + "|" + Draft.Kind + (Draft.IsAssembler ? "|" + Draft.steps[0].fixing : Draft.IsBooth ? "|" + Draft.steps[0].color : "");
+            string key = Draft.color + "|" + Draft.UsesSecondOutlet + "|" + Draft.Kind + (Draft.IsAssembler ? "|" + Draft.steps[0].fixing : Draft.IsBooth ? "|" + Draft.steps[0].color : "") + (Draft.cell == MachineKind.Diamante ? string.Join(",", Draft.steps.ConvertAll(s => s.diameter)) : "");
             if (key == bodyKey && body) return;
             bodyKey = key;
             ClearBody();
@@ -261,6 +371,7 @@ namespace Factory
             body = MachineModel.Body(Draft, stage);
             arm = RobotArm.For(Draft, body.transform);
             if (Draft.IsBooth) cabin = new Booth(Draft, body.transform, arm);
+            if (Draft.IsGlass) glassCell = new GlassCell(Draft, body.transform, this);
             if (Draft.IsAssembler)
                 joiner = new Assembly(Draft.steps[0], body.transform, arm);
         }
@@ -271,6 +382,8 @@ namespace Factory
             joiner = null;
             cabin?.Finish();
             cabin = null;
+            glassCell?.Destroy();
+            glassCell = null;
             if (body) Kit.DestroyTree(body);
             body = null;
         }
@@ -317,7 +430,7 @@ namespace Factory
         {
             var held = new List<ToolStep>();
             string key = "";
-            if (!Draft.IsAssembler && !Draft.IsFurnace)
+            if (!Draft.IsAssembler && !Draft.IsFurnace && !Draft.IsGlass)
             {
                 var lathe = Draft.steps.Find(x => x.type == ToolType.Torno);
                 var mill = Draft.steps.Find(x => x.Turns);
@@ -359,11 +472,11 @@ namespace Factory
                 return;
             }
             string key = any ? $"{step.type}|{step.diameter}|{step.Cup}|{step.color}|{step.axis}|{step.Direction}|{step.Turns}|{step.form}|{Selected}" : "";
-            if (key != toolKey || step != shownStep || (tool == null) == any)
+            if (key != toolKey || step != shownStep || (tool == null) == (any && !Draft.IsGlass))
             {
                 shownStep = step;
                 if (tool != null) Kit.DestroyTree(tool.root);
-                tool = any ? new ToolVisual(step, stage) : null;
+                tool = any && !Draft.IsGlass ? new ToolVisual(step, stage) : null;
                 toolKey = key;
             }
             if (main == null) main = new PartItem(TestPiece(), stage);
@@ -377,11 +490,13 @@ namespace Factory
                 main.t.localPosition = ToolVisual.Center(main.Shape);
                 if (offcut != null) offcut.t.gameObject.SetActive(false);
                 arm?.Reach(arm.restAt, Vector3.up);
+                glassCell?.Pose(null, null);
                 return;
             }
             var (input, r) = chain[Selected];
-            tool.Changed();
-            tool.Pose(input, 0, arm, false);
+            glassCell?.Pose(input, step);
+            tool?.Changed();
+            tool?.Pose(input, 0, arm, false);
             if (step.type == ToolType.Molde)
             {
                 main.SetShape(r.main);
@@ -396,7 +511,7 @@ namespace Factory
             bool cut = step.type is ToolType.Lamina or ToolType.Broca or ToolType.Torno or ToolType.Fresa;
             main.SetShape(r.main);
             // A peça que fica é verde. A outra é laranja se também se aproveita, e cinzenta transparente se vai para o lixo.
-            if (!r.missed && (step.type == ToolType.Lamina || r.offcut != null)) Tint(main, Chosen);
+            if (!r.missed && (step.type == ToolType.Lamina || r.offcut != null)) Tint(main, !Draft.Nests ? Chosen : Draft.sheet == Offcut.Lixo ? Waste : Spare);
             main.t.localPosition = cut ? c + r.mainCenter * S : ToolVisual.Center(r.main);
             bool hasOff = r.offcut != null;
             if (hasOff && offcut == null) offcut = new PartItem(r.offcut, stage);
@@ -405,8 +520,8 @@ namespace Factory
             if (!hasOff) return;
             offcut.SetShape(r.offcut);
             // As duas metades aparecem afastadas, para se ver o corte.
-            offcut.t.localPosition = c + r.offcutCenter * S + step.Direction * 0.14f;
-            Tint(offcut, step.offcut == Offcut.Lixo ? Waste : Spare);
+            offcut.t.localPosition = c + r.offcutCenter * S + step.Direction * (Draft.IsGlass ? 0.09f : 0.14f);
+            Tint(offcut, step.offcut == Offcut.Lixo ? Waste : Draft.Nests ? Chosen : Spare);
         }
 
         static void Tint(PartItem p, Color c)
@@ -485,6 +600,7 @@ namespace Factory
 
         public void Tick(bool pointerFree)
         {
+            if (Sketching) { TickSketch(); return; }
             if (Testing)
             {
                 float dt = Mathf.Min(Time.deltaTime, 0.05f) * rate;
@@ -492,8 +608,7 @@ namespace Factory
                 TickLanes(dt);
             }
             var mouse = Mouse.current;
-            bool drawing = TickDraw(mouse, pointerFree);
-            if (mouse != null && pointerFree && !drawing && mouse.leftButton.isPressed && !mouse.leftButton.wasPressedThisFrame)
+            if (mouse != null && pointerFree && mouse.leftButton.isPressed && !mouse.leftButton.wasPressedThisFrame)
                 game.rig.Orbit(mouse.delta.ReadValue());
             if (mouse != null && pointerFree && mouse.leftButton.wasPressedThisFrame && pop != Pop.None) { pop = Pop.None; BuildHead(); }
             // Um clique na vista fecha a escolha das peças; arrastar só a roda.
@@ -508,7 +623,7 @@ namespace Factory
         // ---------- Pegas sobre a vista 3D ----------
 
         bool HasHandles => !Testing && Selected >= 0 && Selected < Draft.steps.Count
-                           && (Draft.steps[Selected].type == ToolType.Lamina || Draft.steps[Selected].type == ToolType.Broca || Draft.steps[Selected].type == ToolType.Junta);
+                           && (Draft.steps[Selected].type == ToolType.Lamina || Draft.steps[Selected].type == ToolType.Broca || Draft.steps[Selected].type == ToolType.Junta || Draft.IsGlass && Draft.steps[Selected].path != MillPath.Desenho);
 
         Vector3 StepPoint()
         {
@@ -523,15 +638,14 @@ namespace Factory
         {
             bool on = HasHandles;
             PlaceSeals();
-            PlaceDots();
-            handles.style.display = on || Drawn != null ? DisplayStyle.Flex : DisplayStyle.None;
+            handles.style.display = on ? DisplayStyle.Flex : DisplayStyle.None;
             moveHandle.style.display = on ? DisplayStyle.Flex : DisplayStyle.None;
             if (!on) aimHandle.style.display = DisplayStyle.None;
             if (!on) return;
             Vector3 p = StepPoint();
             PutAt(moveHandle, p);
-            aimHandle.style.display = Draft.IsAssembler ? DisplayStyle.None : DisplayStyle.Flex;
-            if (Draft.IsAssembler) return;
+            aimHandle.style.display = Draft.IsAssembler || Draft.IsGlass ? DisplayStyle.None : DisplayStyle.Flex;
+            if (Draft.IsAssembler || Draft.IsGlass) return;
             PutAt(aimHandle, p + Draft.steps[Selected].Direction * AimLength);
         }
 
@@ -612,7 +726,7 @@ namespace Factory
 
         static float Snap(float v, float s) => Mathf.Round(v / s) * s;
 
-        internal static string Describe(ToolStep s) => s.type switch
+        internal static string Describe(ToolStep s) => GlassCell.Jets(s) ? "Jato: " + JetWay(s) : s.ring ? $"Broca de diamante {s.diameter * 100:0} cm" : s.type switch
         {
             ToolType.Lamina => $"Lâmina {s.tilt:0}°",
             ToolType.Broca => $"{(s.Cup ? "Serra de copo" : "Broca espiral")} {s.diameter * 100:0} cm",
@@ -622,6 +736,7 @@ namespace Factory
             ToolType.Molde => "Forno: " + s.profile.ToString().ToLower(),
             ToolType.Junta => "Juntar: " + s.fixing.ToString().ToLower(),
             ToolType.Rotador => $"Rodar {s.angle:0}° {"XYZ"[s.axis]}",
+            ToolType.Lixa => s.faces switch { 1 => "Lixa: topo", 2 => "Lixa: lados", _ => "Lixa: tudo" },
             _ => "Tinta: " + Paints.Name(s.color).ToLower()
         };
     }

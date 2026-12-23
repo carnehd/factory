@@ -31,8 +31,10 @@ namespace Factory
         public const double CellRent = 0.5, CellLight = 0.2;
         /// <summary>Uma cabine de pintura, com o braço e a caixa.</summary>
         public const int BoothPrice = 300;
+        /// <summary>As duas máquinas de vidro, já com os dois braços e a ponta.</summary>
+        public const int JetPrice = 900, CorePrice = 700;
         /// <summary>Luz de uma máquina sempre a trabalhar, de um forno sempre a trabalhar, e de qualquer uma parada.</summary>
-        public const double MachineLight = 30, OvenLight = 80, MachineIdle = 3;
+        public const double MachineLight = 30, OvenLight = 80, MachineIdle = 3, GlassLight = 60;
         /// <summary>Luz de um tapete e de um elevador, com peças e sem peças.</summary>
         public const double BeltLight = 1, BeltIdle = 0.2, LiftLight = 20, LiftIdle = 3;
 
@@ -113,15 +115,15 @@ namespace Factory
         public const int CarePrice = 4000;
 
         /// <summary>Água: o que se paga sempre, e o que gasta um forno sempre a trabalhar.</summary>
-        public const double BaseWater = 20, OvenWater = 30;
+        public const double BaseWater = 20, OvenWater = 30, GlassWater = 20;
         /// <summary>Manutenção de cada coisa, mesmo parada.</summary>
         public const double MachineUpkeep = 20, BeltUpkeep = 0.4, LiftUpkeep = 12, ForkliftUpkeep = 12;
 
         // ---------- Matérias-primas, em euros ----------
 
-        /// <summary>Preço de um cubo de cada material. O plástico e o cobre ainda não existem no jogo.</summary>
-        const int Sand = 3, Wood = 4, Plastic = 6, Iron = 8, Aluminium = 10, Copper = 14;
-        static int Cube(Substance m) => m switch { Substance.Areia => Sand, Substance.Ferro => Iron, Substance.Alumínio => Aluminium, _ => Wood };
+        /// <summary>Preço de um cubo de cada material. O plástico e o cobre ainda não existem no jogo. O vidro só vem em chapa, a 10 €: mais cara do que a areia para a fazer no forno.</summary>
+        const int Sand = 3, Wood = 4, Plastic = 6, Iron = 8, Aluminium = 10, Copper = 14, Glass = 104;
+        static int Cube(Substance m) => m switch { Substance.Areia => Sand, Substance.Ferro => Iron, Substance.Alumínio => Aluminium, Substance.Vidro => Glass, _ => Wood };
         /// <summary>O tamanho de cada forma, em relação ao cubo.</summary>
         public static float Size(RawForm f) => f switch
         {
