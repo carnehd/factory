@@ -295,12 +295,46 @@ namespace Factory
         readonly MeshRenderer renderer;
         static uint made;
 
-        /// <summary>O passo em que saiu do forno, ou -1.</summary>
-        long fired = -1;
+        const double Never = double.MinValue;
+        /// <summary>O segundo de jogo em que saiu do forno, ou Never. No túnel de arrefecer anda para trás, como se já tivesse saído há mais tempo.</summary>
+        double fired = Never;
+        static double Now => Game.I.Steps * (double)Game.SimStep;
         /// <summary>Acabou de sair do forno. Daí em diante arrefece.</summary>
-        public void Fire() { if (fired < 0) fired = Game.I.Steps; }
+        public void Fire() { if (fired == Never) Heat = Balance.OvenHeat; }
         /// <summary>Graus a que está.</summary>
-        public float Heat => fired < 0 ? 20 : 20 + (Balance.OvenHeat - 20) * Mathf.Exp(-(Game.I.Steps - fired) * Game.SimStep / Balance.Cooling);
+        public float Heat
+        {
+            get => fired == Never ? 20 : 20 + (Balance.OvenHeat - 20) * Mathf.Exp(-(float)(Now - fired) / Balance.Cooling);
+            set
+            {
+                fired = value <= 21 ? Never : Now + Balance.Cooling * System.Math.Log((Mathf.Min(value, Balance.OvenHeat) - 20) / (Balance.OvenHeat - 20));
+                if (fired == Never || warm.Contains(this)) return;
+                warm.Add(this);
+                Glow(this);
+            }
+        }
+        /// <summary>Arrefece como se tivessem passado mais estes segundos.</summary>
+        public void Chill(float seconds) { if (fired != Never) fired -= seconds; }
+        /// <summary>Vidro que ainda não se pode trabalhar, e os segundos que lhe faltam ao ar.</summary>
+        public bool Hot => Heat > Balance.Hot;
+        public float ColdIn => Hot ? Balance.Cooling * Mathf.Log((Heat - 20) / (Balance.Hot - 20)) : 0;
+
+        /// <summary>As que ainda estão em brasa: só essas mudam de cor.</summary>
+        static readonly List<PartItem> warm = new List<PartItem>();
+        static void Glow(PartItem p) => RealFurnace.Warm(p, Mathf.InverseLerp(Balance.Hot, Balance.OvenHeat, p.Heat));
+        /// <summary>Acerta a cor das peças quentes. Uma já fria volta à cor dela e sai da lista.</summary>
+        public static void Glow()
+        {
+            for (int i = warm.Count - 1; i >= 0; i--)
+            {
+                var p = warm[i];
+                if (p.t) Glow(p);
+                if (!p.t || !p.Hot) warm.RemoveAt(i);
+            }
+        }
+
+        /// <summary>Quanto é da peça de areia, ou da chapa, de que saiu: 1 é a peça inteira. É o que conta para a reciclar.</summary>
+        public float share = 1;
 
         public PartItem(PartShape shape, Transform parent)
         {
@@ -334,6 +368,8 @@ namespace Factory
         public void SetShape(PartShape s)
         {
             if (marks) Object.Destroy(marks);
+            // O que um corte tira deixa de ser desta peça. A areia que vira vidro continua a ser uma peça inteira.
+            if (Shape != null && Shape.substance != Substance.Areia && Shape.volume > 0) share *= s.volume / Shape.volume;
             Shape = s;
             seen = null;
             filter.sharedMesh = s.Mesh;

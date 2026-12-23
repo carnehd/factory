@@ -14,7 +14,7 @@ namespace Factory
         static string ContentsOf(List<Entity> l) => string.Join(", ", new[]
         {
             Count(l.Count(e => e is Belt), "tapete", "tapetes"), Count(l.Count(e => e is Machine), "máquina", "máquinas"), Count(l.Count(e => e is LiftStation), "elevador", "elevadores"),
-            Count(l.Count(e => e is Shelf), "estante", "estantes"), Count(l.Count(e => e is Dock), "entrada", "entradas"), Count(l.Count(e => e is Pump), "bomba de tinta", "bombas de tinta"), Count(l.Count(e => e is Bin), "lixo", "lixos"), Count(l.Count(e => e is Turner), "mesa giratória", "mesas giratórias"), Count(l.Count(e => e is Inspector), "inspeção", "inspeções")
+            Count(l.Count(e => e is Shelf), "estante", "estantes"), Count(l.Count(e => e is Dock), "entrada", "entradas"), Count(l.Count(e => e is Pump), "bomba de tinta", "bombas de tinta"), Count(l.Count(e => e is Bin), "lixo", "lixos"), Count(l.Count(e => e is Turner), "mesa giratória", "mesas giratórias"), Count(l.Count(e => e is Inspector), "inspeção", "inspeções"), Count(l.Count(e => e is GlassPlant), "máquina de vidro", "máquinas de vidro")
         }.Where(t => t != null));
 
         static string Pace(float speed) => speed.ToString("0.0", Pt) + " células/s";

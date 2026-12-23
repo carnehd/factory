@@ -116,7 +116,7 @@ namespace Factory
             foreach (var e in game.grid.entities)
             {
                 if (e.off || (e is Dock { Stopped: true }) || e is Belt || e is Delivery) continue;
-                if (!(e is Machine || e is Turner || e is Inspector || e is Dock || e is LiftStation || e is Shelf)) continue;
+                if (!(e is Machine || e is Turner || e is Inspector || e is GlassPlant || e is Dock || e is LiftStation || e is Shelf)) continue;
                 var state = StateOf(e);
                 if (state.kind != "no") continue;
                 problems.Add(new Problem
@@ -259,8 +259,9 @@ namespace Factory
             var bins = game.grid.entities.OfType<Bin>().ToList();
             var turners = game.grid.entities.OfType<Turner>().ToList();
             var looks = game.grid.entities.OfType<Inspector>().ToList();
+            var plants = game.grid.entities.OfType<GlassPlant>().ToList();
             var lines = BeltLinesNow();
-            int[] counts = { problems.Count, machines.Count + pumps.Count + bins.Count + turners.Count + looks.Count, lines.Count + lifts.Count + game.lines.all.Count, w.shelves.Count + w.docks.Count + w.trucks.Count, game.zones.all.Count };
+            int[] counts = { problems.Count, machines.Count + pumps.Count + bins.Count + turners.Count + looks.Count + plants.Count, lines.Count + lifts.Count + game.lines.all.Count, w.shelves.Count + w.docks.Count + w.trucks.Count, game.zones.all.Count };
             var nav = Ui.Box("row", "drawer-nav");
             for (int i = 0; i < drawerTabs.Length; i++)
             {
@@ -281,7 +282,7 @@ namespace Factory
             switch (drawerTab)
             {
                 case 0: foreach (var p in problems) items.Add(ProblemItem(p)); break;
-                case 1: foreach (var m in machines) items.Add(MachineItem(m)); foreach (var p in pumps) items.Add(PumpItem(p)); foreach (var b in bins) items.Add(BinItem(b)); foreach (var t in turners) items.Add(TurnerItem(t)); foreach (var v in looks) items.Add(InspectorItem(v)); break;
+                case 1: foreach (var m in machines) items.Add(MachineItem(m)); foreach (var p in pumps) items.Add(PumpItem(p)); foreach (var b in bins) items.Add(BinItem(b)); foreach (var t in turners) items.Add(TurnerItem(t)); foreach (var v in looks) items.Add(InspectorItem(v)); foreach (var g in plants) items.Add(PlantItem(g)); break;
                 case 2:
                     foreach (var l in lines) items.Add(LineItem(l));
                     foreach (var l in lifts) items.Add(LiftItem(l));
@@ -412,7 +413,7 @@ namespace Factory
 
         Item ProblemItem(Problem p) => new Item
         {
-            id = "problem-" + problems.IndexOf(p), name = p.why, pic = p.e switch { Machine m => thumbs.Machine(m.bp), Turner t => thumbs.Turner(t.Turns), Inspector _ => thumbs.Inspector(), Shelf s => thumbs.Rack(s.kind), Dock _ => thumbs.Dock(), LiftStation l => thumbs.Elevator(l.kind), _ => null }, icon = "truck",
+            id = "problem-" + problems.IndexOf(p), name = p.why, pic = p.e switch { Machine m => thumbs.Machine(m.bp), Turner t => thumbs.Turner(t.Turns), Inspector _ => thumbs.Inspector(), GlassPlant g => thumbs.Plant(g.kind), Shelf s => thumbs.Rack(s.kind), Dock _ => thumbs.Dock(), LiftStation l => thumbs.Elevator(l.kind), _ => null }, icon = "truck",
             state = () => ("no", "warn", p.why), click = p.go, on = p.e != null && p.e == shown
         };
 
@@ -436,6 +437,13 @@ namespace Factory
         Item InspectorItem(Inspector v) => new Item
         {
             id = "placed-inspector-" + game.grid.entities.OfType<Inspector>().ToList().IndexOf(v), name = NameOf(v), pic = thumbs.Inspector(), state = () => StateOf(v), click = () => GoTo(v), on = shown == v
+        };
+
+        Item PlantItem(GlassPlant g) => new Item
+        {
+            id = "placed-plant-" + game.grid.entities.OfType<GlassPlant>().ToList().IndexOf(g), name = NameOf(g), pic = thumbs.Plant(g.kind), state = () => StateOf(g), click = () => GoTo(g), on = shown == g,
+            sheet = to => Cells(to, g.Cools ? ("cold", "arrefecidas", () => g.Made.ToString("N0", Pt)) : ("box", "areia na caixa", () => g.Ready ? "Cheia" : $"{g.Ground:0.0} de {GlassPlant.Box}"),
+                ("recycle", g.Cools ? "segundos no túnel" : "peças moídas", () => g.Cools ? "4" : g.Made.ToString("N0", Pt)), ("bolt", "luz por dia", () => LightOf(g)))
         };
 
         Item BinItem(Bin b) => new Item

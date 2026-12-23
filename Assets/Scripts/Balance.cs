@@ -59,6 +59,12 @@ namespace Factory
         public const double TurnerLight = 10, TurnerIdle = 1;
         public const double InspectorLight = 10, InspectorIdle = 1;
 
+        /// <summary>As máquinas de vidro que se compram prontas: preço, luz por dia a trabalhar e parada, e manutenção.</summary>
+        public const int CoolerPrice = 250, CrusherPrice = 300;
+        public const double CoolerLight = 40, CrusherLight = 50, PlantIdle = 3, PlantUpkeep = 15;
+        /// <summary>Quantas vezes mais depressa o vidro arrefece no túnel.</summary>
+        public const float CoolerRate = 5;
+
         // ---------- Tapetes ----------
 
         public const int BeltLevels = 3;
@@ -93,6 +99,8 @@ namespace Factory
 
         /// <summary>Graus a que as peças saem do forno, a partir de quantos estão quentes e muito quentes, e segundos que levam a arrefecer para um terço.</summary>
         public const float OvenHeat = 500, Hot = 150, VeryHot = 300, Cooling = 12;
+        /// <summary>Segundos que o vidro acabado de fazer leva a arrefecer ao ar, até se poder trabalhar.</summary>
+        public static float AirSeconds => Cooling * Mathf.Log((OvenHeat - 20) / (Hot - 20));
 
         // ---------- Velocidade e desgaste dos tapetes ----------
 

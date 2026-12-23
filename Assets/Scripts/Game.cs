@@ -208,16 +208,17 @@ namespace Factory
             if (QueueTrial.On) QueueTrial.Begin(this);
             if (SketchTrial.On) SketchTrial.Begin(this);
             if (GlassTrial.On) GlassTrial.Begin(this);
+            if (ColdTrial.On) ColdTrial.Begin(this);
         }
 
         // ---------- Guardar ----------
 
         /// <summary>Factory.exe -teste: joga-se numa cópia da fábrica, para experimentar uma versão sem mexer na que se guarda.</summary>
-        static bool Trying => System.Array.IndexOf(System.Environment.GetCommandLineArgs(), "-teste") >= 0 || Lantern.On || InspectorTrial.On || SandTrial.On || SketchTrial.On || QueueTrial.On || GlassTrial.On;
+        static bool Trying => System.Array.IndexOf(System.Environment.GetCommandLineArgs(), "-teste") >= 0 || Lantern.On || InspectorTrial.On || SandTrial.On || SketchTrial.On || QueueTrial.On || GlassTrial.On || ColdTrial.On;
 
         static string TryFolder()
         {
-            string to = Path.Combine(Application.persistentDataPath, GlassTrial.On ? "teste-vidro-2" : QueueTrial.On ? "teste-fila" : SketchTrial.On ? "teste-desenho" : SandTrial.On ? "teste-lixa" : InspectorTrial.Again ? "teste-centimetros" : InspectorTrial.On ? "teste-inspecao" : Lantern.On ? "teste-lampiao" : "teste");
+            string to = Path.Combine(Application.persistentDataPath, ColdTrial.On ? "teste-vidro-frio" : GlassTrial.On ? "teste-vidro-2" : QueueTrial.On ? "teste-fila" : SketchTrial.On ? "teste-desenho" : SandTrial.On ? "teste-lixa" : InspectorTrial.Again ? "teste-centimetros" : InspectorTrial.On ? "teste-inspecao" : Lantern.On ? "teste-lampiao" : "teste");
             if (Directory.Exists(to)) return to;
             Directory.CreateDirectory(to);
             // Esta começa vazia, para montar a linha de experiência.
@@ -428,6 +429,7 @@ namespace Factory
             for (; owed >= SimStep - 1e-6; owed -= SimStep, n++) StepOnce();
             belts.Show(n * SimStep);
             warehouse.Show(dt);
+            if (n > 0) PartItem.Glow();
             Fx.Tick(dt);
         }
 
@@ -852,6 +854,32 @@ namespace Factory
             return i;
         }
 
+        // ---------- Arrefecer e reciclar vidro ----------
+
+        /// <summary>Porque é que esta máquina de vidro não pode ficar aqui, ou null.</summary>
+        public string RefusePlant(PlantKind kind, Vector2Int c, int rot, GlassPlant moving = null)
+        {
+            foreach (var p in GlassPlant.Footprint(c, rot)) if (!FactoryGrid.Inside(p) || grid[p] != null && grid[p] != moving) return "Aqui não cabe. São precisas 2 células livres, a direito.";
+            return kind == PlantKind.Reciclar && FactoryGrid.Level(c) != 0 ? "A de reciclar só fica no rés do chão: é lá que a empilhadora vem buscar a areia." : null;
+        }
+
+        public GlassPlant PlacePlant(PlantKind kind, Vector2Int c, int rot)
+        {
+            if (RefusePlant(kind, c, rot) is string no) { hud.Toast(no, true); return null; }
+            if (Money < GlassPlant.Price(kind)) { hud.Toast(Short(GlassPlant.Price(kind)), true); return null; }
+            Spend(GlassPlant.Price(kind));
+            return PutPlant(new GlassPlant(kind, c, rot, world));
+        }
+
+        GlassPlant PutPlant(GlassPlant p)
+        {
+            grid.Add(p);
+            // Um tapete que já acabava em frente à entrada fica ligado.
+            if (grid[p.FeedCell] is Belt b && b.outs == 0) b.outs = 1 << p.rot;
+            RefreshBelts();
+            return p;
+        }
+
         /// <summary>O que custa este caminho de tubo. Ao mudar um de sítio, as células que ele já tinha não se pagam outra vez.</summary>
         /// <returns>Negativo quando sobra tubo: é o que se recebe por ele.</returns>
         public int TubeCost(IReadOnlyList<Vector2Int> path, TubeKind kind, ICollection<Tube> moving = null, Tube from = null, Tube to = null)
@@ -943,6 +971,7 @@ namespace Factory
             if (e is Bin t) return RefuseBin(c, t) == null;
             if (e is Turner u) return RefuseTurner(c, u) == null;
             if (e is Inspector v) return RefuseInspector(c, v) == null;
+            if (e is GlassPlant q) return RefusePlant(q.kind, c, rot, q) == null;
             if (e is Machine b && tubes.Refuse(b.bp, c, rot) != null) return false;
             foreach (var p in e is Delivery ? Delivery.Footprint(c, rot) : (IEnumerable<Vector2Int>)Machine.Footprint(c, rot, (e as Machine)?.bp)) if (!FactoryGrid.Inside(p) || (grid[p] != null && grid[p] != e)) return false;
             return !(e is Machine m) || FloorNo(m.bp, c, rot) == null;
@@ -953,7 +982,7 @@ namespace Factory
         {
             if (!CanMove(e, c, rot))
             {
-                hud.Toast(e is Shelf k ? warehouse.RefuseMove(k, c, rot) : e is Dock n ? warehouse.RefuseDock(c, rot, n) : e is Pump w ? tubes.RefusePump(c, w.Ink, w) : e is Bin bin ? RefuseBin(c, bin) : e is Turner mesa ? RefuseTurner(c, mesa) : e is Inspector look ? RefuseInspector(c, look) : e is Machine u && tubes.Refuse(u.bp, c, rot) is string over ? over : e is LiftStation ? "Aqui não cabe. O elevador precisa do mesmo espaço livre em todos os níveis." : e is Delivery ? "Aqui não cabe. A entrega ocupa 2 por 3 células." : e is Machine o && FloorNo(o.bp, c, rot) is string no ? no : e is Machine { bp: { IsBooth: true } } ? "Aqui não cabe. A cabine ocupa 2 por 2 células." : "Aqui não cabe. São precisas 2 células livres.", true);
+                hud.Toast(e is Shelf k ? warehouse.RefuseMove(k, c, rot) : e is Dock n ? warehouse.RefuseDock(c, rot, n) : e is Pump w ? tubes.RefusePump(c, w.Ink, w) : e is Bin bin ? RefuseBin(c, bin) : e is Turner mesa ? RefuseTurner(c, mesa) : e is Inspector look ? RefuseInspector(c, look) : e is GlassPlant cold ? RefusePlant(cold.kind, c, rot, cold) : e is Machine u && tubes.Refuse(u.bp, c, rot) is string over ? over : e is LiftStation ? "Aqui não cabe. O elevador precisa do mesmo espaço livre em todos os níveis." : e is Delivery ? "Aqui não cabe. A entrega ocupa 2 por 3 células." : e is Machine o && FloorNo(o.bp, c, rot) is string no ? no : e is Machine { bp: { IsBooth: true } } ? "Aqui não cabe. A cabine ocupa 2 por 2 células." : "Aqui não cabe. São precisas 2 células livres.", true);
                 return null;
             }
             if (e is Delivery) return MoveDelivery(c, rot);
@@ -988,6 +1017,14 @@ namespace Factory
                 var data = n.Data(c);
                 RemoveEntity(n);
                 moved = PutInspector(new Inspector(data, c, rot, world));
+            }
+            else if (e is GlassPlant y)
+            {
+                // Leva o que tem dentro, com o calor que tinha, e a areia já moída.
+                var data = y.Data(c);
+                y.TakeBox()?.Destroy();
+                RemoveEntity(y);
+                moved = PutPlant(new GlassPlant(data, c, rot, world));
             }
             else if (e is Bin b)
             {
@@ -1125,6 +1162,7 @@ namespace Factory
                 d.Return(warehouse.Store);
                 warehouse.docks.Remove(d);
             }
+            (e as GlassPlant)?.Return();
             grid.Remove(e);
             if (e is Shelf s)
             {

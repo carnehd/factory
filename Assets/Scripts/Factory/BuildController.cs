@@ -5,7 +5,7 @@ using UnityEngine.InputSystem;
 
 namespace Factory
 {
-    public enum BuildMode { Select, Belt, Machine, Delete, Lift, Shelf, Move, Floor, Space, Power, Store, Put, Mark, Dock, Route, Tube, Pump, Bin, Turner, Inspector }
+    public enum BuildMode { Select, Belt, Machine, Delete, Lift, Shelf, Move, Floor, Space, Power, Store, Put, Mark, Dock, Route, Tube, Pump, Bin, Turner, Inspector, Plant }
 
     /// <summary>O que se faz aos tubos de tinta.</summary>
     public enum TubeTool { Pôr, Mudar, Apagar }
@@ -494,6 +494,7 @@ namespace Factory
             else if (e is Bin b) Rotation = b.rot;
             else if (e is Turner t) Rotation = t.rot;
             else if (e is Inspector v) Rotation = v.rot;
+            else if (e is GlassPlant g) Rotation = g.rot;
             moveOnce = once;
             SetMode(BuildMode.Move, null, e);
         }
@@ -569,6 +570,13 @@ namespace Factory
                 RealInspector.Make(binGhost.transform).stop.SetActive(false);
                 binGhost.SetActive(false);
             }
+            if (m == BuildMode.Plant || Moving is GlassPlant)
+            {
+                binGhost = new GameObject("Máquina de vidro a colocar");
+                binGhost.transform.SetParent(ghostRoot, false);
+                GlassPlant.Look(Moving is GlassPlant had3 ? had3.kind : PlantInHand, binGhost.transform);
+                binGhost.SetActive(false);
+            }
             if (m == BuildMode.Bin || Moving is Bin)
             {
                 binGhost = new GameObject("Lixo a colocar");
@@ -589,6 +597,7 @@ namespace Factory
                 foreach (var _ in Line.bins) RealBin.Make(Extra());
                 foreach (var t in Line.turners) RealTurner.Make(Extra(), Mathf.Clamp(t.turns, 1, 3));
                 foreach (var v in Line.inspectors) { var (go, stop) = RealInspector.Make(Extra()); (v.stopping ? go : stop).SetActive(false); }
+                foreach (var p in Line.plants) GlassPlant.Look((PlantKind)p.kind, Extra());
                 lineGhost.SetActive(false);
             }
             if (body != null)
@@ -685,6 +694,7 @@ namespace Factory
                 case BuildMode.Bin: TickBin(on, press, cell); break;
                 case BuildMode.Turner: TickTurner(on, press, cell); break;
                 case BuildMode.Inspector: TickInspector(on, press, cell); break;
+                case BuildMode.Plant: TickPlant(on, press, cell); break;
                 case BuildMode.Machine: TickMachine(on, press, cell); break;
                 case BuildMode.Lift: TickLift(on, press, cell); break;
                 case BuildMode.Shelf: TickShelf(on, press, cell); break;
@@ -749,6 +759,7 @@ namespace Factory
                 if (Mode == BuildMode.Bin) return Balance.BinPrice;
                 if (Mode == BuildMode.Turner) return Balance.TurnerPrice;
                 if (Mode == BuildMode.Inspector) return Balance.InspectorPrice;
+                if (Mode == BuildMode.Plant) return GlassPlant.Price(PlantInHand);
                 if (Mode == BuildMode.Tube) return Tubing == TubeTool.Apagar || path.Count < 2 ? 0 : Mathf.Max(0, game.TubeCost(path, TubeKind, TubeMoving));
                 if (Mode == BuildMode.Mark) return Marking == MarkTool.Zona ? Zone != null ? Balance.ZonePrice : 0 : mark?.Price ?? 0;
                 if (Mode != BuildMode.Belt) return 0;
@@ -1001,6 +1012,31 @@ namespace Factory
             ShowTiles();
             // Acabada de pôr, fica escolhida: é nos detalhes que se diz se para as peças.
             if (press && Mode == BuildMode.Inspector && game.PlaceInspector(cell, Rotation) is Inspector fresh) { SetMode(BuildMode.Select); game.hud.ShowCard(fresh); }
+        }
+
+        /// <summary>A máquina de vidro pronta que se tem na mão.</summary>
+        public PlantKind PlantInHand { get; private set; }
+        public void StartPlant(PlantKind kind)
+        {
+            PlantInHand = kind;
+            SetMode(BuildMode.Plant);
+        }
+
+        void TickPlant(bool on, bool press, Vector2Int cell)
+        {
+            tiles.Clear();
+            binGhost.SetActive(on);
+            var had = Moving as GlassPlant;
+            var kind = had?.kind ?? PlantInHand;
+            if (on)
+            {
+                string no = game.RefusePlant(kind, cell, Rotation, had);
+                HoverText = no ?? "";
+                foreach (var c in GlassPlant.Footprint(cell, Rotation)) tiles.Add((c, no == null ? good : bad, Rotation));
+                binGhost.transform.SetPositionAndRotation(FactoryGrid.World(cell), Dir.Yaw(Rotation));
+            }
+            ShowTiles();
+            if (press && Mode == BuildMode.Plant) game.PlacePlant(kind, cell, Rotation);
         }
 
         void TickPump(bool on, bool press, Vector2Int cell)
@@ -1401,6 +1437,7 @@ namespace Factory
                 foreach (var b in Line.bins) Extra(b.cell, b.rot);
                 foreach (var t in Line.turners) Extra(t.cell, t.rot);
                 foreach (var v in Line.inspectors) Extra(v.cell, v.rot);
+                foreach (var p in Line.plants) Extra(p.cell, p.rot);
                 if (press && game.PutLine(Line, level, spot, Rotation))
                 {
                     string say = $"{Line.name} {(lineMoving ? "no sítio novo" : "de volta à fábrica")}.";
@@ -1535,7 +1572,7 @@ namespace Factory
                 // Ainda a escolher: pinta o que se pode pegar.
                 tiles.Clear();
                 var e = on ? grid[cell] : null;
-                if (e is Machine || e is Shelf || e is LiftStation || e is Delivery || e is Dock || e is Pump || e is Bin || e is Turner || e is Inspector)
+                if (e is Machine || e is Shelf || e is LiftStation || e is Delivery || e is Dock || e is Pump || e is Bin || e is Turner || e is Inspector || e is GlassPlant)
                 {
                     foreach (var c in e.cells) if (FactoryGrid.Level(c) == game.ViewLevel) tiles.Add((c, good, -1));
                     HoverText = "Clica para pegar. Depois clica no sítio novo.";
@@ -1553,6 +1590,7 @@ namespace Factory
             else if (held is Bin) TickBin(on, press, cell);
             else if (held is Turner) TickTurner(on, press, cell);
             else if (held is Inspector) TickInspector(on, press, cell);
+            else if (held is GlassPlant) TickPlant(on, press, cell);
             else if (held is LiftStation l) ShowLiftCells(on, cell, l.kind, game.CanMove(l, cell, Rotation));
             else if (held is Delivery)
             {

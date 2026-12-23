@@ -656,6 +656,7 @@ namespace Factory
                 foreach (var b in l.bins) Square(b.cell, new Color(0.12f, 0.64f, 0.54f));
                 foreach (var t in l.turners) Square(t.cell, new Color(0.12f, 0.64f, 0.54f));
                 foreach (var v in l.inspectors) Square(v.cell, new Color(0.12f, 0.64f, 0.54f));
+                foreach (var q in l.plants) foreach (var p in GlassPlant.Footprint(q.cell, q.rot)) Square(p, new Color(0.12f, 0.64f, 0.54f));
                 foreach (var m in l.machines) foreach (var p in Machine.Footprint(m.cell, m.rot, l.designs[m.design])) Square(p, new Color(0.12f, 0.64f, 0.54f));
             };
             return v;

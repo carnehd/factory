@@ -542,7 +542,7 @@ namespace Factory
 
         // ---------- Em baixo: a barra ----------
 
-        sealed class Tool { public string icon, name, about; public ToolType type; public bool closed; public MachineKind cell; }
+        sealed class Tool { public string icon, name, about; public ToolType type; public bool closed; public MachineKind cell; public PlantKind? plant; }
         static Tool Has(ToolType t, string name = null) => new Tool { type = t, icon = Hud.ToolIcon(t), name = name ?? Tools.Name(t) };
         static Tool Later(string icon, string name, string about) => new Tool { icon = icon, name = name, about = about, closed = true };
 
@@ -556,7 +556,8 @@ namespace Factory
             engrave = Later("engrave", "Gravar", "Gravar marca letras e desenhos na peça"),
             roll = Later("roll", "Calandra", "A calandra enrola chapas em tubos, cones e arcos"), cold = Later("cold", "Arrefecer", "Arrefece a peça que vem do forno"),
             plastic = Later("plastic", "Forno de\u00a0plástico", "O forno de plástico derrete o plástico e molda-o"), bigMould = Later("bigmould", "Molde grande", "O molde grande faz peças grandes de plástico, numa passagem de 3 células"),
-            recycle = Later("recycle", "Reciclar", "Reciclar derrete as sobras e devolve metade do material"), rail = Later("rail", "Carris", "O robô em carris anda ao longo da linha e chega a peças compridas");
+            recycle = Later("recycle", "Reciclar", "Reciclar derrete as sobras e devolve metade do material"),
+            coolGlass = new Tool { icon = "cold", name = "Arrefecer", plant = PlantKind.Arrefecer }, crush = new Tool { icon = "recycle", name = "Reciclar", plant = PlantKind.Reciclar }, rail = Later("rail", "Carris", "O robô em carris anda ao longo da linha e chega a peças compridas");
 
         /// <summary>
         /// As ferramentas que fazem sentido para um material: as do braço e as que são uma máquina à parte, incluindo as que ainda não abriram.
@@ -566,7 +567,7 @@ namespace Factory
         static (Tool[] arm, Tool[] apart) ToolsFor(string stuff) => stuff switch
         {
             "Madeira" => (new[] { blade, drill, mill, lathe, sand, turner, engrave }, new[] { paint, joinTool, rail }),
-            "Vidro" => (new[] { turner, polish, engrave }, new[] { oven, jetTool, coreTool, paint, joinTool, cold, recycle }),
+            "Vidro" => (new[] { turner, polish, engrave }, new[] { oven, jetTool, coreTool, paint, joinTool, coolGlass, crush }),
             "Cobre" => (new[] { blade, drill, press, turner, bend, coil, deburr, polish, engrave }, new[] { paint, joinTool, roll, recycle }),
             "Plástico" => (new[] { blade, drill, turner, engrave }, new[] { plastic, bigMould, jetTool, paint, joinTool, cold, recycle }),
             // Ferro e alumínio.
@@ -574,7 +575,7 @@ namespace Factory
         };
         (Tool[] arm, Tool[] apart) ToolsFor() => ToolsFor(material.ToString());
 
-        static string IdOf(Tool t) => t.closed ? "closed-" + t.name : t.cell == MachineKind.Jato ? "kind-jet" : t.cell == MachineKind.Diamante ? "kind-core" : t.type switch { ToolType.Molde => "kind-furnace", ToolType.Junta => "kind-join", _ => "tool-" + t.type };
+        static string IdOf(Tool t) => t.plant != null ? "buy-" + t.name : t.closed ? "closed-" + t.name : t.cell == MachineKind.Jato ? "kind-jet" : t.cell == MachineKind.Diamante ? "kind-core" : t.type switch { ToolType.Molde => "kind-furnace", ToolType.Junta => "kind-join", _ => "tool-" + t.type };
 
         void BuildBar()
         {
@@ -660,8 +661,9 @@ namespace Factory
                 {
                     var b = Big(IdOf(t), t.icon, t.name, () => PickTool(t), "ws-tool");
                     if (++key <= 10) b.Add(Ui.Text((key % 10).ToString(), "bar-key"));
-                    b.EnableInClassList("on", !t.closed && now == t.type && t.cell == Draft.cell);
+                    b.EnableInClassList("on", !t.closed && t.plant == null && now == t.type && t.cell == Draft.cell);
                     if (t.closed) { b.AddToClassList("closed"); b.tooltip = t.about + ". Ainda não abriu"; b.Add(Padlock()); }
+                    else if (t.plant is PlantKind ready) { b.tooltip = "Compra-se pronta: escolhes logo o sítio na fábrica"; b.Add(Ui.Text(Ui.Euro(GlassPlant.Price(ready)), "ws-more")); }
                     else b.Add(Ui.Text(t.type == ToolType.Tinta ? Ui.Euro(Balance.BoothPrice) : t.cell == MachineKind.Jato ? Ui.Euro(Balance.JetPrice) : t.cell == MachineKind.Diamante ? Ui.Euro(Balance.CorePrice) : "+" + Ui.Euro(Tools.Cost(t.type)), "ws-more"));
                 }
             }
@@ -684,6 +686,14 @@ namespace Factory
         void PickTool(Tool t)
         {
             if (t.closed) { game.hud.Toast(t.about + ". Ainda não abriu.", true); return; }
+            if (t.plant is PlantKind ready)
+            {
+                // Sai-se da Oficina para a pôr no chão. O desenho que estiver a meio não se guarda.
+                if (undo.Count > 0 && Draft.steps.Count > 0 && !Sure("plant" + ready, "Esta máquina compra-se pronta. O desenho que tens aqui não fica guardado. Clica outra vez para sair.")) return;
+                game.CloseWorkshop(null);
+                game.build.StartPlant(ready);
+                return;
+            }
             var kind = t.cell != MachineKind.Braço ? t.cell : t.type == ToolType.Molde ? MachineKind.Forno : t.type == ToolType.Junta ? MachineKind.Montagem : t.type == ToolType.Tinta ? MachineKind.Pintura : MachineKind.Braço;
             bool other = kind != Draft.Kind;
             if (other && Draft.steps.Count > 0 && !Sure("kind" + t.type, $"{(kind == MachineKind.Braço ? Draft.IsBooth ? "A cabine só pinta: não leva outras ferramentas." : "Essa ferramenta é de outra máquina." : kind == MachineKind.Pintura ? "Pintar é uma máquina à parte." : t.name + " é outra máquina.")} Clica outra vez para trocar.")) return;

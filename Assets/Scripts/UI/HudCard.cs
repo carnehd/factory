@@ -49,14 +49,16 @@ namespace Factory
         public string NameOf(Entity e) => e switch
         {
             Machine m => NameOf(m), Shelf s => NameOf(s), Dock d => game.warehouse.NameOf(d), LiftStation l => "Elevador: " + Lift.Names[(int)l.kind].ToLower(),
-            Pump p => NameOf(p), Bin t => NameOf(t), Turner u => NameOf(u), Inspector v => NameOf(v), Belt b => game.groups.Of(b)?.name ?? "Tapete: " + Conveyor.Names[(int)b.kind].ToLower(), Delivery _ => "Entrega", _ => ""
+            Pump p => NameOf(p), Bin t => NameOf(t), Turner u => NameOf(u), Inspector v => NameOf(v), GlassPlant g => NameOf(g), Belt b => game.groups.Of(b)?.name ?? "Tapete: " + Conveyor.Names[(int)b.kind].ToLower(), Delivery _ => "Entrega", _ => ""
         };
 
         static (string kind, string icon, string text) StateOf(Machine m) =>
             m.off ? ("hm", "pause", "Desligada")
             : m.Thirst is string dry && m.Core.Empty ? (m.Chosen < 0 ? "no" : "hm", m.Chosen < 0 ? "warn" : "pause", dry)
             : m.Refusing != null ? ("no", "warn", m.bp.IsBooth ? "A peça não cabe" : m.bp.IsGlass ? "A peça não serve" : "Material errado")
+            : m.Cooling > 0 && m.Core.Empty ? ("hm", "cold", $"O vidro ainda está quente: {Mathf.CeilToInt(m.Cooling)} s")
             : m.Core.Problem != null ? ("no", "warn", "As peças não juntam")
+            : m.Core.Blocked && ColdAhead(m) ? ("hm", "cold", "À espera que o vidro arrefeça")
             : m.Core.Blocked ? ("no", "warn", m.Refused != null ? "O tapete não serve" : "Saída tapada")
             : m.Core.Skipped != null ? ("no", "warn", "A peça não serve")
             : m.Core.Waiting ? ("hm", "pause", "Falta a peça 2")
@@ -71,6 +73,36 @@ namespace Factory
         }
 
         static (string kind, string icon, string text) StateOf(Turner t) => t.off ? ("hm", "pause", "Desligada") : t.Blocked ? ("no", "warn", t.Refused != null ? "O tapete não serve" : "Saída tapada") : t.Busy ? ("ok", "play", "A trabalhar") : ("hm", "pause", "À espera de peças");
+
+        /// <summary>O tapete deste forno acaba numa máquina que está à espera que o vidro arrefeça.</summary>
+        static bool ColdAhead(Machine m)
+        {
+            var c = m.OutCell(0);
+            for (int i = 0; i < 60 && m.bp.IsFurnace; i++)
+            {
+                if (!(Game.I.grid[c] is Belt b)) return Game.I.grid[c] is Machine next && next.Cooling > 0;
+                int d = 0;
+                while (d < 4 && !b.HasOut(d)) d++;
+                if (d == 4) return false;
+                c += Dir.Cell(d);
+            }
+            return false;
+        }
+
+        string NameOf(GlassPlant g)
+        {
+            var all = game.grid.entities.FindAll(e => e is GlassPlant o && o.kind == g.kind);
+            return GlassPlant.Names[(int)g.kind] + (all.Count > 1 ? " " + (all.IndexOf(g) + 1) : "");
+        }
+
+        static (string kind, string icon, string text) StateOf(GlassPlant g) =>
+            g.off ? ("hm", "pause", "Desligada")
+            : g.Refusing != null ? ("no", "warn", "A peça não serve")
+            : g.Patient ? ("hm", "pause", "À espera de lugar à frente")
+            : g.Blocked ? ("no", "warn", g.Refused != null ? "O tapete não serve" : "Saída tapada")
+            : g.Held() is string held ? ("no", "warn", held)
+            : g.Full ? ("hm", "truck", "Cheia: vem aí a empilhadora")
+            : g.Busy ? ("ok", "play", "A trabalhar") : ("hm", "pause", "À espera de vidro");
 
         string NameOf(Bin b)
         {
@@ -125,7 +157,7 @@ namespace Factory
 
         (string kind, string icon, string text) StateOf(Entity e) => e switch
         {
-            Machine m => StateOf(m), Pump p => StateOf(p), Bin t => StateOf(t), Turner u => StateOf(u), Inspector v => StateOf(v), LiftStation l => StateOf(l), Dock d => StateOf(d), Shelf s => StateOf(s), Belt b => StateOf(new List<Belt> { b }), _ => ("ok", "check", "")
+            Machine m => StateOf(m), Pump p => StateOf(p), Bin t => StateOf(t), Turner u => StateOf(u), Inspector v => StateOf(v), GlassPlant g => StateOf(g), LiftStation l => StateOf(l), Dock d => StateOf(d), Shelf s => StateOf(s), Belt b => StateOf(new List<Belt> { b }), _ => ("ok", "check", "")
         };
 
         static VisualElement StateChip(List<Action> live, Func<(string kind, string icon, string text)> state) =>
@@ -184,7 +216,7 @@ namespace Factory
             else if (e is LiftStation) OpenStrip(Strip.Lift, true);
             else if (e is Delivery) OpenStrip(Strip.Exit, true);
             else if (any || !IsGroup(strip)) CloseStrip();
-            if (any) FollowInDrawer(e is Machine or Pump or Bin or Turner or Inspector ? 1 : e is LiftStation ? 2 : z != null ? 4 : 3);
+            if (any) FollowInDrawer(e is Machine or Pump or Bin or Turner or Inspector or GlassPlant ? 1 : e is LiftStation ? 2 : z != null ? 4 : 3);
             RefreshRing(true);
         }
 
@@ -342,7 +374,7 @@ namespace Factory
 
         // ---------- Onde fica no ecrã ----------
 
-        static float TallOf(Entity e) => e is Machine m ? m.bp.IsBooth ? 2.2f : 1.75f : e is Pump ? 1.9f : e is Bin or Turner ? 0.5f : e is Inspector ? 1.7f : e is Shelf ? 3.3f : e is Dock ? 2 : e is LiftStation l ? (l.Levels - 1) * Lift.LevelHeight + 2 : 0.55f;
+        static float TallOf(Entity e) => e is Machine m ? m.bp.IsBooth ? 2.2f : 1.75f : e is Pump ? 1.9f : e is Bin or Turner ? 0.5f : e is Inspector or GlassPlant ? 1.7f : e is Shelf ? 3.3f : e is Dock ? 2 : e is LiftStation l ? (l.Levels - 1) * Lift.LevelHeight + 2 : 0.55f;
 
         Vector2 OnScreen(Vector3 p) => RuntimePanelUtils.CameraTransformWorldToPanel(root.panel, p, game.rig.cam);
         bool InFront(Vector3 p) => game.rig.cam.WorldToViewportPoint(p).z > 0.1f;
@@ -551,6 +583,7 @@ namespace Factory
                         b.TubeLength > 1 ? $"{b.TubeLength} de {Balance.TubeReach[(int)b.TubeKind]} células" : "Arrasta da bomba até à cabine", false, true, no);
                 case BuildMode.Turner: return (cost, "Roda a peça " + Turner.Names[b.TurnBy], true, true, no);
                 case BuildMode.Inspector: return (cost, "No meio de uma linha", true, true, no);
+                case BuildMode.Plant: return (cost, b.PlantInHand == PlantKind.Arrefecer ? "O vidro sai pela outra ponta" : "A empilhadora vem buscar a areia à frente", true, true, no);
                 case BuildMode.Bin: return (cost, "As peças que entram desaparecem", true, true, no);
                 case BuildMode.Lift or BuildMode.Shelf: return ("Grátis", "", true, true, no);
                 case BuildMode.Dock: return (cost, "", true, true, no);

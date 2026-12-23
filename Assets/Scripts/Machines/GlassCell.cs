@@ -547,7 +547,7 @@ namespace Factory
             at = c + result.mainCenter * S;
             main.t.localPosition = at;
             if (result.offcut == null) return;
-            var off = new PartItem(result.offcut, root);
+            var off = new PartItem(result.offcut, root) { share = main.share * result.offcut.volume / Mathf.Max(1e-6f, result.main.volume) };
             off.t.localPosition = c + result.offcutCenter * S;
             switch (bp.steps[step].offcut)
             {

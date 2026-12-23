@@ -49,7 +49,11 @@ namespace Factory
         /// <summary>Uma peça que passou numa inspeção: a forma, em texto, e a que pedido corresponde.</summary>
         [Serializable] public sealed class PieceData { public string shape, name; }
         /// <summary>at é a peça que lá está, a contar de 1 em pieces, ou 0. log é o histórico (ver InspectionLog).</summary>
-        [Serializable] public sealed class InspectorData { public Vector2Int cell; public int rot, paid, id, at; public bool stopping, held, let; public List<PieceData> pieces = new List<PieceData>(); public string log; }
+        [Serializable] public sealed class InspectorData { public Vector2Int cell; public int rot, paid, id, at; public float heat, share; public bool stopping, held, let; public List<PieceData> pieces = new List<PieceData>(); public string log; }
+        /// <summary>Uma peça dentro de uma máquina: a forma, em texto, os graus a que está, que parte é da peça de origem, e onde vai.</summary>
+        [Serializable] public sealed class HotData { public string shape; public float heat, share, x; }
+        /// <summary>Uma máquina de arrefecer ou de reciclar vidro. sand é a areia já moída, em peças, e kilos o vidro moído ao todo.</summary>
+        [Serializable] public sealed class PlantData { public Vector2Int cell; public int kind, rot, paid, made, id; public float sand, kilos; public List<HotData> parts = new List<HotData>(); }
         [Serializable] public sealed class LiftData { public Vector2Int cell; public int rot, kind; public bool down; public int[] routes; public int id; }
         [Serializable] public sealed class ShelfData { public Vector2Int cell; public int rot, form, substance; public int[] loads; public int id, least; }
         /// <summary>Uma fila de células seguidas com o mesmo chão.</summary>
@@ -125,6 +129,7 @@ namespace Factory
         public List<BinData> bins = new List<BinData>();
         public List<TurnerData> turners = new List<TurnerData>();
         public List<InspectorData> inspectors = new List<InspectorData>();
+        public List<PlantData> plants = new List<PlantData>();
 
         static LoadData Load(RawKind k, int count, int bay = -1, int paid = 0) => new LoadData { form = (int)k.form, substance = (int)k.substance, count = count, bay = bay, paid = paid };
         static bool Real<T>(int v) where T : Enum => Enum.IsDefined(typeof(T), v);
@@ -160,6 +165,7 @@ namespace Factory
                 else if (e is Bin t) d.bins.Add(new BinData { cell = t.cell, rot = t.rot, paid = t.Refund, gone = t.Gone, id = t.id });
                 else if (e is Turner u) d.turners.Add(new TurnerData { cell = u.cell, rot = u.rot, turns = u.Turns, paid = u.Refund, made = u.Made, id = u.id });
                 else if (e is Inspector v) d.inspectors.Add(v.Data(v.cell));
+                else if (e is GlassPlant y) d.plants.Add(y.Data(y.cell));
                 else if (e is LiftStation l) d.lifts.Add(new LiftData { cell = l.origin, rot = l.rot, kind = (int)l.kind, down = l.down, routes = Enumerable.Range(0, l.Levels).Select(l.Route).ToArray(), id = l.id });
                 else if (e is Shelf s) d.shelves.Add(new ShelfData { cell = s.origin, rot = s.rot, form = (int)s.kind.form, substance = (int)s.kind.substance, loads = Enumerable.Range(0, Shelf.Slots).Select(i => s.LoadAt(i)?.count ?? 0).ToArray(), id = s.id, least = s.least });
 
@@ -308,6 +314,12 @@ namespace Factory
             {
                 Room(new[] { v.cell }, FactoryGrid.Inside);
                 g.grid.Add(new Inspector(v, v.cell, v.rot, g.world) { id = Id(v.id) });
+            });
+            foreach (var p in plants ?? new List<PlantData>()) Try("máquina de vidro", () =>
+            {
+                Need(Real<PlantKind>(p.kind), "tipo desconhecido");
+                Room(GlassPlant.Footprint(p.cell, p.rot), FactoryGrid.Inside);
+                g.grid.Add(new GlassPlant(p, p.cell, p.rot, g.world) { id = Id(p.id) });
             });
             Try("tubos de tinta", () => lost += g.tubes.Load(tubes));
             foreach (var b in belts) Try("tapete", () =>

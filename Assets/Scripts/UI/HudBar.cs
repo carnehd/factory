@@ -106,7 +106,7 @@ namespace Factory
 
         Strip GroupInHand => game.build.Mode switch
         {
-            BuildMode.Machine or BuildMode.Tube or BuildMode.Pump or BuildMode.Bin or BuildMode.Turner or BuildMode.Inspector => Strip.Machines, BuildMode.Belt or BuildMode.Lift => Strip.Belts, BuildMode.Shelf or BuildMode.Dock or BuildMode.Route => Strip.Store,
+            BuildMode.Machine or BuildMode.Tube or BuildMode.Pump or BuildMode.Bin or BuildMode.Turner or BuildMode.Inspector or BuildMode.Plant => Strip.Machines, BuildMode.Belt or BuildMode.Lift => Strip.Belts, BuildMode.Shelf or BuildMode.Dock or BuildMode.Route => Strip.Store,
             BuildMode.Floor or BuildMode.Space or BuildMode.Mark => Strip.Space, _ => Strip.None
         };
 
@@ -268,6 +268,17 @@ namespace Factory
             inspect.tooltip = "Mostra cada peça que passa e pode pará-la. Põe-se no meio de uma linha. Ocupa 1 célula.";
             inspect.EnableInClassList("on", game.build.Mode == BuildMode.Inspector);
             row.Add(inspect);
+            foreach (var (id, kind, name, say) in new[]
+                     {
+                         ("machine-cooler", PlantKind.Arrefecer, "Arrefecer", $"O vidro que sai do forno arrefece em 4 segundos, em vez de {Balance.AirSeconds:0}. Põe-se no meio de uma linha. Ocupa 2 células."),
+                         ("machine-crusher", PlantKind.Reciclar, "Reciclar", "Mói qualquer peça de vidro e devolve metade da areia. Uma empilhadora leva-a para a estante. Ocupa 2 células e precisa de 3 livres à frente.")
+                     })
+            {
+                var plant = Piece(id, thumbs.Plant(kind), null, name, Ui.Euro(GlassPlant.Price(kind)), () => Take(() => game.build.StartPlant(kind)));
+                plant.tooltip = say;
+                plant.EnableInClassList("on", game.build.Mode == BuildMode.Plant && game.build.PlantInHand == kind);
+                row.Add(plant);
+            }
             var bin = Piece("machine-bin", thumbs.Bin(), null, "Lixo", Ui.Euro(Balance.BinPrice), () => Take(() => game.build.SetMode(BuildMode.Bin)));
             bin.tooltip = "As peças que entram desaparecem. Recebe dos quatro lados e nunca enche. Ocupa 1 célula.";
             bin.EnableInClassList("on", game.build.Mode == BuildMode.Bin);

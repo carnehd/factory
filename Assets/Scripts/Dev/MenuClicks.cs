@@ -34,7 +34,7 @@ namespace Factory
             foreach (var (stuff, want) in new[]
                      {
                          ("Madeira", "Lamina Broca Fresa Torno Lixa Rotador *Gravar Tinta join *Carris"), ("Ferro", metal), ("Alumínio", metal),
-                         ("Vidro", "Rotador *Polir *Gravar furnace jet core Tinta join *Arrefecer *Reciclar")
+                         ("Vidro", "Rotador *Polir *Gravar furnace jet core Tinta join buy-Arrefecer buy-Reciclar")
                      })
             {
                 yield return ClickUi("ws-material-" + stuff);

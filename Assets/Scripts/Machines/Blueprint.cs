@@ -186,6 +186,8 @@ namespace Factory
         public string after;
         /// <summary>Qual das peças dela: 0 é a que ela faz, e n a sobra do passo n.</summary>
         public int afterOut;
+        /// <summary>Só trabalha vidro já frio. Rodar não lhe toca, e o forno recebe areia.</summary>
+        public bool NeedsCold => !IsFurnace && steps.Exists(s => s.type != ToolType.Rotador);
         /// <summary>Jato de água: por onde sai o que sobra da chapa, depois de todos os cortes. Nas outras, a peça sai sempre pela primeira saída.</summary>
         public Offcut sheet = Offcut.Saida1;
         /// <summary>Cada passo tira uma peça da chapa, que fica na mesa para o corte seguinte.</summary>

@@ -215,6 +215,8 @@ namespace Factory
 
         public VisualElement Inspector() => Picture("inspecao", "", t => RealInspector.Make(t).stop.SetActive(false), 205, 20, 1);
 
+        public VisualElement Plant(PlantKind kind) => Picture("vidro" + kind, "", t => GlassPlant.Look(kind, t), 115, 22, 1);
+
         public VisualElement Bin() => Picture("lixo", "", t => RealBin.Make(t), 205, 32, 1);
 
         public VisualElement Tube(TubeKind kind) => Picture("tubo" + (int)kind, "", t => RealTube.Sample(kind, t), 200, 30, 1.2f);

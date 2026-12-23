@@ -25,6 +25,7 @@ namespace Factory
         public List<FactoryData.BinData> bins = new List<FactoryData.BinData>();
         public List<FactoryData.TurnerData> turners = new List<FactoryData.TurnerData>();
         public List<FactoryData.InspectorData> inspectors = new List<FactoryData.InspectorData>();
+        public List<FactoryData.PlantData> plants = new List<FactoryData.PlantData>();
         /// <summary>Tapetes de fora que entregavam a esta linha, e para que lado.</summary>
         public List<LinkData> links = new List<LinkData>();
         /// <summary>A zona com nome, quando se pegou nela inteira, e as marcações que lá estavam.</summary>
@@ -32,12 +33,12 @@ namespace Factory
         public List<MarkData> marks = new List<MarkData>();
 
         /// <summary>O que se recebe se for vendida: o mesmo que apagar tudo uma coisa de cada vez.</summary>
-        public int Value => belts.Sum(b => Belt.Worth((ConveyorKind)b.kind, b.resist, b.free)) + machines.Sum(m => m.paid) + bins.Sum(b => b.paid) + turners.Sum(t => t.paid) + inspectors.Sum(v => v.paid);
+        public int Value => belts.Sum(b => Belt.Worth((ConveyorKind)b.kind, b.resist, b.free)) + machines.Sum(m => m.paid) + bins.Sum(b => b.paid) + turners.Sum(t => t.paid) + inspectors.Sum(v => v.paid) + plants.Sum(p => p.paid);
 
         static string Some(int n, string one, string many) => n == 0 ? null : n == 1 ? "1 " + one : n + " " + many;
-        public string Contents => string.Join(", ", new[] { Some(zones.Count, "zona", "zonas"), Some(machines.Count + bins.Count + turners.Count + inspectors.Count, "máquina", "máquinas"), Some(belts.Count, "tapete", "tapetes"), Some(lifts.Count, "elevador", "elevadores"), Some(marks.Count, "marcação", "marcações") }.Where(t => t != null));
+        public string Contents => string.Join(", ", new[] { Some(zones.Count, "zona", "zonas"), Some(machines.Count + bins.Count + turners.Count + inspectors.Count + plants.Count, "máquina", "máquinas"), Some(belts.Count, "tapete", "tapetes"), Some(lifts.Count, "elevador", "elevadores"), Some(marks.Count, "marcação", "marcações") }.Where(t => t != null));
 
-        public bool Sound => belts.Count + machines.Count + bins.Count + turners.Count + inspectors.Count + lifts.Count + zones.Count > 0 && zones.All(Zones.Sound) && marks.All(Zones.Sound) && machines.All(m => m.design >= 0 && m.design < designs.Count)
+        public bool Sound => belts.Count + machines.Count + bins.Count + turners.Count + inspectors.Count + plants.Count + lifts.Count + zones.Count > 0 && zones.All(Zones.Sound) && marks.All(Zones.Sound) && machines.All(m => m.design >= 0 && m.design < designs.Count)
             && belts.All(b => Enum.IsDefined(typeof(ConveyorKind), b.kind) && Enum.IsDefined(typeof(CornerKind), b.corner)) && lifts.All(l => Enum.IsDefined(typeof(LiftKind), l.kind) && l.routes != null);
 
         // ---------- Rodar e mudar de sítio ----------
@@ -94,7 +95,7 @@ namespace Factory
         public StoredLine Store(ZoneData zone) => Store(zone.level, zone.Rect, zone);
 
         /// <summary>O que se pode guardar com uma linha. As estantes e as entradas ficam.</summary>
-        public static bool Keeps(Entity e) => e is Machine || e is Belt || e is LiftStation || e is Bin || e is Turner || e is Inspector;
+        public static bool Keeps(Entity e) => e is Machine || e is Belt || e is LiftStation || e is Bin || e is Turner || e is Inspector || e is GlassPlant;
 
         /// <summary>Guarda só estas coisas, estejam onde estiverem neste nível.</summary>
         public StoredLine Store(int level, IEnumerable<Entity> things) => Store(level, default, null, new HashSet<Entity>(things.Where(Keeps)));
@@ -123,6 +124,7 @@ namespace Factory
                 else if (e is Bin n) line.bins.Add(new FactoryData.BinData { cell = Flat(n.cell) - min, rot = n.rot, paid = n.Refund, gone = n.Gone, id = n.id });
                 else if (e is Turner u) line.turners.Add(new FactoryData.TurnerData { cell = Flat(u.cell) - min, rot = u.rot, turns = u.Turns, paid = u.Refund, made = u.Made, id = u.id });
                 else if (e is Inspector v) line.inspectors.Add(v.Data(Flat(v.cell) - min));
+                else if (e is GlassPlant y) { line.plants.Add(y.Data(Flat(y.cell) - min)); y.TakeBox()?.Destroy(); }
                 else if (e is LiftStation l) line.lifts.Add(new FactoryData.LiftData { cell = l.origin - min, rot = l.rot, kind = (int)l.kind, down = l.down, routes = Enumerable.Range(0, l.Levels).Select(l.Route).ToArray(), id = l.id });
             foreach (var e in game.grid.entities)
                 if (e is Belt b && !set.Contains(b) && FactoryGrid.Level(b.cell) == level)
@@ -183,6 +185,11 @@ namespace Factory
             foreach (var b in line.bins) Small(b.cell, -1);
             foreach (var t in line.turners) Small(t.cell, t.rot + turn & 3);
             foreach (var v in line.inspectors) Small(v.cell, v.rot + turn & 3);
+            foreach (var p in line.plants)
+            {
+                var at = FactoryGrid.On(level, line.At(p.cell, spot, turn));
+                foreach (var c in GlassPlant.Footprint(at, p.rot + turn & 3)) Cell(c, game.grid.Free(c) && Floored(p, level), p.rot + turn & 3);
+            }
             foreach (var z in line.zones) all &= game.zones.Refuse(level, line.ZoneAt(z, spot, turn)) == null;
             foreach (var l in line.lifts)
             {
@@ -194,12 +201,16 @@ namespace Factory
             return all;
         }
 
+        /// <summary>A de reciclar precisa da empilhadora, que só anda no rés do chão.</summary>
+        static bool Floored(FactoryData.PlantData p, int level) => level == 0 || p.kind != (int)PlantKind.Reciclar;
+
         /// <summary>Porque é que a linha não pode ficar aqui.</summary>
         public string Refusal(StoredLine line, int level, Vector2Int spot, int turn)
         {
             foreach (var z in line.zones) if (game.zones.Refuse(level, line.ZoneAt(z, spot, turn)) is string no) return no;
             foreach (var m in line.machines) if (game.tubes.Refuse(Design(line, m), FactoryGrid.On(level, line.At(m.cell, spot, turn)), m.rot + turn) is string no) return no;
             foreach (var m in line.machines) if (game.FloorNo(Design(line, m), FactoryGrid.On(level, line.At(m.cell, spot, turn)), m.rot + turn) is string no) return no;
+            if (!line.plants.All(p => Floored(p, level))) return "A máquina de reciclar vidro só fica no rés do chão.";
             return line.lifts.Count > 0 ? "Aqui não cabe. As células têm de estar livres, e o elevador precisa do mesmo espaço nos outros níveis." : "Aqui não cabe. As células têm de estar todas livres.";
         }
 
@@ -226,6 +237,7 @@ namespace Factory
             foreach (var b in line.bins) Add(new Bin(FactoryGrid.On(level, line.At(b.cell, spot, turn)), b.rot + turn, game.world, b.paid, b.gone) { id = b.id });
             foreach (var t in line.turners) Add(new Turner(t.turns, FactoryGrid.On(level, line.At(t.cell, spot, turn)), t.rot + turn, game.world, t.paid, t.made) { id = t.id });
             foreach (var v in line.inspectors) Add(new Inspector(v, FactoryGrid.On(level, line.At(v.cell, spot, turn)), v.rot + turn, game.world));
+            foreach (var p in line.plants) Add(new GlassPlant(p, FactoryGrid.On(level, line.At(p.cell, spot, turn)), p.rot + turn & 3, game.world));
             foreach (var b in line.belts)
                 Add(b.Make(FactoryGrid.On(level, line.At(b.cell, spot, turn)), game.world, turn));
             foreach (var z in line.zones)

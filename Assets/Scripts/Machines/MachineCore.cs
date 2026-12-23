@@ -393,11 +393,10 @@ namespace Factory
 
         static readonly Color hot = new Color(1, 0.42f, 0.1f, 0.96f);
 
-        /// <summary>A areia fica em brasa, sai vidro ainda laranja e arrefece até ficar transparente.</summary>
+        /// <summary>A areia fica em brasa, e sai vidro ainda laranja, que só arrefece no tapete ou no túnel.</summary>
         Color? Heat(float u)
         {
-            if (u >= 1) return null;
-            return swapped ? Color.Lerp(hot, Mats.Glass.GetColor("_BaseColor"), Mathf.InverseLerp(0.62f, 1, u)) : Color.Lerp(Color.white, hot, Mathf.InverseLerp(0.1f, 0.45f, u));
+            return swapped ? hot : Color.Lerp(Color.white, hot, Mathf.InverseLerp(0.1f, 0.45f, u));
         }
 
         GameObject dust, curls;
@@ -439,7 +438,7 @@ namespace Factory
             if (cuts) Fx.Chips(root.transform.TransformPoint(c + Processor.ToolPoint(before, s) * S), Mats.ForTag(FaceTag.Cut, before.substance));
             if (result.offcut == null) return;
             Vector3 at = c + result.offcutCenter * S;
-            var off = new PartItem(result.offcut, root.transform);
+            var off = new PartItem(result.offcut, root.transform) { share = main.share * result.offcut.volume / Mathf.Max(1e-6f, result.main.volume) };
             off.t.localPosition = at;
             if (s.offcut == Offcut.Lixo) Fx.Scrap(off, root.transform.TransformVector(s.Direction + Vector3.up * 0.4f));
             else Send(offcutSlot = s.offcut == Offcut.Saida1 ? 0 : 1, off, at);

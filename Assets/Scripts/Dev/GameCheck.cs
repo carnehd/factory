@@ -140,6 +140,9 @@ namespace Factory.Dev
             else if (part == "mesa") yield return TurnerRules();
             else if (part == "lixa") yield return SandRules();
             else if (part == "vidrojogo") yield return GlassRules();
+            else if (part == "vidrofrio") yield return ColdRules();
+            else if (part == "copia") yield return CopyRules();
+            else if (part == "vidroareia") yield return CulletRules();
             else if (part == "desenhar") yield return SketchRules();
             else if (part == "medidas") yield return MeasureRules();
             else if (part == "inspecao") yield return InspectorRules();

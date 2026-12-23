@@ -174,7 +174,11 @@ namespace Factory
             var other = cell == center ? core.AloneSecond ?? reservedSecond : core.AloneFirst ?? reservedBy;
             return bp.Refuses(item.Shape.substance, other?.Shape.substance);
         }
-        public override bool Takes(PartItem item, Vector2Int cell) => WhyNot(item, cell) == null;
+        public override bool Takes(PartItem item, Vector2Int cell) => WhyNot(item, cell) == null && !(bp.NeedsCold && item.Hot);
+        PartItem cooling;
+        long coolingAt = -1000;
+        /// <summary>Segundos que faltam para arrefecer o vidro que está à porta, ou 0.</summary>
+        public float Cooling => cooling != null && Game.I.Steps - coolingAt < 100 ? cooling.ColdIn : 0;
         long refusedAt = -1000;
         string refused;
         bool said;
@@ -182,7 +186,10 @@ namespace Factory
         public string Refusing => Game.I.Steps - refusedAt < 100 ? refused : null;
         public override void Refuse(PartItem item, Vector2Int cell)
         {
-            (refused, refusedAt) = (WhyNot(item, cell), Game.I.Steps);
+            string no = WhyNot(item, cell);
+            // Só está quente: espera à entrada, e entra assim que arrefecer.
+            if (no == null) { (cooling, coolingAt) = (item, Game.I.Steps); return; }
+            (refused, refusedAt) = (no, Game.I.Steps);
             // À espera da outra peça do par é normal. Só avisa se o material não serve mesmo.
             if (said || !bp.IsBooth && !bp.IsGlass && bp.Refuses(item.Shape.substance, null) == null) return;
             said = true;

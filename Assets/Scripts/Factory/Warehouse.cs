@@ -37,6 +37,23 @@ namespace Factory
 
         /// <summary>As entradas das linhas. A primeira existe sempre.</summary>
         public readonly List<Dock> docks = new List<Dock>();
+        /// <summary>As máquinas de reciclar vidro: deixam caixas de areia para arrumar.</summary>
+        public readonly List<GlassPlant> crushers = new List<GlassPlant>();
+
+        /// <summary>A empilhadora consegue chegar à caixa desta máquina?</summary>
+        public bool Reaches(GlassPlant p) => Reached.Contains(p.Stand) && Reached.Contains(p.BoxCell) && Reached.Contains(p.cell + Dir.Cell(p.rot) * 3);
+
+        /// <summary>A caixa de areia mais perto que esta empilhadora pode ir buscar agora, ou null.</summary>
+        public GlassPlant NextBox(Forklift who)
+        {
+            GlassPlant best = null;
+            foreach (var p in crushers)
+            {
+                if (!p.Ready || p.fetcher != null && p.fetcher != who || !Reaches(p) || !who.Serves(p.Stand) || RoomFor(RawKind.Sand, p.StandWorld, who) == null) continue;
+                if (best == null || (p.StandWorld - who.Position).sqrMagnitude < (best.StandWorld - who.Position).sqrMagnitude) best = p;
+            }
+            return best;
+        }
         /// <summary>O que o jogador quer na primeira entrada.</summary>
         public RawKind Wanted { get => docks[0].Wanted; set => docks[0].Wanted = value; }
         /// <summary>Carga lá fora que não tem estante onde caiba.</summary>

@@ -2946,6 +2946,12 @@ namespace Factory
                 End();
                 yield break;
             }
+            if (part == "vidrofrio" || part == "vidrocompra")
+            {
+                yield return part == "vidrofrio" ? ColdLine() : ColdShop();
+                End();
+                yield break;
+            }
             if (part == "vidrofabrica")
             {
                 yield return GlassLine();

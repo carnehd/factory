@@ -143,13 +143,15 @@ namespace Factory
             Set(d.stopping);
             if (d.at <= 0 || d.at > log.kinds.Count) return;
             (kind, t, held, let) = (d.at - 1, Half, d.held, d.let);
-            item = new PartItem(log.kinds[kind].shape, parent);
+            item = new PartItem(log.kinds[kind].shape, parent) { Heat = d.heat };
+            if (d.share > 0) item.share = d.share;
             Put(item, 0.5f);
         }
 
         internal FactoryData.InspectorData Data(Vector2Int at)
         {
             var d = new FactoryData.InspectorData { cell = at, rot = rot, paid = paid, id = id, stopping = Stopping, at = kind + 1, held = held, let = let, log = log.Pack() };
+            if (kind >= 0) (d.heat, d.share) = (item.Heat, item.share);
             foreach (var k in log.kinds) d.pieces.Add(new FactoryData.PieceData { shape = ShapeText.Of(k.shape), name = k.name });
             return d;
         }

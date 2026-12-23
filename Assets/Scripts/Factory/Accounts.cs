@@ -136,6 +136,7 @@ namespace Factory
             Bin b => b.Busy,
             Turner t => t.Busy,
             Inspector v => v.Busy,
+            GlassPlant g => g.Busy,
             _ => false
         };
 
@@ -152,6 +153,7 @@ namespace Factory
                 case Pump _: return new Rates { light = working ? Balance.PumpLight : Balance.PumpIdle };
                 case Turner _: return new Rates { light = working ? Balance.TurnerLight : Balance.TurnerIdle };
                 case Inspector _: return new Rates { light = working ? Balance.InspectorLight : Balance.InspectorIdle };
+                case GlassPlant g: return new Rates { light = working ? g.Cools ? Balance.CoolerLight : Balance.CrusherLight : Balance.PlantIdle, upkeep = Balance.PlantUpkeep };
                 case Bin _: return new Rates { light = working ? Balance.BinLight : Balance.BinIdle };
                 default: return default;
             }
