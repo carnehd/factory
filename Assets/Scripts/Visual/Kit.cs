@@ -78,12 +78,46 @@ namespace Factory
             return m;
         }
 
+        static Material ironShine, glassShine, frost;
+        /// <summary>O risco no vidro: branco e fosco. Transparente, quase não se via.</summary>
+        static Material Frost
+        {
+            get
+            {
+                if (frost) return frost;
+                frost = Copy("RealBurnt");
+                frost.SetColor("_BaseColor", new Color(0.93f, 0.97f, 0.97f));
+                return frost;
+            }
+        }
+        /// <summary>O brilho de uma face polida: o ferro fica escuro como um espelho, o alumínio claro, e o vidro sem nada que o embacie.</summary>
+        static Material Polished(Substance m)
+        {
+            if (m == Substance.Alumínio) return Load("RealPolished");
+            if (m == Substance.Ferro)
+            {
+                if (ironShine) return ironShine;
+                ironShine = Copy("RealPolished");
+                ironShine.SetColor("_BaseColor", new Color(0.56f, 0.575f, 0.6f));
+                return ironShine;
+            }
+            if (glassShine) return glassShine;
+            glassShine = new Material(Glass);
+            glassShine.SetFloat("_Smoothness", 1);
+            glassShine.SetFloat("_Relief", 0);
+            glassShine.SetColor("_BaseColor", new Color(0.72f, 0.95f, 0.99f, 0.2f));
+            return glassShine;
+        }
+
         static readonly Dictionary<(int, Substance), Material> tags = new Dictionary<(int, Substance), Material>();
         public static Material ForTag(int tag, Substance m)
         {
             if (tag == FaceTag.Sand) return Sand;
             if (tag == FaceTag.Bark) return Bark;
             if (tag == FaceTag.Sanded) return WoodSanded;
+            if (tag == FaceTag.Engraved) return m == Substance.Vidro ? Frost : Load("RealBurnt");
+            if (tag == FaceTag.Polished) return Polished(m);
+            if (tag == FaceTag.Cracked) return Load("RealBurnt");
             if (tag == FaceTag.Raw || tag == FaceTag.Cut)
                 return m switch
                 {

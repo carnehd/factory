@@ -99,6 +99,10 @@ namespace Factory
         public const int Bark = 98;
         /// <summary>Madeira passada pela lixa.</summary>
         public const int Sanded = 97;
+        /// <summary>Vidro ou metal polido, e o risco de um desenho gravado.</summary>
+        public const int Polished = 96, Engraved = 95;
+        /// <summary>Chapa que rachou por ser dobrada com uma curva apertada de mais.</summary>
+        public const int Cracked = 94;
         public const int Sand = 99;
 
         public static readonly string[] PaintNames = { "Vermelho", "Azul", "Amarelo", "Verde", "Branco", "Preto" };
@@ -403,10 +407,13 @@ namespace Factory
         float LongestSide => Mathf.Max(size.x, Mathf.Max(size.y, size.z));
 
         List<Solid.Bsp> bsps;
+        /// <summary>Uma peça com a mesma forma e no mesmo sítio, de que esta só muda o aspeto: compara-se por ela.</summary>
+        internal PartShape like;
 
         /// <summary>Diz se um ponto está dentro, fora ou em cima da superfície de alguma das partes.</summary>
         public byte Locate(V3d p)
         {
+            if (like != null) return like.Locate(p);
             bsps ??= bodies.ConvertAll(b => Solid.Bsp.Build(b.polys));
             byte r = Solid.Bsp.Outside;
             foreach (var b in bsps)

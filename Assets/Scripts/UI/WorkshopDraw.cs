@@ -630,7 +630,7 @@ namespace Factory
             Arrange(skOptions, LeftRoom);
             skStep.Clear();
             skStep.Add(Ui.Text($"Passo {Selected + 1}", "muted"));
-            skStep.Add(Ui.Text(Draft.IsGlass ? "Jato de água" : "Fresa, " + s.mill.ToString().ToLower()));
+            skStep.Add(Ui.Text(Draft.IsGlass ? "Jato de água" : s.Marks ? "Gravar" : "Fresa, " + s.mill.ToString().ToLower()));
             ShowBars();
         }
 
@@ -647,7 +647,7 @@ namespace Factory
             skStraight.Q<Label>().text = face.n.y > 0.7f ? "De cima" : "Endireitar";
             skAll.style.display = zoom > 1.01f ? DisplayStyle.Flex : DisplayStyle.None;
             skRule.EnableInClassList("on", rule);
-            bool open = s.mill != MillMode.Rasgo && any && !LastClosed(s) && s.shut;
+            bool open = !s.Loose && any && !LastClosed(s) && s.shut;
             bool misses = any && ink == null && !open && !Cutting && shownCut != null && shownCut.first.missed;
             skFoot.text = open ? "Fecha a linha para ela cortar" : misses ? "O desenho não chega a tocar na peça" : any || ink != null ? "" : "Arrasta para desenhar, ou clica para pôr pontos";
             skFoot.EnableInClassList("bold", open || misses);
@@ -718,7 +718,7 @@ namespace Factory
                     var p = OnView(Seen(q));
                     if (ink == null && !fresh && !LastClosed(s)) Path(new List<Vector2> { Spot(s, s.pts.Count - 1), q }, false, new Color(Ink.r, Ink.g, Ink.b, 0.4f), 2);
                     // O rato é a ponta da fresa, do tamanho verdadeiro.
-                    float r = s.diameter / 2 * DrawScale;
+                    float r = Mathf.Max(3, s.diameter / 2 * DrawScale);
                     foreach (var (color, width) in new[] { (InkUnder, 3f), (Color.white, 1.5f) }) { g.strokeColor = color; g.lineWidth = width; Round(p, r); g.Stroke(); }
                     foreach (var d in new[] { new Vector2(6, 0), new Vector2(0, 6) }) { g.BeginPath(); g.MoveTo(p - d); g.LineTo(p + d); g.Stroke(); }
                 }

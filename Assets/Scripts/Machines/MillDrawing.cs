@@ -40,7 +40,7 @@ namespace Factory
         {
             if (s.shut) return;
             s.shut = true;
-            if (s.mill == MillMode.Rasgo) return;
+            if (s.Loose) return;
             for (int i = 0; i < s.pts.Count;)
             {
                 var (a, b) = LineOf(s.pts, i);
@@ -64,11 +64,11 @@ namespace Factory
                     var q = Vector2.Scale(pts[k], half);
                     if (l.pts.Count == 0 || Vector2.Distance(l.pts[l.pts.Count - 1], q) > 2e-3f) l.pts.Add(q);
                 }
-                if (s.mill != MillMode.Rasgo && !s.shut) l.closed = true;
+                if (!s.Loose && !s.shut) l.closed = true;
                 if (l.closed && l.pts.Count > 1 && Vector2.Distance(l.pts[0], l.pts[l.pts.Count - 1]) <= 2e-3f) l.pts.RemoveAt(l.pts.Count - 1);
                 if (l.pts.Count < 3) l.closed = false;
                 // Uma caixa ou um recorte precisam de uma área.
-                if (s.mill != MillMode.Rasgo && !l.closed) continue;
+                if (!s.Loose && !l.closed) continue;
                 if (s.curved && l.pts.Count > 2) l.pts = Bend(l.pts, l.closed, pts.Count > Plain ? 0 : Mathf.Clamp(160 / pts.Count, 2, 6));
                 list.Add(l);
             }

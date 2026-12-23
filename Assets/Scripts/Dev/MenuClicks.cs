@@ -30,11 +30,11 @@ namespace Factory
             g.orders.Bring("Meio bloco");
             yield return NewDesign();
             yield return Wait(0.6f);
-            const string metal = "Lamina Broca Fresa Torno Prensa Rotador *Dobrar *Rebarbar *Polir *Gravar Tinta join *Calandra *Carris *Reciclar";
+            const string metal = "Lamina Broca Fresa Torno Prensa Rotador Dobrar *Rebarbar Polir Gravar Tinta join *Calandra *Carris *Reciclar";
             foreach (var (stuff, want) in new[]
                      {
                          ("Madeira", "Lamina Broca Fresa Torno Lixa Rotador *Gravar Tinta join *Carris"), ("Ferro", metal), ("Alumínio", metal),
-                         ("Vidro", "Rotador *Polir *Gravar furnace jet core Tinta join buy-Arrefecer buy-Reciclar")
+                         ("Vidro", "Rotador Polir Gravar furnace jet core Tinta join buy-Arrefecer buy-Reciclar")
                      })
             {
                 yield return ClickUi("ws-material-" + stuff);

@@ -6,30 +6,51 @@ namespace Factory
     /// <summary>
     /// A lixa: alisa a madeira à vista sem lhe mexer na forma nem nas medidas. Uma face lixada é uma etiqueta própria, por isso o
     /// que se cortar ou furar depois volta a ficar por lixar.
+    /// Polir é o mesmo no vidro e no metal: anda pelas faces da mesma maneira, com outra ponta e outra etiqueta.
     /// </summary>
     public static class Sanding
     {
+        /// <summary>O que anda pela peça. O jogador só diz que a quer polida: a ponta escolhe-se pelo material e pela forma.</summary>
+        public enum Rub { Lixa, Feltro, Almofada, Pano }
+
+        /// <summary>No vidro, o feltro para faces direitas, e a almofada se alguma for curva. No metal, a roda de pano.</summary>
+        public static Rub TipFor(PartShape shape, ToolStep s) => s.type == ToolType.Lixa ? Rub.Lixa : !shape.Has(Substance.Vidro) ? Rub.Pano
+            : shape.bodies.Exists(b => b.substance == Substance.Vidro && b.polys.Exists(p => p.smooth && Picks(p, s.faces))) ? Rub.Almofada : Rub.Feltro;
+        static bool Works(Rub r, Substance m) => r switch { Rub.Lixa => m == Substance.Madeira, Rub.Pano => m is Substance.Ferro or Substance.Alumínio, _ => m == Substance.Vidro };
+        static int TagOf(Rub r) => r == Rub.Lixa ? FaceTag.Sanded : FaceTag.Polished;
+        /// <summary>Raio do que encosta, em unidades da peça, e as linhas que faz no máximo em cada face.</summary>
+        static float PadOf(Rub r) => r switch { Rub.Lixa => Pad, Rub.Feltro => RealPolish.FeltR / PartItem.Scale, Rub.Almofada => 0.055f, _ => 0.06f };
+        static int RowsOf(Rub r) => r is Rub.Lixa or Rub.Feltro ? 3 : 5;
+
         /// <summary>As faces que se escolhem: 0 = todas, 1 = topo, 2 = lados. É a mesma escolha da tinta.</summary>
         public static bool Picks(Poly p, int faces) => faces == 0 || (faces == 1 ? Top(p) : System.Math.Abs(p.plane.n.y) <= 0.7);
         static bool Top(Poly p) => p.plane.n.y > 0.7;
-        /// <summary>Madeira à vista. Onde há tinta, a lixa não toca.</summary>
+        /// <summary>Material à vista. Onde há tinta, não se lixa nem se pule.</summary>
         static bool Bare(Poly p) => p.tag is FaceTag.Raw or FaceTag.Cut or FaceTag.Bark;
 
         public static StepResult Apply(PartShape shape, ToolStep s)
         {
             bool any = false;
-            var parts = shape.bodies.ConvertAll(b => b.substance != Substance.Madeira ? b : new SolidPart(b.polys.ConvertAll(p =>
+            var rub = TipFor(shape, s);
+            int tag = TagOf(rub);
+            var parts = shape.bodies.ConvertAll(b => !Works(rub, b.substance) ? b : new SolidPart(b.polys.ConvertAll(p =>
             {
                 if (!Bare(p) || !Picks(p, s.faces)) return p;
                 any = true;
-                return new Poly(p.v, p.plane, FaceTag.Sanded, p.smooth);
+                return new Poly(p.v, p.plane, tag, p.smooth);
             }), b.substance, b.trunk));
-            return any ? new StepResult { main = new PartShape(parts, out var c), mainCenter = c } : new StepResult { main = shape, missed = true };
+            return any ? new StepResult { main = new PartShape(parts, out var c) { like = shape }, mainCenter = c } : new StepResult { main = shape, missed = true };
         }
 
         /// <summary>Porque é que não há nada para lixar nesta peça.</summary>
         public static string Why(PartShape p, ToolStep s)
         {
+            if (s.type == ToolType.Polir)
+            {
+                var rub = TipFor(p, s);
+                if (!p.bodies.Exists(b => Works(rub, b.substance))) return $"só se pule vidro, ferro e alumínio, e a peça é de {p.substance.ToString().ToLower()}";
+                return p.bodies.Exists(b => Works(rub, b.substance) && b.polys.Exists(q => Picks(q, s.faces) && q.tag == FaceTag.Polished)) ? "a peça já está polida" : "a peça está tapada com tinta";
+            }
             if (!p.Has(Substance.Madeira)) return $"a lixa só trabalha madeira e a peça é de {p.substance.ToString().ToLower()}";
             bool done = false, painted = false;
             foreach (var b in p.bodies)
@@ -45,6 +66,27 @@ namespace Factory
             foreach (var b in s.bodies)
                 if (b.substance == Substance.Madeira) foreach (var p in b.polys) { double a = p.Area(); wood += a; if (p.tag == FaceTag.Sanded) smooth += a; }
             return smooth < 1e-6 ? 0 : smooth > wood * 0.995 ? 2 : 1;
+        }
+
+        /// <summary>O mesmo para o vidro e o metal polidos.</summary>
+        static int Shine(PartShape s)
+        {
+            double all = 0, done = 0;
+            foreach (var b in s.bodies)
+                if (Engraving.Works(b.substance)) foreach (var p in b.polys) { if (p.tag == FaceTag.Engraved) continue; double a = p.Area(); all += a; if (p.tag == FaceTag.Polished) done += a; }
+            return done < 1e-6 ? 0 : done > all * 0.995 ? 2 : 1;
+        }
+
+        /// <summary>O acabamento da peça, com o ícone de cada coisa: lixada, polida, gravada.</summary>
+        public static List<(string icon, string text)> Finish(PartShape s)
+        {
+            var all = new List<(string, string)>();
+            if (Say(s) is string wood) all.Add(("sand", wood));
+            int shine = Shine(s);
+            if (shine > 0) all.Add(("polish", shine == 2 ? "Polida" : "Polida em parte"));
+            if (Engraving.On(s)) all.Add(("engrave", "Gravada"));
+            if (Bending.Cracked(s)) all.Add(("warn", "Rachada"));
+            return all;
         }
 
         public static string Say(PartShape s) => Of(s) switch { 2 => "Lixada", 1 => "Lixada em parte", _ => null };
@@ -70,17 +112,19 @@ namespace Factory
             readonly int stages;
             long used;
 
-            static readonly Dictionary<(PartShape, int), Path> all = new Dictionary<(PartShape, int), Path>();
+            readonly Rub rub;
+            readonly float pad;
+            static readonly Dictionary<(PartShape, int, Rub), Path> all = new Dictionary<(PartShape, int, Rub), Path>();
             static long clock;
             const int Most = 16;
 
-            public static Path For(PartShape shape, int faces)
+            public static Path For(PartShape shape, int faces, Rub rub = Rub.Lixa)
             {
-                if (!all.TryGetValue((shape, faces), out var p))
+                if (!all.TryGetValue((shape, faces, rub), out var p))
                 {
                     if (all.Count >= Most)
                     {
-                        (PartShape, int) oldest = default;
+                        (PartShape, int, Rub) oldest = default;
                         long at = long.MaxValue;
                         foreach (var kv in all) if (kv.Value.used < at) (oldest, at) = (kv.Key, kv.Value.used);
                         // Uma peça ainda pode estar a mostrar uma destas malhas: só se apagam as que ninguém pede há muito.
@@ -90,20 +134,22 @@ namespace Factory
                             all.Remove(oldest);
                         }
                     }
-                    all[(shape, faces)] = p = new Path(shape, faces);
+                    all[(shape, faces, rub)] = p = new Path(shape, faces, rub);
                 }
                 p.used = ++clock;
                 return p;
             }
 
-            Path(PartShape shape, int faces)
+            Path(PartShape shape, int faces, Rub rub)
             {
-                this.shape = shape;
+                (this.shape, this.rub, pad) = (shape, rub, PadOf(rub));
+                float Pad = pad;
+                int most = RowsOf(rub);
                 Vector3 e = shape.size * 0.5f;
                 float t = 0, around = new Vector2(e.x, e.z).magnitude + 0.1f;
                 int stage = 0;
                 void Add(float dt, Vector3 at, Vector3 n, float angle, float lift, bool on) => keys.Add(new Key { t = t += dt, at = at, normal = n, angle = angle, lift = lift, on = on, stage = stage });
-                static int Rows(float half) => Mathf.Clamp(Mathf.CeilToInt(2 * half / (1.6f * Pad)), 1, 3);
+                int Rows(float half) => Mathf.Clamp(Mathf.CeilToInt(2 * half / (1.6f * Pad)), 1, most);
                 int top = Rows(e.z), side = Rows(e.y);
 
                 // Varre uma face: linhas ao longo de a, umas a seguir às outras ao longo de b.
@@ -120,7 +166,7 @@ namespace Factory
                             float k = i / 6f * 2 - 1, y = rows == 1 ? 0 : r / (rows - 1f) * 2 - 1;
                             if (r % 2 == 1) k = -k;
                             stage = from + r * Columns + Mathf.Min(Columns, (int)(i / 6f * Columns + 0.01f));
-                            if (!Touch(shape, d, a, b, k * ra, y * rb, out var at, out var n)) continue;
+                            if (!Touch(shape, Pad, d, a, b, k * ra, y * rb, out var at, out var n)) continue;
                             (at, n) = (turn * at, turn * n);
                             if (first) Add(0.5f, at + n * 0.12f, n, angle, lift, false);
                             Add(first ? 0.25f : i == 0 ? 0.35f : 0.2f, at, n, angle, lift, true);
@@ -166,7 +212,7 @@ namespace Factory
                     var made = new List<(Poly, int)>();
                     foreach (var p in body.polys)
                     {
-                        if (body.substance != Substance.Madeira || !Bare(p) || !Picks(p, faces)) { made.Add((p, int.MaxValue)); continue; }
+                        if (!Works(rub, body.substance) || !Bare(p) || !Picks(p, faces)) { made.Add((p, int.MaxValue)); continue; }
                         // A face de baixo só fica pronta no fim.
                         if (p.plane.n.y < -0.7) { made.Add((p, stages)); continue; }
                         bool up = Top(p);
@@ -235,12 +281,12 @@ namespace Factory
                 int stage = Mathf.Min(At(x).stage, stages);
                 if (stage <= 0) return null;
                 if (!shown.TryGetValue(stage, out var s))
-                    shown[stage] = s = new PartShape(pieces.ConvertAll(b => new SolidPart(b.faces.ConvertAll(f => f.stage <= stage ? new Poly(f.p.v, f.p.plane, FaceTag.Sanded, f.p.smooth) : f.p), b.body.substance, b.body.trunk)));
+                    shown[stage] = s = new PartShape(pieces.ConvertAll(b => new SolidPart(b.faces.ConvertAll(f => f.stage <= stage ? new Poly(f.p.v, f.p.plane, TagOf(rub), f.p.smooth) : f.p), b.body.substance, b.body.trunk)));
                 return s;
             }
 
             /// <summary>Onde o prato assenta, vindo da direção d: a média das faces por baixo dele, sem entrar em nenhuma.</summary>
-            static bool Touch(PartShape shape, Vector3 d, Vector3 a, Vector3 b, float x, float y, out Vector3 at, out Vector3 normal)
+            static bool Touch(PartShape shape, float Pad, Vector3 d, Vector3 a, Vector3 b, float x, float y, out Vector3 at, out Vector3 normal)
             {
                 var hits = new List<Vector3>();
                 Vector3 sum = default;
@@ -262,7 +308,8 @@ namespace Factory
                 return true;
             }
 
-            static bool Ray(PartShape shape, Vector3 from, Vector3 d, out float best, out Vector3 normal)
+            /// <summary>A face mais longe na direção d, a contar de from.</summary>
+            internal static bool Ray(PartShape shape, Vector3 from, Vector3 d, out float best, out Vector3 normal)
             {
                 best = float.MinValue;
                 normal = default;

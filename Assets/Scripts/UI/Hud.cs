@@ -410,11 +410,11 @@ namespace Factory
         public static string ToolIcon(ToolType t) => t switch
         {
             ToolType.Lamina => "saw", ToolType.Broca => "drill", ToolType.Prensa => "press", ToolType.Rotador => "rot",
-            ToolType.Tinta => "paint", ToolType.Torno => "lathe", ToolType.Fresa => "mill", ToolType.Molde => "mould", ToolType.Lixa => "sand", _ => "join"
+            ToolType.Tinta => "paint", ToolType.Torno => "lathe", ToolType.Fresa => "mill", ToolType.Molde => "mould", ToolType.Lixa => "sand", ToolType.Polir => "polish", ToolType.Dobrar => "bend", _ => "join"
         };
 
         /// <summary>O ícone de um passo: as pontas do vidro têm o delas.</summary>
-        public static string ToolIcon(ToolStep s) => GlassCell.Jets(s) ? "jet" : s.ring ? "corebit" : ToolIcon(s.type);
+        public static string ToolIcon(ToolStep s) => GlassCell.Jets(s) ? "jet" : s.ring ? "corebit" : s.Marks ? "engrave" : ToolIcon(s.type);
 
         static string IconOf(MachineBlueprint bp) => bp.steps.Count > 0 ? ToolIcon(bp.steps[0]) : "arm";
 

@@ -141,6 +141,9 @@ namespace Factory.Dev
             else if (part == "lixa") yield return SandRules();
             else if (part == "vidrojogo") yield return GlassRules();
             else if (part == "vidrofrio") yield return ColdRules();
+            else if (part == "polir") yield return ShineRules();
+            else if (part == "garras") yield return ClawRules();
+            else if (part == "dobrar") yield return BendRules();
             else if (part == "copia") yield return CopyRules();
             else if (part == "vidroareia") yield return CulletRules();
             else if (part == "desenhar") yield return SketchRules();

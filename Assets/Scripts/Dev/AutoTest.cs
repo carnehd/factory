@@ -417,8 +417,8 @@ namespace Factory
             yield return ClickUi("ws-material-Ferro");
             yield return Wait(0.1f);
             Check(Root.Query<Label>(className: "match").First().text == "Pede madeira" && Seen(Root.Q("closed-Calandra")), "com ferro o pedido diz que pede madeira, e a barra muda com o material");
-            yield return ClickUi("closed-Polir");
-            Check(w.Draft.steps.Count == 0 && Root.Q("closed-Polir").ClassListContains("closed") && Root.Q("tool-Lixa") == null, "com ferro, a lixa não aparece, e a de polir está fechada e não junta nada");
+            yield return ClickUi("closed-Rebarbar");
+            Check(w.Draft.steps.Count == 0 && Root.Q("closed-Rebarbar").ClassListContains("closed") && Root.Q("tool-Lixa") == null, "com ferro, a lixa não aparece, e a de rebarbar está fechada e não junta nada");
             yield return ClickUi("ws-material-Madeira");
             yield return ClickText("Plástico");
             Check(Root.Q("ws-material-Madeira").ClassListContains("on"), "o plástico também está fechado");
@@ -575,7 +575,7 @@ namespace Factory
                 Check(m.type == ToolType.Fresa && m.diameter == 0.1f && m.depth == 0.1f, "a Fresa entra com ponta de 10 cm e 10 cm de fundo");
                 foreach (var side in new[] { 0, 90 })
                     foreach (MillPath path in new[] { MillPath.Reta, MillPath.Retangulo, MillPath.Circulo })
-                        foreach (MillMode mode in System.Enum.GetValues(typeof(MillMode)))
+                        foreach (MillMode mode in ((MillMode[])System.Enum.GetValues(typeof(MillMode))).Where(v => v != MillMode.Marca))
                             foreach (int n in new[] { 1, 5 })
                             {
                                 (m.tilt, m.yaw, m.path, m.mill, m.repeat, m.depth) = (side, 180, path, mode, n, 0.12f);
@@ -2943,6 +2943,18 @@ namespace Factory
             if (part == "menumaterial")
             {
                 yield return MenuByMaterial();
+                End();
+                yield break;
+            }
+            if (part == "dobrar" || part == "garras")
+            {
+                yield return part == "garras" ? ClawTips() : BendTips();
+                End();
+                yield break;
+            }
+            if (part == "polir" || part == "gravar")
+            {
+                yield return part == "polir" ? ShineTips() : EngraveClicks();
                 End();
                 yield break;
             }

@@ -22,7 +22,7 @@ namespace Factory
 
         static float Press(Fixing f) => f == Fixing.Cola ? 0.9f : f == Fixing.Encaixe ? 0.35f : 0.15f;
 
-        public static float Duration(Fixing f) => Travel + Down + Close + Lift + Swing + Align + Insert + Press(f) + Open + Up + f switch
+        public static float Duration(Fixing f, Claw c = Claw.Dedos) => (Travel + Down + Close + Lift + Swing + Align + Insert + Press(f) + Open + Up) * Claws.Pace(c) + f switch
         {
             Fixing.Cola => Travel + Spread, Fixing.Pregos => Travel + Joint.Nails.Length * PerNail + Up, Fixing.Solda => Travel + Weld + Up, _ => 0
         };
@@ -72,9 +72,10 @@ namespace Factory
             tools[Gripper] = new GameObject("Garra");
             tools[Gripper].transform.SetParent(root, false);
             var g = new Part.Group();
-            palm = Part.Get("Trave da montagem", RealTips.Palm).Show(tools[Gripper].transform, g);
-            Part.Get("Cubo da montagem", RealTips.PalmHub).Show(tools[Gripper].transform, g);
-            for (int i = 0; i < 2; i++)
+            if (step.claw != Claw.Dedos) Head(g);
+            else palm = Part.Get("Trave da montagem", RealTips.Palm).Show(tools[Gripper].transform, g);
+            if (step.claw == Claw.Dedos) Part.Get("Cubo da montagem", RealTips.PalmHub).Show(tools[Gripper].transform, g);
+            for (int i = 0; i < 2 && step.claw == Claw.Dedos; i++)
             {
                 // O dedo é feito do lado direito: o da esquerda fica virado.
                 var holder = new GameObject("Dedo").transform;
@@ -88,6 +89,34 @@ namespace Factory
             clamps = new[] { new Clamp(root, -1), new Clamp(root, 1), new Clamp(root, -1), new Clamp(root, 1) };
             Fingers(default, 0.1f, 0);
             Reset();
+        }
+
+        /// <summary>A parte das ventosas ou do íman que recua ao encostar, e as molas.</summary>
+        Transform head, springs;
+
+        /// <summary>As ventosas ou o íman. A origem da garra é a face que encosta à peça.</summary>
+        void Head(Part.Group g)
+        {
+            bool cups = step.claw == Claw.Ventosas;
+            length[Gripper] = Claws.Length(step.claw) - RealGrab.Give;
+            var on = new GameObject("Flange").transform;
+            on.SetParent(tools[Gripper].transform, false);
+            on.localPosition = Vector3.up * length[Gripper];
+            Transform Show(string n, Action<RealSaw.Link> make) => Part.Get(Claws.Name(step.claw) + ", " + n, make).Show(on, g);
+            if (cups) Show("corpo", k => RealGrab.CupBody(k.On)); else Show("corpo", k => RealGrab.MagBody(k.On));
+            head = cups ? Show("cabeça", k => RealGrab.CupHead(k.On)) : Show("cabeça", k => RealGrab.MagHead(k.On));
+            springs = cups ? Show("molas", k => RealGrab.CupSprings(k.On)) : Show("molas", k => RealGrab.MagSprings(k.On));
+            springs.localPosition = cups ? RealGrab.CupSpringAt : RealGrab.MagSpringAt;
+            Touch(1);
+        }
+
+        /// <summary>A cabeça recua contra as molas quando a peça está a menos do que a folga dela.</summary>
+        void Touch(float gap)
+        {
+            if (!head) return;
+            float give = Mathf.Clamp(RealGrab.Give - gap, 0, RealGrab.Give);
+            head.localPosition = Vector3.up * give;
+            springs.localScale = new Vector3(1, step.claw == Claw.Ventosas ? RealGrab.CupSpringScale(give) : RealGrab.MagSpringScale(give), 1);
         }
 
         void BuildFixer()
@@ -143,7 +172,8 @@ namespace Factory
             arm.Blend(mount, Vector3.up, k, ref p.position, ref p.rotation);
             tools[which].transform.localPosition = p.position;
             tools[which].transform.localRotation = p.rotation;
-            arm.Reach(p.position + p.rotation * mount, p.rotation * Vector3.up);
+            if (which == Gripper && head) arm.Reach(p.position + p.rotation * mount, p.rotation * Vector3.up, p.position + p.rotation * (mount + RealGrab.Plug), p.rotation * Vector3.up);
+            else arm.Reach(p.position + p.rotation * mount, p.rotation * Vector3.up);
         }
 
         /// <summary>Recolhe o braço. Com k = 1 já leva a ponta com que vai começar a seguir.</summary>
@@ -156,6 +186,7 @@ namespace Factory
 
         void Fingers(Grip g, float open, float slide)
         {
+            if (step.claw != Claw.Dedos) return;
             fingers[0].localPosition = new Vector3(-g.left * S - open, slide, 0);
             fingers[1].localPosition = new Vector3(g.right * S + open, slide, 0);
             float a = fingers[0].localPosition.x - 0.05f, b = fingers[1].localPosition.x + 0.05f;
@@ -225,7 +256,7 @@ namespace Factory
         static readonly Quaternion front = Quaternion.Euler(0, -90, 0);
 
         void Add(int tool, float time, Func<float, Pose> at, Action<float> act = null, bool travel = false) =>
-            moves.Add(new Move { tool = tool, time = time, at = at, act = act, travel = travel });
+            moves.Add(new Move { tool = tool, time = tool == Gripper ? time * Claws.Pace(step.claw) : time, at = at, act = act, travel = travel });
 
         /// <summary>Calcula onde ficam as peças. Devolve o sítio da peça 2 antes de encostar.</summary>
         void Layout(PartItem main, JointResult j, bool centred)
@@ -272,7 +303,7 @@ namespace Factory
                 Add(Gripper, Travel, _ => Hold(start + up * 0.12f, 0), _ => Fingers(g, 0.04f, 0), true);
             }
             else Add(Gripper, Travel, _ => Hold(start + up * 0.12f, 0), u => { Fingers(g, 0.04f, 0); Settle(u); }, true);
-            Add(Gripper, Down, u => Hold(start + up * (0.12f * (1 - Ease(u))), 0));
+            Add(Gripper, Down, u => Hold(start + up * (0.12f * (1 - Ease(u))), 0), u => Touch(0.12f * (1 - Ease(u))));
             Add(Gripper, Close, _ => Hold(start, 0), u => { Fingers(g, 0.04f * (1 - u), 0); if (u >= 1) holding = true; });
             Add(Gripper, Lift, u => Hold(Vector3.Lerp(start, lifted, Ease(u)), 0), u => { if (u >= 1) Lifted = true; });
             // Roda à volta do pé, como um braço a sério, e vira a peça pelo caminho.
@@ -288,7 +319,7 @@ namespace Factory
                     Fx.Scrap(held, root.TransformVector(Vector3.back + Vector3.right * 0.4f));
                     held = null;
                 });
-                Add(Gripper, Up, u => Hold(before + up * (0.2f * Ease(u)), 1), u => { Fingers(g, 0.04f * u, 0); Release(u); });
+                Add(Gripper, Up, u => Hold(before + up * (0.2f * Ease(u)), 1), u => { Fingers(g, 0.04f * u, 0); Touch(0.2f * Ease(u)); Release(u); });
                 return;
             }
             // Quanto mais fundo entra, mais tempo leva.
@@ -296,7 +327,7 @@ namespace Factory
             bool fixes = step.fixing == Fixing.Pregos || step.fixing == Fixing.Solda;
             Add(Gripper, Press(step.fixing), _ => Hold(final, 1), u => { if (fixes) Second(u); });
             Add(Gripper, Open, _ => Hold(final, 1), u => { holding = false; Fingers(g, 0.04f * u, Slide(final)); });
-            Add(Gripper, Up, u => Hold(final + up * (0.2f * Ease(u)), 1), u => { if (!fixes) Release(u); });
+            Add(Gripper, Up, u => Hold(final + up * (0.2f * Ease(u)), 1), u => { Touch(0.2f * Ease(u)); if (!fixes) Release(u); });
             if (step.fixing == Fixing.Pregos)
             {
                 Add(Fixer, Travel, _ => Shoot(0, 0.06f), null, true);
@@ -364,6 +395,7 @@ namespace Factory
             second.t.localPosition = at;
             second.t.localRotation = Quaternion.identity;
             Fingers(j.grip, 0, 0);
+            Touch(0);
             Place(Gripper, new Pose(at + Vector3.up * (j.grip.palm * S) + j.grip.from * S, j.grip.front ? front : Quaternion.identity), 1);
         }
 

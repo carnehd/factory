@@ -398,9 +398,11 @@ namespace Factory
             hint = null;
             drawFirst = false;
             for (int i = 0; i < Draft.steps.Count; i++) wrong.Add(Draft.IsAssembler || !chain[i].result.missed ? null : Missed(Draft.steps[i], chain[i].input));
+            for (int i = 0; i < Draft.steps.Count && !Draft.IsAssembler; i++)
+                if (wrong[i] == null && Draft.steps[i].type == ToolType.Dobrar && Bending.Measure(chain[i].input, Draft.steps[i]) is var fold && Bending.Cracks(fold)) wrong[i] = "A chapa racha: " + Bending.CrackText(fold);
             if (Drawn is ToolStep d)
             {
-                bool none = d.pts.Count == 0, area = d.mill != MillMode.Rasgo && MillDrawing.Strokes(d, Vector2.one).Count == 0;
+                bool none = d.pts.Count == 0, area = !d.Loose && MillDrawing.Strokes(d, Vector2.one).Count == 0;
                 if (none || area)
                 {
                     // Ainda a meio do desenho: diz o que fazer em vez de dar erro.
@@ -542,7 +544,7 @@ namespace Factory
 
         // ---------- Em baixo: a barra ----------
 
-        sealed class Tool { public string icon, name, about; public ToolType type; public bool closed; public MachineKind cell; public PlantKind? plant; }
+        sealed class Tool { public string icon, name, about; public ToolType type; public bool closed; public MachineKind cell; public PlantKind? plant; public bool mark; }
         static Tool Has(ToolType t, string name = null) => new Tool { type = t, icon = Hud.ToolIcon(t), name = name ?? Tools.Name(t) };
         static Tool Later(string icon, string name, string about) => new Tool { icon = icon, name = name, about = about, closed = true };
 
@@ -550,10 +552,10 @@ namespace Factory
             jetTool = new Tool { type = ToolType.Fresa, icon = "jet", name = "Jato de\u00a0água", cell = MachineKind.Jato }, coreTool = new Tool { type = ToolType.Broca, icon = "corebit", name = "Broca diamante", cell = MachineKind.Diamante },
             blade = Has(ToolType.Lamina), drill = Has(ToolType.Broca), lathe = Has(ToolType.Torno), press = Has(ToolType.Prensa), turner = Has(ToolType.Rotador, "Rodar"), paint = Has(ToolType.Tinta),
             oven = Has(ToolType.Molde), joinTool = Has(ToolType.Junta, "Juntar"),
-            mill = Has(ToolType.Fresa), bend = Later("bend", "Dobrar", "Dobrar vira chapas, varões e tubos"),
+            mill = Has(ToolType.Fresa), bend = Has(ToolType.Dobrar), bendLater = Later("bend", "Dobrar", "Dobrar levanta uma aba da chapa"),
             coil = Later("coil", "Enrolar", "Enrolar põe fio de cobre à volta da peça"), sand = Has(ToolType.Lixa, "Lixar"),
-            deburr = Later("deburr", "Rebarbar", "Rebarbar tira as arestas vivas que o corte deixa no metal"), polish = Later("polish", "Polir", "Polir deixa a peça a brilhar"),
-            engrave = Later("engrave", "Gravar", "Gravar marca letras e desenhos na peça"),
+            deburr = Later("deburr", "Rebarbar", "Rebarbar tira as arestas vivas que o corte deixa no metal"), polish = Has(ToolType.Polir), polishLater = Later("polish", "Polir", "Polir deixa a peça a brilhar"),
+            engrave = new Tool { type = ToolType.Fresa, icon = "engrave", name = "Gravar", mark = true }, engraveLater = Later("engrave", "Gravar", "Gravar marca letras e desenhos na peça"),
             roll = Later("roll", "Calandra", "A calandra enrola chapas em tubos, cones e arcos"), cold = Later("cold", "Arrefecer", "Arrefece a peça que vem do forno"),
             plastic = Later("plastic", "Forno de\u00a0plástico", "O forno de plástico derrete o plástico e molda-o"), bigMould = Later("bigmould", "Molde grande", "O molde grande faz peças grandes de plástico, numa passagem de 3 células"),
             recycle = Later("recycle", "Reciclar", "Reciclar derrete as sobras e devolve metade do material"),
@@ -566,16 +568,16 @@ namespace Factory
         /// </summary>
         static (Tool[] arm, Tool[] apart) ToolsFor(string stuff) => stuff switch
         {
-            "Madeira" => (new[] { blade, drill, mill, lathe, sand, turner, engrave }, new[] { paint, joinTool, rail }),
+            "Madeira" => (new[] { blade, drill, mill, lathe, sand, turner, engraveLater }, new[] { paint, joinTool, rail }),
             "Vidro" => (new[] { turner, polish, engrave }, new[] { oven, jetTool, coreTool, paint, joinTool, coolGlass, crush }),
-            "Cobre" => (new[] { blade, drill, press, turner, bend, coil, deburr, polish, engrave }, new[] { paint, joinTool, roll, recycle }),
-            "Plástico" => (new[] { blade, drill, turner, engrave }, new[] { plastic, bigMould, jetTool, paint, joinTool, cold, recycle }),
+            "Cobre" => (new[] { blade, drill, press, turner, bendLater, coil, deburr, polishLater, engraveLater }, new[] { paint, joinTool, roll, recycle }),
+            "Plástico" => (new[] { blade, drill, turner, engraveLater }, new[] { plastic, bigMould, jetTool, paint, joinTool, cold, recycle }),
             // Ferro e alumínio.
             _ => (new[] { blade, drill, mill, lathe, press, turner, bend, deburr, polish, engrave }, new[] { paint, joinTool, roll, rail, recycle })
         };
         (Tool[] arm, Tool[] apart) ToolsFor() => ToolsFor(material.ToString());
 
-        static string IdOf(Tool t) => t.plant != null ? "buy-" + t.name : t.closed ? "closed-" + t.name : t.cell == MachineKind.Jato ? "kind-jet" : t.cell == MachineKind.Diamante ? "kind-core" : t.type switch { ToolType.Molde => "kind-furnace", ToolType.Junta => "kind-join", _ => "tool-" + t.type };
+        static string IdOf(Tool t) => t.plant != null ? "buy-" + t.name : t.closed ? "closed-" + t.name : t.mark ? "tool-Gravar" : t.cell == MachineKind.Jato ? "kind-jet" : t.cell == MachineKind.Diamante ? "kind-core" : t.type switch { ToolType.Molde => "kind-furnace", ToolType.Junta => "kind-join", _ => "tool-" + t.type };
 
         void BuildBar()
         {
@@ -652,6 +654,7 @@ namespace Factory
             mat.tooltip = pair ? "As duas peças que se juntam" : afterFrom != null && !Draft.IsFurnace ? $"{(afterOut > 0 == afterFrom.Nests ? "A peça" : "O resto")} que sai de {afterFrom.name}" : "Material e forma que entra";
             mat.EnableInClassList("on", pair ? pick > 0 : Selected < 0);
             var now = Selected >= 0 && Selected < Draft.steps.Count ? Draft.steps[Selected].type : (ToolType?)null;
+            bool marks = now != null && Draft.steps[Selected].Marks;
             var (arm, apart) = ToolsFor();
             int key = 0;
             foreach (var list in new[] { arm, apart })
@@ -661,10 +664,10 @@ namespace Factory
                 {
                     var b = Big(IdOf(t), t.icon, t.name, () => PickTool(t), "ws-tool");
                     if (++key <= 10) b.Add(Ui.Text((key % 10).ToString(), "bar-key"));
-                    b.EnableInClassList("on", !t.closed && t.plant == null && now == t.type && t.cell == Draft.cell);
+                    b.EnableInClassList("on", !t.closed && t.plant == null && now == t.type && t.mark == marks && t.cell == Draft.cell);
                     if (t.closed) { b.AddToClassList("closed"); b.tooltip = t.about + ". Ainda não abriu"; b.Add(Padlock()); }
                     else if (t.plant is PlantKind ready) { b.tooltip = "Compra-se pronta: escolhes logo o sítio na fábrica"; b.Add(Ui.Text(Ui.Euro(GlassPlant.Price(ready)), "ws-more")); }
-                    else b.Add(Ui.Text(t.type == ToolType.Tinta ? Ui.Euro(Balance.BoothPrice) : t.cell == MachineKind.Jato ? Ui.Euro(Balance.JetPrice) : t.cell == MachineKind.Diamante ? Ui.Euro(Balance.CorePrice) : "+" + Ui.Euro(Tools.Cost(t.type)), "ws-more"));
+                    else b.Add(Ui.Text(t.type == ToolType.Tinta ? Ui.Euro(Balance.BoothPrice) : t.cell == MachineKind.Jato ? Ui.Euro(Balance.JetPrice) : t.cell == MachineKind.Diamante ? Ui.Euro(Balance.CorePrice) : "+" + Ui.Euro(t.mark ? Tools.EngraveCost : Tools.Cost(t.type)), "ws-more"));
                 }
             }
             into = bar;
@@ -699,7 +702,7 @@ namespace Factory
             if (other && Draft.steps.Count > 0 && !Sure("kind" + t.type, $"{(kind == MachineKind.Braço ? Draft.IsBooth ? "A cabine só pinta: não leva outras ferramentas." : "Essa ferramenta é de outra máquina." : kind == MachineKind.Pintura ? "Pintar é uma máquina à parte." : t.name + " é outra máquina.")} Clica outra vez para trocar.")) return;
             if (!other && kind != MachineKind.Braço && t.cell == MachineKind.Braço) { Select(0); return; }
             if (!other && Draft.steps.Count >= MachineBlueprint.MaxSteps) { game.hud.Toast($"Uma máquina leva até {MachineBlueprint.MaxSteps} passos.", true); return; }
-            Do(() => { SetKind(kind); if (kind == MachineKind.Braço) Insert(t.type); else if (!other) InsertGlass(); });
+            Do(() => { SetKind(kind); if (kind == MachineKind.Braço) Insert(t.type, t.mark); else if (!other) InsertGlass(); });
         }
 
         /// <summary>Com erros, o primeiro clique mostra o passo errado e o segundo guarda na mesma.</summary>

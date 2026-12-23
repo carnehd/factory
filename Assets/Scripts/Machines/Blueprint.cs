@@ -6,9 +6,9 @@ using UnityEngine;
 namespace Factory
 {
     // Guardado como número nos desenhos do jogador: ferramentas novas entram sempre no fim.
-    public enum ToolType { Lamina, Broca, Prensa, Rotador, Tinta, Torno, Molde, Junta, Fresa, Lixa }
-    /// <summary>Rasgo segue a linha, caixa escava tudo lá dentro, recorte corta à volta e solta o pedaço.</summary>
-    public enum MillMode { Rasgo, Caixa, Recorte }
+    public enum ToolType { Lamina, Broca, Prensa, Rotador, Tinta, Torno, Molde, Junta, Fresa, Lixa, Polir, Dobrar }
+    /// <summary>Rasgo segue a linha, caixa escava tudo lá dentro, recorte corta à volta e solta o pedaço. Marca só risca a superfície.</summary>
+    public enum MillMode { Rasgo, Caixa, Recorte, Marca }
     public enum MillPath { Reta, Retangulo, Circulo, Contorno, Desenho }
     /// <summary>Silhueta da ponta da fresa: fundo direito, meia bola, em V, ou a que deixa as arestas redondas.</summary>
     public enum MillTip { Direita, Bola, Bico, Curva }
@@ -62,6 +62,8 @@ namespace Factory
         // Montagem: o movimento que leva a peça 2 até à peça 1, sejam quais forem. As medidas são em unidades (1 = 100 cm).
         public JointFace face;
         public Fixing fixing;
+        /// <summary>Com que garra o braço pega na peça 2. As máquinas de antes de se poder escolher têm dedos.</summary>
+        public Claw claw;
         /// <summary>Desvio da peça 2 ao longo da face. Por cima é para o lado e para o fundo; nos outros lados é para o lado e em altura.</summary>
         public float shiftA, shiftB;
         /// <summary>Montagem: quanto a peça 2 pode entrar pela peça 1 dentro (0 avança até parar). Fresa: profundidade, em unidades.</summary>
@@ -71,6 +73,12 @@ namespace Factory
 
         // Fresa: a largura da ponta é diameter, o tamanho do caminho é size.x e size.z (parte da face) e turn roda-o na face.
         public MillMode mill;
+        /// <summary>Só grava: um desenho à superfície, com a ponta de diamante ou com o laser.</summary>
+        public bool Marks => type == ToolType.Fresa && mill == MillMode.Marca;
+        /// <summary>A ponta segue as linhas, estejam fechadas ou não.</summary>
+        public bool Loose => mill is MillMode.Rasgo or MillMode.Marca;
+        /// <summary>Anda pelas faces a alisar: a lixa, ou o que pule.</summary>
+        public bool Rubs => type is ToolType.Lixa or ToolType.Polir;
         public MillPath path;
         public MillTip form;
         /// <summary>Caminho desenhado: ver MillDrawing. curved liga os pontos com uma curva.</summary>
@@ -160,7 +168,8 @@ namespace Factory
             + (type == ToolType.Broca && ring ? "|miolo" : "")
             + (type == ToolType.Fresa ? FormattableString.Invariant($"|{(int)mill}|{(int)path}|{(int)form}|{size.x:F5},{size.z:F5}|{turn:F1}|{repeat}|{depth:F3}|{keepOut}") : "")
             + (type == ToolType.Fresa && path == MillPath.Desenho ? (curved ? "|c" : "|r") + (shut ? "s" : "") + string.Join(";", pts.ConvertAll(p => FormattableString.Invariant($"{p.x:F4},{p.y:F4},{p.z:F0}"))) : "")
-            + (type == ToolType.Junta ? FormattableString.Invariant($"|{(int)face}|{(int)fixing}|{shiftA:F3},{shiftB:F3},{depth:F3}|{turn:F1}") : "")
+            + (type == ToolType.Dobrar ? FormattableString.Invariant($"|{depth:F4}") : "")
+            + (type == ToolType.Junta ? FormattableString.Invariant($"|{(int)face}|{(int)fixing}|{shiftA:F3},{shiftB:F3},{depth:F3}|{turn:F1}") + (claw != Claw.Dedos ? "|g" + (int)claw : "") : "")
             + (type == ToolType.Molde ? FormattableString.Invariant($"|{size.x:F3},{size.y:F3},{size.z:F3}|{hollow}") : "")
             + ((type is ToolType.Torno or ToolType.Molde) && profile == TurnProfile.Desenho ? (straight ? "|r" : "|c") + string.Join(",", Array.ConvertAll(Radii, r => Mathf.RoundToInt(r * 1000))) : "");
     }
@@ -275,7 +284,7 @@ namespace Factory
                 // A ponta já vem na máquina: mais passos não a encarecem.
                 if (IsGlass) return cell == MachineKind.Jato ? Balance.JetPrice : Balance.CorePrice;
                 int c = 100;
-                foreach (var s in steps) c += Tools.Cost(s.type);
+                foreach (var s in steps) c += Tools.Cost(s);
                 return c;
             }
         }
@@ -295,7 +304,7 @@ namespace Factory
     public static class Tools
     {
         /// <summary>Ordem em que aparecem na Oficina.</summary>
-        public static readonly ToolType[] All = { ToolType.Lamina, ToolType.Broca, ToolType.Fresa, ToolType.Torno, ToolType.Prensa, ToolType.Rotador, ToolType.Lixa, ToolType.Tinta };
+        public static readonly ToolType[] All = { ToolType.Lamina, ToolType.Broca, ToolType.Fresa, ToolType.Torno, ToolType.Prensa, ToolType.Rotador, ToolType.Lixa, ToolType.Polir, ToolType.Dobrar, ToolType.Tinta };
 
         public static string Name(ToolType t) => t switch
         {
@@ -308,6 +317,8 @@ namespace Factory
             ToolType.Molde => "Forno",
             ToolType.Junta => "Montagem",
             ToolType.Lixa => "Lixa",
+            ToolType.Polir => "Polir",
+            ToolType.Dobrar => "Dobrar",
             _ => "Tinta"
         };
 
@@ -320,19 +331,29 @@ namespace Factory
             ToolType.Prensa => "Esmaga a peça",
             ToolType.Rotador => "Roda a peça",
             ToolType.Lixa => "Alisa a madeira",
+            ToolType.Dobrar => "Dobra chapas",
+            ToolType.Polir => "Dá brilho ao vidro e ao metal",
             _ => "Pinta as faces"
         };
 
+        /// <summary>A ponta de diamante ou o laser, que não têm um tipo de passo só deles.</summary>
+        public const int EngraveCost = 90;
+        public static int Cost(ToolStep s) => s.Marks ? EngraveCost : Cost(s.type) + (s.type == ToolType.Junta ? Claws.Cost(s.claw) : 0);
         public static int Cost(ToolType t) => t switch
         {
+            ToolType.Polir => 60, ToolType.Dobrar => 120,
             ToolType.Lamina => 60, ToolType.Broca => 50, ToolType.Lixa => 50, ToolType.Prensa => 80, ToolType.Torno => 90, ToolType.Fresa => 110, ToolType.Rotador => 30, ToolType.Molde => 200, ToolType.Junta => 180, _ => 40
         };
 
-        public static float Duration(ToolStep s, Substance m) => s.type == ToolType.Junta ? Assembly.Duration(s.fixing)
+        public static float Duration(ToolStep s, Substance m) => s.type == ToolType.Junta ? Assembly.Duration(s.fixing, s.claw)
+            // Gravar depende só do comprimento do desenho.
+            : s.Marks ? 1 + 0.9f * MillDrawing.Effort(s) * (1 + 0.5f * (s.Turns ? Mathf.Min(s.repeat, 24) - 1 : 0)) + (s.Far ? 0.8f : 0)
             // Cada passagem da fresa demora mais um bocado.
             : s.type == ToolType.Fresa ? (0.7f + 0.35f * Mill.Passes(s) * MillDrawing.Effort(s) * (1 + 0.5f * (s.Turns ? Mathf.Min(s.repeat, 24) - 1 : 0)) + (s.Far ? 0.8f : 0)) * (m == Substance.Ferro ? 1.8f : 1)
             // A lixa anda pelas faces escolhidas, uma a uma.
             : s.type == ToolType.Lixa ? s.faces switch { 1 => 1.6f, 2 => 3, _ => 4 }
+            : s.type == ToolType.Dobrar ? 3.6f
+            : s.type == ToolType.Polir ? s.faces switch { 1 => 2, 2 => 3.6f, _ => 5 }
             : Duration(s.type, m);
 
         /// <summary>O ferro é duro: cortar, furar e tornear demora quase o dobro.</summary>

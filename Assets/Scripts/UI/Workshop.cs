@@ -284,11 +284,11 @@ namespace Factory
             return made ?? last;
         }
 
-        void Insert(ToolType type)
+        void Insert(ToolType type, bool mark = false)
         {
-            var s = new ToolStep { type = type };
+            var s = mark ? Engraving.Step() : type == ToolType.Dobrar ? Bending.Step() : new ToolStep { type = type };
             if (type == ToolType.Prensa) s.amount = 0.6f;
-            if (type == ToolType.Fresa) { s.diameter = 0.1f; s.depth = 0.1f; s.size = new Vector3(0.6f, 0.8f, 0.6f); }
+            if (type == ToolType.Fresa && !mark) { s.diameter = 0.1f; s.depth = 0.1f; s.size = new Vector3(0.6f, 0.8f, 0.6f); }
             // Entra logo a seguir ao passo escolhido.
             Selected++;
             Draft.steps.Insert(Selected, s);
@@ -363,7 +363,7 @@ namespace Factory
         void ShowBody()
         {
             if (Draft.IsFurnace != exitView) game.rig.FaceWorkshopExit(exitView = Draft.IsFurnace);
-            string key = Draft.color + "|" + Draft.UsesSecondOutlet + "|" + Draft.Kind + (Draft.IsAssembler ? "|" + Draft.steps[0].fixing : Draft.IsBooth ? "|" + Draft.steps[0].color : "") + (Draft.cell == MachineKind.Diamante ? string.Join(",", Draft.steps.ConvertAll(s => s.diameter)) : "");
+            string key = Draft.color + "|" + Draft.UsesSecondOutlet + "|" + Draft.Kind + (Draft.IsAssembler ? "|" + Draft.steps[0].fixing + Draft.steps[0].claw : Draft.IsBooth ? "|" + Draft.steps[0].color : "") + (Draft.cell == MachineKind.Diamante ? string.Join(",", Draft.steps.ConvertAll(s => s.diameter)) : "");
             if (key == bodyKey && body) return;
             bodyKey = key;
             ClearBody();
@@ -446,7 +446,7 @@ namespace Factory
             fixtures.transform.SetParent(stage, false);
             foreach (var s in held)
             {
-                var tv = new ToolVisual(s, fixtures.transform);
+                var tv = new ToolVisual(s, fixtures.transform, TestPiece().substance);
                 tv.Keep(fixtures.transform);
                 Kit.DestroyTree(tv.root);
             }
@@ -476,7 +476,7 @@ namespace Factory
             {
                 shownStep = step;
                 if (tool != null) Kit.DestroyTree(tool.root);
-                tool = any && !Draft.IsGlass ? new ToolVisual(step, stage) : null;
+                tool = any && !Draft.IsGlass ? new ToolVisual(step, stage, TestPiece().substance) : null;
                 toolKey = key;
             }
             if (main == null) main = new PartItem(TestPiece(), stage);
@@ -508,7 +508,7 @@ namespace Factory
                 return;
             }
             Vector3 c = ToolVisual.Center(input);
-            bool cut = step.type is ToolType.Lamina or ToolType.Broca or ToolType.Torno or ToolType.Fresa;
+            bool cut = step.type == ToolType.Dobrar || !step.Marks && step.type is ToolType.Lamina or ToolType.Broca or ToolType.Torno or ToolType.Fresa;
             main.SetShape(r.main);
             // A peça que fica é verde. A outra é laranja se também se aproveita, e cinzenta transparente se vai para o lixo.
             if (!r.missed && (step.type == ToolType.Lamina || r.offcut != null)) Tint(main, !Draft.Nests ? Chosen : Draft.sheet == Offcut.Lixo ? Waste : Spare);
@@ -730,12 +730,14 @@ namespace Factory
         {
             ToolType.Lamina => $"Lâmina {s.tilt:0}°",
             ToolType.Broca => $"{(s.Cup ? "Serra de copo" : "Broca espiral")} {s.diameter * 100:0} cm",
-            ToolType.Fresa => "Fresa: " + Mill.Name(s),
+            ToolType.Fresa => (s.Marks ? "Gravar: " : "Fresa: ") + Mill.Name(s),
             ToolType.Torno => "Torno: " + s.profile.ToString().ToLower(),
             ToolType.Prensa => s.made.y > 0 ? "Prensa " + Measures.Cm(s.amount * s.made.y) : "Prensa",
             ToolType.Molde => "Forno: " + s.profile.ToString().ToLower(),
             ToolType.Junta => "Juntar: " + s.fixing.ToString().ToLower(),
             ToolType.Rotador => $"Rodar {s.angle:0}° {"XYZ"[s.axis]}",
+            ToolType.Dobrar => $"Dobrar {s.angle:0}°",
+            ToolType.Polir => s.faces switch { 1 => "Polir: topo", 2 => "Polir: lados", _ => "Polir: tudo" },
             ToolType.Lixa => s.faces switch { 1 => "Lixa: topo", 2 => "Lixa: lados", _ => "Lixa: tudo" },
             _ => "Tinta: " + Paints.Name(s.color).ToLower()
         };

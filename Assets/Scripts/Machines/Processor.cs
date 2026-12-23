@@ -62,7 +62,7 @@ namespace Factory
                 case ToolType.Lamina: return Cut(shape, s);
                 case ToolType.Broca: return Drill(shape, s);
                 case ToolType.Torno: return Turn(shape, s);
-                case ToolType.Fresa: return MillCut(shape, s);
+                case ToolType.Fresa: return s.Marks ? Engraving.Apply(shape, s) : MillCut(shape, s);
                 case ToolType.Prensa:
                 {
                     // O material não desaparece: o que perde em altura ganha em largura.
@@ -70,7 +70,9 @@ namespace Factory
                     if (k > 0.999) return Missed(shape);
                     return Each(shape, b => Solid.Map(b, v => new V3d(v.x * w, v.y * k, v.z * w)), moves: true);
                 }
-                case ToolType.Lixa: return Sanding.Apply(shape, s);
+                case ToolType.Dobrar: return Bending.Apply(shape, s);
+                case ToolType.Lixa:
+                case ToolType.Polir: return Sanding.Apply(shape, s);
                 case ToolType.Rotador: return Mathf.Approximately(s.angle, 0) ? Missed(shape) : Each(shape, b => Rotate(b, s.axis, s.angle), moves: true);
                 default:
                     return Each(shape, b => b.ConvertAll(p =>

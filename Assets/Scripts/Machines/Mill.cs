@@ -76,7 +76,7 @@ namespace Factory
 
         public static int Copies(ToolStep s) => s.Turns ? Mathf.Clamp(s.repeat, 1, 24) : 1;
 
-        public static string Name(ToolStep s) => s.path == MillPath.Contorno ? "contorno" : s.path == MillPath.Desenho ? "desenho" : s.mill switch { MillMode.Caixa => "caixa", MillMode.Recorte => "recorte", _ => "rasgo" };
+        public static string Name(ToolStep s) => s.Marks ? s.path.ToString().ToLower().Replace("retangulo", "retângulo").Replace("circulo", "círculo") : s.path == MillPath.Contorno ? "contorno" : s.path == MillPath.Desenho ? "desenho" : s.mill switch { MillMode.Caixa => "caixa", MillMode.Recorte => "recorte", _ => "rasgo" };
 
         // ---------- A ponta ----------
 
@@ -146,7 +146,7 @@ namespace Factory
         public static int Passes(float depth, float width) => Mathf.Clamp(Mathf.CeilToInt(depth / Mathf.Max(0.01f, width) - 0.01f), 1, 6);
 
         /// <summary>Passagens de um passo, sem saber a peça: o recorte conta como meio metro.</summary>
-        public static int Passes(ToolStep s) => Passes(s.mill == MillMode.Recorte ? 0.5f : s.depth, s.diameter);
+        public static int Passes(ToolStep s) => s.Marks ? 1 : Passes(s.mill == MillMode.Recorte ? 0.5f : s.depth, s.diameter);
 
         /// <summary>
         /// Arestas à volta da face mais alta, incluindo as dos furos, em voltas seguidas. O material fica à esquerda.
@@ -510,6 +510,9 @@ namespace Factory
             for (int k = 0; k < Copies(s); k++) Add(list, shape, s, k, null);
             return list;
         }
+
+        /// <summary>Só os de uma das voltas.</summary>
+        internal static List<List<Poly>> CuttersOf(PartShape shape, ToolStep s, int k) { var list = new List<List<Poly>>(); Add(list, shape, s, k, null); return list; }
 
         /// <param name="level">Altura a que a ponta anda. Null é o fundo do corte.</param>
         static void Add(List<List<Poly>> list, PartShape shape, ToolStep s, int k, float? level)

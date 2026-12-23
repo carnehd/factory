@@ -170,6 +170,7 @@ namespace Factory
             if (bp.IsBooth) return Booth.Refuses(item.Shape);
             if (bp.IsGlass) return GlassCell.Refuses(item.Shape);
             if (!bp.IsAssembler) return null;
+            if (cell != center && Claws.Refuses(item.Shape, bp.steps[0].claw) is string claw) return claw;
             // A peça com que se vai juntar pode já lá estar, ou vir a caminho.
             var other = cell == center ? core.AloneSecond ?? reservedSecond : core.AloneFirst ?? reservedBy;
             return bp.Refuses(item.Shape.substance, other?.Shape.substance);
@@ -191,7 +192,7 @@ namespace Factory
             if (no == null) { (cooling, coolingAt) = (item, Game.I.Steps); return; }
             (refused, refusedAt) = (no, Game.I.Steps);
             // À espera da outra peça do par é normal. Só avisa se o material não serve mesmo.
-            if (said || !bp.IsBooth && !bp.IsGlass && bp.Refuses(item.Shape.substance, null) == null) return;
+            if (said || !bp.IsBooth && !bp.IsGlass && bp.Refuses(item.Shape.substance, null) == null && (cell == center || Claws.Refuses(item.Shape, bp.steps[0].claw) == null)) return;
             said = true;
             Game.I.hud.Toast(bp.IsBooth ? $"Uma peça parou antes da cabine de pintura: {refused}." : $"Uma peça de {item.Shape.substance.ToString().ToLower()} parou antes de «{bp.name}»: {refused}.", true);
         }

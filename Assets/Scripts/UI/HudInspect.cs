@@ -244,7 +244,7 @@ namespace Factory
             pic.Add(small);
             var s = kind.shape.size * 100;
             ((Label)row[1][0]).text = $"{s.x:0} × {s.z:0} × {s.y:0} cm";
-            ((Label)row[1][1]).text = string.Join(", ", PieceView.Of(kind.shape).Select(m => m.ToString()).Concat(Sanding.Say(kind.shape) is string smooth ? new[] { smooth.ToLower() } : new string[0]).Concat(PieceView.Paint(kind.shape).Select(p => FaceTag.PaintNames[p].ToLower()))) + " · " + BeltRules.Kg(BeltRules.Kilos(kind.shape));
+            ((Label)row[1][1]).text = string.Join(", ", PieceView.Of(kind.shape).Select(m => m.ToString()).Concat(Sanding.Finish(kind.shape).Select(f => f.text.ToLower())).Concat(PieceView.Paint(kind.shape).Select(p => FaceTag.PaintNames[p].ToLower()))) + " · " + BeltRules.Kg(BeltRules.Kilos(kind.shape));
             ((Label)row[1][2]).text = kind.name ?? "Sem pedido igual";
             row[1][2].EnableInClassList("none", kind.name == null);
             var (day, time) = InspectionLog.When(e.at);

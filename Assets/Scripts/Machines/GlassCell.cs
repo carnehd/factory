@@ -83,7 +83,7 @@ namespace Factory
         internal static string Why(ToolStep s) => s.type == ToolType.Broca ? "a broca não apanhou o vidro" : "o jato não tirou nenhuma peça: ali já não há vidro, ou o corte apanha a chapa toda";
 
         /// <summary>Este passo é do jato, e não da fresa: nenhuma ponta da fresa é tão fina.</summary>
-        internal static bool Jets(ToolStep s) => s.type == ToolType.Fresa && s.diameter < Kerf + 0.002f;
+        internal static bool Jets(ToolStep s) => s.type == ToolType.Fresa && !s.Marks && s.diameter < Kerf + 0.002f;
 
         // ---------- Quanto demora ----------
 

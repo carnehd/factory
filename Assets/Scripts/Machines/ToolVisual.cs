@@ -6,7 +6,7 @@ namespace Factory
     /// Ponta do braço robô para uma ferramenta, com o pormenor das imagens aprovadas (Conceitos/maquina-1 a maquina-5). O eixo Y
     /// local aponta da peça para fora; o encaixe (mount) é onde o punho agarra a ponta.
     /// </summary>
-    public sealed class ToolVisual
+    public sealed partial class ToolVisual
     {
         const float S = PartItem.Scale;
         /// <summary>Fração do passo em que o braço chega ao sítio, antes de começar a trabalhar.</summary>
@@ -36,7 +36,8 @@ namespace Factory
         readonly bool upright;
         readonly float bitR;
 
-        public ToolVisual(ToolStep step, Transform parent)
+        /// <param name="of">O material com que a máquina foi desenhada: nas pontas que dependem dele, é a que se vê até chegar uma peça.</param>
+        public ToolVisual(ToolStep step, Transform parent, Substance of = Substance.Ferro)
         {
             this.step = step;
             root = new GameObject(Tools.Name(step.type));
@@ -54,6 +55,18 @@ namespace Factory
                 case ToolType.Lamina:
                     // A forma do corte só se sabe com a peça: o disco ou a corrente fazem-se em Fit.
                     Fit(0.09f);
+                    break;
+                case ToolType.Fresa when step.Marks:
+                    Wear(of == Substance.Vidro ? Point.Diamante : Point.Laser);
+                    if (step.Turns) Turntable();
+                    break;
+                case ToolType.Dobrar:
+                    Wear(Point.Prensa);
+                    Block();
+                    break;
+                case ToolType.Polir:
+                    Wear(of == Substance.Vidro ? Point.Feltro : Point.Pano);
+                    if (step.faces != 1) Turntable();
                     break;
                 case ToolType.Broca:
                 case ToolType.Fresa:
@@ -408,12 +421,13 @@ namespace Factory
         /// mesmo quando o braço grande está a trabalhar com outra ponta. Se um passo anterior já tem um igual, usa-se esse.</summary>
         public void Keep(Transform machine, System.Collections.Generic.List<ToolVisual> all = null)
         {
-            ToolVisual arms = null, turning = null;
+            ToolVisual arms = null, turning = null, blocks = null;
             if (all != null) foreach (var t in all)
                 {
                     if (t == this) break;
                     if (t.rig) arms = arms ?? t;
                     if (t.table) turning = turning ?? t;
+                    if (t.die) blocks = blocks ?? t;
                 }
             if (rig && arms != null)
             {
@@ -428,6 +442,8 @@ namespace Factory
                 (table, plate) = (turning.table, turning.plate);
             }
             else if (table) table.SetParent(machine, false);
+            if (die && blocks != null) { Kit.DestroyTree(die.gameObject); die = blocks.die; }
+            else if (die) die.SetParent(machine, false);
         }
 
         /// <summary>Põe um braço pequeno com a cabeça encostada à ponta da peça em p (k = 1) ou encolhido no canto (k = 0).</summary>
@@ -540,9 +556,11 @@ namespace Factory
                 }
                 case ToolType.Fresa:
                 {
+                    if (step.Marks) Wear(shape.Has(Substance.Vidro) ? Point.Diamante : Point.Laser);
                     if (shape != millFor)
                     {
                         millFor = shape;
+                        dips = null;
                         int n = Mill.Copies(step);
                         millFrames = new Mill.Frame[n];
                         millRoutes = new Mill.Route[n];
@@ -553,8 +571,8 @@ namespace Factory
                     rot = Quaternion.FromToRotation(Vector3.up, outward);
                     int passes = Mill.Passes(step), copy = 0;
                     float deep = f.top - Mill.Reach(f, step);
-                    Bit(upright ? Mathf.Min(Mathf.Ceil((deep * S + 0.05f) / 0.05f) * 0.05f, 0.45f) : Mathf.Clamp(Mathf.Ceil((deep * S + 0.05f) / 0.05f) * 0.05f, 0.1f, 0.3f));
-                    spin.localScale = Vector3.one;
+                    if (!step.Marks) Bit(upright ? Mathf.Min(Mathf.Ceil((deep * S + 0.05f) / 0.05f) * 0.05f, 0.45f) : Mathf.Clamp(Mathf.Ceil((deep * S + 0.05f) / 0.05f) * 0.05f, 0.1f, 0.3f));
+                    if (!step.Marks) spin.localScale = Vector3.one;
                     // Repetido à volta: a ponta corta, recua enquanto a mesa roda a peça, e volta a cortar.
                     float whole = Mathf.InverseLerp(Start, MillEnd, u), away = 0, clear = 0.06f / S;
                     if (step.Turns)
@@ -570,7 +588,7 @@ namespace Factory
                         plate.localPosition = Vector3.up * lift;
                         plate.localRotation = Quaternion.Euler(0, angle, 0);
                     }
-                    float top = millFrames[copy].top, bottom = Mill.Reach(millFrames[copy], step), hover = top + clear;
+                    float top = millFrames[copy].top, bottom = step.Marks ? top : Mill.Reach(millFrames[copy], step), hover = top + clear;
                     // De lado, recua o bastante para os cantos da peça passarem enquanto roda.
                     if (step.Turns && !upright) hover = new Vector2(shape.size.x, shape.size.z).magnitude * 0.5f + clear;
                     var route = millRoutes[copy];
@@ -590,7 +608,8 @@ namespace Factory
                     pos = c + f.At(spot, level) * S + outward * bitL;
                     // De lado, a ponta sobe no fim, para a peça poder sair.
                     pos += Vector3.up * ((1 - Mathf.Abs(outward.y)) * 0.6f * Ease(0.88f, 1, u));
-                    if (working) spin.Rotate(0, 1600 * Time.deltaTime, 0, Space.Self);
+                    if (step.Marks) Score(shape, f, copy, spot, go, level, top, c, rot, u > Start && u < MillEnd && fly < 0.01f && away <= 0 && a > 0.1f, ref pos);
+                    if (working && spin) spin.Rotate(0, 1600 * Time.deltaTime, 0, Space.Self);
                     break;
                 }
                 case ToolType.Torno:
@@ -615,8 +634,10 @@ namespace Factory
                     break;
                 }
                 case ToolType.Lixa:
+                case ToolType.Polir:
                 {
-                    if (shape != sandFor) (sandFor, sandIdle, rubbed) = (shape, Processor.ApplyCached(shape, step).missed, -1);
+                    if (shape != sandFor) (sandFor, sandIdle, rubbed, rub) = (shape, Processor.ApplyCached(shape, step).missed, -1, Sanding.TipFor(shape, step));
+                    if (step.type == ToolType.Polir) Wear(rub == Sanding.Rub.Feltro ? Point.Feltro : rub == Sanding.Rub.Almofada ? Point.Almofada : Point.Pano);
                     var k = SandAt(shape, u);
                     outward = k.normal;
                     rot = Quaternion.FromToRotation(Vector3.up, outward);
@@ -628,13 +649,18 @@ namespace Factory
                         plate.localRotation = Quaternion.Euler(0, k.angle, 0);
                     }
                     // Roda e treme ao mesmo tempo, como uma lixadeira orbital.
-                    if (working && !sandIdle)
+                    Recoil(k.on);
+                    if (working && !sandIdle && step.type == ToolType.Polir) spin.Rotate(0, (rub == Sanding.Rub.Pano ? 1500 : 800) * Time.deltaTime, 0, Space.Self);
+                    else if (working && !sandIdle)
                     {
                         spin.Rotate(0, 900 * Time.deltaTime, 0, Space.Self);
                         spin.localPosition = Quaternion.Euler(0, Time.time * 2900, 0) * new Vector3(0.003f, 0, 0);
                     }
                     break;
                 }
+                case ToolType.Dobrar:
+                    Fold(shape, u, out pos, out rot);
+                    break;
                 case ToolType.Prensa:
                     pos = new Vector3(0, PlateHeight(shape, u), 0);
                     break;
@@ -709,6 +735,8 @@ namespace Factory
         {
             if (step.type == ToolType.Molde) { Burn(0); return; }
             if (step.type == ToolType.Tinta) extra.gameObject.SetActive(false);
+            Dark();
+            if (die) Lower(0);
             if (rig) for (int i = 0; i < 2; i++) Hand(i, 0, default, default, 0);
             if (plate) { plate.localPosition = Vector3.zero; plate.localRotation = Quaternion.identity; }
             // Agarrada pelas costas, a broca continua de pé, mais alto para a peça passar por baixo.
@@ -723,6 +751,7 @@ namespace Factory
             body.localRotation = rot;
             if (plugged) arm.Reach(pos + rot * mount, rot * mountDir, pos + rot * plug, rot * plugDir);
             else arm.Reach(pos + rot * mount, rot * mountDir);
+            arm.Carry(leads, leads == null ? default : pos + rot * cutter.localPosition, leads == null ? Quaternion.identity : rot * cutter.localRotation);
         }
 
         float Squash(PartShape shape) => Processor.Squash(shape, step);
@@ -776,10 +805,11 @@ namespace Factory
         /// <summary>Não há nada para lixar: a ponta chega, espera, e deixa passar a peça.</summary>
         bool sandIdle;
         bool rubbing;
+        Sanding.Rub rub;
         int rubbed = -1;
-        Sanding.Key SandAt(PartShape shape, float u) => Sanding.Path.For(shape, step.faces).At(sandIdle ? 0 : Mathf.InverseLerp(SandStart, SandEnd, u));
+        Sanding.Key SandAt(PartShape shape, float u) => Sanding.Path.For(shape, step.faces, rub).At(sandIdle ? 0 : Mathf.InverseLerp(SandStart, SandEnd, u));
         /// <summary>A peça já lisa até onde a lixa passou.</summary>
-        public PartShape Sanded(PartShape shape, float u) => Sanding.Path.For(shape, step.faces).Now(Mathf.InverseLerp(SandStart, SandEnd, u));
+        public PartShape Sanded(PartShape shape, float u) => Sanding.Path.For(shape, step.faces, rub).Now(Mathf.InverseLerp(SandStart, SandEnd, u));
         /// <summary>Se é altura de sair mais pó.</summary>
         public bool Rubs(float u)
         {
@@ -792,7 +822,7 @@ namespace Factory
         /// <summary>Momento do passo em que a forma muda.</summary>
         public static float SwapAt(ToolType t) => t switch
         {
-            ToolType.Lamina => 0.8f, ToolType.Fresa => MillEnd + 0.02f, ToolType.Broca => DrillEnd + 0.01f, ToolType.Rotador => 1f, ToolType.Torno => 0.55f, ToolType.Lixa => SandEnd, _ => 0.5f
+            ToolType.Lamina => 0.8f, ToolType.Fresa => MillEnd + 0.02f, ToolType.Broca => DrillEnd + 0.01f, ToolType.Rotador => 1f, ToolType.Torno => 0.55f, ToolType.Lixa or ToolType.Polir => SandEnd, ToolType.Dobrar => FoldEnd, _ => 0.5f
         };
 
         /// <summary>Anima a própria peça antes da troca: rodar ou esmagar.</summary>
@@ -812,7 +842,8 @@ namespace Factory
                 localPos = at;
                 localRot = tilt * Quaternion.AngleAxis(spin, Axis(step.axis));
             }
-            else if (step.type == ToolType.Lixa)
+            else if (step.type == ToolType.Dobrar) Folded(shape, u, ref localPos, ref localRot);
+            else if (step.Rubs)
             {
                 var k = SandAt(shape, u);
                 localPos += Vector3.up * k.lift * S;

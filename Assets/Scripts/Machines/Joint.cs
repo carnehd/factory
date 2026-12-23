@@ -145,7 +145,15 @@ namespace Factory
                 hits = GripHits(a, r);
                 if (hits) r.grip = sides;
             }
-            r.problem = Problem(a, r, s, n, touch, hits);
+            string cannot = null;
+            if (s.claw != Claw.Dedos)
+            {
+                cannot = Claws.Refuses(r.second, s.claw, out bool front);
+                r.grip = Claws.Hold(r.second, front);
+                hits = false;
+                if (cannot == null && Claws.Hits(a, r, s.claw)) cannot = "a garra bate na peça 1, que fica mais alta. Experimenta trocar as entradas.";
+            }
+            r.problem = Problem(a, r, s, n, touch, hits) ?? cannot;
             return r;
         }
 

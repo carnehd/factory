@@ -42,7 +42,7 @@ namespace Factory
         string FamilyIcon(string name) => name switch
         {
             "Acessório" => Selected >= 0 && Selected < Draft.steps.Count ? Hud.ToolIcon(Draft.steps[Selected]) : "wrench",
-            "Modo" => "gear", "Máquina" => "arm", "Peça deste corte" => "jet", "Resto da chapa" => "sheet", "Miolo do furo" => "corebit", "Caminho" => "pathLine", "Forma" => "curve", "Traço" => "pen", "Medidas" => "gauge", "Ângulo" => "bend", "Direção" => "rot", "Posição" => "move",
+            "Modo" => "gear", "Máquina" => "arm", "Peça deste corte" => "jet", "Curva" => "bend", "Garra" => "claw", "Resto da chapa" => "sheet", "Miolo do furo" => "corebit", "Caminho" => "pathLine", "Forma" => "curve", "Traço" => "pen", "Medidas" => "gauge", "Ângulo" => "bend", "Direção" => "rot", "Posição" => "move",
             "Nas estantes" => "shelf", _ => "box"
         };
 
@@ -201,9 +201,11 @@ namespace Factory
                     Number(turn, "Ângulo", -180, 180, 5, "°", () => s.angle, v => s.angle = v);
                     break;
                 case ToolType.Lixa:
-                    var smooth = Family(optLeft, "Peça", "Onde lixa");
+                case ToolType.Polir:
+                    var smooth = Family(optLeft, "Peça", s.type == ToolType.Lixa ? "Onde lixa" : "Onde pule");
                     foreach (var (icon, name, i) in new[] { ("pAll", "Tudo", 0), ("pTop", "Topo", 1), ("pSide", "Lados", 2) }) Option(smooth, icon, name, s.faces == i, () => Do(() => s.faces = i));
                     break;
+                case ToolType.Dobrar: BendOptions(s); break;
                 case ToolType.Tinta:
                     var faces = Family(optLeft, "Peça", "Onde pinta");
                     foreach (var (icon, name, i) in new[] { ("pAll", "Tudo", 0), ("pTop", "Topo", 1), ("pSide", "Lados", 2) }) Option(faces, icon, name, s.faces == i, () => Do(() => s.faces = i));
@@ -382,6 +384,7 @@ namespace Factory
         void MillOptions(ToolStep s)
         {
             if (Draft.IsGlass) { JetOptions(s); return; }
+            if (s.Marks) { MarkOptions(s); return; }
             bool cutOut = s.mill == MillMode.Recorte, contour = s.path == MillPath.Contorno, drawn = s.path == MillPath.Desenho;
             const string through = "O recorte passa de lado a lado";
             var side = Family(optLeft, "Peça", "Lado");
@@ -439,6 +442,56 @@ namespace Factory
                 OpenSketch();
             }, "Desenha tu o movimento da ponta, com o pedido ao lado");
             MillNumbers(s, cutOut, contour, through);
+        }
+
+        /// <summary>Dobrar: que lado sobe, a curva, o comprimento da aba e o ângulo.</summary>
+        void BendOptions(ToolStep s)
+        {
+            var side = Family(optLeft, "Peça", "Que lado sobe");
+            foreach (var (icon, name, yaw) in new[] { ("holeS", "Do braço", 180f), ("holeO", "De fora", 0f), ("holeF", "Da frente", 90f), ("holeB", "De trás", 270f) })
+                Option(side, icon, name, Mathf.Abs(Mathf.DeltaAngle(s.yaw, yaw)) < 1, () => Do(() => s.yaw = yaw), "O resto da chapa fica deitado").name = "ws-bend-" + yaw;
+            var curve = Family(optMiddle, "Curva");
+            foreach (var (id, name, radius, say) in new[] { ("ws-bend-tight", "Apertada", Bending.Tight, $"Raio por dentro. Só para chapa até {Measures.Cm(Bending.Tight)} de grossura: mais grossa, racha"), ("ws-bend-wide", "Larga", Bending.Wide, "Raio por dentro. Serve para a chapa que se compra") })
+            {
+                var b = Option(curve, null, name, s.tip < 0.07f == radius < 0.07f, () => Do(() => s.tip = radius), say);
+                Figure(b, Measures.Cm(radius));
+                b.name = id;
+            }
+            var size = Family(optRight, "Medidas");
+            float All() { var w = Bending.Way(s); return (Mathf.Abs(w.x) * DrillInput.size.x + Mathf.Abs(w.z) * DrillInput.size.z) * 100; }
+            Number(size, "Aba", 12, Mathf.Max(13, All() - 12), 1, " cm", () => s.depth * 100, v => s.depth = v / 100, null, "Quanto de chapa sobe, a contar da borda. A curva gasta uma parte", () => Share(s.depth * 100 / All(), "chapa"));
+            Number(size, "Ângulo", Bending.Least, Bending.Most, 5, "°", () => s.angle, v => s.angle = v, null, $"A prensa dobra até {Bending.Most}°");
+        }
+
+        /// <summary>Gravar: de que lado e o desenho. A ponta escolhe-se sozinha: diamante no vidro, laser no metal.</summary>
+        void MarkOptions(ToolStep s)
+        {
+            var side = Family(optLeft, "Peça", "Lado");
+            Way(side, s, "holeT", "De cima", 0, 0);
+            Way(side, s, "holeS", "Do lado", 90, 180);
+            Way(side, s, "holeF", "De frente", 90, 90);
+            Way(side, s, "holeO", "Outro lado", 90, 0);
+            Way(side, s, "holeB", "De trás", 90, 270);
+            if (Sketching) { DrawOptions(s); return; }
+            var way = Family(optMiddle, "Caminho");
+            foreach (var (icon, name, p) in new[] { ("pathLine", "Reta", MillPath.Reta), ("pathRect", "Retângulo", MillPath.Retangulo), ("pathRound", "Círculo", MillPath.Circulo) })
+                Option(way, icon, name, s.path == p, () => { if (s.path != p) Do(() => s.path = p); }, "Só risca a superfície").name = "ws-mark-" + p;
+            Option(way, "pen", "Desenho", s.path == MillPath.Desenho, () =>
+            {
+                if (s.path != MillPath.Desenho) Do(() => { s.path = MillPath.Desenho; if (s.pts.Count == 0) s.curved = true; });
+                OpenSketch();
+            }, "Desenha tu o que queres gravar").name = "ws-mark-Desenho";
+            if (s.path == MillPath.Desenho) return;
+            var size = Family(optRight, "Medidas");
+            Vector2 Side() { var f = Mill.FrameOf(DrillInput, s).half * 200; return s.path == MillPath.Circulo ? Vector2.one * Mathf.Min(f.x, f.y) : f; }
+            if (s.path == MillPath.Circulo) Number(size, "Diâmetro", 1, Side().x, 1, " cm", () => s.size.x * Side().x, v => s.size.x = v / Side().x, null, null, () => Share(s.size.x, "face"));
+            else
+            {
+                if (s.path == MillPath.Retangulo) Number(size, "Largo", 1, Side().y, 1, " cm", () => s.size.z * Side().y, v => s.size.z = v / Side().y, null, null, () => Share(s.size.z, "face"));
+                Number(size, "Comprido", 1, Side().x, 1, " cm", () => s.size.x * Side().x, v => s.size.x = v / Side().x, null, null, () => Share(s.size.x, "face"));
+                Number(size, "Rodar", 0, 180, 5, "°", () => s.turn, v => s.turn = v);
+            }
+            Position(s);
         }
 
         void MillNumbers(ToolStep s, bool cutOut, bool contour, string through)
@@ -620,6 +673,17 @@ namespace Factory
                 ("bolt", Fixing.Solda, "Ferro com ferro ou alumínio com alumínio, com as faces encostadas")
             }) Option(fix, icon, f.ToString(), s.fixing == f, () => Do(() => s.fixing = f), say);
             Locked(fix, "wrench", "Parafusos", "Parafusos");
+            // Cada braço fica com a garra com que foi criado.
+            bool made = game.library.Find(Draft.id) != null || Placed > 0;
+            var claw = Family(optLeft, "Garra", made ? "Fica a que tem" : "Não se troca depois");
+            foreach (var (icon, c, say) in new[]
+            {
+                ("claw", Claw.Dedos, "Pega em tudo o que caiba entre os dedos. É a mais lenta"),
+                ("cups", Claw.Ventosas, $"Para faces planas e lisas com pelo menos {Claws.CupFace}: chapa, vidro, madeira lixada. Mais {Ui.Euro(Claws.Cost(Claw.Ventosas))}"),
+                ("magnet", Claw.Íman, $"Só ferro, e é a mais rápida. Mais {Ui.Euro(Claws.Cost(Claw.Íman))}")
+            })
+                (made && s.claw != c ? Dim(claw, icon, Claws.Name(c), "Cada braço fica com a garra com que foi criado. Para outra, desenha uma máquina nova")
+                    : Option(claw, icon, Claws.Name(c), s.claw == c, () => { if (s.claw != c) Do(() => s.claw = c); }, say)).name = "ws-claw-" + c;
             var side = Family(optLeft, "Modo", "Onde encosta");
             foreach (var (icon, name, f) in new[] { ("onTop", "Por cima", JointFace.Topo), ("onF", "À frente", JointFace.Frente), ("onB", "Atrás", JointFace.Trás) })
                 Option(side, icon, name, s.face == f, () =>

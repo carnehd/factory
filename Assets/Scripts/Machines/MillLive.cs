@@ -165,9 +165,16 @@ namespace Factory
                 if (side >= frames.Length) (side, x) = (frames.Length - 1, passes);
                 if (start.bodies == null || start.side > side) start = (0, shape.bodies);
                 // Os lados fazem-se pela ordem em que a mesa os vai virando para a ponta.
-                for (; start.side < side; start.side++) start.bodies = Cut(start.bodies, Tools(start.side, passes));
-                var left = Cut(start.bodies, Tools(side, x));
+                for (; start.side < side; start.side++) start.bodies = Work(start.bodies, start.side, passes);
+                var left = Work(start.bodies, side, x);
                 return left.Count == 0 ? null : new PartShape(left);
+            }
+
+            List<SolidPart> Work(List<SolidPart> bodies, int side, float x)
+            {
+                if (!step.Marks) return Cut(bodies, Tools(side, x));
+                bool any = false;
+                return Engraving.Mark(bodies, Tools(side, x), frames[(frames.Length - side) % frames.Length].n, ref any);
             }
 
             List<List<Poly>> Tools(int side, float x)

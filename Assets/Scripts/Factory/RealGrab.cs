@@ -27,16 +27,17 @@ namespace Factory
             Air = "RealAir", Hose = "RealHose", Red = "RealMagnet", Sign = "RealLabel", Cup = "RealCup", Resin = "RealResin", Led = "RealLed";
 
         /// <summary>Prato de aço que aparafusa à flange, igual ao das outras pontas.</summary>
-        static void Neck(On k, float low, float r)
+        internal static void Neck(On k, float low, float r)
         {
             k(Steel, default, X, Z, -Y).Turn(40, (0, 0), (0, 0.047f), (0.001f, 0.049f), (0.012f, 0.049f), (0.014f, 0.047f), (0.014f, r), (low, r));
             k(Bolt, default, X, Z, -Y).Bolts(6, 0.0405f, 0.014f, 0.009f);
         }
 
-        /// <summary>União preta por onde entra a mangueira do braço.</summary>
-        static void Socket(On k, float low)
+        /// <summary>União preta por onde entra a mangueira do braço, pousada em at.</summary>
+        internal static void Socket(On k, Vector3 at)
         {
-            k(Black, Plug + Y * low, X, Z, Y).Plate(Mold.Hex(0.054f, 0.3f), 0, 0.01f, 0.0015f, 1).Turn(28, (0.01f, 0.0255f), (-low + 0.012f, 0.0255f), (-low + 0.015f, 0.0235f), (-low + 0.015f, 0.012f));
+            float low = at.y;
+            k(Black, at, X, Z, Y).Plate(Mold.Hex(0.054f, 0.3f), 0, 0.01f, 0.0015f, 1).Turn(28, (0.01f, 0.0255f), (-low + 0.012f, 0.0255f), (-low + 0.015f, 0.0235f), (-low + 0.015f, 0.012f));
         }
 
         // ---------- Ventosas ----------
@@ -100,7 +101,7 @@ namespace Factory
             // Bloco do vácuo.
             const float x0 = 0.082f, x1 = 0.232f, mid = (x0 + x1) / 2, top = -0.018f;
             k(Alu, new Vector3(mid, 0, 0), X, Z, Y).Plate(Mold.Rect(x1 - x0, 0.062f, 0.004f), BeamTop, top, 0.0015f, 1);
-            Socket(k, top);
+            Socket(k, Plug + Y * top);
             // Válvula com a bobina, e o silenciador de bronze na ponta.
             k(Black, new Vector3(0.196f, 0, 0), X, Z, Y).Plate(Mold.Rect(0.05f, 0.036f, 0.004f), top, top + 0.028f, 0.002f, 1).Plate(Mold.Rect(0.034f, 0.03f, 0.005f), top + 0.028f, top + 0.052f, 0.003f, 1);
             k(Steel, new Vector3(0.196f, 0, 0), X, Z, Y).Turn(18, (top + 0.051f, 0.008f), (top + 0.056f, 0.008f), (top + 0.0575f, 0.0065f), (top + 0.0575f, 0));
@@ -191,7 +192,7 @@ namespace Factory
         public static readonly Vector3 CupSpringAt = Y * Guide;
         public static float CupSpringScale(float give) => (Spring - give) / Spring;
 
-        static void Coil(On k, Vector3 o, float length, float r, float wire, int turns)
+        internal static void Coil(On k, Vector3 o, float length, float r, float wire, int turns)
         {
             if (Mold.Rough) { k(Steel, o, X, Z, -Y).Turn(12, (0, r), (length, r)); return; }
             int n = turns * 14;
@@ -235,7 +236,7 @@ namespace Factory
             const float x = 0.137f, low = -0.07f, top = -0.018f;
             k(Dark, new Vector3(x, 0, 0), X, Z, Y).Plate(Mold.Rect(0.08f, 0.1f, 0.01f, 4), low, top, 0.003f, 1);
             k(Alu, new Vector3(0.09f, 0, 0), X, Z, Y).Plate(Mold.Rect(0.03f, 0.07f, 0.004f), MagPlate + 0.001f, MagPlate + 0.0125f, 0.001f, 1);
-            Socket(k, top);
+            Socket(k, Plug + Y * top);
             k(Dark, new Vector3(x + 0.04f, (low + top) / 2, 0), -Z, Y, X).Plate(Mold.Rect(0.092f, 0.044f, 0.006f), 0, 0.005f, 0.0015f, 1);
             foreach (int a in Sides) foreach (int b in Sides) k(Bolt, new Vector3(x + 0.045f, (low + top) / 2 + b * 0.0155f, a * 0.0395f), -Z, Y, X).Bolt(0.0075f, a + b);
             k(Sign, new Vector3(x + 0.0454f, (low + top) / 2, 0), Z, Y, X).Label(default, 0.03f, 0.03f, 0, Danger);

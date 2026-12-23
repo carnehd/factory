@@ -55,7 +55,7 @@ namespace Factory
         static (string kind, string icon, string text) StateOf(Machine m) =>
             m.off ? ("hm", "pause", "Desligada")
             : m.Thirst is string dry && m.Core.Empty ? (m.Chosen < 0 ? "no" : "hm", m.Chosen < 0 ? "warn" : "pause", dry)
-            : m.Refusing != null ? ("no", "warn", m.bp.IsBooth ? "A peça não cabe" : m.bp.IsGlass ? "A peça não serve" : "Material errado")
+            : m.Refusing != null ? ("no", "warn", m.bp.IsBooth ? "A peça não cabe" : m.bp.IsGlass || m.Refusing.Contains("ventosas") || m.Refusing.Contains("íman") ? "A peça não serve" : "Material errado")
             : m.Cooling > 0 && m.Core.Empty ? ("hm", "cold", $"O vidro ainda está quente: {Mathf.CeilToInt(m.Cooling)} s")
             : m.Core.Problem != null ? ("no", "warn", "As peças não juntam")
             : m.Core.Blocked && ColdAhead(m) ? ("hm", "cold", "À espera que o vidro arrefeça")

@@ -76,6 +76,8 @@ namespace Factory
         public bool WaitingFirst => assembly != null && main == null && second != null && carried == null && slots[0].item == null;
         /// <summary>Porque foi a última peça 2 para a sucata, ou null se tudo encaixa.</summary>
         public string Problem { get; private set; }
+        /// <summary>Com que começa Skipped quando a peça foi trabalhada mas ficou estragada.</summary>
+        internal const string Cracking = "A chapa racha: ";
         /// <summary>Porque é que a última peça passou sem ser trabalhada, ou null.</summary>
         public string Skipped { get; private set; }
 
@@ -89,7 +91,7 @@ namespace Factory
             if (bp.IsBooth) booth = new Booth(bp, root.transform, arm);
             else if (bp.IsGlass) glass = new GlassCell(bp, root.transform, host);
             else if (bp.IsAssembler) { assembly = new Assembly(bp.steps[0], root.transform, arm); assembly.Rest(1); }
-            else foreach (var s in bp.steps) tools.Add(new ToolVisual(s, root.transform));
+            else foreach (var s in bp.steps) tools.Add(new ToolVisual(s, root.transform, bp.rawOf));
             foreach (var tv in tools) tv.Keep(root.transform, tools);
             ShowTool(0);
             if (tools.Count > 0) tools[0].Rest(arm, 1);
@@ -330,6 +332,7 @@ namespace Factory
             if (assembly != null) return;
             result = Processor.ApplyCached(before, bp.steps[i]);
             if (result.missed && Measures.Tells(bp.steps[i])) Skipped ??= (bp.steps.Count > 1 ? $"No passo {i + 1}, " : "") + Measures.Why(before, bp.steps[i]);
+            if (bp.steps[i].type == ToolType.Dobrar && !result.missed && Bending.Measure(before, bp.steps[i]) is var fold && Bending.Cracks(fold)) Skipped ??= Cracking + Bending.CrackText(fold);
             if (bp.steps[i].type is ToolType.Fresa or ToolType.Broca && !result.missed) live = Mill.Live.Take(before, bp.steps[i], fine);
             ShowTool(i);
             // Encaixa já a ponta no braço: o passo pode ter de esperar pela saída.
@@ -366,11 +369,12 @@ namespace Factory
                 Fx.Shavings(root.transform.TransformPoint(tools[step].Mouth), root.transform.TransformDirection(tools[step].Outward), Sanding.Pad * S, Mats.WoodSanded);
             if (!swapped)
             {
+                if (s.type == ToolType.Dobrar && !result.missed) main.Show(tools[step].Folding(before, u));
                 tools[step].DeformPart(main, before, u, out var p, out var q);
                 main.t.localPosition = p;
                 main.t.localRotation = q;
                 if (u >= swap) Swap(s);
-                else if (s.type == ToolType.Lixa) { if (!result.missed && arm.Seen && tools[step].Sanded(before, u) is PartShape smooth) main.Show(smooth); }
+                else if (s.Rubs) { if (!result.missed && arm.Seen && tools[step].Sanded(before, u) is PartShape smooth) main.Show(smooth); }
                 else if (live?.At(tools[step].Milled(u)) is PartShape now) main.Show(now);
             }
             if (swapped && s.type == ToolType.Torno)
@@ -425,13 +429,13 @@ namespace Factory
         void Swap(ToolStep s)
         {
             swapped = true;
-            bool cuts = s.type is ToolType.Lamina or ToolType.Broca or ToolType.Torno or ToolType.Fresa;
-            Vector3 c = cuts ? main.t.localPosition : ToolVisual.Center(before);
+            bool cuts = !s.Marks && s.type is ToolType.Lamina or ToolType.Broca or ToolType.Torno or ToolType.Fresa;
+            Vector3 c = cuts || s.type == ToolType.Dobrar && !result.missed ? main.t.localPosition : ToolVisual.Center(before);
             main.t.localRotation = Quaternion.identity;
             main.t.localScale = Vector3.one * S;
             main.SetShape(result.main);
             // Nos cortes a peça fica onde estava e depois assenta; nos outros já está pousada.
-            settleFrom = cuts ? c + result.mainCenter * S : ToolVisual.Center(result.main);
+            settleFrom = cuts || s.type == ToolType.Dobrar ? c + result.mainCenter * S : ToolVisual.Center(result.main);
             main.t.localPosition = settleFrom;
             if (result.missed) return;
             if (cuts && before.substance == Substance.Madeira || s.type == ToolType.Lixa) Dust(s.type == ToolType.Torno);

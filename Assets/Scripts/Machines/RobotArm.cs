@@ -151,6 +151,68 @@ namespace Factory
             t.localScale = new Vector3(1, stretch, 1);
         }
 
+        // ---------- Mangueiras a mais ----------
+
+        /// <summary>
+        /// Uma mangueira ou um cabo que só algumas pontas têm: por onde vai no braço (x), a que distância contorna o punho (wide, ou 0 para
+        /// passar por cima), e onde entra na ponta e de que lado, no espaço da flange dela.
+        /// </summary>
+        internal sealed class Lead { public string mat; public float r, length; public bool ribs; public float x, wide; public Vector3 end, way; }
+        Lead[] leads, dressed;
+        Vector3 leadAt;
+        Quaternion leadRot = Quaternion.identity;
+        Transform leadRoot;
+        readonly System.Collections.Generic.List<Hose> more = new System.Collections.Generic.List<Hose>();
+
+        /// <summary>As mangueiras da ponta que o braço leva agora, e onde está a flange dela. Null se não tem nenhuma a mais.</summary>
+        internal void Carry(Lead[] l, Vector3 at, Quaternion rot) => (leads, leadAt, leadRot) = (l, at, rot);
+
+        void Leads()
+        {
+            if (leads != dressed || leads != null && !leadRoot)
+            {
+                if (leadRoot) Kit.DestroyTree(leadRoot.gameObject);
+                more.Clear();
+                leadRoot = null;
+                dressed = leads;
+                if (leads != null)
+                {
+                    leadRoot = new GameObject("Mangueiras da ponta").transform;
+                    leadRoot.SetParent(tubes, false);
+                    leadRoot.gameObject.layer = tubes.gameObject.layer;
+                    foreach (var l in leads) more.Add(new Hose("Mangueira a mais", leadRoot, Mats.Sample(l.mat), l.r, l.length, l.ribs));
+                }
+            }
+            for (int i = 0; i < more.Count; i++)
+            {
+                var l = leads[i];
+                float x = l.x;
+                Vector3 At(Transform q, float a, float b, float c) => q.localPosition + q.localRotation * new Vector3(a, b, c);
+                Vector3 e = leadAt + leadRot * l.end, w = leadRot * l.way.normalized, along = fore.localRotation * Vector3.up, top = fore.localRotation * Vector3.back;
+                var p = new System.Collections.Generic.List<Vector3> { At(turret, x, 0.735f, -0.145f), At(turret, x, 0.8f, -0.15f), At(upper, x, 0.19f, -0.114f), At(upper, x, 0.35f, -0.115f), At(upper, x, 0.5f, -0.114f), At(upper, x, 0.68f, -0.15f), At(fore, x, 0.07f, -0.153f), At(fore, x, 0.2f, -0.118f) };
+                if (l.wide > 0)
+                {
+                    p.Add(At(fore, x, 0.36f, -0.107f));
+                    p.Add(At(fore, x, 0.5f, -0.1f));
+                    Vector3 flank = leadRot * (Vector3.right * Mathf.Sign(l.end.x));
+                    p.Add(hand.localPosition - along * 0.135f + (top + flank * 1.3f).normalized * (l.wide + 0.012f));
+                    p.Add(hand.localPosition - along * 0.02f + flank * (l.wide + 0.012f) + top * 0.02f);
+                    p.Add(e + w * 0.075f);
+                }
+                else
+                {
+                    // Da boca do resguardo, que está para cima, por cima do punho.
+                    Vector3 far = e + w * 0.24f, from = At(fore, x, 0.33f, -0.125f);
+                    p.Add(from);
+                    p.Add(Vector3.Lerp(from, far, 0.5f) + top * 0.035f);
+                    p.Add(e + w * 0.13f);
+                    p.Add(e + w * 0.05f);
+                }
+                p.Add(e);
+                more[i].Set(p.ToArray());
+            }
+        }
+
         // ---------- Mangueiras ----------
 
         /// <summary>As mangueiras dobram-se com o braço e são milhares de vértices: só existem nos braços que se veem de perto.</summary>
@@ -206,6 +268,7 @@ namespace Factory
         void Flex()
         {
             moved = false;
+            Leads();
             Vector3 T(float a, float b, float c) => turret.localPosition + turret.localRotation * new Vector3(a * turret.localScale.x, b, c);
             Vector3 U(float a, float b, float c) => upper.localPosition + upper.localRotation * new Vector3(a, b * upper.localScale.y, c);
             Vector3 F(float a, float b, float c) => fore.localPosition + fore.localRotation * new Vector3(a, b * fore.localScale.y, c);

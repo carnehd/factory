@@ -46,9 +46,9 @@ namespace Factory
 
         public bool PaintOk(PartShape s) => join != null ? SameColours(s, target) : paint < 0 || s.TagShare(FaceTag.FirstPaint + paint) >= MinPaint;
         public bool MaterialOk(PartShape s) => SameMaterials(s, target);
-        public bool Accepts(PartShape s) => MaterialOk(s) && PaintOk(s) && s.Similarity(target) >= MinSimilarity;
+        public bool Accepts(PartShape s) => !Bending.Cracked(s) && MaterialOk(s) && PaintOk(s) && s.Similarity(target) >= MinSimilarity;
         /// <summary>Serve como uma das peças a juntar?</summary>
-        public bool PartOk(int i, PartShape s) => SameMaterials(s, parts[i]) && SameColours(s, parts[i]) && s.Similarity(parts[i]) >= MinSimilarity;
+        public bool PartOk(int i, PartShape s) => !Bending.Cracked(s) && SameMaterials(s, parts[i]) && SameColours(s, parts[i]) && s.Similarity(parts[i]) >= MinSimilarity;
 
         internal static bool SameMaterials(PartShape a, PartShape b)
         {

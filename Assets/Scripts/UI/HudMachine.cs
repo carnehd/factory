@@ -221,7 +221,7 @@ namespace Factory
             : m.Core.Problem != null ? Capital(m.Core.Problem.TrimEnd('.')) + "."
             : m.Core.Blocked && ColdAhead(m) ? "O vidro que já saiu ainda está a arrefecer à porta da máquina seguinte. Um túnel de arrefecer pelo meio despacha a linha."
             : m.Core.Blocked ? m.Refused is string no ? $"Na saída: {no}." : NoBelt(m) != null ? "Falta um tapete à saída." : "O tapete da saída está cheio ou virado para outro lado."
-            : m.Core.Skipped is string left ? Capital(left) + ". Passou sem ser trabalhada."
+            : m.Core.Skipped is string left ? Capital(left) + (left.Contains(MachineCore.Cracking) ? "." : ". Passou sem ser trabalhada.")
             : m.Core.Waiting ? "Não chegam peças do lado do braço."
             : m.Core.WaitingFirst ? "Não chegam peças pela frente."
             : "";
