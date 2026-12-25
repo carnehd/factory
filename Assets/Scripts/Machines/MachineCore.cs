@@ -81,6 +81,9 @@ namespace Factory
         /// <summary>Porque é que a última peça passou sem ser trabalhada, ou null.</summary>
         public string Skipped { get; private set; }
 
+        /// <summary>Este é o último passo antes da imagem. Nos outros os braços não se mexem: ninguém os via, e são quase toda a conta de uma fábrica grande.</summary>
+        internal static bool Drawn = true;
+
         public MachineCore(MachineBlueprint bp, Transform parent, IMachineHost host)
         {
             this.bp = bp;
@@ -152,7 +155,7 @@ namespace Factory
             resting += dt;
             assembly?.Rest(resting >= RestTime ? 1 : Mathf.SmoothStep(0, 1, resting / RestTime) * 0.999f);
             if (tools.Count == 0) return;
-            tools[shown].Rest(arm, Mathf.SmoothStep(0, 1, resting / RestTime));
+            if (Drawn || resting >= RestTime) tools[shown].Rest(arm, Mathf.SmoothStep(0, 1, resting / RestTime));
             if (resting < RestTime || shown == 0) return;
             // Já recolhido, troca para a ponta do primeiro passo.
             ShowTool(0);
@@ -333,7 +336,8 @@ namespace Factory
             result = Processor.ApplyCached(before, bp.steps[i]);
             if (result.missed && Measures.Tells(bp.steps[i])) Skipped ??= (bp.steps.Count > 1 ? $"No passo {i + 1}, " : "") + Measures.Why(before, bp.steps[i]);
             if (bp.steps[i].type == ToolType.Dobrar && !result.missed && Bending.Measure(before, bp.steps[i]) is var fold && Bending.Cracks(fold)) Skipped ??= Cracking + Bending.CrackText(fold);
-            if (bp.steps[i].type is ToolType.Fresa or ToolType.Broca && !result.missed) live = Mill.Live.Take(before, bp.steps[i], fine);
+            // De longe não se vê o material a sair: a peça muda só no fim do corte. Com muitas máquinas eram milhares de malhas.
+            if ((fine || arm.Seen) && bp.steps[i].type is ToolType.Fresa or ToolType.Broca && !result.missed) live = Mill.Live.Take(before, bp.steps[i], fine);
             ShowTool(i);
             // Encaixa já a ponta no braço: o passo pode ter de esperar pela saída.
             tools[i].Pose(before, 0, arm);
@@ -361,7 +365,7 @@ namespace Factory
 
             t += dt / Tools.Duration(s, before.substance);
             float u = Mathf.Min(1, t), swap = ToolVisual.SwapAt(s.type);
-            tools[step].Pose(before, u, arm);
+            if (Drawn) tools[step].Pose(before, u, arm);
             // As aparas saem da boca do furo enquanto a broca desce.
             if (s.type == ToolType.Broca && !result.missed && arm.Seen && tools[step].Chip(u))
                 Fx.Shavings(root.transform.TransformPoint(tools[step].Mouth), root.transform.TransformDirection(tools[step].Outward), s.diameter * 0.5f * S, Mats.ForTag(FaceTag.Cut, before.substance));

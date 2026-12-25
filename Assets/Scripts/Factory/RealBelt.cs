@@ -184,6 +184,52 @@ namespace Factory
             foreach (var s in sets.Values) Split(s);
         }
 
+        /// <summary>
+        /// Um tapete igual a outro, noutro sítio: usa as mesmas malhas. Só a tela é dele, porque anda ou para sozinha. Não serve
+        /// para os de rolos nem para os de peças presas (ver Copies).
+        /// </summary>
+        internal RealBelt(RealBelt model, Vector3 shift, Transform parent)
+        {
+            (wide, more, openStart, openEnd, kind, rubber) = (model.wide, model.more, model.openStart, model.openEnd, model.kind, model.rubber);
+            (Length, Triangles, loop, repeats) = (model.Length, model.Triangles, model.loop, model.repeats);
+            t = new GameObject("Tapete realista").transform;
+            t.SetParent(parent, false);
+            t.localPosition = shift;
+            skin = Mats.Copy(Surface(kind));
+            foreach (var g in model.segs) { var mine = g; mine.at += shift; segs.Add(mine); }
+            foreach (Transform from in model.t)
+            {
+                if (!from.GetComponent<LODGroup>())
+                {
+                    var to = Twin(model, from, t).transform;
+                    int drum = model.drums.FindIndex(d => d.t == from);
+                    if (drum >= 0) drums.Add((to, model.drums[drum].r));
+                    continue;
+                }
+                var root = new GameObject(from.name).transform;
+                root.SetParent(t, false);
+                List<Renderer> near = new List<Renderer>(), far = new List<Renderer>();
+                foreach (Transform part in from) (part.name.EndsWith(Away) ? far : near).Add(Twin(model, part, root));
+                Swap(root.gameObject.AddComponent<LODGroup>(), near.ToArray(), far.ToArray());
+            }
+        }
+
+        /// <summary>Como acabam os nomes do que só se vê de longe.</summary>
+        const string Away = "ao longe";
+        internal static bool Copies(ConveyorKind kind) => kind == ConveyorKind.Atual || kind == ConveyorKind.Borracha;
+
+        MeshRenderer Twin(RealBelt model, Transform from, Transform parent)
+        {
+            var mesh = from.GetComponent<MeshFilter>().sharedMesh;
+            var look = from.GetComponent<MeshRenderer>();
+            Kit.Share(mesh);
+            var go = Kit.Show(from.name, parent, mesh, look.sharedMaterial == model.skin ? skin : look.sharedMaterial);
+            (go.transform.localPosition, go.transform.localRotation) = (from.localPosition, from.localRotation);
+            var r = go.GetComponent<MeshRenderer>();
+            r.shadowCastingMode = look.shadowCastingMode;
+            return r;
+        }
+
         void Split(Set s)
         {
             if (Rolls)
@@ -207,7 +253,7 @@ namespace Factory
             if (s.steel.Triangles > 0) near.Add(Put("Roletes", s.steel, "RealSteel", false));
             if (s.rubber.Triangles > 0) near.Add(Put("Borrachas", s.rubber, "RealRubber", false));
             var far = new List<Renderer>();
-            if (s.far.Triangles > 0) far.Add(Put("Ao longe", s.far, Metal, true));
+            if (s.far.Triangles > 0) far.Add(Put("Chapa ao longe", s.far, Metal, true));
             if (s.spin.Triangles > 0)
             {
                 // A sombra é sempre a do modelo simples: com a do outro gastava-se três vezes mais.
@@ -711,8 +757,12 @@ namespace Factory
             }
         }
 
+        /// <summary>Já foi apagado: no mesmo instante o Unity ainda o dá como vivo, mas as malhas vão desaparecer.</summary>
+        internal bool Gone { get; private set; }
+
         public void Destroy()
         {
+            Gone = true;
             Object.Destroy(skin);
             foreach (var s in sets.Values) if (s.skin) Object.Destroy(s.skin);
             Kit.DestroyTree(t.gameObject);
