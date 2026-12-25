@@ -47,6 +47,9 @@ namespace Factory
         bool Joint(Belt b) => b.Crossing || b.row != null && rolled.Contains(b.row);
         bool Narrow(Belt b) => b.InRun && !Joint(b) && (b.row == null || !flat.Contains(b.row));
 
+        /// <summary>O primeiro tapete feito com cada forma, e onde começa.</summary>
+        readonly Dictionary<string, (RealBelt belt, Vector3 at)> models = new Dictionary<string, (RealBelt, Vector3)>();
+
         public BeltRuns(FactoryGrid g) { grid = g; }
 
         /// <param name="time">O tempo de jogo que passou.</param>
@@ -196,7 +199,20 @@ namespace Factory
             r.cells = cells;
             if (!made) return;
             r.still = first.off;
-            r.belt = new RealBelt(steps, first.go.transform.parent, start, end, stop, first.kind, wide);
+            // Um tapete com a forma de outro que já existe usa as malhas dele.
+            string like = null;
+            if (RealBelt.Copies(first.kind))
+            {
+                var form = new StringBuilder(head).Append(start ? 1 : 0).Append(end ? 1 : 0).Append(stop ? 1 : 0).Append((int)first.kind);
+                foreach (var (at, a, b) in steps) { var by = at - steps[0].Item1; form.Append(' ').Append(by.x).Append(',').Append(by.z).Append(',').Append(a * 4 + b); }
+                like = form.ToString();
+            }
+            if (like != null && models.TryGetValue(like, out var model) && !model.belt.Gone) r.belt = new RealBelt(model.belt, steps[0].Item1 - model.at, first.go.transform.parent);
+            else
+            {
+                r.belt = new RealBelt(steps, first.go.transform.parent, start, end, stop, first.kind, wide);
+                if (like != null) models[like] = (r.belt, steps[0].Item1);
+            }
             FactoryGrid.Paint(r.belt.t.gameObject, FactoryGrid.Level(first.cell));
         }
 
