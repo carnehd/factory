@@ -239,8 +239,10 @@ namespace Factory.Dev
 
             // Pagar.
             money = G.Money;
-            foreach (var p in G.grid.entities.OfType<Pump>().ToList()) G.RemoveEntity(p);
-            Check(G.Money == money + 2 * Balance.PumpPrice && Cabin.Thirst != null, "apagar a bomba devolve o preço e deixa a cabine sem tinta");
+            var pumps = G.grid.entities.OfType<Pump>().ToList();
+            int worth = pumps.Sum(p => p.Refund);
+            foreach (var p in pumps) G.RemoveEntity(p);
+            Check(pumps.Count == 2 && G.Money == money + worth && Cabin.Thirst != null, "apagar a bomba devolve o preço, sem a tinta gasta, e deixa a cabine sem tinta");
             SetMoney(5);
             Check(!G.PlaceTube(Way(C(2, 10), C(4, 10)), soft) && G.Money == 5 && tubes.At(C(2, 10)) == null, "sem dinheiro para o tubo todo, não põe nada");
             Check(G.PlacePump(0, C(2, 12), 0) == null && G.Money == 5, "nem a bomba");

@@ -783,6 +783,20 @@ namespace Factory
             return PutPump(new Pump(ink, c, rot, world));
         }
 
+        /// <summary>Enche o tambor de uma bomba e paga logo a tinta. Se o dinheiro não chega para tudo, compra a que puder.</summary>
+        public bool FillPump(Pump p)
+        {
+            int cost = Mathf.Min(p.FillPrice, Money);
+            if (p.FillPrice <= 0) { hud.Toast("O tambor desta bomba já está cheio.", false); return false; }
+            if (cost <= 0) { hud.Toast(Short(p.FillPrice), true); return false; }
+            float litres = Mathf.Min(p.Used, cost / Balance.PaintPrice);
+            Money -= cost;
+            accounts.Today.material += cost;
+            p.Refill(litres);
+            hud.Toast($"Compraste {Ui.Litres(litres)} de tinta: {Ui.Euro(cost)}.", false);
+            return true;
+        }
+
         Pump PutPump(Pump p)
         {
             grid.Add(p);
@@ -1007,7 +1021,7 @@ namespace Factory
             else if (e is Pump p)
             {
                 RemoveEntity(p);
-                moved = PutPump(new Pump(p.Ink, c, rot, world, p.Refund) { id = p.id });
+                moved = PutPump(new Pump(p.Ink, c, rot, world, p.Paid, p.Used) { id = p.id });
             }
             else if (e is Turner r)
             {

@@ -8,6 +8,10 @@ namespace Factory
         /// <summary>Tenta garantir lugar para a peça à saída (0 = frente, 1 = lado).</summary>
         bool TryReserveOut(int slot, PartItem item);
         void PushOut(int slot, PartItem item);
+        /// <summary>Só na cabine de pintura: há tinta para pintar a peça que chegou? Fora da fábrica há sempre.</summary>
+        bool HasPaint => true;
+        /// <summary>Gasta estes litros de tinta.</summary>
+        void UsePaint(float litres) { }
     }
 
     /// <summary>
@@ -69,6 +73,8 @@ namespace Factory
         /// <summary>Com mais momentos do corte, para se poder ver devagar.</summary>
         public bool fine;
         public bool Blocked { get; private set; }
+        /// <summary>Só na cabine de pintura: tem uma peça debaixo da pistola à espera de tinta.</summary>
+        public bool Dry { get; private set; }
         public int Processed { get; private set; }
         /// <summary>À espera da peça 2.</summary>
         public bool Waiting { get; private set; }
@@ -226,7 +232,7 @@ namespace Factory
 
         public void Tick(float dt)
         {
-            Blocked = Waiting = false;
+            Blocked = Waiting = Dry = false;
             if (booth != null) { TickBooth(dt); return; }
             if (glass != null)
             {
@@ -279,11 +285,16 @@ namespace Factory
                 main.t.localRotation = Quaternion.identity;
                 if (go >= left && !booth.Busy)
                 {
-                    entering = false;
                     result = Processor.ApplyCached(main.Shape, bp.steps[0]);
                     // Uma caixa de areia não se pinta: passa e segue.
                     swapped = result.missed;
-                    if (!swapped) booth.Begin(main);
+                    Dry = !swapped && !host.HasPaint;
+                    entering = Dry;
+                    if (!swapped && !Dry)
+                    {
+                        host.UsePaint(Balance.PaintFor(Processor.PaintedArea(main.Shape, bp.steps[0])));
+                        booth.Begin(main);
+                    }
                 }
             }
             if (main != null && !entering)
@@ -304,7 +315,7 @@ namespace Factory
             if (main != null) booth.Pass(main);
             if (o.item != null) booth.Pass(o.item);
             booth.Tick(dt, moved);
-            SetLamp(Blocked ? 2 : main != null || booth.Busy ? 1 : 0);
+            SetLamp(Blocked || Dry ? 2 : main != null || booth.Busy ? 1 : 0);
         }
 
         /// <summary>Só na cabine de pintura: a peça seguinte já sai com a cor nova.</summary>

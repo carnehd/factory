@@ -22,6 +22,8 @@ namespace Factory
         /// <summary>Células até à bomba mais perto, ou -1 sem bomba.</summary>
         internal int far = -1;
         internal int next = -1;
+        /// <summary>As bombas que estão ligadas a este tubo.</summary>
+        internal List<Pump> pumps;
         internal float wait;
         internal GameObject go;
         internal string look;
@@ -307,6 +309,7 @@ namespace Factory
                         if (Next(open[i], d) is Tube n && n.far < 0) { n.far = open[i].far + 1; open.Add(n); }
                 foreach (var t in net)
                 {
+                    t.pumps = pumps;
                     if (ink < 0 || now) { t.wait = 0; t.ink = t.next = ink; }
                     else if (t.ink == ink) (t.next, t.wait) = (ink, 0);
                     else if (t.next != ink || t.wait <= 0) (t.next, t.wait) = (ink, (t.far + 1) * Flow);
@@ -329,7 +332,7 @@ namespace Factory
         void Feed()
         {
             foreach (var e in grid.entities)
-                if (e is Machine m && m.bp.IsBooth) m.Feed(i => Drop(InletCell(m, i)) is Tube { Ways: 1 } t ? t.ink : Machine.NoTube);
+                if (e is Machine m && m.bp.IsBooth) m.Feed(i => Drop(InletCell(m, i)) is Tube { Ways: 1 } t ? t.ink : Machine.NoTube, i => Drop(InletCell(m, i)) is Tube { Ways: 1 } t ? t.pumps : null);
         }
 
         // ---------- Rato ----------
@@ -469,7 +472,8 @@ namespace Factory
     }
 
     /// <summary>
-    /// A bomba que empurra uma cor pelo tubo que tem por cima. Por agora tem sempre tinta: os bidões e o depósito vêm depois.
+    /// A bomba que empurra uma cor pelo tubo que tem por cima. A tinta está no tambor dela, gasta-se com cada peça pintada
+    /// e compra-se outra vez.
     /// </summary>
     public sealed class Pump : Entity
     {
@@ -477,12 +481,20 @@ namespace Factory
         public readonly int rot;
         readonly int paid;
         readonly MeshRenderer[] paint;
+        readonly Transform gauge;
         public int Ink { get; private set; }
+        /// <summary>Litros que já faltam no tambor, e os que ainda lá estão.</summary>
+        public float Used { get; private set; }
+        public float Litres => Balance.DrumLitres - Used;
+        /// <summary>Quanto custa acabar de encher o tambor, em euros inteiros.</summary>
+        public int FillPrice => Mathf.CeilToInt(Used * Balance.PaintPrice - 0.001f);
         /// <summary>A quantas cabines está a dar tinta.</summary>
         public int Feeds { get; internal set; }
-        public override int Refund => paid;
+        public int Paid => paid;
+        /// <summary>A bomba vem cheia: ao apagá-la, desconta-se a tinta que falta.</summary>
+        public override int Refund => Mathf.Max(0, paid - FillPrice);
 
-        public Pump(int ink, Vector2Int cell, int rot, Transform parent, int? cost = null)
+        public Pump(int ink, Vector2Int cell, int rot, Transform parent, int? cost = null, float used = 0)
         {
             (this.cell, this.rot, paid) = (cell, rot & 3, cost ?? Balance.PumpPrice);
             cells.Add(cell);
@@ -491,9 +503,30 @@ namespace Factory
             go.transform.localPosition = FactoryGrid.World(cell);
             go.transform.localRotation = Dir.Yaw(rot);
             paint = RealTube.Pump(go.transform);
+            gauge = go.transform.Find(RealTube.Gauge);
             FactoryGrid.Paint(go, FactoryGrid.Level(cell));
             Fill(ink);
+            Level(used);
         }
+
+        /// <summary>Quanto falta agora no tambor. O nível desce no visor.</summary>
+        void Level(float used)
+        {
+            Used = Mathf.Clamp(used, 0, Balance.DrumLitres);
+            gauge.gameObject.SetActive(Litres > 0);
+            gauge.localScale = new Vector3(1, Mathf.Max(0.001f, Litres / Balance.DrumLitres), 1);
+        }
+
+        /// <summary>Tira até estes litros. Devolve os que havia.</summary>
+        internal float Draw(float litres)
+        {
+            float had = Mathf.Min(litres, Litres);
+            // O que sobrar abaixo de um centilitro já não se aproveita.
+            Level(Litres - had < 0.01f ? Balance.DrumLitres : Used + had);
+            return had;
+        }
+
+        internal void Refill(float litres) => Level(Used - litres);
 
         internal void Fill(int ink)
         {

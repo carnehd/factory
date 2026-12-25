@@ -532,7 +532,7 @@ namespace Factory
 
         void PumpStrip(VisualElement row, Pump p)
         {
-            var box = Boxed(row, "Tinta da bomba, sempre cheia nos testes");
+            var box = Boxed(row, "Cor da tinta");
             int cost = 0;
             for (int i = 0; i < FaceTag.PaintNames.Length; i++)
             {
@@ -602,7 +602,7 @@ namespace Factory
             return kinds;
         }
 
-        static string InkKey(Machine m) => string.Join(" ", m.Inks) + m.Chosen;
+        static string InkKey(Machine m) => string.Join(" ", m.Inks) + m.Chosen + m.Thirst;
 
         string EntryKey(Dock d)
         {

@@ -72,6 +72,24 @@ namespace Factory.Dev
             Check(done != null && Coated(done, 0) > 0.999f, $"a peça sai toda pintada de vermelho ({Coated(done, 0):0.000})");
             Check(m.Core.Empty || m.Core.HasRoom || G.accounts.Now().light > 0, "gasta luz como as outras máquinas");
 
+            // A tinta gasta-se: um cubo de 1 m tem 6 m².
+            float each = Balance.PaintFor(6), level = pump.Litres;
+            int painted = m.Made;
+            yield return Run(30, () => m.Made >= painted + 3);
+            float spent = (level - pump.Litres) / each;
+            Check(pump.Used > 0 && Mathf.Abs(spent - Mathf.Round(spent)) < 0.01f && spent > 1.9f && spent < 4.1f, $"cada cubo gasta {each:0.00} L ({spent:0.00} cubos em 3 feitos)");
+            pump.Draw(pump.Litres - each * 1.5f);
+            yield return Run(40, () => m.Thirsty);
+            painted = m.Made;
+            Check(m.Thirsty && pump.Litres == 0 && m.Thirst == "Acabou a tinta" && m.DryPump == pump, "sem tinta, a cabine para: " + m.Thirst);
+            yield return Run(10);
+            Check(m.Made == painted && m.Thirsty && pump.Refund == Balance.PumpPrice - pump.FillPrice, "e não pinta mais nenhuma");
+            money = G.Money;
+            int fill = pump.FillPrice;
+            Check(G.FillPump(pump) && money - G.Money == fill && pump.Used == 0 && !G.FillPump(pump), $"enche-se por {fill} €, e cheia não se paga outra vez");
+            yield return Run(20, () => m.Made > painted + 1);
+            Check(m.Made > painted + 1 && m.Thirst == null && Coated(m.LastOut(C(11, 7)), 0) > 0.999f, "com tinta outra vez, continua");
+
             // Mudar de cor a meio: a de dentro acaba com a cor antiga.
             yield return Run(10, () => !m.Core.HasRoom);
             yield return Run(1.5f);
@@ -95,8 +113,10 @@ namespace Factory.Dev
             // Guardar e abrir.
             string sheet = Sheet();
             G.Save();
+            float left = pump.Used;
             yield return Crash();
             m = Cabin;
+            Check(left > 0 && Mathf.Abs(G.grid.entities.OfType<Pump>().First().Used - left) < 0.001f, "a tinta que falta guarda-se com a fábrica");
             Check(m != null && m.cells.Count == 4 && m.bp == MachineBlueprint.Booth(2) && m.Refund == Balance.BoothPrice, "volta a abrir com a cor e o sítio");
             Check(Sheet() == sheet, "e o resto da fábrica igual: " + Difference(sheet, Sheet()));
             Check(G.library.items.Count == kept && !G.library.items.Exists(b => b.IsBooth), "não entra na lista de máquinas do jogador");

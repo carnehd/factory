@@ -43,7 +43,8 @@ namespace Factory
         [Serializable] public sealed class MachineData { public Vector2Int cell; public int rot, design, paid, made, id, test; }
         /// <summary>Uma célula de tubo de tinta e os lados para onde continua. E uma bomba, com a cor que leva.</summary>
         [Serializable] public sealed class TubeData { public Vector2Int cell; public int kind, links, at; }
-        [Serializable] public sealed class PumpData { public Vector2Int cell; public int rot, ink, paid, id; }
+        /// <summary>used são os litros que já faltam no tambor: uma fábrica guardada antes de a tinta se gastar abre com as bombas cheias.</summary>
+        [Serializable] public sealed class PumpData { public Vector2Int cell; public int rot, ink, paid, id; public float used; }
         [Serializable] public sealed class BinData { public Vector2Int cell; public int rot, paid, gone, id; }
         [Serializable] public sealed class TurnerData { public Vector2Int cell; public int rot, turns, paid, made, id; }
         /// <summary>Uma peça que passou numa inspeção: a forma, em texto, e a que pedido corresponde.</summary>
@@ -161,7 +162,7 @@ namespace Factory
                     if (i < 0) { i = d.designs.Count; d.designs.Add(m.bp); }
                     d.machines.Add(new MachineData { cell = m.center, rot = m.rot, design = i, paid = m.Refund, made = m.Made, id = m.id, test = m.Chosen + 1 });
                 }
-                else if (e is Pump p) d.pumps.Add(new PumpData { cell = p.cell, rot = p.rot, ink = p.Ink, paid = p.Refund, id = p.id });
+                else if (e is Pump p) d.pumps.Add(new PumpData { cell = p.cell, rot = p.rot, ink = p.Ink, paid = p.Paid, id = p.id, used = p.Used });
                 else if (e is Bin t) d.bins.Add(new BinData { cell = t.cell, rot = t.rot, paid = t.Refund, gone = t.Gone, id = t.id });
                 else if (e is Turner u) d.turners.Add(new TurnerData { cell = u.cell, rot = u.rot, turns = u.Turns, paid = u.Refund, made = u.Made, id = u.id });
                 else if (e is Inspector v) d.inspectors.Add(v.Data(v.cell));
@@ -298,7 +299,7 @@ namespace Factory
             foreach (var p in pumps ?? new List<PumpData>()) Try("bomba de tinta", () =>
             {
                 Room(new[] { p.cell }, FactoryGrid.Inside);
-                g.grid.Add(new Pump(Mathf.Max(0, p.ink), p.cell, p.rot, g.world, Mathf.Max(0, p.paid)) { id = Id(p.id) });
+                g.grid.Add(new Pump(Mathf.Max(0, p.ink), p.cell, p.rot, g.world, Mathf.Max(0, p.paid), p.used) { id = Id(p.id) });
             });
             foreach (var b in bins ?? new List<BinData>()) Try("lixo", () =>
             {

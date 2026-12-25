@@ -722,6 +722,17 @@ namespace Factory.Tests
         }
 
         [Test]
+        public void PaintSpentFollowsThePaintedArea()
+        {
+            float Litres(PartShape s, int faces) => Balance.PaintFor(Processor.PaintedArea(s, new ToolStep { type = ToolType.Tinta, faces = faces }));
+            Assert.AreEqual(6 / 7f, Litres(Cube, 0), 1e-4);
+            Assert.AreEqual(1 / 7f, Litres(Cube, 1), 1e-4);
+            Assert.AreEqual(4 / 7f, Litres(Cube, 2), 1e-4);
+            // Um furo de lado a lado tira dois círculos e junta a parede dele.
+            Assert.AreEqual((6 - 2 * Mathf.PI * 0.04f + Mathf.PI * 0.4f) / 7, Litres(Processor.Apply(Cube, Hole(0, 0, 0.4f)).main, 0), 0.01f);
+        }
+
+        [Test]
         public void PressKeepsTheVolume()
         {
             var r = Processor.Apply(Cube, new ToolStep { type = ToolType.Prensa, amount = 0.5f });

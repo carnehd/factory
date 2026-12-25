@@ -83,12 +83,29 @@ namespace Factory
         /// <summary>Só nos ensaios: a cor com que pinta sem tubos nenhuns.</summary>
         internal int free = -1;
 
+        /// <summary>As bombas que dão tinta a cada entrada, ou null.</summary>
+        readonly List<Pump>[] taps = new List<Pump>[RealBooth.Inlets];
+        List<Pump> Tap => bp.IsBooth && Chosen >= 0 && inks[Chosen] >= 0 ? taps[Chosen] : null;
+        /// <summary>A bomba que ficou sem tinta e que faz esta cabine parar, ou null. Com várias no mesmo tubo, só para quando acabam todas.</summary>
+        public Pump DryPump => Tap is List<Pump> { Count: > 0 } all && all.TrueForAll(p => p.Litres <= 0) ? all[0] : null;
+        /// <summary>Está parada por falta de tinta ou de tubo, sem nenhuma peça a ser pintada.</summary>
+        public bool Thirsty => Thirst != null && (core.Empty || core.Dry);
+
+        bool IMachineHost.HasPaint => Thirst == null;
+        /// <summary>Tira a tinta das bombas deste tubo. A última peça acaba-se, mesmo que o fundo do tambor não chegasse para ela toda.</summary>
+        void IMachineHost.UsePaint(float litres)
+        {
+            if (Tap is List<Pump> all) foreach (var p in all) if ((litres -= p.Draw(litres)) <= 0) return;
+        }
+
         /// <summary>Porque é que a cabine não pode pintar, ou null.</summary>
-        public string Thirst => !bp.IsBooth ? null : Piped == 0 ? "Falta o tubo de tinta" : Chosen < 0 ? "Escolhe a cor" : inks[Chosen] < 0 ? "À espera da tinta" : null;
+        public string Thirst => !bp.IsBooth ? null : Piped == 0 ? "Falta o tubo de tinta" : Chosen < 0 ? "Escolhe a cor" : inks[Chosen] < 0 ? "À espera da tinta" : DryPump != null ? "Acabou a tinta" : null;
 
         /// <param name="at">A cor que chega a cada entrada.</param>
-        internal void Feed(System.Func<int, int> at)
+        /// <param name="from">As bombas que a empurram, ou null.</param>
+        internal void Feed(System.Func<int, int> at, System.Func<int, List<Pump>> from)
         {
+            for (int i = 0; i < taps.Length; i++) taps[i] = from(i);
             int only = -1;
             for (int i = 0; i < inks.Length; i++) if ((inks[i] = at(i)) != NoTube) only = i;
             if (only < 0 && free >= 0) inks[only = 0] = free;

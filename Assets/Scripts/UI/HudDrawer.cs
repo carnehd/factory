@@ -121,7 +121,7 @@ namespace Factory
                 if (state.kind != "no") continue;
                 problems.Add(new Problem
                 {
-                    e = e, name = NameOf(e), why = state.text, go = () => GoTo(e),
+                    e = e, name = NameOf(e), why = state.text, go = () => GoTo(e is Machine { DryPump: Pump dry } ? dry : e),
                     order = e is Shelf s ? s.kind : e is Dock d && w.Reaches(d) && w.HasShelf(d.Wanted) && w.Stored(d.Wanted) + w.Outside(d.Wanted) == 0 ? d.Wanted : (RawKind?)null
                 });
             }
@@ -425,7 +425,7 @@ namespace Factory
         Item PumpItem(Pump p) => new Item
         {
             id = "placed-pump-" + game.grid.entities.OfType<Pump>().ToList().IndexOf(p), name = NameOf(p), pic = thumbs.Pump(), state = () => StateOf(p), click = () => GoTo(p), on = shown == p,
-            sheet = to => Cells(to, ("drop", "cor", () => Paints.Name(p.Ink)), ("route", "células de tubo", () => (game.tubes.At(p.cell) is Tube t ? game.tubes.Net(t).Count : 0).ToString()), ("bolt", "luz por dia", () => LightOf(p)))
+            sheet = to => Cells(to, ("drop", "cor", () => Paints.Name(p.Ink)), ("gauge", "tinta", () => Ui.Litres(p.Litres)), ("route", "células de tubo", () => (game.tubes.At(p.cell) is Tube t ? game.tubes.Net(t).Count : 0).ToString()), ("bolt", "luz por dia", () => LightOf(p)))
         };
 
         Item TurnerItem(Turner t) => new Item
