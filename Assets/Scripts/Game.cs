@@ -212,20 +212,21 @@ namespace Factory
             if (ShineTrial.On) ShineTrial.Begin(this);
             if (BendTrial.On) BendTrial.Begin(this);
             if (ClawTrial.On) ClawTrial.Begin(this);
+            if (HundredTrial.On) HundredTrial.Begin(this);
         }
 
         // ---------- Guardar ----------
 
         /// <summary>Factory.exe -teste: joga-se numa cópia da fábrica, para experimentar uma versão sem mexer na que se guarda.</summary>
-        static bool Trying => System.Array.IndexOf(System.Environment.GetCommandLineArgs(), "-teste") >= 0 || Lantern.On || InspectorTrial.On || SandTrial.On || SketchTrial.On || QueueTrial.On || GlassTrial.On || ColdTrial.On || ShineTrial.On || BendTrial.On || ClawTrial.On;
+        static bool Trying => System.Array.IndexOf(System.Environment.GetCommandLineArgs(), "-teste") >= 0 || Lantern.On || InspectorTrial.On || SandTrial.On || SketchTrial.On || QueueTrial.On || GlassTrial.On || ColdTrial.On || ShineTrial.On || BendTrial.On || ClawTrial.On || HundredTrial.On;
 
         static string TryFolder()
         {
-            string to = Path.Combine(Application.persistentDataPath, ClawTrial.On ? "teste-garras" : BendTrial.On ? "teste-dobrar" : ShineTrial.On ? "teste-polir" : ColdTrial.On ? "teste-vidro-frio" : GlassTrial.On ? "teste-vidro-2" : QueueTrial.On ? "teste-fila" : SketchTrial.On ? "teste-desenho" : SandTrial.On ? "teste-lixa" : InspectorTrial.Again ? "teste-centimetros" : InspectorTrial.On ? "teste-inspecao" : Lantern.On ? "teste-lampiao" : "teste");
+            string to = Path.Combine(Application.persistentDataPath, HundredTrial.On ? "teste-cem" : ClawTrial.On ? "teste-garras" : BendTrial.On ? "teste-dobrar" : ShineTrial.On ? "teste-polir" : ColdTrial.On ? "teste-vidro-frio" : GlassTrial.On ? "teste-vidro-2" : QueueTrial.On ? "teste-fila" : SketchTrial.On ? "teste-desenho" : SandTrial.On ? "teste-lixa" : InspectorTrial.Again ? "teste-centimetros" : InspectorTrial.On ? "teste-inspecao" : Lantern.On ? "teste-lampiao" : "teste");
             if (Directory.Exists(to)) return to;
             Directory.CreateDirectory(to);
             // Esta começa vazia, para montar a linha de experiência.
-            if (InspectorTrial.On && !InspectorTrial.Again || SandTrial.On || SketchTrial.On || QueueTrial.On || GlassTrial.On) return to;
+            if (InspectorTrial.On && !InspectorTrial.Again || SandTrial.On || SketchTrial.On || QueueTrial.On || GlassTrial.On || HundredTrial.On) return to;
             string origin = InspectorTrial.Again ? Path.Combine(Application.persistentDataPath, "teste-inspecao") : Application.persistentDataPath;
             InspectorTrial.copied = InspectorTrial.Again;
             foreach (string f in new[] { "fabrica.json", "maquinas.json" })
