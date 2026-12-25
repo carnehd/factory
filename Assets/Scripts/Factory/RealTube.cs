@@ -239,6 +239,9 @@ namespace Factory
 
         // ---------- Bomba ----------
 
+        /// <summary>Nome da coluna de tinta do visor. Encolhe para baixo, conforme o que há no tambor.</summary>
+        internal const string Gauge = "Nível da tinta";
+
         /// <summary>Monta a bomba: tabuleiro, tambor de tinta, bomba com motor e o tubo que sobe. Devolve o que leva a cor da tinta.</summary>
         public static MeshRenderer[] Pump(Transform root)
         {
@@ -251,13 +254,20 @@ namespace Factory
                 RealPlumbing.Band(k, Ink, new Vector3(0.36f, 0.62f, -0.13f), Y, 0.019f, 0.08f);
                 RealPlumbing.Drips(k, Ink, new Vector3(0.12f, Tray, -0.12f), 0.5f, 0.5f, 26, 7);
             }).Show(root, g);
+            var level = Part.Get("Bomba de tinta, nível", k => k.On(Ink, default, X, Z, Y).Turn(16, (0, 0), (0, 0.011f), (SightTall, 0.011f), (SightTall, 0))).Show(root, g);
+            (level.name, level.localPosition) = (Gauge, Sight);
             g.Close(root.gameObject);
-            foreach (var r in ink.GetComponentsInChildren<MeshRenderer>()) r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-            return ink.GetComponentsInChildren<MeshRenderer>();
+            var paint = new List<MeshRenderer>(ink.GetComponentsInChildren<MeshRenderer>());
+            paint.AddRange(level.GetComponentsInChildren<MeshRenderer>());
+            foreach (var r in paint) r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            return paint.ToArray();
         }
 
         const float Tray = 0.005f, Wide = 0.235f, Lid = 0.86f;
         static readonly Vector3 Drum = new Vector3(-0.2f, Tray, 0.19f);
+        /// <summary>O fundo do visor, à frente do tambor e por baixo do rótulo, e a altura dele.</summary>
+        const float SightTall = 0.54f;
+        static readonly Vector3 Sight = Drum + new Vector3(0, 0.08f, -Wide - 0.03f);
 
         static void Station(Link k)
         {
@@ -269,6 +279,12 @@ namespace Factory
                 (Lid - 0.02f, Wide), (Lid - 0.016f, Wide + 0.005f), (Lid - 0.002f, Wide + 0.005f), (Lid, Wide - 0.002f), (Lid - 0.012f, Wide - 0.012f), (Lid - 0.012f, 0));
             k.On(RealPlumbing.Metal, Drum, X, Z, Y).Turn(56, (Lid - 0.03f, Wide + 0.005f), (Lid - 0.028f, Wide + 0.011f), (Lid - 0.006f, Wide + 0.011f), (Lid - 0.004f, Wide + 0.005f));
             k.On(RealPlumbing.Sign, Drum + new Vector3(0, 0.7f, -Wide - 0.001f), X, Y, -Z).Label(default, 0.12f, 0.06f, 0, new Rect(0.5f, 0, 0.5f, 0.5f));
+
+            // Visor do nível: uma régua escura e um tubo de vidro entre duas pontas de metal.
+            k.On(RealPlumbing.Dark, Sight + new Vector3(0, SightTall / 2, 0.0145f), X, Y, -Z).Plate(Mold.Rect(0.05f, SightTall + 0.05f, 0.008f), -0.008f, 0, 0.001f, 0.5f);
+            k.On(RealPlumbing.Pane, Sight, X, Z, Y).Turn(20, (0, 0.0135f), (SightTall, 0.0135f));
+            foreach (float y in new[] { -0.018f, SightTall })
+                k.On(RealPlumbing.Metal, Sight + Y * y, X, Z, Y).Turn(20, (0, 0), (0, 0.015f), (0.002f, 0.017f), (0.016f, 0.017f), (0.018f, 0.015f), (0.018f, 0));
 
             // A bomba, com a boca da esquerda virada para o tubo que sobe e a outra para o tambor.
             Vector3 p = new Vector3(0.19f, Tray, -0.13f);

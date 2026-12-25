@@ -54,7 +54,7 @@ namespace Factory
 
         static (string kind, string icon, string text) StateOf(Machine m) =>
             m.off ? ("hm", "pause", "Desligada")
-            : m.Thirst is string dry && m.Core.Empty ? (m.Chosen < 0 ? "no" : "hm", m.Chosen < 0 ? "warn" : "pause", dry)
+            : m.Thirsty ? m.Chosen < 0 || m.DryPump != null ? ("no", "warn", m.Thirst) : ("hm", "pause", m.Thirst)
             : m.Refusing != null ? ("no", "warn", m.bp.IsBooth ? "A peça não cabe" : m.bp.IsGlass || m.Refusing.Contains("ventosas") || m.Refusing.Contains("íman") ? "A peça não serve" : "Material errado")
             : m.Cooling > 0 && m.Core.Empty ? ("hm", "cold", $"O vidro ainda está quente: {Mathf.CeilToInt(m.Cooling)} s")
             : m.Core.Problem != null ? ("no", "warn", "As peças não juntam")
@@ -121,8 +121,7 @@ namespace Factory
         (string kind, string icon, string text) StateOf(Pump p)
         {
             if (!(game.tubes.At(p.cell) is Tube t)) return ("hm", "pause", "Falta o tubo");
-            int n = game.tubes.Net(t).Count;
-            return p.Feeds == 0 ? ("hm", "pause", "O tubo não chega a uma cabine") : ("ok", "play", $"{Paints.Name(p.Ink)}, {n} células de tubo");
+            return p.Litres <= 0 ? ("no", "warn", "Acabou a tinta") : p.Feeds == 0 ? ("hm", "pause", "O tubo não chega a uma cabine") : ("ok", "play", $"{Paints.Name(p.Ink)}, {Ui.Litres(p.Litres)} de {Ui.Litres(Balance.DrumLitres)}");
         }
 
         static (string kind, string icon, string text) StateOf(LiftStation l) =>
@@ -321,9 +320,10 @@ namespace Factory
                     Move();
                 }
                 else if (e is Delivery) Move();
-                else if (e is Pump)
+                else if (e is Pump pump)
                 {
-                    Add("colour", "drop", "Cor", () => OpenStrip(strip == Strip.Pump ? Strip.None : Strip.Pump, true), "primary");
+                    Add("fill", "coin", "Encher", () => { game.FillPump(pump); RefreshRing(true); }, "primary");
+                    Add("colour", "drop", "Cor", () => OpenStrip(strip == Strip.Pump ? Strip.None : Strip.Pump, true));
                     Add("tube", "route", "Puxar tubo", () => game.build.StartTube(TubeTool.Pôr, game.build.TubeKind));
                     Move();
                 }

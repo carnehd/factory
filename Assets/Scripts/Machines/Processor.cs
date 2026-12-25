@@ -76,9 +76,20 @@ namespace Factory
                 case ToolType.Rotador: return Mathf.Approximately(s.angle, 0) ? Missed(shape) : Each(shape, b => Rotate(b, s.axis, s.angle), moves: true);
                 default:
                     return Each(shape, b => b.ConvertAll(p =>
-                        s.faces == 0 || (s.faces == 1 ? p.plane.n.y > 0.7 : System.Math.Abs(p.plane.n.y) <= 0.7)
+                        Sprays(p, s)
                             ? new Poly(p.v, p.plane, FaceTag.FirstPaint + s.color, p.smooth) : p));
             }
+        }
+
+        /// <summary>A pistola pinta esta face?</summary>
+        static bool Sprays(Poly p, ToolStep s) => s.faces == 0 || (s.faces == 1 ? p.plane.n.y > 0.7 : System.Math.Abs(p.plane.n.y) <= 0.7);
+
+        /// <summary>Área que este passo pinta na peça, em m². Os furos e os recortes contam, porque também levam tinta.</summary>
+        public static float PaintedArea(PartShape shape, ToolStep s)
+        {
+            double sum = 0;
+            foreach (var p in shape.polys) if (Sprays(p, s)) sum += p.Area();
+            return (float)sum;
         }
 
         static StepResult Missed(PartShape shape) => new StepResult { main = shape, missed = true };

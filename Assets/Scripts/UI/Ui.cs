@@ -88,6 +88,8 @@ namespace Factory
         }
 
         public static string Euro(int v) => v.ToString("N0", pt) + " €";
+        /// <summary>Litros, com uma casa abaixo de 10. O que ainda tem tinta nunca se mostra como 0.</summary>
+        public static string Litres(float v) => (v <= 0 ? "0" : v < 9.95f ? Mathf.Max(0.1f, v).ToString("0.#", pt) : v.ToString("0", pt)) + " L";
 
         /// <summary>Letra do sistema, com meio-negrito e negrito a sério. Sem ela fica a do Unity.</summary>
         public static void UseFont(VisualElement root)

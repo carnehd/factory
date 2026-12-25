@@ -53,6 +53,12 @@ namespace Factory
         public const int TubeBack = 50;
         /// <summary>Tinta que se perde em cada célula de tubo ao mudar de cor, em euros.</summary>
         public const float TubeFlush = 0.5f;
+        /// <summary>Quantos m² cobre um litro de tinta, e que parte dela fica na peça: o resto perde-se no ar.</summary>
+        public const float PaintCover = 10, PaintKept = 0.7f;
+        /// <summary>Litros que leva o tambor de uma bomba, e preço de cada um. Uma bomba nova já vem cheia.</summary>
+        public const float DrumLitres = 200, PaintPrice = 1;
+        /// <summary>Litros que se gastam a pintar esta área, em m².</summary>
+        public static float PaintFor(float area) => area / PaintCover / PaintKept;
         /// <summary>Luz de uma bomba ligada a uma cabine, e de uma que não está ligada a nenhuma.</summary>
         public const double PumpLight = 10, PumpIdle = 1;
         public const double BinLight = 10, BinIdle = 1;
