@@ -49,12 +49,14 @@ namespace Factory
         public string NameOf(Entity e) => e switch
         {
             Machine m => NameOf(m), Shelf s => NameOf(s), Dock d => game.warehouse.NameOf(d), LiftStation l => "Elevador: " + Lift.Names[(int)l.kind].ToLower(),
-            Pump p => NameOf(p), Bin t => NameOf(t), Turner u => NameOf(u), Inspector v => NameOf(v), GlassPlant g => NameOf(g), Belt b => game.groups.Of(b)?.name ?? "Tapete: " + Conveyor.Names[(int)b.kind].ToLower(), Delivery _ => "Entrega", _ => ""
+            Pump p => NameOf(p), Bin t => NameOf(t), Turner u => NameOf(u), Inspector v => NameOf(v), GlassPlant g => NameOf(g), Checker k => NameOf(k), Vat a => NameOf(a), Crossover x => Crossover.Names[(int)x.kind], Belt b => game.groups.Of(b)?.name ?? "Tapete: " + Conveyor.Names[(int)b.kind].ToLower(), Delivery _ => "Entrega", _ => ""
         };
 
         static (string kind, string icon, string text) StateOf(Machine m) =>
-            m.off ? ("hm", "pause", "Desligada")
+            m.Serving ? ("hm", "wrench", "Em manutenção")
+            : m.off ? ("hm", "pause", "Desligada")
             : m.Thirsty ? m.Chosen < 0 || m.DryPump != null ? ("no", "warn", m.Thirst) : ("hm", "pause", m.Thirst)
+            : m.Refusing is string far && far.StartsWith("o braço") || m.Core.Far != null ? ("no", "warn", "O braço não chega")
             : m.Refusing != null ? ("no", "warn", m.bp.IsBooth ? "A peça não cabe" : m.bp.IsGlass || m.Refusing.Contains("ventosas") || m.Refusing.Contains("íman") ? "A peça não serve" : "Material errado")
             : m.Cooling > 0 && m.Core.Empty ? ("hm", "cold", $"O vidro ainda está quente: {Mathf.CeilToInt(m.Cooling)} s")
             : m.Core.Problem != null ? ("no", "warn", "As peças não juntam")
@@ -104,6 +106,36 @@ namespace Factory
             : g.Full ? ("hm", "truck", "Cheia: vem aí a empilhadora")
             : g.Busy ? ("ok", "play", "A trabalhar") : ("hm", "pause", "À espera de vidro");
 
+        static (string kind, string icon, string text) StateOf(Crossover x) =>
+            x.off ? ("hm", "pause", "Desligado")
+            : x.Refusing != null ? ("no", "warn", "A peça não cabe")
+            : x.Refused != null ? ("no", "warn", "O tapete não serve")
+            : x.Blocked ? ("no", "warn", "Saída tapada")
+            : x.Busy ? ("ok", "play", "A trabalhar") : ("hm", "pause", "À espera de peças");
+
+        string NameOf(Vat v)
+        {
+            var all = game.grid.entities.FindAll(e => e is Vat o && o.kind == v.kind);
+            return Vat.Names[(int)v.kind] + (all.Count > 1 ? " " + (all.IndexOf(v) + 1) : "");
+        }
+
+        /// <summary>O nome que o jogador deu a esta cor, ou o do jogo.</summary>
+        public string InkName(int ink)
+        {
+            foreach (var e in game.recipes.Recipes) if (e.color == ink) return e.name;
+            return Paints.Name(ink);
+        }
+
+        (string kind, string icon, string text) StateOf(Vat v) =>
+            v.Mixes ? v.Recipe < 0 ? ("no", "warn", "Escolhe a cor")
+                : v.Has == 0 && !v.Odd ? ("hm", "pause", "Faltam os tubos das cores")
+                : v.Lacks is string no ? ("no", "warn", $"Falta {no}")
+                : v.Feeds == 0 ? ("hm", "pause", game.tubes.At(v.Out) == null ? "Falta o tubo de saída" : "O tubo não chega a uma cabine")
+                : ("ok", "play", "A fazer " + InkName(v.Ink).ToLower())
+            : v.Ink < 0 ? ("hm", "pause", "Vazio")
+            : v.Closed ? ("ok", "check", $"Fechado, com {InkName(v.Ink).ToLower()}")
+            : ("ok", v.Feeds > 0 ? "play" : "check", InkName(v.Ink));
+
         string NameOf(Bin b)
         {
             var all = game.grid.entities.FindAll(e => e is Bin);
@@ -125,7 +157,8 @@ namespace Factory
         }
 
         static (string kind, string icon, string text) StateOf(LiftStation l) =>
-            l.off ? ("hm", "pause", "Desligado") : l.Blocked >= 0 ? ("no", "warn", $"Falta tapete no nível {l.Blocked + 1}") : l.Carrying > 0 ? ("ok", "play", "A trabalhar") : ("hm", "pause", "À espera de peças");
+            l.off ? ("hm", "pause", "Desligado") : l.broken > 0 ? ("no", "warn", "Avariado") : l.Blocked >= 0 ? ("no", "warn", $"Falta tapete no nível {l.Blocked + 1}") : l.Slow && !l.Matched ? ("no", "warn", "Mais lento do que o tapete")
+            : l.Carrying == 0 ? ("hm", "pause", "À espera de peças") : Balance.WearState(l.wear) is int w && w > 1 ? ("hm", "warn", Balance.WearNames[w]) : ("ok", "play", "A trabalhar");
 
         (string kind, string icon, string text) StateOf(Dock d)
         {
@@ -156,7 +189,7 @@ namespace Factory
 
         (string kind, string icon, string text) StateOf(Entity e) => e switch
         {
-            Machine m => StateOf(m), Pump p => StateOf(p), Bin t => StateOf(t), Turner u => StateOf(u), Inspector v => StateOf(v), GlassPlant g => StateOf(g), LiftStation l => StateOf(l), Dock d => StateOf(d), Shelf s => StateOf(s), Belt b => StateOf(new List<Belt> { b }), _ => ("ok", "check", "")
+            Machine m => StateOf(m), Pump p => StateOf(p), Bin t => StateOf(t), Turner u => StateOf(u), Inspector v => StateOf(v), GlassPlant g => StateOf(g), Checker k => StateOf(k), Vat a => StateOf(a), Crossover x => StateOf(x), LiftStation l => StateOf(l), Dock d => StateOf(d), Shelf s => StateOf(s), Belt b => StateOf(new List<Belt> { b }), _ => ("ok", "check", "")
         };
 
         static VisualElement StateChip(List<Action> live, Func<(string kind, string icon, string text)> state) =>
@@ -193,8 +226,10 @@ namespace Factory
         }
 
         /// <summary>Escolhe esta coisa. Null larga-a.</summary>
-        public void ShowCard(Entity e)
+        /// <param name="page">Num controlo, abre logo a página dele.</param>
+        public void ShowCard(Entity e, bool page = true)
         {
+            pageShut = !page;
             if (e is Belt b && !b.removed && opened == Window.None) PickBelt(b); else Show(e, null, null);
         }
 
@@ -215,7 +250,7 @@ namespace Factory
             else if (e is LiftStation) OpenStrip(Strip.Lift, true);
             else if (e is Delivery) OpenStrip(Strip.Exit, true);
             else if (any || !IsGroup(strip)) CloseStrip();
-            if (any) FollowInDrawer(e is Machine or Pump or Bin or Turner or Inspector or GlassPlant ? 1 : e is LiftStation ? 2 : z != null ? 4 : 3);
+            if (any) FollowInDrawer(e is Machine or Pump or Bin or Turner or Inspector or GlassPlant or Checker or Vat ? 1 : e is LiftStation ? 2 : z != null ? 4 : 3);
             RefreshRing(true);
         }
 
@@ -238,6 +273,8 @@ namespace Factory
             if (!now && (key == ringKey || Pressing)) return;
             ringKey = key;
             RefreshAbout();
+            RefreshPaint();
+            RefreshChecker();
             contourKey = null;
             ring.Clear();
             ring.style.display = key != null ? DisplayStyle.Flex : DisplayStyle.None;
@@ -327,9 +364,24 @@ namespace Factory
                     Add("tube", "route", "Puxar tubo", () => game.build.StartTube(TubeTool.Pôr, game.build.TubeKind));
                     Move();
                 }
+                else if (e is Vat v)
+                {
+                    if (v.Mixes) Add("colour", "drop", "Cores", () => { mixing = !mixing; RefreshRing(true); }, mixing ? "on" : "primary");
+                    else if (v.Ink >= 0) Add("shut", v.Closed ? "play" : "pause", v.Closed ? "Abrir" : "Fechar", () => { game.CloseTank(v, !v.Closed); RefreshRing(true); }, "primary");
+                    Add("tube", "route", "Puxar tubo", () => game.build.StartTube(TubeTool.Pôr, game.build.TubeKind));
+                    Move();
+                }
                 else if (e is Turner)
                 {
                     Add("turn", "rot", "Rodar", () => OpenStrip(strip == Strip.Turn ? Strip.None : Strip.Turn, true), "primary");
+                    Move();
+                    Switch();
+                }
+                else if (e is LiftStation l)
+                {
+                    if (l.broken > 0) Add("repair", "check", "Reparar", () => { game.RepairLift(l); RefreshRing(true); }, "primary");
+                    else if (l.Slow && !l.Matched) Add("match", "check", "Acertar", () => { game.MatchLift(l); RefreshStrip(); RefreshRing(true); }, "primary");
+                    Add("tune", "gear", "Regular", () => OpenStrip(strip == Strip.Tune ? Strip.Lift : Strip.Tune, true), "blue");
                     Move();
                     Switch();
                 }
@@ -374,7 +426,7 @@ namespace Factory
 
         // ---------- Onde fica no ecrã ----------
 
-        static float TallOf(Entity e) => e is Machine m ? m.bp.IsBooth ? 2.2f : 1.75f : e is Pump ? 1.9f : e is Bin or Turner ? 0.5f : e is Inspector or GlassPlant ? 1.7f : e is Shelf ? 3.3f : e is Dock ? 2 : e is LiftStation l ? (l.Levels - 1) * Lift.LevelHeight + 2 : 0.55f;
+        static float TallOf(Entity e) => e is Machine m ? m.bp.IsBooth ? 2.2f : 1.75f : e is Pump or Vat ? 1.9f : e is Crossover c ? c.Bridge ? 1.6f : 0.6f : e is Bin or Turner ? 0.5f : e is Inspector or GlassPlant or Checker ? 1.7f : e is Shelf ? 3.3f : e is Dock ? 2 : e is LiftStation ? 2.3f : 0.55f;
 
         Vector2 OnScreen(Vector3 p) => RuntimePanelUtils.CameraTransformWorldToPanel(root.panel, p, game.rig.cam);
         bool InFront(Vector3 p) => game.rig.cam.WorldToViewportPoint(p).z > 0.1f;
@@ -383,6 +435,8 @@ namespace Factory
         {
             Vector3 low = Vector3.one * float.MaxValue, high = Vector3.one * float.MinValue;
             foreach (var c in e.cells) { var w = FactoryGrid.World(c); low = Vector3.Min(low, w); high = Vector3.Max(high, w); }
+            // De um elevador só se vê, e só se marca, a parte do andar em que se está.
+            if (e is LiftStation s) low.y = Mathf.Min(Game.I.ViewLevel, s.Levels - 1) * Lift.LevelHeight;
             return (low - new Vector3(0.5f, 0, 0.5f), new Vector3(high.x + 0.5f, low.y + TallOf(e), high.z + 0.5f));
         }
 
@@ -410,9 +464,10 @@ namespace Factory
             var middle = MiddleOf();
             var p = InFront(middle) ? OnScreen(middle) : area.size / 2;
             // Os detalhes da máquina e a gaveta nunca ficam tapados pelos botões.
-            float left = AboutOpen ? DrawerOpen ? 806 : 494 : DrawerOpen ? 480 : 170, foot = strip != Strip.None || details ? 300 : 220;
+            float left = AboutOpen ? DrawerOpen ? 806 : 494 : DrawerOpen ? 480 : 170, foot = strip != Strip.None || details ? 320 : 228;
             ring.style.left = Mathf.Clamp(p.x, left, Mathf.Max(left, area.width - (OrdersOpen ? 590 : 340)));
-            ring.style.top = Mathf.Clamp(p.y, 225, Mathf.Max(225, area.height - foot));
+            float high = alerts.childCount > 0 && alerts.layout.height > 1 ? alerts.layout.yMax + 104 : 225;
+            ring.style.top = Mathf.Clamp(p.y, high, Mathf.Max(high, area.height - foot));
         }
 
         // ---------- Contorno ----------
@@ -583,9 +638,13 @@ namespace Factory
                         b.TubeLength > 1 ? $"{b.TubeLength} de {Balance.TubeReach[(int)b.TubeKind]} células" : "Arrasta da bomba até à cabine", false, true, no);
                 case BuildMode.Turner: return (cost, "Roda a peça " + Turner.Names[b.TurnBy], true, true, no);
                 case BuildMode.Inspector: return (cost, "No meio de uma linha", true, true, no);
+                case BuildMode.Cross: return (cost, b.CrossInHand == CrossKind.Ponte ? "O rato fica no tapete de baixo" : "Põe-no onde os dois tapetes se cruzam", true, true, no);
+                case BuildMode.Vat: return (cost, b.VatInHand == VatKind.Misturadora ? "As cores entram num lado, e a mistura sai no outro" : "Guarda uma cor já misturada", true, true, no);
+                case BuildMode.Checker: return (cost, "Em frente vende, à esquerda vai para stock, à direita saem as erradas", true, true, no);
                 case BuildMode.Plant: return (cost, b.PlantInHand == PlantKind.Arrefecer ? "O vidro sai pela outra ponta" : "A empilhadora vem buscar a areia à frente", true, true, no);
                 case BuildMode.Bin: return (cost, "As peças que entram desaparecem", true, true, no);
-                case BuildMode.Lift or BuildMode.Shelf: return ("Grátis", "", true, true, no);
+                case BuildMode.Lift: return (cost, "", true, true, no);
+                case BuildMode.Shelf: return ("Grátis", "", true, true, no);
                 case BuildMode.Dock: return (cost, "", true, true, no);
                 case BuildMode.Move when b.Moving != null: return ("Grátis", "", true, true, no);
                 case BuildMode.Move: return (null, "Clica no que queres mover", false, true, null);

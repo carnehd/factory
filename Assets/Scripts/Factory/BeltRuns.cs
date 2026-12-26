@@ -59,7 +59,7 @@ namespace Factory
                 if (r.still || r.cells[0].Halted) continue;
                 float move = r.cells[0].Speed * time;
                 if (move <= 0) continue;
-                if (r.belt != null && r.cells[0].Queues) { Turn(r, move); continue; }
+                if (r.belt != null && r.cells[0].Queues) { if (!r.belt.Wait(ref move)) Turn(r, move); continue; }
                 r.belt?.Move(move);
                 r.crossing?.Move(move);
             }
@@ -84,7 +84,7 @@ namespace Factory
         Belt At(Vector2Int c) => grid[c] as Belt;
 
         /// <summary>A célula para onde este tapete continua sem interrupção, ou null.</summary>
-        Belt After(Belt b) => b.outs != 0 && At(b.cell + Dir.Cell(b.To)) is Belt n && Narrow(n) && n.From == b.To && Same(b, n) ? n : null;
+        Belt After(Belt b) => b.outs != 0 && At(b.cell + Dir.Cell(b.To)) is Belt n && Narrow(n) && n.From == b.To && Same(b, n) && grid.Over(n.cell) == null ? n : null;
         static bool Same(Belt a, Belt b) => a.off == b.off && a.level == b.level && a.kind == b.kind && a.Pace == b.Pace && a.resist == b.resist;
         Belt Before(Belt b) => At(b.cell - Dir.Cell(b.From)) is Belt p && Narrow(p) && After(p) == b ? p : null;
 
@@ -92,6 +92,7 @@ namespace Factory
         public void Fit()
         {
             Dirty = false;
+            BeltSystem.Fits++;
             Remade = 0;
             foreach (var r in runs.Values) r.used = false;
             Pieces.Clear();

@@ -11,6 +11,9 @@ namespace Factory
     {
         static readonly int Probe = Shader.PropertyToID("_RoomProbe"), Min = Shader.PropertyToID("_RoomMin"), Max = Shader.PropertyToID("_RoomMax");
 
+        /// <summary>A mesma fotografia, para as máquinas desenhadas de uma vez (Crowd): o Unity não lha dá.</summary>
+        static readonly int Cube = Shader.PropertyToID("_RoomCube");
+
         readonly ReflectionProbe probe;
         int shot = -1, wait;
         /// <summary>Os metais já refletem a fábrica como ela está.</summary>
@@ -18,6 +21,7 @@ namespace Factory
 
         public RoomLight(Transform world)
         {
+            Shader.SetGlobalTexture(Cube, ReflectionProbe.defaultTexture);
             // Uma fábrica aberta antes pode ter deixado estes valores.
             Shader.SetGlobalVector(Probe, Vector4.zero);
             RenderSettings.ambientSkyColor = new Color(1, 1.02f, 1.05f);
@@ -74,6 +78,7 @@ namespace Factory
             var r = FactoryGrid.IndoorBounds;
             RenderSettings.customReflectionTexture = probe.realtimeTexture;
             RenderSettings.reflectionIntensity = 1;
+            Shader.SetGlobalTexture(Cube, probe.realtimeTexture);
             Shader.SetGlobalVector(Min, new Vector3(r.xMin - 0.5f, 0, r.yMin - 0.5f));
             Shader.SetGlobalVector(Max, new Vector3(r.xMax - 0.5f, Hangar.Roof, r.yMax - 0.5f));
             Vector4 from = probe.transform.position;

@@ -5,7 +5,7 @@ using UnityEngine.InputSystem;
 
 namespace Factory
 {
-    public enum BuildMode { Select, Belt, Machine, Delete, Lift, Shelf, Move, Floor, Space, Power, Store, Put, Mark, Dock, Route, Tube, Pump, Bin, Turner, Inspector, Plant }
+    public enum BuildMode { Select, Belt, Machine, Delete, Lift, Shelf, Move, Floor, Space, Power, Store, Put, Mark, Dock, Route, Tube, Pump, Bin, Turner, Inspector, Plant, Vat, Cross, Checker }
 
     /// <summary>O que se faz aos tubos de tinta.</summary>
     public enum TubeTool { Pôr, Mudar, Apagar }
@@ -495,6 +495,9 @@ namespace Factory
             else if (e is Turner t) Rotation = t.rot;
             else if (e is Inspector v) Rotation = v.rot;
             else if (e is GlassPlant g) Rotation = g.rot;
+            else if (e is Checker k) Rotation = k.rot;
+            else if (e is Vat q) Rotation = q.rot;
+            else if (e is Crossover x) Rotation = x.rot;
             moveOnce = once;
             SetMode(BuildMode.Move, null, e);
         }
@@ -570,11 +573,32 @@ namespace Factory
                 RealInspector.Make(binGhost.transform).stop.SetActive(false);
                 binGhost.SetActive(false);
             }
+            if (m == BuildMode.Checker || Moving is Checker)
+            {
+                binGhost = new GameObject("Controlo a colocar");
+                binGhost.transform.SetParent(ghostRoot, false);
+                Checker.Look(binGhost.transform);
+                binGhost.SetActive(false);
+            }
             if (m == BuildMode.Plant || Moving is GlassPlant)
             {
                 binGhost = new GameObject("Máquina de vidro a colocar");
                 binGhost.transform.SetParent(ghostRoot, false);
                 GlassPlant.Look(Moving is GlassPlant had3 ? had3.kind : PlantInHand, binGhost.transform);
+                binGhost.SetActive(false);
+            }
+            if (m == BuildMode.Cross || Moving is Crossover)
+            {
+                binGhost = new GameObject("Cruzamento a colocar");
+                binGhost.transform.SetParent(ghostRoot, false);
+                Crossover.Look(Moving is Crossover had5 ? had5.kind : CrossInHand, binGhost.transform);
+                binGhost.SetActive(false);
+            }
+            if (m == BuildMode.Vat || Moving is Vat)
+            {
+                binGhost = new GameObject("Tinta a colocar");
+                binGhost.transform.SetParent(ghostRoot, false);
+                Factory.Vat.Look(Moving is Vat had4 ? had4.kind : VatInHand, binGhost.transform);
                 binGhost.SetActive(false);
             }
             if (m == BuildMode.Bin || Moving is Bin)
@@ -598,6 +622,8 @@ namespace Factory
                 foreach (var t in Line.turners) RealTurner.Make(Extra(), Mathf.Clamp(t.turns, 1, 3));
                 foreach (var v in Line.inspectors) { var (go, stop) = RealInspector.Make(Extra()); (v.stopping ? go : stop).SetActive(false); }
                 foreach (var p in Line.plants) GlassPlant.Look((PlantKind)p.kind, Extra());
+                foreach (var x in Line.crosses) Crossover.Look((CrossKind)x.kind, Extra());
+                foreach (var _ in Line.checkers) Checker.Look(Extra());
                 lineGhost.SetActive(false);
             }
             if (body != null)
@@ -664,9 +690,13 @@ namespace Factory
                 if (kb.digit3Key.wasPressedThisFrame) game.hud.Press(3);
                 if (kb.digit4Key.wasPressedThisFrame) game.hud.Press(4);
                 if (kb.digit5Key.wasPressedThisFrame) game.hud.Press(5);
+                if (kb.digit6Key.wasPressedThisFrame) game.hud.Press(6);
+                if (kb.digit7Key.wasPressedThisFrame) game.hud.Press(7);
+                if (kb.mKey.wasPressedThisFrame) game.hud.Hold(BuildMode.Move);
                 if (kb.fKey.wasPressedThisFrame) game.hud.ToggleFactory();
+                if (kb.vKey.wasPressedThisFrame) { game.StartWalking(); return; }
                 if (kb.pKey.wasPressedThisFrame) game.hud.ToggleOrders();
-                if (kb.xKey.wasPressedThisFrame || kb.deleteKey.wasPressedThisFrame) { if (Selected.Count > 0) RemoveSelected(); else if (!game.hud.RemoveShown()) game.hud.Press(6); }
+                if (kb.xKey.wasPressedThisFrame || kb.deleteKey.wasPressedThisFrame) { if (Selected.Count > 0) RemoveSelected(); else if (!game.hud.RemoveShown()) game.hud.Hold(BuildMode.Delete); }
             }
             Hovered = null;
             if (mouse == null) return;
@@ -695,6 +725,9 @@ namespace Factory
                 case BuildMode.Turner: TickTurner(on, press, cell); break;
                 case BuildMode.Inspector: TickInspector(on, press, cell); break;
                 case BuildMode.Plant: TickPlant(on, press, cell); break;
+                case BuildMode.Checker: TickChecker(on, press, cell); break;
+                case BuildMode.Vat: TickVat(on, press, cell); break;
+                case BuildMode.Cross: TickCross(on, press, cell); break;
                 case BuildMode.Machine: TickMachine(on, press, cell); break;
                 case BuildMode.Lift: TickLift(on, press, cell); break;
                 case BuildMode.Shelf: TickShelf(on, press, cell); break;
@@ -759,8 +792,12 @@ namespace Factory
                 if (Mode == BuildMode.Bin) return Balance.BinPrice;
                 if (Mode == BuildMode.Turner) return Balance.TurnerPrice;
                 if (Mode == BuildMode.Inspector) return Balance.InspectorPrice;
+                if (Mode == BuildMode.Checker) return game.CheckerPrice;
                 if (Mode == BuildMode.Plant) return GlassPlant.Price(PlantInHand);
+                if (Mode == BuildMode.Cross) return Crossover.Price(CrossInHand);
+                if (Mode == BuildMode.Vat) return Factory.Vat.Price(VatInHand);
                 if (Mode == BuildMode.Tube) return Tubing == TubeTool.Apagar || path.Count < 2 ? 0 : Mathf.Max(0, game.TubeCost(path, TubeKind, TubeMoving));
+                if (Mode == BuildMode.Lift) return liftPrice;
                 if (Mode == BuildMode.Mark) return Marking == MarkTool.Zona ? Zone != null ? Balance.ZonePrice : 0 : mark?.Price ?? 0;
                 if (Mode != BuildMode.Belt) return 0;
                 int n = 0;
@@ -777,8 +814,9 @@ namespace Factory
                 dragging = true;
                 path.Clear();
                 path.Add(cell);
+                alongX = null;
             }
-            else if (dragging && on) Extend(cell);
+            else if (dragging && on) Bend(cell);
             if (!dragging)
             {
                 path.Clear();
@@ -790,6 +828,31 @@ namespace Factory
             game.PlaceBelts(path);
             path.Clear();
             ShowPath();
+        }
+
+        /// <summary>O primeiro lado do L vai ao longo de X. Null enquanto não se saiu da célula onde se começou.</summary>
+        bool? alongX;
+
+        /// <summary>
+        /// Do ponto onde se carregou até ao rato, sempre em linha reta, ou em L se mudou a linha e a coluna. O caminho que o rato fez não conta:
+        /// o L começa para o lado para onde se arrancou, e voltar à linha ou à coluna do início deixa escolher outra vez.
+        /// </summary>
+        void Bend(Vector2Int to)
+        {
+            var from = path[0];
+            if (FactoryGrid.Level(to) != FactoryGrid.Level(from)) return;
+            var d = to - from;
+            if (d == Vector2Int.zero) alongX = null;
+            else if (d.x == 0 || d.y == 0) alongX = d.x != 0;
+            else alongX ??= Mathf.Abs(d.x) >= Mathf.Abs(d.y);
+            path.RemoveRange(1, path.Count - 1);
+            Vector2Int sx = new Vector2Int(System.Math.Sign(d.x), 0), sy = new Vector2Int(0, System.Math.Sign(d.y)), at = from;
+            bool first = alongX ?? true;
+            for (int side = 0; side < 2; side++)
+            {
+                bool x = side == 0 == first;
+                for (int i = Mathf.Abs(x ? d.x : d.y); i > 0; i--) path.Add(at += x ? sx : sy);
+            }
         }
 
         /// <summary>Segue o rato célula a célula. Voltar atrás encurta o caminho.</summary>
@@ -863,18 +926,22 @@ namespace Factory
 
         void TickLift(bool on, bool press, Vector2Int cell)
         {
+            liftPrice = Game.LiftPrice(Lifting, cell, Rotation);
             ShowLiftCells(on, cell, Lifting, on && game.CanPlaceLift(Lifting, cell, Rotation));
             if (press) game.PlaceLift(Lifting, LiftDown, cell, Rotation);
         }
 
-        void ShowLiftCells(bool on, Vector2Int cell, LiftKind kind, bool ok)
+        /// <summary>O preço no sítio onde está o rato: depende dos níveis que lá há.</summary>
+        int liftPrice;
+
+        void ShowLiftCells(bool on, Vector2Int cell, LiftKind kind, bool ok, bool old = false)
         {
             tiles.Clear();
             if (on)
             {
                 var c = ok ? good : bad;
                 // A primeira e a última célula são a entrada e a saída.
-                var all = LiftStation.Footprint(kind, cell, Rotation);
+                var all = LiftStation.Footprint(kind, cell, Rotation, old);
                 for (int i = 0; i < all.Count; i++) tiles.Add((all[i], c, i == 0 || i == all.Count - 1 ? Rotation : -1));
             }
             ShowTiles();
@@ -1039,6 +1106,75 @@ namespace Factory
             if (press && Mode == BuildMode.Plant) game.PlacePlant(kind, cell, Rotation);
         }
 
+        void TickChecker(bool on, bool press, Vector2Int cell)
+        {
+            tiles.Clear();
+            binGhost.SetActive(on);
+            if (on)
+            {
+                string no = game.RefuseChecker(cell, Rotation, Moving as Checker);
+                HoverText = no ?? "";
+                // As setas mostram a entrada e as três saídas.
+                foreach (var (c, way) in Checker.Ways(cell, Rotation)) tiles.Add((c, no == null ? good : bad, way));
+                binGhost.transform.SetPositionAndRotation(FactoryGrid.World(cell), Dir.Yaw(Rotation));
+            }
+            ShowTiles();
+            if (press && Mode == BuildMode.Checker && game.PlaceChecker(cell, Rotation) is Checker fresh) { SetMode(BuildMode.Select); game.hud.ShowCard(fresh); }
+        }
+
+        /// <summary>O cruzamento que se tem na mão. O rato fica no meio dele.</summary>
+        public CrossKind CrossInHand { get; private set; }
+        public void StartCross(CrossKind kind)
+        {
+            CrossInHand = kind;
+            SetMode(BuildMode.Cross);
+        }
+
+        void TickCross(bool on, bool press, Vector2Int cell)
+        {
+            tiles.Clear();
+            binGhost.SetActive(on);
+            var had = Moving as Crossover;
+            var kind = had?.kind ?? CrossInHand;
+            if (on)
+            {
+                // Por cima de um tapete que vai no mesmo sentido, a ponte vira-se sozinha para o atravessar.
+                if (kind == CrossKind.Ponte && grid[cell] is Belt && game.RefuseCross(kind, cell, Rotation, had) != null && game.RefuseCross(kind, cell, Rotation + 3 & 3, had) == null) Rotation = Rotation + 3 & 3;
+                string no = game.RefuseCross(kind, cell, Rotation, had);
+                HoverText = no ?? "";
+                foreach (var c in Crossover.Footprint(kind, cell, Rotation)) tiles.Add((c, no == null ? good : bad, Rotation));
+                binGhost.transform.SetPositionAndRotation(FactoryGrid.World(cell), Dir.Yaw(Rotation));
+            }
+            ShowTiles();
+            if (press && Mode == BuildMode.Cross) game.PlaceCross(kind, cell, Rotation);
+        }
+
+        /// <summary>A misturadora ou o depósito que se tem na mão.</summary>
+        public VatKind VatInHand { get; private set; }
+        public void StartVat(VatKind kind)
+        {
+            VatInHand = kind;
+            SetMode(BuildMode.Vat);
+        }
+
+        void TickVat(bool on, bool press, Vector2Int cell)
+        {
+            tiles.Clear();
+            binGhost.SetActive(on);
+            var had = Moving as Vat;
+            var kind = had?.kind ?? VatInHand;
+            if (on)
+            {
+                string no = game.tubes.RefuseVat(kind, cell, Rotation, had);
+                HoverText = no ?? "";
+                foreach (var c in Factory.Vat.Footprint(kind, cell, Rotation)) tiles.Add((c, no == null ? good : bad, -1));
+                binGhost.transform.SetPositionAndRotation(FactoryGrid.World(cell), Dir.Yaw(Rotation));
+            }
+            ShowTiles();
+            // Acabada de pôr, fica escolhida: é ali que se escolhe a cor e de onde se puxa o tubo.
+            if (press && Mode == BuildMode.Vat && game.PlaceVat(kind, cell, Rotation) is Vat fresh) { SetMode(BuildMode.Select); game.hud.ShowCard(fresh); }
+        }
+
         void TickPump(bool on, bool press, Vector2Int cell)
         {
             tiles.Clear();
@@ -1124,6 +1260,11 @@ namespace Factory
             // As pontas onde se pode ligar.
             foreach (var e in grid.entities)
             {
+                if (e is Vat v)
+                {
+                    foreach (var c in v.cells) if (FactoryGrid.Level(c) == game.ViewLevel && !path.Contains(c) && (tubes.All(c)?.Count ?? 0) < (c == v.cell ? v.Holds : 1)) tiles.Add((c, path1, -1));
+                    continue;
+                }
                 if (!(e is Pump) && !(e is Machine { bp: { IsBooth: true } })) continue;
                 for (int i = 0; i < (e is Pump ? 1 : RealBooth.Inlets); i++)
                 {
@@ -1186,12 +1327,18 @@ namespace Factory
             foreach (var e in grid.entities)
             {
                 bool booth = e is Machine { bp: { IsBooth: true } };
-                if (!booth && !(e is Pump) || FactoryGrid.Level(e.cells[0]) != game.ViewLevel) continue;
-                var box = new Bounds(FactoryGrid.World(e.cells[0]) + Vector3.up * (booth ? 1 : 0.5f), new Vector3(0.9f, booth ? 2 : 1, 0.9f));
+                if (!booth && !(e is Pump) && !(e is Vat) || FactoryGrid.Level(e.cells[0]) != game.ViewLevel) continue;
+                var box = new Bounds(FactoryGrid.World(e.cells[0]) + Vector3.up * (booth ? 1 : 0.5f), new Vector3(0.9f, booth || e is Vat ? 2 : 1, 0.9f));
                 foreach (var c in e.cells) box.Encapsulate(new Bounds(FactoryGrid.World(c) + Vector3.up, new Vector3(0.9f, 0.1f, 0.9f)));
                 if (box.IntersectRay(ray, out float far) && far < near) (near, best) = (far, e);
             }
             if (best is Pump) return best.cells[0];
+            if (best is Vat vat)
+            {
+                // Das duas células dela, a que o rato aponta.
+                Vector3 q = ray.GetPoint(near + 0.45f);
+                return vat.cells.OrderBy(c => (new Vector2(c.x, FactoryGrid.Z(c)) - new Vector2(q.x, q.z)).sqrMagnitude).First();
+            }
             if (!(best is Machine m)) return cell;
             // Onde o rato aponta, à altura dos tubos.
             float roof = game.ViewLevel * Factory.Lift.LevelHeight + RealBooth.Top;
@@ -1438,6 +1585,8 @@ namespace Factory
                 foreach (var t in Line.turners) Extra(t.cell, t.rot);
                 foreach (var v in Line.inspectors) Extra(v.cell, v.rot);
                 foreach (var p in Line.plants) Extra(p.cell, p.rot);
+                foreach (var x in Line.crosses) Extra(x.cell, x.rot);
+                foreach (var k in Line.checkers) Extra(k.cell, k.rot);
                 if (press && game.PutLine(Line, level, spot, Rotation))
                 {
                     string say = $"{Line.name} {(lineMoving ? "no sítio novo" : "de volta à fábrica")}.";
@@ -1572,7 +1721,7 @@ namespace Factory
                 // Ainda a escolher: pinta o que se pode pegar.
                 tiles.Clear();
                 var e = on ? grid[cell] : null;
-                if (e is Machine || e is Shelf || e is LiftStation || e is Delivery || e is Dock || e is Pump || e is Bin || e is Turner || e is Inspector || e is GlassPlant)
+                if (e is Machine || e is Shelf || e is LiftStation || e is Delivery || e is Dock || e is Pump || e is Bin || e is Turner || e is Inspector || e is GlassPlant || e is Checker || e is Vat || e is Crossover)
                 {
                     foreach (var c in e.cells) if (FactoryGrid.Level(c) == game.ViewLevel) tiles.Add((c, good, -1));
                     HoverText = "Clica para pegar. Depois clica no sítio novo.";
@@ -1591,7 +1740,10 @@ namespace Factory
             else if (held is Turner) TickTurner(on, press, cell);
             else if (held is Inspector) TickInspector(on, press, cell);
             else if (held is GlassPlant) TickPlant(on, press, cell);
-            else if (held is LiftStation l) ShowLiftCells(on, cell, l.kind, game.CanMove(l, cell, Rotation));
+            else if (held is Checker) TickChecker(on, press, cell);
+            else if (held is Vat) TickVat(on, press, cell);
+            else if (held is Crossover) TickCross(on, press, cell);
+            else if (held is LiftStation l) ShowLiftCells(on, cell, l.kind, game.CanMove(l, cell, Rotation), l.old);
             else if (held is Delivery)
             {
                 tiles.Clear();
@@ -1615,7 +1767,7 @@ namespace Factory
             if (!press) return;
             var moved = game.Move(held, cell, Rotation);
             if (moved == null) return;
-            if (moveOnce) { SetMode(BuildMode.Select); game.hud.ShowCard(moved); }
+            if (moveOnce) { SetMode(BuildMode.Select); game.hud.ShowCard(moved, false); }
             else SetMode(BuildMode.Move);
         }
 

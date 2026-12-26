@@ -119,15 +119,7 @@ namespace Factory
         {
             row.Add(Ui.Text("Cursor", "option-name"));
             var box = Ui.Box("slide", "pace");
-            var zones = Ui.Box("pace-zones");
-            foreach (var (span, color) in new[] { (Balance.GreenPace - Balance.MinPace, PaceGreen), (Balance.YellowPace - Balance.GreenPace, PaceYellow), (100 - Balance.YellowPace, PaceRed) })
-            {
-                var z = Ui.Box("pace-zone");
-                z.style.flexGrow = span;
-                z.style.backgroundColor = color;
-                zones.Add(z);
-            }
-            box.Add(zones);
+            box.Add(PaceZones());
             var slider = new Slider(Balance.MinPace, 100) { name = "belt-pace" };
             slider.SetValueWithoutNotify(l[0].Pace);
             slider.RegisterValueChangedCallback(e =>

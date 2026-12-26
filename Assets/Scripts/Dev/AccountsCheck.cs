@@ -42,7 +42,7 @@ namespace Factory.Dev
             int built = a.Today.built;
             int belts = G.grid.entities.OfType<Belt>().Count();
             r = a.Now();
-            Check(Near(r.upkeep, 24 + 20 + belts * 0.4) && Near(r.light, cells * 0.2 + 3 + belts * 0.2), "parada, a linha gasta pouca luz e a manutenção por inteiro");
+            Check(Near(r.upkeep, 24 + belts * 0.4) && Near(r.light, cells * 0.2 + 3 + belts * 0.2), "parada, a linha gasta pouca luz, e a manutenção é só a dos tapetes e das empilhadoras");
             var home = m.center;
             var moved = G.Move(m, new Vector2Int(3, 2), 1);
             Check(moved != null && a.Today.built == built, "mudar de sítio não conta como obra");
@@ -74,7 +74,7 @@ namespace Factory.Dev
             var d = a.Past.Last();
             Check(a.Past.Count == 1 && d.day == 1 && a.Today.day == 2, "ao fim de 10 minutos começa o dia 2");
             Check(Mathf.Abs(d.Bills - expected) <= 2 && G.Money == 1500 + d.Income - d.built - d.Bills + a.Today.Income, $"as contas pagam-se no fim do dia: luz {d.Light}, água {d.Water}, manutenção {d.Upkeep}, renda {d.Rent}");
-            Check(d.Rent == Mathf.RoundToInt(cells * 0.5f) && d.Water == 20 && Near(d.upkeep, 44 + belts * 0.4, 0.5), "renda, água e manutenção dão o valor certo");
+            Check(d.Rent == Mathf.RoundToInt(cells * 0.5f) && d.Water == 20 && Near(d.upkeep, 24 + belts * 0.4, 0.5), "renda, água e manutenção dão o valor certo");
             Check(d.light > cells * 0.2 + 5 && d.light < cells * 0.2 + 30 + belts, "a luz fica entre a linha parada e a linha sempre a trabalhar");
             Check(d.right + d.wrong == G.Delivered + G.Wrong - a.Today.right - a.Today.wrong && d.sales + d.scrap == d.Income && d.Income > 0, $"o dia teve {d.right} peças certas e {d.wrong} erradas, e lucro de {d.Profit} €");
             Check(a.Products.Sum(p => p.count) == G.Delivered && a.Products.Sum(p => p.sales) == d.sales + a.Today.sales, "as vendas por produto batem certo com as da fábrica");
@@ -99,7 +99,7 @@ namespace Factory.Dev
             Check(Near(one.light - a.Now().light, 18 * 0.02), "betão polido baixa 10% a iluminação da zona");
             one = a.Now();
             G.LayFloor(0, new RectInt(m.cells[0].x, m.cells[0].y, 1, 1), 2);
-            Check(Near(one.upkeep - a.Now().upkeep, 4), "resina cinza baixa 20% a manutenção da máquina");
+            Check(Near(one.upkeep - a.Now().upkeep, 0), "a manutenção do braço não se paga por dia, com ou sem resina");
             one = a.Now();
             G.BuySpace(0, new RectInt(FactoryGrid.Width, 0, 2, FactoryGrid.Height));
             int more = FactoryGrid.Count(0) - cells;

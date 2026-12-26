@@ -102,6 +102,7 @@ namespace Factory
         internal const float Detail = 18;
         internal static void Swap(LODGroup g, Renderer[] near, Renderer[] far)
         {
+            if (Crowd.Ready) { Crowd.Register(g, near, far); return; }
             g.SetLODs(new[] { new LOD(0.5f, near), new LOD(0, far) });
             g.RecalculateBounds();
             float until = g.size * QualitySettings.lodBias / (2 * Detail * Mathf.Tan(17 * Mathf.Deg2Rad));
@@ -167,8 +168,17 @@ namespace Factory
             (this.openStart, this.openEnd, this.kind, rubber) = (openStart, openEnd, kind, kind == ConveyorKind.Borracha);
             t = new GameObject("Tapete realista").transform;
             t.SetParent(parent, false);
+            if (Crowd.Ready)
+            {
+                // Medidos a partir da primeira célula deles, dois tapetes iguais têm malhas iguais.
+                var home = t.localPosition = steps[0].at;
+                var moved = new List<(Vector3, int, int)>();
+                foreach (var (at, a, b) in steps) moved.Add((at - home, a, b));
+                steps = moved;
+            }
             skin = Mats.Copy(Surface(kind));
             Lay(steps);
+            brief = Crowd.Ready && Length <= Short;
             for (int i = 0; i < segs.Count; i++) Frame(i);
             if (!Rolls) Bed();
             if (openStart) Nose(0); else End(0);
@@ -182,6 +192,35 @@ namespace Factory
                 Triangles += mold.Triangles;
             }
             foreach (var s in sets.Values) Split(s);
+            if (Crowd.Ready) Crowd.Alike(t);
+            if (brief) Crowd.Belt(t, briefNear, briefFar);
+        }
+
+        /// <summary>Um tapete até este comprimento, em células, muda todo ao mesmo tempo quando a câmara se afasta (só com o Crowd).</summary>
+        const float Short = 6;
+        readonly bool brief;
+        readonly List<Renderer> briefNear = new List<Renderer>(), briefFar = new List<Renderer>();
+        void Apart(GameObject on, Renderer[] near, Renderer[] far)
+        {
+            if (!brief) { Swap(on.AddComponent<LODGroup>(), near, far); return; }
+            briefNear.AddRange(near);
+            briefFar.AddRange(far);
+        }
+
+        float owed;
+        readonly int order = orders++;
+        static int orders;
+        Vector3? middle;
+        /// <summary>Ninguém vê este tapete a andar: guarda o que falta andar para quando alguém olhar.</summary>
+        internal bool Wait(ref float distance)
+        {
+            if (!Crowd.Ready || !Crowd.Still) return false;
+            float away = Crowd.Sight(middle ??= t.position + Vector3.up * 0.4f, Length + 1);
+            // A meia distância chega mexê-lo imagem sim, imagem não.
+            if (away > (Crowd.Levels && brief ? Crowd.Middle : float.MaxValue) || away > 16 && (Time.frameCount + order) % 2 == 0) { owed += distance; return true; }
+            distance += owed;
+            owed = 0;
+            return false;
         }
 
         void Split(Set s)
@@ -217,8 +256,7 @@ namespace Factory
                 near.Add(shade);
                 far.Add(Put("Tela ao longe", s.spinFar, null, false));
             }
-            var g = root.gameObject.AddComponent<LODGroup>();
-            Swap(g, near.ToArray(), far.ToArray());
+            Apart(root.gameObject, near.ToArray(), far.ToArray());
         }
 
         // ---------- Percurso ----------
@@ -675,6 +713,7 @@ namespace Factory
         /// <summary>Faz andar a tela e os rolos.</summary>
         public void Move(float distance)
         {
+            if (Wait(ref distance)) return;
             if (Rolls)
             {
                 Turn(distance, true, null);

@@ -29,10 +29,13 @@ namespace Factory
         public PaintBook Book => book;
 
         /// <param name="make">Manda a misturadora fazer estas partes. Devolve falso se não puder agora.</param>
-        public PaintPanel(VisualElement ui, PaintBook book, int[] first, Func<int[], bool> make)
+        /// <param name="look">No jogo, o estilo escuro.</param>
+        public PaintPanel(VisualElement ui, PaintBook book, int[] first, Func<int[], bool> make, string look = null)
         {
             (this.book, this.make) = (book, make);
             panel = Ui.Box("panel", "paint-panel");
+            if (look != null) panel.AddToClassList(look);
+            panel.name = "paint-panel";
             panel.Add(Ui.Text("Misturar cores", "title"));
             for (int i = 0; i < Paints.Bases; i++)
             {
@@ -41,8 +44,10 @@ namespace Factory
                 row.Add(Spot(Paints.Of(Paints.BaseId(b)), "paint-spot"));
                 row.Add(Ui.Text(Paints.BaseNames[b], "grow"));
                 row.Add(less[b] = Ui.Button("−", () => Add(b, -1), "small", "paint-step"));
+                less[b].name = "paint-less-" + b;
                 row.Add(counts[b] = Ui.Text("0", "value", "paint-count"));
                 row.Add(more[b] = Ui.Button("+", () => Add(b, 1), "small", "paint-step"));
+                more[b].name = "paint-more-" + b;
                 panel.Add(row);
             }
             var shown = Ui.Box("row", "inner", "paint-result");
@@ -53,11 +58,13 @@ namespace Factory
             shown.Add(words);
             panel.Add(shown);
             panel.Add(go = Ui.Button("Fazer e pintar", () => make(Parts), "primary"));
+            go.name = "paint-go";
             panel.Add(status = Ui.Text("", "muted", "wrap", "paint-status"));
 
             var save = Ui.Box("row");
             title = new TextField { maxLength = 20 };
             title.textEdition.placeholder = "Nome da receita";
+            title.name = "paint-title";
             title.AddToClassList("grow");
             title.AddToClassList("paint-name");
             title.RegisterValueChangedCallback(_ => Refresh());
@@ -71,6 +78,7 @@ namespace Factory
             panel.RegisterCallback<DetachFromPanelEvent>(e => e.originPanel.visualTree.UnregisterCallback<NavigationMoveEvent>(Still, TrickleDown.TrickleDown));
             save.Add(title);
             save.Add(keep = Ui.Button("Guardar", () => Keep(title.value), "small"));
+            keep.name = "paint-keep";
             panel.Add(save);
 
             panel.Add(Ui.Text("Ajuda", "section"));
@@ -176,6 +184,21 @@ namespace Factory
             go.SetEnabled(id >= 0 && brew < 0 && id != now);
             string say = brew < 0 ? "A cabine está a pintar com: " + Called(now).ToLower() + "." : $"A misturar {Called(next).ToLower()}: {Mathf.Min(99, brew * 100):0}%";
             if (status.text != say) status.text = say;
+        }
+
+        /// <summary>No jogo fica à esquerda, onde aparecem os Detalhes das máquinas.</summary>
+        internal void Place(float left)
+        {
+            if (panel.style.left.value.value == left) return;
+            (panel.style.left, panel.style.right, panel.style.top) = (left, StyleKeyword.Auto, 70);
+        }
+
+        /// <summary>No jogo: o que diz por baixo do botão, e se a cor escolhida se pode mandar fazer.</summary>
+        internal void Say(string text, bool can, string button)
+        {
+            go.SetEnabled(can);
+            if (go.text != button) go.text = button;
+            if (status.text != text) status.text = text;
         }
 
         // ---------- Ajuda ----------

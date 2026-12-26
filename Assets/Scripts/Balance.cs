@@ -42,13 +42,21 @@ namespace Factory
 
         /// <summary>Preço de uma célula e até quantas células chega a força da bomba, pela ordem de TubeKind: plástico e aço.</summary>
         public static readonly int[] TubePrice = { 3, 8 }, TubeReach = { 20, 60 };
-        public const int PumpPrice = 250;
+        public const int PumpPrice = 250, MixerPrice = 400, TankPrice = 200;
         /// <summary>O lixo, onde as peças desaparecem.</summary>
         public const int BinPrice = 120;
         /// <summary>A mesa que roda as peças deitadas, sem braço.</summary>
         public const int TurnerPrice = 90;
+        /// <summary>A extensão do braço de uma máquina.</summary>
+        public const int ExtendPrice = 150;
+        /// <summary>Cruzar tapetes, pela ordem de CrossKind: a ponte, com vez e o prato. E a luz por dia de cada um, a trabalhar e parado.</summary>
+        public static readonly int[] CrossPrice = { 300, 120, 200 };
+        public static readonly double[] CrossLight = { 20, 10, 15 };
+        public const double CrossIdle = 1;
         /// <summary>A inspeção, que mostra as peças e as pode parar. Provisório.</summary>
         public const int InspectorPrice = 200;
+        /// <summary>O controlo. O primeiro é grátis.</summary>
+        public const int CheckerPrice = 300;
         /// <summary>O que se recebe ao apagar um tubo, em percentagem do preço. Mudá-lo de sítio não custa nada.</summary>
         public const int TubeBack = 50;
         /// <summary>Tinta que se perde em cada célula de tubo ao mudar de cor, em euros.</summary>
@@ -61,9 +69,12 @@ namespace Factory
         public static float PaintFor(float area) => area / PaintCover / PaintKept;
         /// <summary>Luz de uma bomba ligada a uma cabine, e de uma que não está ligada a nenhuma.</summary>
         public const double PumpLight = 10, PumpIdle = 1;
+        /// <summary>Luz por dia da misturadora e do depósito, a dar tinta e parados.</summary>
+        public const double MixerLight = 20, MixerIdle = 2, TankLight = 5, TankIdle = 1;
         public const double BinLight = 10, BinIdle = 1;
         public const double TurnerLight = 10, TurnerIdle = 1;
         public const double InspectorLight = 10, InspectorIdle = 1;
+        public const double CheckerLight = 20, CheckerIdle = 2;
 
         /// <summary>As máquinas de vidro que se compram prontas: preço, luz por dia a trabalhar e parada, e manutenção.</summary>
         public const int CoolerPrice = 250, CrusherPrice = 300;
@@ -128,9 +139,35 @@ namespace Factory
         /// <summary>Manutenção automática, para a fábrica toda. O plano pede também 30 pontos, que ainda não existem no jogo.</summary>
         public const int CarePrice = 4000;
 
+        // ---------- Elevadores de peças, pela ordem de LiftKind ----------
+
+        public const int LiftLevels = 3;
+        static readonly int[] liftPrice = { 400, 700, 1400, 900 };
+        static readonly int[][] liftRate = { new[] { 10, 15, 20 }, new[] { 15, 22, 30 }, new[] { 60, 90, 120 }, new[] { 50, 75, 100 } };
+        static readonly int[][] liftStep = { new[] { 0, 300, 600 }, new[] { 0, 500, 1000 }, new[] { 0, 1000, 2000 }, new[] { 0, 700, 1400 } };
+        /// <summary>Quanto custa a mais cada nível da fábrica para lá do segundo, em parte do preço.</summary>
+        public const float LiftFloor = 0.4f;
+        /// <param name="floors">Níveis da fábrica que ele atravessa: dois ou mais.</param>
+        public static int LiftPrice(LiftKind k, int floors) => Mathf.RoundToInt(liftPrice[(int)k] * (1 + LiftFloor * Mathf.Max(0, floors - 2)));
+        /// <summary>O máximo de peças por minuto, a subir um nível, com o cursor no fim do verde.</summary>
+        /// <param name="level">De 0 a 2.</param>
+        public static int LiftRate(LiftKind k, int level) => liftRate[(int)k][level];
+        /// <summary>O que custa melhorar um elevador de um nível para outro.</summary>
+        public static int LiftUpgrade(LiftKind k, int from, int to) { int sum = 0; for (int i = from + 1; i <= to; i++) sum += liftStep[(int)k][i]; return sum; }
+
         /// <summary>Água: o que se paga sempre, e o que gasta um forno sempre a trabalhar.</summary>
         public const double BaseWater = 20, OvenWater = 30, GlassWater = 20;
         /// <summary>Manutenção de cada coisa, mesmo parada.</summary>
+        /// <summary>
+        /// Peças do braço: rolamento do ombro, motor e correia do punho. O preço de uma nova, com a manutenção automática e à mão, e os dias
+        /// de jogo que duram sempre a trabalhar. Trocadas quando ficam gastas, custam por dia o mesmo que MachineUpkeep.
+        /// </summary>
+        public static readonly int[] ArmPrice = { 15, 30, 10 }, HandPrice = { 8, 15, 5 };
+        public static readonly float[] ArmLife = { 3.5f, 7, 2.3f };
+        public static readonly string[] ArmParts = { "Rolamento do ombro", "Motor do ombro", "Correia do punho" };
+        /// <summary>O que as peças de um braço custam por dia, sempre a trabalhar, trocadas quando ficam gastas.</summary>
+        public static double ArmDay { get { double sum = 0; for (int i = 0; i < 3; i++) sum += ArmPrice[i] / (ArmLife[i] * wearFrom[2]); return sum; } }
+        /// <summary>Nas máquinas com braço de manutenção não se paga por dia: pagam-se as peças gastas.</summary>
         public const double MachineUpkeep = 20, BeltUpkeep = 0.4, LiftUpkeep = 12, ForkliftUpkeep = 12;
 
         // ---------- Matérias-primas, em euros ----------

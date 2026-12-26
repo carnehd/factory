@@ -11,7 +11,7 @@ namespace Factory
     public static class Ui
     {
         static readonly CultureInfo pt = CultureInfo.GetCultureInfo("pt-PT");
-        static FontAsset font;
+        static FontAsset font, narrow;
 
         public static VisualElement Box(params string[] classes)
         {
@@ -110,6 +110,34 @@ namespace Factory
             }
             if (font) root.style.unityFontDefinition = FontDefinition.FromSDFFont(font);
         }
+
+        /// <summary>Letra estreita e forte dos cartões e do cimo do ecrã de jogo: a do Windows mais parecida com a do desenho. Sem ela fica a de sempre.</summary>
+        public static T Narrow<T>(T e) where T : VisualElement
+        {
+            if (!narrow)
+            {
+                try
+                {
+                    // A letra é um só ficheiro com quinze formas: a 14.ª é a estreita meio-negrita.
+                    string file = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Fonts), "bahnschrift.ttf");
+                    if (System.IO.File.Exists(file)) narrow = FontAsset.CreateFontAsset(file, 14 << 16, 64, 7, UnityEngine.TextCore.LowLevel.GlyphRenderMode.SDFAA, 1024, 1024);
+                    if (narrow)
+                    {
+                        // As letras desenham-se já todas: depois o Unity não volta a achar esta forma. Faltando alguma, fica a letra de sempre.
+                        var all = new System.Text.StringBuilder();
+                        for (char c = ' '; c <= 'ÿ'; c++) if (!char.IsControl(c) && c != '\u00AD') all.Append(c);
+                        all.Append("€–—…“”‘’•\u202F");
+                        narrow.TryAddCharacters(all.ToString(), out string missing);
+                        Debug.Log($"[Letra] estreita: {narrow.characterTable.Count} letras, faltam \"{missing}\"");
+                        narrow.atlasPopulationMode = AtlasPopulationMode.DynamicOS;
+                        if (narrow.characterTable.Count < 180) narrow = null;
+                    }
+                }
+                catch (Exception x) { Debug.LogWarning("Sem a letra estreita: " + x.Message); }
+            }
+            if (narrow) e.style.unityFontDefinition = FontDefinition.FromSDFFont(narrow);
+            return e;
+        }
     }
 
     /// <summary>Ícone de um só traço, com a cor do texto à volta. Os furos têm a cor do fundo onde está pousado.</summary>
@@ -123,6 +151,9 @@ namespace Factory
             ["fast"] = "f:M3 5v14l9-7zM12 5v14l9-7z",
             ["pause"] = "f:M6 4h4v16H6zM14 4h4v16h-4z",
             ["gear"] = "f:M10 2h4l.6 2.9 2 .9 2.5-1.6 2.8 2.8-1.6 2.5.8 2 2.9.5v4l-2.9.6-.8 2 1.6 2.4-2.8 2.8-2.5-1.6-2 .9L14 24h-4l-.6-2.9-2-.8-2.5 1.6-2.8-2.8 1.6-2.5-.8-2L0 14v-4l2.9-.6.8-2L2.1 5l2.8-2.8 2.5 1.6 2-.9z|h:M8.2 13a3.8 3.8 0 1 0 7.6 0a3.8 3.8 0 1 0 -7.6 0z",
+            ["folder"] = "f:M2 5.5A1.5 1.5 0 0 1 3.5 4H9l2.5 3H20a1.5 1.5 0 0 1 1.5 1.5V10H6.5L3.8 18H2zM7.6 11.6H23L20.2 20H4.8z",
+            ["people"] = "f:M4.8 8a4.2 4.2 0 1 0 8.4 0a4.2 4.2 0 1 0 -8.4 0zM1.5 21c0-5 3-7.5 7.5-7.5s7.5 2.5 7.5 7.5zM14.6 4.1a4.2 4.2 0 0 1 0 7.8a6 6 0 0 0 0-7.8zM18.4 21c0-3.300-1-5.700-2.800-7.300c4 .2 6.900 2.700 6.900 7.300z",
+            ["more"] = "f:M2 12a2.6 2.6 0 1 0 5.2 0a2.6 2.6 0 1 0 -5.2 0zM9.4 12a2.6 2.6 0 1 0 5.2 0a2.6 2.6 0 1 0 -5.2 0zM16.8 12a2.6 2.6 0 1 0 5.2 0a2.6 2.6 0 1 0 -5.2 0z",
             ["trash"] = "f:M5 7h14l-1.3 14H6.3zM9 3h6l1 2h4v1.8H4V5h4z",
             ["pen"] = "f:M4 16 15 5l4 4L8 20l-5 1zM16 4l2-2 4 4-2 2z",
             ["truck"] = "f:M1 6h13v10H1zM15 9h4l4 4v3h-8zM3.4 18a2.6 2.6 0 1 0 5.2 0a2.6 2.6 0 1 0 -5.2 0zM15.4 18a2.6 2.6 0 1 0 5.2 0a2.6 2.6 0 1 0 -5.2 0z",

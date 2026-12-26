@@ -37,6 +37,8 @@ namespace Factory
             foreach (var f in Directory.GetFiles(folder, "maquinas.json*")) File.Delete(f);
             Game.saveFolder = folder;
             Game.start = Game.testStart;
+            Game.saveInTests = Game.menuInTests = part == "inicio";
+            if (part != null && part.StartsWith("elevador")) { Game.saveInTests = Game.trialMoneyInTests = true; }
             Lantern.forced = part is "lampiao" or "desenhar";
             // O ensaio continua mesmo que se use o computador para outra coisa.
             Application.runInBackground = true;
@@ -201,8 +203,9 @@ namespace Factory
         {
             bool In(params string[] all) => Array.Exists(all, name.StartsWith);
             return In("open-workshop", "machine-", "add-machine", "tube-") ? "bar-machines"
-                : In("belt-level-", "belt-new-", "corner-", "mode-lift") || (name.StartsWith("belt-") && name.Length == 6) ? "bar-belts"
+                : In("belt-level-", "belt-new-", "corner-", "mode-lift", "cross-") || (name.StartsWith("belt-") && name.Length == 6) ? "bar-belts"
                 : In("rail-material", "mode-shelf", "mode-dock", "forklift-add-", "floor-routes", "store-view") ? "bar-store"
+                : name is "mode-move" or "mode-delete" or "bar-factory" or "rail-upgrades" ? "bar-more"
                 : In("mark-zona", "mark-faixa", "mark-seta", "mark-simbolo", "mark-placa", "mode-space") || (name.StartsWith("floor-") && name.Length == 7) ? "bar-space" : null;
         }
 
@@ -2408,7 +2411,7 @@ namespace Factory
         {
             var g = Game.I;
             g.simSpeed = 0;
-            g.rig.LookAt(FactoryGrid.World(C(9, 7)), 24);
+            g.rig.LookAt(FactoryGrid.World(C(9, 4)), 26);
             yield return Wait(1);
             List<Belt> Belts() => g.grid.entities.OfType<Belt>().ToList();
             bool Bar() => Root.Q("group-name") != null;
@@ -2868,6 +2871,18 @@ namespace Factory
             Shot("inicio");
             yield return Wait(0.3f);
 
+            if (part == "inicio")
+            {
+                yield return StartClicks();
+                End();
+                yield break;
+            }
+            if (part != null && part.StartsWith("elevador"))
+            {
+                yield return LiftClicks();
+                End();
+                yield break;
+            }
             // Com o lampião à frente, a linha de exemplo não cumpria pedido nenhum.
             if (part == "lampiao")
             {
@@ -2940,15 +2955,21 @@ namespace Factory
                 End();
                 yield break;
             }
+            if (part == "ecra")
+            {
+                yield return LayoutClicks();
+                End();
+                yield break;
+            }
             if (part == "menumaterial")
             {
                 yield return MenuByMaterial();
                 End();
                 yield break;
             }
-            if (part == "dobrar" || part == "garras")
+            if (part == "dobrar" || part == "garras" || part == "forno" || part == "andar" || part == "tinta" || part == "cruzar" || part == "alcance" || part == "controlo" || part == "desgaste")
             {
-                yield return part == "garras" ? ClawTips() : BendTips();
+                yield return part == "desgaste" ? CareClicks() : part == "controlo" ? CheckerClicks() : part == "alcance" ? ReachClicks() : part == "cruzar" ? CrossClicks() : part == "tinta" ? VatClicks() : part == "andar" ? StrollLook() : part == "forno" ? OvenLook() : part == "garras" ? ClawTips() : BendTips();
                 End();
                 yield break;
             }
@@ -3000,6 +3021,12 @@ namespace Factory
                 End();
                 yield break;
             }
+            if (part == "umapeca")
+            {
+                yield return OnePiece();
+                End();
+                yield break;
+            }
             if (part == "vista")
             {
                 yield return ViewClicks();
@@ -3033,6 +3060,24 @@ namespace Factory
             if (part == "detalhes")
             {
                 yield return DetailClicks();
+                End();
+                yield break;
+            }
+            if (part == "ceu")
+            {
+                yield return SkyLooks();
+                End();
+                yield break;
+            }
+            if (part == "soltar")
+            {
+                yield return ShakyMouse();
+                End();
+                yield break;
+            }
+            if (part == "reta")
+            {
+                yield return StraightClicks();
                 End();
                 yield break;
             }
@@ -3267,7 +3312,8 @@ namespace Factory
             g.orders.Skip();
             g.simSpeed = 1;
             yield return ClickUi("mode-belt");
-            yield return DragCells(new Vector2Int(4, 7), new Vector2Int(4, 3), new Vector2Int(14, 3), new Vector2Int(14, 7));
+            yield return DragCells(new Vector2Int(4, 7), new Vector2Int(4, 3), new Vector2Int(14, 3));
+            yield return DragCells(new Vector2Int(14, 3), new Vector2Int(14, 7));
             g.build.SetMode(BuildMode.Select);
             var split = g.grid[new Vector2Int(4, 7)] as Belt;
             var corner = g.grid[new Vector2Int(4, 3)] as Belt;

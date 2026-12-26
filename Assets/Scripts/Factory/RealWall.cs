@@ -18,15 +18,15 @@ namespace Factory
         /// <summary>Uma face da parede. s anda ao comprido a partir do canto e N aponta para dentro da sala.</summary>
         readonly struct Face
         {
-            readonly Link k;
+            readonly Link k, light;
             readonly Vector3 o, A;
             public readonly Vector3 N;
             public readonly float length;
             public readonly int bays;
 
-            public Face(Link k, Vector3 o, Vector3 A, Vector3 N, float length)
+            public Face(Link k, Link light, Vector3 o, Vector3 A, Vector3 N, float length)
             {
-                (this.k, this.o, this.A, this.N, this.length) = (k, o, A, N, length);
+                (this.k, this.light, this.o, this.A, this.N, this.length) = (k, light, o, A, N, length);
                 bays = Mathf.Max(1, Mathf.RoundToInt(length / 4.8f));
             }
 
@@ -42,6 +42,10 @@ namespace Factory
             /// <summary>Placa de s0 a s1 e de y0 a y1, com a frente em z1.</summary>
             public void Slab(string mat, float s0, float s1, float y0, float y1, float z0, float z1, float bevel = 0.003f, float other = 0) =>
                 On(mat).Other(other, 0).Plate(new[] { new Vector2(s0, y0), new Vector2(s1, y0), new Vector2(s1, y1), new Vector2(s0, y1) }, z0, z1, bevel, 0.4f);
+
+            /// <summary>A luz de fora numa janela, que só se vê nos reflexos.</summary>
+            public void Light(string mat, float s0, float s1, float y0, float y1, float other) =>
+                light.On(mat, o, A, Vector3.up, N).Other(other, 0).Plate(new[] { new Vector2(s0, y0), new Vector2(s1, y0), new Vector2(s1, y1), new Vector2(s0, y1) }, -0.07f, -0.06f);
 
             /// <summary>Barra que começa em p e segue por z, com a face larga virada para a sala.</summary>
             public Mold Along(string mat, Vector3 p, Vector3 z) => k.On(mat, p, Vector3.Cross(z, N).normalized, N, z);
@@ -59,9 +63,12 @@ namespace Factory
         public static Transform Make(Transform parent, int kind, float W, float D)
         {
             var k = new Link("Parede " + Names[kind], parent);
-            Side(k, kind, new Vector3(-W / 2, 0, D / 2), Vector3.right, Vector3.back, W, true, false);
-            Side(k, kind, new Vector3(-W / 2, 0, D / 2), Vector3.back, Vector3.right, D, true, false);
+            var light = new Link(Outer, k.t);
+            Side(k, light, kind, new Vector3(-W / 2, 0, D / 2), Vector3.right, Vector3.back, W, true, false);
+            Side(k, light, kind, new Vector3(-W / 2, 0, D / 2), Vector3.back, Vector3.right, D, true, false);
+            // Nas zonas de testes não há céu: por trás do vidro fica a luz de sempre.
             k.Show();
+            light.Show();
             return k.t;
         }
 
@@ -73,21 +80,52 @@ namespace Factory
             var k = new Link("Parede " + Names[kind], parent);
             int floors = Mathf.Max(1, Mathf.CeilToInt((high - 0.2f) / High));
             top = floors * High;
+            var light = new Link(Outer, k.t);
             foreach (var e in edges)
                 for (int i = 0; i < floors; i++)
-                    Side(k, kind, e.Point(e.from - 0.5f, 0, i * High), e.Way, -e.Out, e.Count, e.openA, e.openB);
-            k.Show();
+                    Side(k, light, kind, e.Point(e.from - 0.5f, 0, i * High), e.Way, -e.Out, e.Count, e.openA, e.openB);
+            Show(k, light);
+            Crowd.Thin(k.t);
             return k.t;
         }
 
-        /// <param name="a0">No princípio o canto vira para fora: a parte de trás tapa-o.</param>
-        static void Side(Link k, int kind, Vector3 o, Vector3 A, Vector3 N, float length, bool a0, bool b0)
+        /// <summary>O vidro das janelas, um pouco baço.</summary>
+        public const string Pane = "RealSkyPane";
+        const string Outer = "Luz de fora";
+
+        static void Show(Link k, Link light)
         {
-            var f = new Face(k, o, A, N, length);
+            k.Show();
+            light.Show();
+            Reflected(light.t);
+        }
+
+        /// <summary>Só aparece nos reflexos, e não tapa o sol.</summary>
+        public static void Reflected(Transform t)
+        {
+            foreach (var r in t.GetComponentsInChildren<Renderer>())
+            {
+                r.gameObject.layer = FloorMirror.Daylight;
+                r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            }
+        }
+
+        /// <summary>De onde até onde vão as janelas de cada tipo.</summary>
+        static (float low, float high) Opening(int kind) => kind == 2 ? (2.88f, 4.48f) : kind == 5 ? (3.35f, 4.75f) : (Sill, Lintel);
+
+        /// <param name="a0">No princípio o canto vira para fora: a parte de trás tapa-o.</param>
+        static void Side(Link k, Link light, int kind, Vector3 o, Vector3 A, Vector3 N, float length, bool a0, bool b0)
+        {
+            var f = new Face(k, light, o, A, N, length);
             float s0 = a0 ? -0.2f : 0, s1 = length + (b0 ? 0.2f : 0);
             {
                 // Por trás de tudo: tapa o sol e é o escuro que se vê nas juntas.
-                f.Slab("RealWallSteel", s0, s1, 0, High, -0.2f, -0.06f, 0);
+                var (low, high) = Opening(kind);
+                f.Slab("RealWallSteel", s0, s1, 0, low, -0.2f, -0.06f, 0);
+                f.Slab("RealWallSteel", s0, s1, high, High, -0.2f, -0.06f, 0);
+                if (a0) f.Slab("RealWallSteel", s0, 0, low, high, -0.2f, -0.06f, 0);
+                if (b0) f.Slab("RealWallSteel", length, s1, low, high, -0.2f, -0.06f, 0);
+                f.Slab(Pane, 0, length, low, high, -0.046f, -0.036f, 0);
                 f.Slab("RealFrame", s0, s1, High, High + 0.03f, -0.21f, 0.07f);
                 for (int i = 0; i < f.bays; i++)
                 {
@@ -128,10 +166,10 @@ namespace Factory
             foreach (int a in Sides) f.Up("RealBolt", s + a * (wide / 2 - 0.03f), deep - 0.03f).Nut(0.02f, 0.03f, 0.018f, a).Thread(0.03f, 0.055f, 0.009f, 0.006f);
         }
 
-        /// <summary>Janela de um pilar ao outro: caixilho e vidros com a luz de fora.</summary>
+        /// <summary>Janela de um pilar ao outro: o caixilho. O vidro é um só, a todo o comprido, e vê-se o céu por ele.</summary>
         static void Window(Face f, float a, float b, float y0, float y1, int across, int up, string frame, string light = "RealWallDay", float bar = 0.035f)
         {
-            f.Slab(light, a, b, y0, y1, -0.055f, -0.03f, 0, a * 0.31f);
+            f.Light(light, a, b, y0, y1, a * 0.31f);
             const float edge = 0.055f;
             f.Slab(frame, a, b, y0, y0 + edge, -0.05f, 0.03f);
             f.Slab(frame, a, b, y1 - edge, y1, -0.05f, 0.03f);

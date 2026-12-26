@@ -21,6 +21,14 @@ namespace Factory
         readonly List<RealBelt> entries = new List<RealBelt>(), exits = new List<RealBelt>();
         readonly Ride[] coming = new Ride[2];
         readonly List<Ride> going = new List<Ride>();
+        /// <summary>As que já saíram do tapete e ainda se veem a cair.</summary>
+        readonly List<Transform> falling = new List<Transform>();
+        /// <summary>Não há peça nenhuma à vista: nem a chegar, nem na máquina, nem a sair.</summary>
+        internal bool Bare => coming[0] == null && coming[1] == null && test.Empty && going.Count == 0 && falling.Count == 0;
+        /// <summary>Quantas vezes já entrou uma peça nova.</summary>
+        internal int Fed { get; private set; }
+        /// <summary>Quantas peças se veem no teste.</summary>
+        internal int Loose => (coming[0] != null ? 1 : 0) + (coming[1] != null ? 1 : 0) + (test == null || test.Empty ? 0 : 1) + going.Count + falling.Count;
 
         void ShowLanes()
         {
@@ -56,22 +64,26 @@ namespace Factory
             for (int i = 0; i < 2; i++) { coming[i]?.item.Destroy(); coming[i] = null; }
             foreach (var r in going) r.item.Destroy();
             going.Clear();
+            falling.Clear();
         }
 
-        /// <summary>No teste, a peça chega pelo tapete, espera a vez dela no fim, e a que se fez sai pelo outro.</summary>
+        /// <summary>No teste há uma peça de cada vez: chega pelo tapete, faz-se, e só depois de sair e desaparecer é que vem outra. Numa montagem vêm as duas dela.</summary>
         void TickLanes(float dt)
         {
+            falling.RemoveAll(t => !t);
+            bool more = Bare;
+            if (more) Fed++;
             for (int i = 0; i < entries.Count && i < 2; i++)
             {
                 var r = coming[i];
+                if (r == null && !more) continue;
                 if (r == null)
                 {
                     var shape = !Draft.IsAssembler ? TestPiece() : i == 0 ? first : second;
                     r = coming[i] = new Ride { item = new PartItem(shape, stage), belt = entries[i], way = Vector3.forward };
                     r.from = ToolVisual.Center(shape) + new Vector3(-i, 0, Draft.IsGlass ? -2.5f : -1.5f);
                 }
-                // Uma chapa é comprida: espera mais atrás, para não entrar na que está à frente.
-                Carry(r, dt, Draft.IsGlass && !test.HasRoom ? 0.62f : 1);
+                Carry(r, dt);
                 if (r.at < 1 || !(i == 0 ? test.HasRoom : test.HasRoomSecond)) continue;
                 coming[i] = null;
                 if (i == 0) test.Receive(r.item); else test.ReceiveSecond(r.item, 0);
@@ -80,14 +92,15 @@ namespace Factory
             {
                 Carry(going[i], dt);
                 if (going[i].at < 1) continue;
+                falling.Add(going[i].item.t);
                 Fx.Scrap(going[i].item, going[i].way);
                 going.RemoveAt(i);
             }
         }
 
-        static void Carry(Ride r, float dt, float upTo = 1)
+        static void Carry(Ride r, float dt)
         {
-            float go = Mathf.Clamp(upTo - r.at, 0, dt * Pace);
+            float go = Mathf.Clamp(1 - r.at, 0, dt * Pace);
             r.at += go;
             r.belt.Move(go);
             r.item.t.localPosition = r.from + r.way * r.at;

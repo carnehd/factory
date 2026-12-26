@@ -18,7 +18,6 @@ namespace Factory
         readonly Thumbs thumbs = new Thumbs();
         public Thumbs Thumbs => thumbs;
         readonly Label money, profit, day, toast, orderTitle, orderCount, orderPrice;
-        readonly Dictionary<BuildMode, Button> modeButtons = new Dictionary<BuildMode, Button>();
         float toastLeft, liveAt;
 
         // Pedido em 3D
@@ -35,7 +34,7 @@ namespace Factory
             root.pickingMode = PickingMode.Ignore;
             root.AddToClassList("root");
 
-            factoryUi = Ui.Box("layer");
+            factoryUi = Ui.Box("layer", "lay");
             root.Add(factoryUi);
             OrderImage = new RenderTexture(640, 420, 24) { antiAliasing = 4 };
 
@@ -44,46 +43,47 @@ namespace Factory
             // ---------- Em cima ----------
             var purse = Ui.Button("", () => Open(opened == Window.Accounts ? Window.None : Window.Accounts), "dk", "top-box", "money-pill");
             purse.name = "rail-accounts";
-            var coin = new Icon("coin", 24);
+            var coin = new Icon("coin", 23);
             coin.AddToClassList("gold");
             purse.Add(coin);
-            purse.Add(money = Ui.Text("", "money"));
-            purse.Add(Ui.Box("rule"));
-            purse.Add(profit = Ui.Text("", "day-gain"));
-            profit.tooltip = "Lucro de hoje";
-            factoryUi.Add(purse);
+            var sums = Ui.Box("sums");
+            sums.Add(money = Ui.Text("", "money"));
+            sums.Add(profit = Ui.Text("", "day-gain"));
+            purse.Add(sums);
+            purse.tooltip = "Contas. Em baixo, o lucro de hoje.";
+            factoryUi.Add(Ui.Narrow(purse));
 
-            var centre = Ui.Box("top-centre");
-            var clock = Ui.Box("panel", "dk", "top-box", "clock-pill");
+            // Ao lado da roda dentada: o dia e a velocidade, e por baixo os níveis e as imagens por segundo.
+            var side = Ui.Box("panel", "dk", "side");
+            side.name = "side";
+            var clock = Ui.Box("row");
             var date = Ui.Box("date");
             date.Add(day = Ui.Text("", "day-name"));
             var gone = Ui.Box("track");
             gone.Add(dayFill = Ui.Box("fill"));
             date.Add(gone);
             clock.Add(date);
-            clock.Add(Ui.Box("rule"));
             clock.Add(speedRow = Ui.Box("row"));
             foreach (int s in new[] { 0, 1, 2, 4 })
             {
                 int v = s;
-                var b = s == 0 ? Ui.IconButton("pause", null, () => SetSpeed(v), 18, "top-button") : Ui.Button(s + "x", () => SetSpeed(v), "top-button");
+                var b = s == 0 ? Ui.IconButton("pause", null, () => SetSpeed(v), 11, "top-button") : Ui.Button(s + "x", () => SetSpeed(v), "top-button");
                 b.name = "speed-" + s;
                 speedRow.Add(b);
             }
-            clock.Add(Ui.Box("rule"));
-            clock.Add(levelRow = Ui.Box("row"));
-            centre.Add(clock);
-            factoryUi.Add(centre);
+            side.Add(clock);
+            var floors = Ui.Box("row", "floors");
+            floors.Add(levelRow = Ui.Box("row"));
+            var rate = Ui.Box("fps");
+            rate.name = "fps";
+            rate.Add(fps = Ui.Text("– FPS"));
+            floors.Add(rate);
+            side.Add(floors);
+            factoryUi.Add(Ui.Narrow(side));
 
-            var gear = Ui.IconButton("gear", null, () => ShowMenu(!MenuOpen), 24, "dk", "top-box", "gear");
+            var gear = Ui.IconButton("gear", null, () => ShowMenu(!MenuOpen), 25, "dk", "top-box", "gear");
             gear.name = "menu-open";
             factoryUi.Add(gear);
-            // Ao lado da roda dentada, encostado à direita para os números não mexerem o resto.
-            var rate = Ui.Box("panel", "dk", "top-box", "fps");
-            rate.name = "fps";
-            rate.pickingMode = PickingMode.Ignore;
-            rate.Add(fps = Ui.Text("– FPS"));
-            factoryUi.Add(rate);
 
             // ---------- Pedido atual e avisos ----------
             var order = orderCard = Ui.Button("", ToggleOrders, "dk", "order-card");
@@ -91,13 +91,19 @@ namespace Factory
             var preview = Ui.Box("order-preview");
             preview.style.backgroundImage = Background.FromRenderTexture(OrderImage);
             order.Add(preview);
-            order.Add(orderTitle = Ui.Text("", "order-title"));
-            var line = Ui.Box("row", "between");
-            line.Add(orderCount = Ui.Text("", "value"));
-            line.Add(orderPrice = Ui.Text("", "order-price"));
-            order.Add(line);
-            order.Add(orderBar = Ui.Box());
-            factoryUi.Add(order);
+            // Com a coluna aberta, a imagem é a do que lá se está a ver: aqui fica o ícone.
+            order.Add(new Icon("list", 23));
+            var said = Ui.Box("order-said");
+            var first = Ui.Box("row");
+            first.Add(orderTitle = Ui.Text("", "order-title"));
+            first.Add(orderCount = Ui.Text("", "order-count"));
+            said.Add(first);
+            said.Add(orderPrice = Ui.Text("", "order-price"));
+            order.Add(said);
+            order.Add(orderBar = Ui.Box("order-bar"));
+            var middle = Ui.Box("top-middle");
+            middle.Add(Ui.Narrow(order));
+            factoryUi.Add(middle);
             factoryUi.Add(alerts = Ui.Box("dk", "alerts"));
 
             BuildDrawer();
@@ -117,7 +123,7 @@ namespace Factory
             help.Add(Ui.Text("Como montar a primeira linha", "title"));
             string[] steps =
             {
-                "Vê a peça pedida, à direita.",
+                "Vê a peça pedida, em cima, ao meio.",
                 "Em \"Máquinas\" escolhe uma, ou desenha uma nova: junta uma Lâmina e acerta o corte.",
                 "Clica no chão para a colocar. A tecla R roda-a.",
                 "Em \"Armazém\" põe uma estante na zona azul e encomenda. Clica na entrada verde-azulada e escolhe o que ela recebe.",
@@ -156,7 +162,8 @@ namespace Factory
             fresh.name = "menu-new";
             saveRow.Add(fresh);
             menu.Add(newAsk = Ui.Box("new-ask"));
-            newAsk.Add(Ui.Text("Começar uma fábrica nova? Ficas sem o que está montado, sem o dinheiro e sem os pedidos feitos. As máquinas que desenhaste continuam na lista.", "wrap"));
+            newAsk.Add(Ui.Text(game.ManyGames ? "Começar uma fábrica nova? A de agora fica guardada: abre-se no menu inicial, em Carregar. As máquinas que desenhaste servem nas duas."
+                : "Começar uma fábrica nova? Ficas sem o que está montado, sem o dinheiro e sem os pedidos feitos. As máquinas que desenhaste continuam na lista.", "wrap"));
             var answers = Ui.Box("row", "save-row");
             var keep = Ui.Button("Cancelar", () => AskNew(false), "small");
             keep.name = "menu-new-no";
@@ -165,9 +172,13 @@ namespace Factory
             sure.name = "menu-new-yes";
             answers.Add(sure);
             newAsk.Add(answers);
-            menu.Add(menuRest = Ui.Box("menu"));
-            menuRest.Add(Ui.Text("Paredes", "section"));
-            menuRest.Add(wallRow = Ui.Box("row", "entry-kinds"));
+            menu.Add(menuRest = Ui.Box("menu-halves"));
+            // Em duas colunas, para caber por cima dos cartões.
+            VisualElement left = Ui.Box("menu-half"), right = Ui.Box("menu-half");
+            menuRest.Add(left);
+            menuRest.Add(right);
+            left.Add(Ui.Text("Paredes", "section"));
+            left.Add(wallRow = Ui.Box("row", "entry-kinds"));
             for (int i = 0; i < Hangar.Kinds.Length; i++)
             {
                 int kind = i;
@@ -176,23 +187,45 @@ namespace Factory
                 wallRow.Add(wall);
             }
             ShowWalls();
-            menuRest.Add(Ui.Text("Imagem", "section"));
+            left.Add(Ui.Text("Imagem", "section"));
             var mirrorRow = Ui.Box("row", "between", "size-row");
             mirrorRow.Add(Ui.Text("Reflexos no chão"));
             reflections = Ui.Button("", () => { game.Reflections = !game.Reflections; ShowReflections(); }, "small", "toggle");
             reflections.name = "menu-reflections";
             mirrorRow.Add(reflections);
-            menuRest.Add(mirrorRow);
-            menuRest.Add(Ui.Text("Desliga-os se o jogo ficar lento.", "muted", "wrap"));
+            left.Add(mirrorRow);
+            left.Add(Ui.Text("Desliga-os se o jogo ficar lento.", "muted", "wrap"));
             ShowReflections();
-            menuRest.Add(Ui.Text("Câmara e teclas", "section"));
-            menuRest.Add(Ui.Text("WASD move a câmara, o botão direito roda-a e a roda do rato aproxima. Page Up e Page Down mudam de nível. R roda o que tens na mão, e Esc ou um clique com o botão direito larga-o. 1 a 5, X e F são os botões de baixo, e P abre os pedidos.", "muted", "wrap"));
-            menuRest.Add(Ui.Text("Mais", "section"));
-            menuRest.Add(Ui.Button("Como montar a primeira linha", () => { ShowMenu(false); ShowHelp(true); }));
+            if (Crowd.Ready)
+            {
+                var shadeRow = Ui.Box("row", "between", "size-row");
+                shadeRow.Add(Ui.Text("Sombras automáticas"));
+                Button shade = null;
+                void Say() { shade.text = game.AutoShadows ? "Ligadas" : "Desligadas"; shade.EnableInClassList("on", game.AutoShadows); }
+                shade = Ui.Button("", () => { game.AutoShadows = !game.AutoShadows; Say(); }, "small", "toggle");
+                shade.name = "menu-shadows";
+                shadeRow.Add(shade);
+                left.Add(shadeRow);
+                left.Add(Ui.Text("Quando o jogo não chega às 60 imagens por segundo, as sombras ao longe encurtam. A nitidez da imagem não muda.", "muted", "wrap"));
+                Say();
+            }
+            left.Add(Ui.Text("Câmara e teclas", "section"));
+            left.Add(Ui.Text("WASD move a câmara, o botão direito roda-a e a roda do rato aproxima. Page Up e Page Down mudam de nível. R roda o que tens na mão, e Esc ou um clique com o botão direito larga-o. 1 a 7 são os cartões de baixo, M move, X apaga, F abre a Fábrica, P também abre os pedidos, e V anda a pé pela fábrica.", "muted", "wrap"));
+            right.Add(Ui.Text("Mais", "section"));
+            var walk = Ui.Button("Andar a pé pela fábrica (V)", () => { ShowMenu(false); game.StartWalking(); });
+            walk.name = "menu-walk";
+            right.Add(walk);
+            right.Add(Ui.Button("Como montar a primeira linha", () => { ShowMenu(false); ShowHelp(true); }));
             var belts = Ui.Button("Ver variantes de tapete", game.OpenShowroom);
             belts.name = "menu-belts";
-            menuRest.Add(belts);
-            menuRest.Add(Ui.Button("Sair do jogo", () => Application.Quit()));
+            right.Add(belts);
+            if (game.ManyGames)
+            {
+                var back = Ui.Button("Voltar ao menu inicial", game.ToStart);
+                back.name = "menu-start";
+                right.Add(back);
+            }
+            right.Add(Ui.Button("Sair do jogo", () => Application.Quit()));
             factoryUi.Add(menu);
 
             toast = Ui.Text("", "toast");
@@ -333,6 +366,8 @@ namespace Factory
 
         public void Toast(string text, bool bad)
         {
+            // Na página do controlo, as vendas já se veem no histórico: o aviso só tapava a lista.
+            if (PageOpen && !bad || Game.AtMenu) return;
             toast.text = text;
             toast.EnableInClassList("bad", bad);
             toast.style.display = DisplayStyle.Flex;
@@ -346,10 +381,11 @@ namespace Factory
         {
             var o = game.orders.Current;
             orderTitle.text = o.title;
-            orderCount.text = $"{o.delivered}/{o.quantity}";
-            orderPrice.text = Ui.Euro(o.price);
+            orderCount.text = $"{o.delivered} de {o.quantity}";
+            orderPrice.text = Ui.Euro(o.price) + (o.quantity > 1 ? " cada" : "");
+            orderCard.tooltip = o.title;
             orderBar.Clear();
-            orderBar.Add(Ui.Segments(Mathf.FloorToInt(10f * o.delivered / Mathf.Max(1, o.quantity)), 10));
+            orderBar.Add(Ui.Bar(o.delivered / (float)Mathf.Max(1, o.quantity)));
             if (OrdersOpen) RefreshOrders(); else ShowHero(o.target);
             if (strip == Strip.Exit) RefreshStrip();
         }
@@ -494,6 +530,8 @@ namespace Factory
             Choices("Tipo", "lift-", Lift.Names, (int)build.Lifting, i => build.Lifting = (LiftKind)i);
             if (Lift.OneWay(build.Lifting)) Choices("Sentido", "liftway-", new[] { "A subir", "A descer" }, build.LiftDown ? 1 : 0, i => build.LiftDown = i == 1);
             options.Add(Ui.Text(Lift.About[(int)build.Lifting], "muted", "wrap"));
+            int cost = Balance.LiftPrice(build.Lifting, 2);
+            options.Add(Ui.Text($"Leva {Balance.LiftRate(build.Lifting, 0)} peças por minuto. Custa {Ui.Euro(cost)} com dois níveis, e mais {Ui.Euro(Balance.LiftPrice(build.Lifting, 3) - cost)} por cada nível acima.", "value", "wrap"));
         }
 
         Label fps;
@@ -882,7 +920,10 @@ namespace Factory
             if (Typing && Keyboard.current != null && Keyboard.current.escapeKey.wasPressedThisFrame) ShowMenu(false);
             // Clicar no chão larga o campo de texto, para as teclas voltarem a mexer a câmara.
             if (Typing && Mouse.current != null && Mouse.current.leftButton.wasPressedThisFrame && !PointerOverUi()) Focused.Blur();
+            TickPage();
             TickBar();
+            TickPlaces();
+            TickPaint();
             money.text = Ui.Euro(game.Money);
             TickDay();
             if (speedShown != game.simSpeed) RefreshSpeed();
@@ -905,8 +946,11 @@ namespace Factory
             TickOrders();
             RefreshRing();
             RefreshAbout();
+            RefreshPaint();
+            RefreshChecker();
             if (MenuOpen) saveText.text = game.SaveStatus;
             foreach (var a in optionLive) a();
+            if (stripBox.style.display != DisplayStyle.None) foreach (var a in stripLive) a();
         }
     }
 }

@@ -23,6 +23,8 @@ namespace Factory
         const string Steel = RealPlumbing.Steel, Metal = RealPlumbing.Metal, Bolt = RealPlumbing.Bolt, Dark = RealPlumbing.Dark, Grey = RealPlumbing.Grey,
             Rubber = RealPlumbing.Rubber, Yellow = RealPlumbing.Yellow, Red = RealPlumbing.Red;
 
+        internal static Vector3 LampAt => Tower + Y * 0.094f;
+
         public readonly Transform t;
         public int Triangles { get; private set; }
         readonly Transform paint, shaft;
@@ -74,7 +76,7 @@ namespace Factory
             screen = new Texture2D(320, 200, TextureFormat.RGBA32, true) { name = "Ecrã da misturadora", wrapMode = TextureWrapMode.Clamp, anisoLevel = 8 };
             var glass = new Mold().Axes(ScreenAt, X, Y, -Z).Label(default, 0.2f, 0.125f, 0, new Rect(0, 0, 1, 1));
             glass.Show("Ecrã", t, RealControl.Glowing(Color.white * 1.1f, screen)).GetComponent<MeshRenderer>().shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-            RealSaw.Lamp(t, Pal.GlowWarm, Tower + Y * 0.094f);
+            RealSaw.Lamp(t, Pal.GlowWarm, LampAt);
             Fill(new[] { 1, 1, 0, 0, 0 });
         }
 
@@ -328,7 +330,7 @@ namespace Factory
             k.On(Dark, latch, X, Y, -Z).Plate(Mold.Rect(0.024f, 0.076f, 0.005f), 0, 0.008f, 0.002f, 1).Plate(Mold.Rect(0.012f, 0.042f, 0.004f), 0.008f, 0.016f, 0.002f, 1);
             k.On(Bolt, latch + new Vector3(0, -0.028f, -0.008f), X, Y, -Z).Turn(14, (0, 0.006f), (0.002f, 0.005f), (0.002f, 0));
             // Moldura do ecrã.
-            k.On("RealInkBlack", new Vector3(ScreenAt.x, ScreenAt.y, face.z), X, Y, -Z).Plate(Mold.Rect(0.228f, 0.153f, 0.008f), 0, 0.011f, 0.002f);
+            k.On("RealBlack", new Vector3(ScreenAt.x, ScreenAt.y, face.z), X, Y, -Z).Plate(Mold.Rect(0.228f, 0.153f, 0.008f), 0, 0.011f, 0.002f);
             Vector3 stop = face + new Vector3(0, -0.005f, 0);
             k.On(Yellow, stop, X, Y, -Z).Turn(36, (0, 0.036f), (0.008f, 0.036f), (0.01f, 0.034f), (0.01f, 0));
             k.On(Dark, stop, X, Y, -Z).Turn(24, (0.01f, 0.0195f), (0.015f, 0.0185f), (0.015f, 0));
@@ -395,22 +397,33 @@ namespace Factory
         /// <summary>O que está lá dentro: partes de cada cor base, pela ordem de Paints.</summary>
         public void Fill(int[] parts)
         {
+            swirl.SetTexture("_BaseMap", turning = Stir(turning, parts));
+            Picture(screen, parts, true);
+        }
+
+        static List<int> Used(int[] parts)
+        {
             var used = new List<int>();
             for (int i = 0; i < parts.Length; i++) if (parts[i] > 0) used.Add(i);
+            return used;
+        }
+
+        /// <summary>A tinta a rodar com estas partes, para pôr no material.</summary>
+        internal static Texture2D Stir(Texture2D into, int[] parts)
+        {
+            var used = Used(parts);
             int id = Paints.Id(parts);
             Color made = Paints.Of(id);
             Color C(int i) => Paints.Of(Paints.BaseId(used[Mathf.Min(i, used.Count - 1)]));
             // Os fios são das cores que entraram, já meio desfeitos na mistura.
             Color a = Color.Lerp(made, C(0), 0.8f), b = Color.Lerp(made, C(1), 0.8f), c = Color.Lerp(made, C(2), 0.7f), light = Color.Lerp(made, Color.white, 0.12f);
-            turning = RealInk.Compose(turning, "RealSwirl", m =>
+            return RealInk.Compose(into, "RealSwirl", m =>
             {
                 var o = Color.Lerp(Color.Lerp(Color.Lerp(made, light, m.r), a, m.g), b, m.b);
                 if (used.Count > 2) o = Color.Lerp(o, c, Mathf.Clamp01((m.r - 0.6f) * 9) * (1 - m.g) * (1 - m.b));
                 o.a = 1;
                 return o;
             });
-            swirl.SetTexture("_BaseMap", turning);
-            Picture(parts, used, made);
         }
 
         /// <summary>Altura da tinta, de 0 (vazia) a 1.</summary>
@@ -425,8 +438,12 @@ namespace Factory
         }
 
         /// <summary>O que o ecrã mostra: as partes de cada cor e a cor que sai.</summary>
-        void Picture(int[] parts, List<int> used, Color made)
+        /// <param name="going">Falso enquanto lhe faltam cores: a cor que sai fica apagada.</param>
+        internal static void Picture(Texture2D screen, int[] parts, bool going)
         {
+            var used = Used(parts);
+            Color made = used.Count > 0 ? Paints.Of(Paints.Id(parts)) : new Color(0.1f, 0.12f, 0.15f);
+            if (!going) made = Color.Lerp(made, new Color(0.05f, 0.06f, 0.08f), 0.75f);
             const int w = 320, h = 200;
             var c = new Color[w * h];
             for (int i = 0; i < c.Length; i++) c[i] = new Color(0.035f, 0.045f, 0.06f);
@@ -434,7 +451,7 @@ namespace Factory
             var line = new Color(0.4f, 0.45f, 0.5f);
             Box(0, h - 22, w, h, new Color(0.08f, 0.1f, 0.13f));
             Box(12, h - 14, 84, h - 9, line);
-            Box(w - 30, h - 14, w - 12, h - 9, new Color(0.15f, 0.75f, 0.3f));
+            Box(w - 30, h - 14, w - 12, h - 9, going ? new Color(0.15f, 0.75f, 0.3f) : new Color(0.85f, 0.45f, 0.1f));
             for (int i = 0; i < used.Count; i++)
             {
                 int x = 34 + i * 48;

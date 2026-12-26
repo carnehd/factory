@@ -16,15 +16,19 @@ namespace Factory
         public int built;
         /// <summary>Matérias-primas. Pagam-se ao encomendar, por isso não entram nas contas do fim do dia.</summary>
         public int material;
+        /// <summary>Peças novas para os braços. Pagam-se quando se trocam.</summary>
+        public int parts;
 
         public int Income => sales + scrap;
         public int Light => Round(light);
         public int Water => Round(water);
         public int Upkeep => Round(upkeep);
         public int Rent => Round(rent);
+        /// <summary>A manutenção toda do dia: a das contas e as peças dos braços.</summary>
+        public int Care => Upkeep + parts;
         public int Bills => Light + Water + Upkeep + Rent;
         /// <summary>Lucro do dia. As obras não entram: são dinheiro posto na fábrica.</summary>
-        public int Profit => Income - Bills - material;
+        public int Profit => Income - Bills - material - parts;
         static int Round(double v) => (int)Math.Round(v);
     }
 
@@ -129,13 +133,16 @@ namespace Factory
 
         internal static bool Working(Entity e) => e switch
         {
-            Machine m => !m.Core.Empty && !m.Core.Blocked && !m.Core.Dry && !m.Core.Waiting && !m.Core.WaitingFirst,
+            Machine m => !m.Serving && !m.Core.Empty && !m.Core.Blocked && !m.Core.Dry && !m.Core.Waiting && !m.Core.WaitingFirst,
             Belt b => b.occupant != null || b.inside != null,
             LiftStation l => l.Carrying > 0,
             Pump p => p.Feeds > 0,
+            Crossover x => x.Busy,
+            Vat v => v.Feeds > 0 && v.Ink >= 0,
             Bin b => b.Busy,
             Turner t => t.Busy,
             Inspector v => v.Busy,
+            Checker c => c.Busy,
             GlassPlant g => g.Busy,
             _ => false
         };
@@ -147,11 +154,14 @@ namespace Factory
             {
                 case Machine m:
                     bool oven = m.bp.IsFurnace;
-                    return new Rates { light = working ? oven ? Balance.OvenLight : m.bp.IsGlass ? Balance.GlassLight : Balance.MachineLight : Balance.MachineIdle, water = !working ? 0 : oven ? Balance.OvenWater : m.bp.IsGlass ? Balance.GlassWater : 0, upkeep = Balance.MachineUpkeep };
+                    return new Rates { light = working ? oven ? Balance.OvenLight : m.bp.IsGlass ? Balance.GlassLight : Balance.MachineLight : Balance.MachineIdle, water = !working ? 0 : oven ? Balance.OvenWater : m.bp.IsGlass ? Balance.GlassWater : 0, upkeep = m.HasArm ? 0 : Balance.MachineUpkeep };
                 case Belt _: return new Rates { light = working ? Balance.BeltLight : Balance.BeltIdle, upkeep = Balance.BeltUpkeep };
                 case LiftStation _: return new Rates { light = working ? Balance.LiftLight : Balance.LiftIdle, upkeep = Balance.LiftUpkeep };
                 case Pump _: return new Rates { light = working ? Balance.PumpLight : Balance.PumpIdle };
+                case Vat v: return new Rates { light = v.Mixes ? working ? Balance.MixerLight : Balance.MixerIdle : working ? Balance.TankLight : Balance.TankIdle };
+                case Crossover x: return new Rates { light = working ? Balance.CrossLight[(int)x.kind] : Balance.CrossIdle };
                 case Turner _: return new Rates { light = working ? Balance.TurnerLight : Balance.TurnerIdle };
+                case Checker _: return new Rates { light = working ? Balance.CheckerLight : Balance.CheckerIdle };
                 case Inspector _: return new Rates { light = working ? Balance.InspectorLight : Balance.InspectorIdle };
                 case GlassPlant g: return new Rates { light = working ? g.Cools ? Balance.CoolerLight : Balance.CrusherLight : Balance.PlantIdle, upkeep = Balance.PlantUpkeep };
                 case Bin _: return new Rates { light = working ? Balance.BinLight : Balance.BinIdle };
@@ -197,6 +207,9 @@ namespace Factory
         /// <summary>Gasto em matérias-primas num dia: a média dos últimos três, porque se compra de uma vez para vários. No primeiro, o de hoje.</summary>
         public int ExpectedMaterial => data.past.Count == 0 ? data.today.material : (int)Math.Round(data.past.Skip(Math.Max(0, data.past.Count - 3)).Average(d => d.material));
 
+        /// <summary>Peças dos braços num dia: a média dos últimos três.</summary>
+        public int ExpectedParts => data.past.Count == 0 ? data.today.parts : (int)Math.Round(data.past.Skip(Math.Max(0, data.past.Count - 3)).Average(d => d.parts));
+
         /// <summary>Quanto se poupa por dia ao pôr este chão neste retângulo, com as máquinas sempre a trabalhar.</summary>
         public int Saving(int level, RectInt r, int finish)
         {
@@ -212,6 +225,7 @@ namespace Factory
                 if (e == null || e.cells[0] != at) continue;
                 var x = Of(e, true);
                 if (e.off) x.light = 0;
+                if (e is Machine { HasArm: true }) x.upkeep = Balance.ArmDay;
                 save += x.light * (from.light - to.light) + (e is Machine ? x.upkeep * (from.upkeep - to.upkeep) : 0);
             }
             return (int)Math.Round(save);

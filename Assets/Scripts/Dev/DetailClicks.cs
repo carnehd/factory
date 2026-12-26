@@ -33,8 +33,8 @@ namespace Factory
             {
                 var bad = new List<string>();
                 var r = About().worldBound;
-                float left = g.hud.DrawerOpen ? 328 : 16;
-                if (Mathf.Abs(r.xMin - left) > 1 || Mathf.Abs(r.yMin - 70) > 1 || Mathf.Abs(r.width - 304) > 1 || r.height > 728) bad.Add($"está em {r}");
+                float left = g.hud.DrawerOpen ? 332 : 20;
+                if (Mathf.Abs(r.xMin - left) > 1 || Mathf.Abs(r.yMin - 75) > 1 || Mathf.Abs(r.width - 304) > 1 || r.height > 712) bad.Add($"está em {r}");
                 if (About().Q<ScrollView>() != null) bad.Add("desliza");
                 foreach (var l in About().Query<Label>().ToList())
                 {
@@ -64,7 +64,7 @@ namespace Factory
             Check(First("about-name") == "Corte ao meio" && First("about-material") == g.warehouse.Wanted.substance.ToString() && About().Q<TextField>() == null, $"em cima, o nome e o material: {First("about-name")}, {First("about-material")}");
             Check(Kind() == "hm" && First("about-what") == "À espera de peças" && Root.Q("about-belt") == null, "sem peças, a faixa é amarela: " + First("about-what"));
             Check(string.Join(" ", All("about-value")) == $"{Mathf.FloorToInt(60 / cut.CycleTime(g.warehouse.Wanted.substance))} 0 3 €", "três números: " + string.Join(" / ", All("about-value")));
-            Check(First("about-cost") == "23 € por dia", "parada, os Consumos dizem o valor do dia: " + First("about-cost"));
+            Check(First("about-cost") == "3 € por dia", "parada, os Consumos dizem o valor do dia: " + First("about-cost"));
             Check(Look() == "", "tudo no sítio: " + Look());
             Shot("det_espera");
             yield return Wait(0.3f);
@@ -73,7 +73,7 @@ namespace Factory
             yield return ClickUi("about-spending");
             yield return Wait(0.2f);
             var cells = All("about-cell");
-            Check(Seen(Root.Q("about-table")) && string.Join("|", cells) == "|por dia|por peça|Luz|3 €|–|Manutenção|20 €|–|Total|23 €|–", "a tabela, parada: " + string.Join("|", cells));
+            Check(Seen(Root.Q("about-table")) && string.Join("|", cells) == "|por dia|por peça|Luz|3 €|–|Manutenção|0 €|–|Total|3 €|–", "a tabela, parada: " + string.Join("|", cells));
             Check(All("about-line-value").SequenceEqual(new[] { Ui.Euro(m.Refund) }), "e quanto se recebe ao apagar: " + string.Join(" ", All("about-line-value")));
             Check(Look() == "", "aberta, tudo no sítio: " + Look());
 
@@ -85,7 +85,7 @@ namespace Factory
             yield return Wait(0.4f);
             Check(Kind() == "ok" && All("about-value")[2] == "30 €", "a trabalhar, a faixa fica verde e a luz passa a 30 €");
             int day = int.Parse(All("about-value")[0]) * 10;
-            Check(First("about-cost") == (50.0 / day).ToString("0.00", new System.Globalization.CultureInfo("pt-PT")) + " € por peça", $"por peça é o dia a dividir por {day} peças: {First("about-cost")}");
+            Check(First("about-cost") == ((30 + Balance.ArmDay) / day).ToString("0.00", new System.Globalization.CultureInfo("pt-PT")) + " € por peça", $"por peça é o dia a dividir por {day} peças: {First("about-cost")}");
             Shot("det_trabalha");
             yield return Wait(0.3f);
             g.simSpeed = 4;

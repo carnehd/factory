@@ -30,7 +30,8 @@ namespace Factory
         public readonly float lift;
         readonly float widest;
 
-        public MoldForm(ToolStep s)
+        /// <param name="least">O que as metades sobem no mínimo, para o que entra passar por baixo delas.</param>
+        public MoldForm(ToolStep s, float least = 0.3f)
         {
             step = s;
             box = s.profile == TurnProfile.Bloco;
@@ -46,12 +47,12 @@ namespace Factory
                     if (r > most + 1e-5f) (most, widest) = (r, y);
                 }
                 // Por baixo da parte mais larga o molde é mais estreito do que a peça que tem de passar.
-                float least = 9;
+                float thin = 9;
                 for (int i = 0; i <= 128; i++)
                 {
                     float r = Radius(h * i / 128f);
-                    least = Mathf.Min(least, Cavity(h * i / 128f));
-                    if (r > least) need = Mathf.Max(need, Mathf.Sqrt(r * r - least * least));
+                    thin = Mathf.Min(thin, Cavity(h * i / 128f));
+                    if (r > thin) need = Mathf.Max(need, Mathf.Sqrt(r * r - thin * thin));
                 }
                 if (need > 0) need += 0.0005f;
             }
@@ -60,7 +61,7 @@ namespace Factory
             float far = Reach - depth;
             turns = need > far;
             open = turns ? far : Mathf.Min(far, Mathf.Max(0.125f, need));
-            lift = Mathf.Max(h + 0.03f, 0.3f);
+            lift = Mathf.Max(h + 0.03f, least);
         }
 
         /// <summary>Raio da peça a uma altura da base, por fora dos 32 lados, com a folga.</summary>
@@ -89,11 +90,23 @@ namespace Factory
     /// Forno de vidro com cuba e molde (ver Conceitos/forno-3-cuba.jpg). A areia entra de um lado, é puxada para trás e
     /// sobe num elevador fechado até à cuba. O vidro cai num molde de duas metades, que têm a forma do passo Molde. Ocupa as
     /// duas células do forno do jogo: o tapete na célula x = 0, ao longo de Z, e o resto em x = -1.
-    /// Por agora só existe na zona de testes (Factory.exe -tapete-real).
+    /// Aqui está inteiro, como na zona de testes (Factory.exe -tapete-real). O do jogo usa as mesmas partes: ver <see cref="Oven"/>.
     /// </summary>
     public sealed class RealFurnace
     {
         public enum Phase { Entra, Puxa, Fecha, Deita, Sopra, Arrefece, Larga, Abre, Sai }
+        /// <summary>
+        /// Só no jogo: quanto a boca é mais alta, para passar a caixa de areia, e quanto a cuba é mais baixa, para o forno caber
+        /// debaixo do nível de cima. Quem molda as partes do jogo põe-nos e volta a tirá-los.
+        /// </summary>
+        internal static float Taller, Lower;
+        const float Seat = Beam + 0.03f;
+        /// <summary>A altura a que fica, no jogo, o que aqui está a esta altura. Só se encurtam os bocados lisos entre as cintas da cuba.</summary>
+        static float Up(float y)
+        {
+            float k = Lower / 0.14f, q = y - Seat;
+            return y - k * (0.07f * Mathf.InverseLerp(0.09f, 0.195f, q) + 0.07f * Mathf.InverseLerp(0.373f, 0.45f, q));
+        }
         public static readonly string[] Says =
         {
             "A entrar a areia", "A areia vai para o elevador", "O molde fecha", "O vidro cai no molde", "O ar abre a peça por dentro",
@@ -163,6 +176,8 @@ namespace Factory
         public int Left => Mathf.FloorToInt(Sand / Dose + 0.001f);
         Phase Next => Left > 0 ? Phase.Fecha : Phase.Entra;
 
+        readonly float rises = Taller > 0 ? 0.42f : 0.3f;
+
         public RealFurnace(Transform parent)
         {
             t = new GameObject("Forno realista").transform;
@@ -190,7 +205,7 @@ namespace Factory
 
             for (int i = 0; i < 2; i++)
             {
-                var r = new Link("Rolo", t);
+                var r = new Link("Rolo " + i, t);
                 r.t.localPosition = new Vector3(0, T - 0.047f, Sides[i] * 0.45f);
                 r.On(Metal, default, Z, Y, X).Turn(28, (-0.4f, 0), (-0.4f, 0.016f), (-0.372f, 0.016f), (-0.372f, 0.042f), (0.372f, 0.042f), (0.372f, 0.016f), (0.4f, 0.016f), (0.4f, 0));
                 still += P.Finish(r);
@@ -198,7 +213,7 @@ namespace Factory
             }
             for (int i = 0; i < 4; i++)
             {
-                var r = new Link("Fuso", t);
+                var r = new Link("Fuso " + i, t);
                 r.t.localPosition = new Vector3(i < 2 ? Guide : -Guide, 0, i % 2 == 0 ? -Rail : Rail);
                 r.On(Steel, default, X, Z, Y).Thread(T + 0.02f, Beam - 0.03f, 0.0125f, 0.02f);
                 still += P.Finish(r);
@@ -263,7 +278,7 @@ namespace Factory
             {
                 foreach (float x in new[] { px, -px, back })
                 {
-                    float high = x == back ? 0.83f : 2.3f;
+                    float high = x == back ? 0.83f : Up(2.3f);
                     Tube(k, Dark, new Vector3(x, 0.01f, s * pz), new Vector3(x, high, s * pz));
                     k.On(Dark, new Vector3(x, 0, s * pz), X, Z, Y).Plate(Mold.Rect(0.069f, 0.069f, 0.004f), 0, 0.01f, 0.0015f, 1).Plate(Mold.Rect(0.05f, 0.05f, 0.004f), high, high + 0.004f, 0.001f);
                     k.On(Bolt, new Vector3(x - 0.05f * Mathf.Sign(x) , 0.0f, s * (pz - 0.06f)), X, Z, Y).Plate(Mold.Rect(0.06f, 0.06f, 0.004f), 0, 0.008f, 0.0015f).Bolt(0.02f, x * 3 + s);
@@ -294,7 +309,7 @@ namespace Factory
             {
                 Tube(k, Dark, new Vector3(x, 0.1f, -pz + 0.03f), new Vector3(x, 0.1f, pz - 0.03f), 0.056f);
                 if (x != back) Tube(k, Dark, new Vector3(x, Beam, -pz + 0.03f), new Vector3(x, Beam, pz - 0.03f));
-                if (x != back) Tube(k, Dark, new Vector3(x, 2.25f, -pz + 0.03f), new Vector3(x, 2.25f, pz - 0.03f), 0.04f);
+                if (x != back) Tube(k, Dark, new Vector3(x, Up(2.25f), -pz + 0.03f), new Vector3(x, Up(2.25f), pz - 0.03f), 0.04f);
                 else Tube(k, Dark, new Vector3(x, 0.8f, -pz + 0.03f), new Vector3(x, 0.8f, pz - 0.03f), 0.05f);
             }
             // Chapas amarelas aparafusadas aos cantos da frente, como na imagem.
@@ -351,12 +366,13 @@ namespace Factory
 
         static void Crucible(Link k)
         {
-            const float low = Beam + 0.03f, r = 0.37f;
+            const float low = Seat, r = 0.37f;
+            float H(float y) => Up(low + y);
             Vector3 o = default;
             // Prato de ferro em cima das vigas, e a cuba de barro, um pouco torta.
             k.On(Black, o, X, Z, Y).Turn(64, (low, 0.12f), (low, 0.412f), (low + 0.004f, 0.416f), (low + 0.02f, 0.416f), (low + 0.024f, 0.412f), (low + 0.024f, 0.3f)).Bolts(16, 0.398f, low + 0.024f, 0.016f, 0.1f);
-            k.On(Clay, o, -X, -Z, Y).Turn(72, (low + 0.02f, r - 0.006f), (low + 0.1f, r + 0.001f), (low + 0.2f, r - 0.002f), (low + 0.32f, r + 0.002f), (low + 0.43f, r - 0.001f), (low + 0.52f, r - 0.004f), (low + 0.535f, r - 0.016f), (low + 0.537f, r - 0.05f));
-            foreach (float y in new[] { 0.034f, 0.235f, 0.452f })
+            k.On(Clay, o, -X, -Z, Y).Turn(72, (low + 0.02f, r - 0.006f), (H(0.1f), r + 0.001f), (H(0.2f), r - 0.002f), (H(0.32f), r + 0.002f), (H(0.43f), r - 0.001f), (H(0.52f), r - 0.004f), (H(0.535f), r - 0.016f), (H(0.537f), r - 0.05f));
+            foreach (float y in new[] { 0.034f, H(0.235f) - low, H(0.452f) - low })
             {
                 k.On(Black, o, X, Z, Y).Turn(72, (low + y, r), (low + y, r + 0.009f), (low + y + 0.002f, r + 0.011f), (low + y + 0.046f, r + 0.011f), (low + y + 0.048f, r + 0.009f), (low + y + 0.048f, r));
                 // Fecho da cinta: dois esquadros e um parafuso que os aperta.
@@ -369,14 +385,14 @@ namespace Factory
             {
                 float a = (i + 0.5f) * Mathf.PI / 4;
                 Vector3 d = new Vector3(Mathf.Cos(a), 0, Mathf.Sin(a)), w = Vector3.Cross(Y, d);
-                k.On(Black, d * (r + 0.009f) + Y * (low + 0.268f), w, Y, d).Plate(Mold.Rect(0.042f, 0.47f, 0.004f), 0, 0.011f, 0.0015f, 1);
-                foreach (float y in new[] { 0.058f, 0.259f, 0.476f }) foreach (int s in Sides) k.On(Bolt, d * (r + 0.02f) + w * (s * 0.011f) + Y * (low + y), w, Y, d).Bolt(0.011f, i + s);
+                k.On(Black, d * (r + 0.009f) + Y * ((low + 0.033f + H(0.503f)) / 2), w, Y, d).Plate(Mold.Rect(0.042f, H(0.503f) - low - 0.033f, 0.004f), 0, 0.011f, 0.0015f, 1);
+                foreach (float y in new[] { 0.058f, H(0.259f) - low, H(0.476f) - low }) foreach (int s in Sides) k.On(Bolt, d * (r + 0.02f) + w * (s * 0.011f) + Y * (low + y), w, Y, d).Bolt(0.011f, i + s);
             }
             // Aro de cima, de ferro queimado, e a tampa com a entrada da areia.
-            k.On("RealIron", o, X, Z, Y).Turn(64, (low + 0.53f, 0.3f), (low + 0.53f, 0.352f), (low + 0.575f, 0.356f), (low + 0.58f, 0.364f), (low + 0.588f, 0.364f), (low + 0.592f, 0.358f), (low + 0.592f, 0.335f), (low + 0.575f, 0.33f), (low + 0.57f, 0.12f), (low + 0.6f, 0.1f), (low + 0.6f, 0));
+            k.On("RealIron", o, X, Z, Y).Turn(64, (H(0.53f), 0.3f), (H(0.53f), 0.352f), (H(0.575f), 0.356f), (H(0.58f), 0.364f), (H(0.588f), 0.364f), (H(0.592f), 0.358f), (H(0.592f), 0.335f), (H(0.575f), 0.33f), (H(0.57f), 0.12f), (H(0.6f), 0.1f), (H(0.6f), 0));
 
             // Visor redondo na frente.
-            Vector3 port = new Vector3(0, 2.1f, 0);
+            Vector3 port = new Vector3(0, Up(2.1f), 0);
             k.On("RealIron", port, Z, Y, X).Turn(40, (0.35f, 0.084f), (0.386f, 0.084f), (0.39f, 0.08f), (0.39f, 0.054f), (0.386f, 0.046f), (0.38f, 0.046f)).Bolts(8, 0.067f, 0.39f, 0.013f, 0.2f);
             k.On(P.Pane, port, Z, Y, X).Turn(32, (0.4005f, 0.05f), (0.402f, 0.046f), (0.402f, 0));
             k.On(Steel, port, Z, Y, X).Turn(32, (0.39f, 0.055f), (0.403f, 0.055f), (0.405f, 0.051f), (0.403f, 0.046f), (0.39f, 0.046f));
@@ -399,7 +415,8 @@ namespace Factory
 
         // ---------- Areia ----------
 
-        const float Front = -0.52f, Rear = -1.43f, Roof = T + 0.335f;
+        const float Front = -0.52f, Rear = -1.43f;
+        static float Roof => T + 0.335f + Taller;
 
         /// <summary>Caixa fechada para onde o tabuleiro é puxado.</summary>
         static void Housing(Link k)
@@ -422,8 +439,8 @@ namespace Factory
         /// <summary>Caixa do elevador, parafuso sem-fim por cima, e o ventilador que alimenta os queimadores.</summary>
         static void Feed(Link k)
         {
-            const float x0 = -1.45f, x1 = -1.25f, w = 0.15f, high = 2.46f, a = 1.36f, b = 1.7f;
-            float mid = (x0 + x1) / 2;
+            const float x0 = -1.45f, x1 = -1.25f, w = 0.15f, a = 1.36f, b = 1.7f;
+            float high = Up(2.46f), mid = (x0 + x1) / 2;
             foreach (float x in new[] { x0, x1 }) k.On(Galva, new Vector3(x, (Roof + high) / 2, 0), Z, Y, X * (x == x0 ? -1 : 1)).Plate(Mold.Rect(w * 2, high - Roof, 0.004f), -0.003f, 0.001f, 0.001f, 1);
             k.On(Galva, new Vector3(mid, (Roof + high) / 2, w), X, Y, Z).Plate(Mold.Rect(x1 - x0, high - Roof, 0.004f), -0.003f, 0.001f, 0.001f, 1);
             // A frente tem uma janela por onde se veem os baldes a subir.
@@ -436,7 +453,7 @@ namespace Factory
                 k.On(Dark, new Vector3(mid, s > 0 ? b + 0.007f : a - 0.007f, -w), X, Y, -Z).Plate(Mold.Rect(0.13f, 0.016f, 0.003f), 0.001f, 0.007f, 0.001f, 1);
                 for (int i = 0; i < 4; i++) k.On(Bolt, new Vector3(mid + s * 0.073f, Mathf.Lerp(a, b, (i + 0.5f) / 4), -w - 0.007f), X, Y, -Z).Bolt(0.008f, i);
             }
-            foreach (float y in new[] { 1.1f, 1.95f, high - 0.012f })
+            foreach (float y in new[] { 1.1f, Up(1.95f), high - 0.012f })
                 foreach (int s in Sides)
                 {
                     k.On(Galva, new Vector3(mid, y, s * (w + 0.008f)), X, Y, Z * s).Plate(Mold.Rect(x1 - x0 + 0.028f, 0.03f, 0.002f), -0.009f, 0.004f, 0.001f, 1);
@@ -448,7 +465,7 @@ namespace Factory
             for (int i = 0; i < 7; i++) k.On(Black, new Vector3(mid, high + 0.09f, w + 0.072f + i * 0.017f), X, Y, Z).Turn(28, (0, 0.048f), (0, 0.055f), (0.006f, 0.055f), (0.006f, 0.048f));
 
             // Tubo do sem-fim, e a descida para a cuba.
-            const float y0 = high + 0.075f;
+            float y0 = high + 0.075f;
             P.Along(k, Steel, new Vector3(x1 + 0.01f, y0, 0), X).Turn(36, (0, 0.055f), (1.4f, 0.055f), (1.404f, 0.05f), (1.404f, 0));
             foreach (float x in new[] { x1 + 0.03f, -0.62f, 0.055f }) P.Flange(k, new Vector3(x, y0, 0), X, 0.055f, 8);
             P.Along(k, Steel, new Vector3(0, y0, 0), -Y).Turn(32, (0.03f, 0.048f), (0.155f, 0.048f));
@@ -456,21 +473,21 @@ namespace Factory
             k.On(Black, new Vector3(0.164f, y0, 0), Z, Y, X).Plate(Mold.Rect(0.1f, 0.1f, 0.01f), 0, 0.05f, 0.003f, 1).Turn(28, (0.05f, 0.045f), (0.2f, 0.045f), (0.206f, 0.038f), (0.206f, 0));
             for (int i = 0; i < 7; i++) k.On(Black, new Vector3(0.236f + i * 0.017f, y0, 0), Z, Y, X).Turn(28, (0, 0.045f), (0, 0.052f), (0.006f, 0.052f), (0.006f, 0.045f));
             // Apoio do tubo no pórtico de trás.
-            foreach (int s in Sides) Tube(k, Dark, new Vector3(-0.45f, 2.27f, s * 0.09f), new Vector3(-0.45f, y0 - 0.02f, s * 0.09f), 0.03f);
+            foreach (int s in Sides) Tube(k, Dark, new Vector3(-0.45f, Up(2.27f), s * 0.09f), new Vector3(-0.45f, y0 - 0.02f, s * 0.09f), 0.03f);
             P.Along(k, Galva, new Vector3(-0.45f, y0, 0), X).Turn(32, (-0.018f, 0.055f), (-0.018f, 0.061f), (0.018f, 0.061f), (0.018f, 0.055f));
             k.On(Galva, new Vector3(-0.45f, y0 - 0.02f, 0), X, Z, Y).Plate(Mold.Rect(0.034f, 0.22f, 0.003f), -0.004f, 0.004f, 0.001f, 1);
 
             // Ventilador e o tubo de ar até à cuba.
             Vector3 fan = new Vector3(-0.72f, Roof + 0.006f, 0.13f), mouth = fan + Y * P.Axle + Z * P.Mouth;
             P.Pump(k, fan, -X);
-            k.On(Steel, default, X, Y, Z).Pipe(0.036f, 0.08f, mouth, new Vector3(mouth.x, mouth.y, 0.36f), new Vector3(mouth.x, 2.12f, 0.36f), new Vector3(mouth.x, 2.12f, 0.2f), new Vector3(-0.28f, 2.12f, 0.2f));
+            k.On(Steel, default, X, Y, Z).Pipe(0.036f, 0.08f, mouth, new Vector3(mouth.x, mouth.y, 0.36f), new Vector3(mouth.x, Up(2.12f), 0.36f), new Vector3(mouth.x, Up(2.12f), 0.2f), new Vector3(-0.28f, Up(2.12f), 0.2f));
             foreach (float y in new[] { 1.15f, 1.75f }) P.Flange(k, new Vector3(mouth.x, y, 0.36f), Y, 0.036f, 8);
-            P.Flange(k, new Vector3(-0.5f, 2.12f, 0.2f), X, 0.036f, 8);
+            P.Flange(k, new Vector3(-0.5f, Up(2.12f), 0.2f), X, 0.036f, 8);
             P.BallValve(k, new Vector3(mouth.x, 1.45f, 0.36f), Y, Z, Y, 0.036f);
             // Tubo do gás, mais fino, com válvula automática.
-            k.On("RealBrass", default, X, Y, Z).Pipe(0.014f, 0.04f, new Vector3(-0.6f, 0.83f, -0.4f), new Vector3(-0.6f, 2f, -0.4f), new Vector3(-0.6f, 2f, -0.2f), new Vector3(-0.3f, 2f, -0.2f));
+            k.On("RealBrass", default, X, Y, Z).Pipe(0.014f, 0.04f, new Vector3(-0.6f, 0.83f, -0.4f), new Vector3(-0.6f, Up(2), -0.4f), new Vector3(-0.6f, Up(2), -0.2f), new Vector3(-0.3f, Up(2), -0.2f));
             P.Actuated(k, new Vector3(-0.6f, 1.55f, -0.4f), Y, -Z, 0.014f);
-            foreach (float y in new[] { 1.1f, 1.85f }) P.Flange(k, new Vector3(-0.6f, y, -0.4f), Y, 0.014f);
+            foreach (float y in new[] { 1.1f, Up(1.85f) }) P.Flange(k, new Vector3(-0.6f, y, -0.4f), Y, 0.014f);
             // Poste do quadro, e cabos que descem dele.
             foreach (float x in new[] { -1.03f, -0.87f }) Tube(k, Dark, new Vector3(x, 0.82f, -0.28f), new Vector3(x, 1.5f, -0.28f), 0.03f);
             foreach (float x in new[] { -0.96f, -1.02f, -0.9f }) k.On("RealHose", default, X, Y, Z).Pipe(0.008f, 0.03f, new Vector3(x, 1.17f, -0.37f), new Vector3(x, 0.92f, -0.37f), new Vector3(x, 0.86f, -0.33f), new Vector3(x, 0.78f, -0.33f));
@@ -515,7 +532,7 @@ namespace Factory
         {
             for (int i = 0; i < buckets.Length; i++)
             {
-                var b = new Link("Balde", t);
+                var b = new Link("Balde " + i, t);
                 b.On(Metal, default, X, Z, Y).Cast((0, 0.012f, Mold.Rect(0.09f, 0.05f, 0.012f)), (0.05f, 0, Mold.Rect(0.11f, 0.09f, 0.01f)), (0.052f, 0, Mold.Rect(0.104f, 0.084f, 0.01f)));
                 b.On("RealSand", default, X, Z, Y).Cast((0.05f, 0, Mold.Rect(0.1f, 0.08f, 0.01f)), (0.064f, 0, Mold.Rect(0.06f, 0.045f, 0.01f)), (0.068f, 0, Mold.Rect(0.02f, 0.016f, 0.004f)));
                 b.On(Dark, new Vector3(0, 0.03f, 0.055f), X, Y, Z).Plate(Mold.Rect(0.05f, 0.124f, 0.003f), 0, 0.004f);
@@ -537,6 +554,15 @@ namespace Factory
         /// <summary>O que o mostrador marca, de 0 a 1. Sobe e desce devagar, como a areia.</summary>
         public float Level => Mathf.Clamp01(shown / Fills);
         const float Window = 0.215f, Sill = 1.952f;
+
+        static readonly (float u, float v, bool flat)[] strokes = { (0.5f, 1f, true), (1f, 0.75f, false), (1f, 0.25f, false), (0.5f, 0f, true), (0f, 0.25f, false), (0f, 0.75f, false), (0.5f, 0.5f, true) };
+        /// <summary>Um traço de um algarismo: a, b, c, d, e, f, g, como nos mostradores de sete traços.</summary>
+        static Mold Bar(Mold m, int place, int i)
+        {
+            const float w = 0.034f, h = 0.074f, d = 0.0085f;
+            var (u, v, flat) = strokes[i];
+            return m.Axes(new Vector3(0.4718f, 1.857f, 0.306f + place * 0.052f) + Z * (u * w) + Y * (v * h), Z, Y, X).Plate(flat ? Mold.Rect(w - d, d, 0.001f) : Mold.Rect(d, h / 2 - d, 0.001f), 0, 0.0012f);
+        }
 
         void Gauge()
         {
@@ -565,14 +591,11 @@ namespace Factory
             digits[0] = RealControl.Glowing(new Color(3.2f, 0.12f, 0.06f), null);
             digits[1] = RealControl.Glowing(new Color(3.1f, 1.45f, 0.1f), null);
             digits[2] = RealControl.Glowing(new Color(0.25f, 2.7f, 0.55f), null);
-            const float w = 0.034f, h = 0.074f, d = 0.0085f;
             for (int n = 0; n < 2; n++)
             {
-                Vector3 o = new Vector3(x + 0.0218f, 1.857f, z - 0.044f + n * 0.052f);
-                // a, b, c, d, e, f, g, como nos mostradores de sete traços.
-                foreach (var (u, v, flat) in new[] { (0.5f, 1f, true), (1f, 0.75f, false), (1f, 0.25f, false), (0.5f, 0f, true), (0f, 0.25f, false), (0f, 0.75f, false), (0.5f, 0.5f, true) })
+                for (int i = 0; i < 7; i++)
                 {
-                    var bar = new Mold().Axes(o + Z * (u * w) + Y * (v * h), Z, Y, X).Plate(flat ? Mold.Rect(w - d, d, 0.001f) : Mold.Rect(d, h / 2 - d, 0.001f), 0, 0.0012f).Show("Traço", t, digits[2]);
+                    var bar = Bar(new Mold(), n, i).Show("Traço", t, digits[2]);
                     bar.GetComponent<MeshRenderer>().shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
                     bars.Add(bar);
                 }
@@ -679,7 +702,7 @@ namespace Factory
             return copy.transform;
         }
 
-        const float Over = T + 0.2f;
+        static float Over => T + 0.2f + (Taller > 0 ? 0.185f : 0);
 
         /// <summary>Dois braços que passam por cima do tabuleiro, com um gancho que desce à frente dele.</summary>
         void Fork(out Link k)
@@ -690,7 +713,7 @@ namespace Factory
                 float z = Sides[i] * 0.2f;
                 Box(k, Steel, new Vector3(-0.58f, Over, z - 0.013f), new Vector3(0.305f, Over + 0.022f, z + 0.013f), 0.0015f, 1);
                 k.On(Yellow, new Vector3(0.28f, Over + 0.011f, z), X, Y, Z).Plate(Mold.Rect(0.044f, 0.034f, 0.006f), -0.019f, 0.019f, 0.0015f, 1);
-                var f = new Link("Gancho", k.t);
+                var f = new Link("Gancho " + i, k.t);
                 f.t.localPosition = new Vector3(0.298f, Over + 0.011f, z);
                 f.On(Steel, default, X, Y, Z).Plate(Mold.Round(3, (-0.009f, -0.155f, 0.006f), (0.005f, -0.155f, 0.004f), (0.009f, 0.01f, 0.006f), (-0.009f, 0.01f, 0.006f)), -0.01f, 0.01f, 0.0015f, 1);
                 f.On(Rubber, new Vector3(-0.009f, -0.12f, 0), Z, Y, -X).Plate(Mold.Rect(0.018f, 0.06f, 0.003f), 0, 0.004f, 0.001f);
@@ -729,9 +752,9 @@ namespace Factory
         {
             for (int i = 0; i < strips.Length; i++)
             {
-                var k = new Link("Tira", t);
+                var k = new Link("Tira " + i, t);
                 k.t.localPosition = new Vector3(Front + (i % 2) * 0.004f - 0.012f, Roof - 0.045f, (i - 4) * 0.0715f);
-                k.On(Rubber, new Vector3(0, -0.14f, 0), Z, Y, X).Plate(Mold.Rect(0.074f, 0.282f, 0.004f), -0.0018f, 0.0018f, 0.0006f);
+                k.On(Rubber, new Vector3(0, -0.14f - Taller / 2, 0), Z, Y, X).Plate(Mold.Rect(0.074f, 0.282f + Taller, 0.004f), -0.0018f, 0.0018f, 0.0006f);
                 still1 += P.Finish(k);
                 strips[i] = k.t;
             }
@@ -743,7 +766,7 @@ namespace Factory
         public void Set(ToolStep step)
         {
             Step = step.Clone();
-            Form = new MoldForm(Step);
+            Form = new MoldForm(Step, rises);
             Shape = Processor.Apply(PartShape.Raw(RawKind.Sand), Step).main;
             for (int i = 0; i < 2; i++) Make(halves[i], Sides[i]);
             Piece?.Destroy();
@@ -1154,5 +1177,14 @@ namespace Factory
         /// <summary>O bloco de cada metade, para os ensaios.</summary>
         internal Transform Block(int i) => halves[i].block;
         internal Transform Carrier(int i) => halves[i].root;
+        /// <summary>Para o forno do jogo: os anéis do cilindro, a altura do visor, os algarismos e a escala da rede.</summary>
+        internal (int count, float stage, float from) Rings => (halves[0].stages.Count, halves[0].stage, halves[0].from);
+        internal readonly float Port = Up(2.1f);
+        internal Material[] Digits => digits;
+        internal Vector2 NetScale => mesh.GetTextureScale("_BaseMap");
+        internal void Digit(Mold m, int place, int number)
+        {
+            for (int i = 0; i < 7; i++) if ((lit[number] >> i & 1) != 0) Bar(m, place, i);
+        }
     }
 }

@@ -3,6 +3,18 @@
 #ifndef FACTORY_PASSES
 #define FACTORY_PASSES
 
+#if defined(DOTS_INSTANCING_ON) && defined(FACTORY_FORWARD)
+// Desenhadas de uma vez, o Unity não dá às máquinas a fotografia da sala: vem de RoomLight.
+TEXTURECUBE(_RoomCube); SAMPLER(sampler_RoomCube);
+#define unity_SpecCube0 _RoomCube
+#define samplerunity_SpecCube0 sampler_RoomCube
+#undef unity_SpecCube0_HDR
+#define unity_SpecCube0_HDR float4(1, 1, 0, 0)
+#endif
+#if defined(LOD_FADE_CROSSFADE)
+#include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/LODCrossFade.hlsl"
+#endif
+
 #if defined(FACTORY_FORWARD)
 #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
 
@@ -80,14 +92,26 @@ float3 _LightPosition;
 #endif
 
 struct Attributes { float4 positionOS : POSITION; float3 normalOS : NORMAL; UNITY_VERTEX_INPUT_INSTANCE_ID };
-struct Varyings { float4 positionCS : SV_POSITION; float3 normalWS : TEXCOORD0; };
+struct Varyings
+{
+    float4 positionCS : SV_POSITION;
+    float3 normalWS : TEXCOORD0;
+    #if defined(FACTORY_STOREY)
+    float under : SV_ClipDistance0;
+    #endif
+    UNITY_VERTEX_INPUT_INSTANCE_ID
+};
 
 Varyings Vert(Attributes v)
 {
     Varyings o;
     UNITY_SETUP_INSTANCE_ID(v);
+    UNITY_TRANSFER_INSTANCE_ID(v, o);
     float3 p = TransformObjectToWorld(v.positionOS.xyz);
     o.normalWS = TransformObjectToWorldNormal(v.normalOS);
+    #if defined(FACTORY_STOREY)
+    o.under = UnderCeiling(p.y);
+    #endif
     #if defined(FACTORY_SHADOW)
         #if _CASTING_PUNCTUAL_LIGHT_SHADOW
         float3 l = normalize(_LightPosition - p);
@@ -101,8 +125,19 @@ Varyings Vert(Attributes v)
     return o;
 }
 
-half4 Frag(Varyings i) : SV_Target
+half4 Frag(Varyings i
+    #if defined(FACTORY_STOREY) && !defined(FACTORY_SHADOW)
+    , bool front : SV_IsFrontFace
+    #endif
+    ) : SV_Target
 {
+    UNITY_SETUP_INSTANCE_ID(i);
+    #if defined(FACTORY_STOREY) && !defined(FACTORY_SHADOW)
+    if (!front) clip(0.35 - i.under);
+    #endif
+    #ifdef LOD_FADE_CROSSFADE
+    LODFadeCrossFade(i.positionCS);
+    #endif
     #if defined(FACTORY_DEPTH_NORMALS)
     float3 n = SafeNormalize(i.normalWS);
         #if defined(_GBUFFER_NORMALS_OCT)

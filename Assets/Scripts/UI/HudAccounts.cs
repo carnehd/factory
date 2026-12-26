@@ -15,7 +15,7 @@ namespace Factory
         {
             ("Luz", "bolt", "bill-light", d => d.Light, r => r.light),
             ("Água", "drop", "bill-water", d => d.Water, r => r.water),
-            ("Manutenção", "wrench", "bill-upkeep", d => d.Upkeep, r => r.upkeep),
+            ("Manutenção", "wrench", "bill-upkeep", d => d.Care, r => r.upkeep),
             ("Renda", "home", "bill-rent", d => d.Rent, r => r.rent)
         };
 
@@ -96,8 +96,8 @@ namespace Factory
             }
             Fact("Vendas", () => a.ExpectedIncome);
             Fact("Material", () => -a.ExpectedMaterial);
-            Fact("Contas", () => -a.Usual().Total);
-            Fact("Lucro", () => a.ExpectedIncome - a.ExpectedMaterial - a.Usual().Total);
+            Fact("Contas", () => -a.Usual().Total - a.ExpectedParts);
+            Fact("Lucro", () => a.ExpectedIncome - a.ExpectedMaterial - a.Usual().Total - a.ExpectedParts);
             next.Add(Ui.Box("grow"));
             next.Add(Ui.Text("No fim do dia", "title"));
             Fact("A pagar", () => -a.Today.Bills);
@@ -128,7 +128,7 @@ namespace Factory
             if (past.Count == 0) { all.Add(Ui.Text("O primeiro dia ainda não acabou.", "muted")); return; }
             // Entrou e saiu nos últimos dias, lado a lado.
             var last = past.Skip(Mathf.Max(0, past.Count - 12)).ToList();
-            float most = Mathf.Max(1, last.Max(d => Mathf.Max(d.Income, d.Bills + d.material)));
+            float most = Mathf.Max(1, last.Max(d => Mathf.Max(d.Income, d.Bills + d.material + d.parts)));
             var chart = Ui.Box("row", "inner", "day-chart");
             foreach (var d in last)
             {
@@ -137,7 +137,7 @@ namespace Factory
                 profit.EnableInClassList("below", d.Profit < 0);
                 col.Add(profit);
                 var bars = Ui.Box("row", "day-bars");
-                foreach (var (v, c) in new[] { (d.Income, "day-in"), (d.Bills + d.material, "day-out") })
+                foreach (var (v, c) in new[] { (d.Income, "day-in"), (d.Bills + d.material + d.parts, "day-out") })
                 {
                     var bar = Ui.Box("day-bar", c);
                     bar.style.height = Length.Percent(Mathf.Max(1.5f, 100 * v / most));
@@ -158,7 +158,7 @@ namespace Factory
                 var d = past[i];
                 var r = Ui.Box("row", "day-row");
                 r.Add(Ui.Text("Dia " + d.day, "value", "day-cell"));
-                foreach (int v in new[] { d.Income, -d.material, -d.Light, -d.Water, -d.Upkeep, -d.Rent, d.Profit, -d.built })
+                foreach (int v in new[] { d.Income, -d.material, -d.Light, -d.Water, -d.Care, -d.Rent, d.Profit, -d.built })
                 {
                     var t = Ui.Text(v == 0 ? "0 €" : Ui.Euro(v), "value", "day-cell");
                     t.EnableInClassList("below", v == d.Profit && v < 0);

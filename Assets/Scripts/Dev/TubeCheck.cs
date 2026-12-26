@@ -93,7 +93,7 @@ namespace Factory.Dev
             tubes = G.tubes;
             (m, pump) = (Cabin, ThePump);
             Check(Sheet() == sheet, "volta a abrir igual: " + Difference(sheet, Sheet()));
-            Check(m.Thirst == null && m.bp.steps[0].color == 3 && pump.Ink == 3 && pump.Refund == Balance.PumpPrice, "com a cor do tubo e o preço da bomba");
+            Check(m.Thirst == null && m.bp.steps[0].color == 3 && pump.Ink == 3 && pump.Paid == Balance.PumpPrice, "com a cor do tubo e o preço da bomba");
 
             // Um ramal que se tira.
             money = G.Money;
@@ -203,7 +203,7 @@ namespace Factory.Dev
                     if (r.enabled && r.bounds.max.y > tall) (tall, who) = (r.bounds.max.y, e.GetType().Name + " " + r.name);
             }
             Check(tall < RealTube.High - 0.04f, $"passa por cima da entrada e da entrega ({tall:0.00} m, {who})");
-            foreach (var step in new[] { new ToolStep { type = ToolType.Lamina }, new ToolStep { type = ToolType.Broca }, new ToolStep { type = ToolType.Broca, length = 1.5f }, new ToolStep { type = ToolType.Broca, cup = true, diameter = 0.4f, length = 1.5f }, new ToolStep { type = ToolType.Torno }, new ToolStep { type = ToolType.Prensa }, new ToolStep { type = ToolType.Fresa }, new ToolStep { type = ToolType.Molde } })
+            foreach (var step in new[] { new ToolStep { type = ToolType.Lamina }, new ToolStep { type = ToolType.Broca }, new ToolStep { type = ToolType.Broca, length = 1.5f }, new ToolStep { type = ToolType.Broca, cup = true, diameter = 0.4f, length = 1.5f }, new ToolStep { type = ToolType.Torno }, new ToolStep { type = ToolType.Prensa }, new ToolStep { type = ToolType.Fresa } })
             {
                 var type = step.type;
                 var bp = new MachineBlueprint { name = type.ToString(), steps = { step } };

@@ -180,7 +180,7 @@ namespace Factory
         // ---------- Formas ----------
 
         /// <summary>O que a extensão junta ao antebraço: raspador na boca, motor por baixo e a caixa da correia com a chapa.</summary>
-        static void Sleeve(Link k)
+        internal static void Sleeve(Link k)
         {
             k.On(Rubber, default, X, Z, Y).Turn(40, (Mouth - 0.004f, 0.057f), (Mouth + 0.0006f, 0.057f), (Mouth + 0.0006f, 0.0476f));
             k.On(Steel, default, X, Z, Y).Turn(40, (Mouth - 0.004f, 0.063f), (Mouth + 0.0002f, 0.063f), (Mouth + 0.0002f, 0.057f));
@@ -199,7 +199,7 @@ namespace Factory
         }
 
         /// <summary>O tubo que sai, no espaço do antebraço: vai na ponta dele o garfo. Flange com parafusos, chaveta e régua.</summary>
-        static void Tube(Link k)
+        internal static void Tube(Link k)
         {
             float back = Mouth - Inner;
             k.On(Chrome, default, X, Z, Y).Turn(40, (back, 0), (back, TubeR), (Mouth - 0.018f, TubeR), (Mouth - 0.018f, 0));
