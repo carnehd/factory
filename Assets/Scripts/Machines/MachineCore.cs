@@ -337,7 +337,7 @@ namespace Factory
             if (result.missed && Measures.Tells(bp.steps[i])) Skipped ??= (bp.steps.Count > 1 ? $"No passo {i + 1}, " : "") + Measures.Why(before, bp.steps[i]);
             if (bp.steps[i].type == ToolType.Dobrar && !result.missed && Bending.Measure(before, bp.steps[i]) is var fold && Bending.Cracks(fold)) Skipped ??= Cracking + Bending.CrackText(fold);
             // De longe não se vê o material a sair: a peça muda só no fim do corte. Com muitas máquinas eram milhares de malhas.
-            if ((fine || arm.Seen) && bp.steps[i].type is ToolType.Fresa or ToolType.Broca && !result.missed) live = Mill.Live.Take(before, bp.steps[i], fine);
+            if (bp.steps[i].type is ToolType.Fresa or ToolType.Broca && !result.missed && (fine || arm.Seen)) live = Mill.Live.Take(before, bp.steps[i], fine);
             ShowTool(i);
             // Encaixa já a ponta no braço: o passo pode ter de esperar pela saída.
             tools[i].Pose(before, 0, arm);
