@@ -22,6 +22,9 @@ Shader "Factory/Surface"
         _Smoothness("Brilho", Range(0, 1)) = 0.3
         _Uneven("Brilho irregular", Range(0, 1)) = 0.3
         _Cutout("Recorte pelo alfa da cor", Range(0, 1)) = 0
+        // Atravessa vários andares e corta-se pelo teto do que está à vista (ver Storey).
+        [HideInInspector] _Storey("Cortado pelo teto", Float) = 0
+        [HideInInspector] _Cull("Faces escondidas", Float) = 2
         // Rolos de um tapete: quanto rodou cada um, em voltas. O número do rolo vem na textura (ver RealBelt.Turn).
         [HideInInspector] _Rolls("Rolos", Float) = 0
         [HideInInspector] _Turn0("", Vector) = (0, 0, 0, 0)
@@ -55,9 +58,16 @@ Shader "Factory/Surface"
         half _Smoothness;
         half _Uneven;
         half _Cutout;
+        float _Storey;
         float _Rolls;
         float4 _Turn0, _Turn1, _Turn2, _Turn3, _Turn4, _Turn5, _Turn6, _Turn7, _Turn8, _Turn9;
     CBUFFER_END
+
+    // Altura do teto do andar à vista, ou zero para não cortar nada.
+    float _StoreyTop;
+    #define FACTORY_STOREY
+    /// O que falta até ao corte: abaixo de zero não se desenha.
+    float UnderCeiling(float y) { return _Storey > 0 && _StoreyTop > 0 ? _StoreyTop - y : 1; }
     ENDHLSL
 
     SubShader
@@ -68,6 +78,7 @@ Shader "Factory/Surface"
         {
             Name "ForwardLit"
             Tags { "LightMode" = "UniversalForward" }
+            Cull [_Cull]
 
             HLSLPROGRAM
             #pragma target 3.5
@@ -80,6 +91,8 @@ Shader "Factory/Surface"
             #pragma multi_compile_fragment _ _SCREEN_SPACE_OCCLUSION
             #pragma multi_compile _ _CLUSTER_LIGHT_LOOP
             #pragma multi_compile_instancing
+            #include_with_pragmas "Packages/com.unity.render-pipelines.universal/ShaderLibrary/DOTS.hlsl"
+            #pragma multi_compile _ LOD_FADE_CROSSFADE
             #pragma instancing_options renderinglayer
             #include_with_pragmas "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Fog.hlsl"
             #define FACTORY_FORWARD
@@ -107,6 +120,7 @@ Shader "Factory/Surface"
                 float4 uv : TEXCOORD2;
                 half2 edgeAndHeight : TEXCOORD3;
                 half4 fogAndLight : TEXCOORD4;
+                float under : SV_ClipDistance0;
                 UNITY_VERTEX_INPUT_INSTANCE_ID
             };
 
@@ -117,6 +131,7 @@ Shader "Factory/Surface"
                 UNITY_TRANSFER_INSTANCE_ID(v, o);
                 o.positionWS = TransformObjectToWorld(v.positionOS.xyz);
                 o.positionCS = TransformWorldToHClip(o.positionWS);
+                o.under = UnderCeiling(o.positionWS.y);
                 o.normalWS = TransformObjectToWorldNormal(v.normalOS);
                 float2 uv = v.uv;
                 if (_Rolls > 0)
@@ -132,9 +147,14 @@ Shader "Factory/Surface"
                 return o;
             }
 
-            half4 Frag(Varyings i) : SV_Target
+            half4 Frag(Varyings i, bool front : SV_IsFrontFace) : SV_Target
             {
                 UNITY_SETUP_INSTANCE_ID(i);
+                // Por dentro de uma peça cortada só se vê escuro, e só junto ao corte.
+                if (!front) { clip(0.35 - i.under); return half4(0.035, 0.037, 0.04, 1); }
+                #ifdef LOD_FADE_CROSSFADE
+                LODFadeCrossFade(i.positionCS);
+                #endif
                 half4 color = SAMPLE_TEXTURE2D(_BaseMap, sampler_BaseMap, i.uv.xy);
                 // Com recorte, o que a textura deixa transparente não se desenha: é a rede de arame.
                 clip(color.a - _Cutout);
@@ -184,6 +204,8 @@ Shader "Factory/Surface"
             #pragma vertex Vert
             #pragma fragment Frag
             #pragma multi_compile_instancing
+            #include_with_pragmas "Packages/com.unity.render-pipelines.universal/ShaderLibrary/DOTS.hlsl"
+            #pragma multi_compile _ LOD_FADE_CROSSFADE
             #pragma multi_compile_vertex _ _CASTING_PUNCTUAL_LIGHT_SHADOW
             #define FACTORY_SHADOW
             #include "FactoryPasses.hlsl"
@@ -195,12 +217,15 @@ Shader "Factory/Surface"
             Name "DepthOnly"
             Tags { "LightMode" = "DepthOnly" }
             ColorMask R
+            Cull [_Cull]
 
             HLSLPROGRAM
             #pragma target 3.5
             #pragma vertex Vert
             #pragma fragment Frag
             #pragma multi_compile_instancing
+            #include_with_pragmas "Packages/com.unity.render-pipelines.universal/ShaderLibrary/DOTS.hlsl"
+            #pragma multi_compile _ LOD_FADE_CROSSFADE
             #define FACTORY_DEPTH
             #include "FactoryPasses.hlsl"
             ENDHLSL
@@ -210,12 +235,15 @@ Shader "Factory/Surface"
         {
             Name "DepthNormals"
             Tags { "LightMode" = "DepthNormals" }
+            Cull [_Cull]
 
             HLSLPROGRAM
             #pragma target 3.5
             #pragma vertex Vert
             #pragma fragment Frag
             #pragma multi_compile_instancing
+            #include_with_pragmas "Packages/com.unity.render-pipelines.universal/ShaderLibrary/DOTS.hlsl"
+            #pragma multi_compile _ LOD_FADE_CROSSFADE
             #pragma multi_compile_fragment _ _GBUFFER_NORMALS_OCT
             #define FACTORY_DEPTH_NORMALS
             #include "FactoryPasses.hlsl"

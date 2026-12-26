@@ -102,7 +102,10 @@ namespace Factory
         public BeltLanes.Row row;
         public BeltLanes.Bend bend;
 
-        public override bool Takes(PartItem item) => BeltRules.Takes(kind, item.Shape);
+        public override bool Takes(PartItem item) => BeltRules.Takes(kind, item.Shape) && TooTall(item) == null;
+        /// <summary>Porque é que esta peça não passa por baixo da ponte que está por cima desta célula, ou null.</summary>
+        internal string TooTall(PartItem i) => Game.I.grid.Over(cell) != null && i.HalfHeight * 2 > Crossover.Clear
+            ? $"a peça tem {Measures.Cm(i.HalfHeight * 2 / PartItem.Scale)} de altura, e por baixo da ponte passam {Measures.Cm(Mathf.Round(Crossover.Clear / PartItem.Scale * 100) / 100)}" : null;
         long refusedAt = -1000;
         string refused;
         bool told;
@@ -111,11 +114,11 @@ namespace Factory
         /// <summary>Uma peça ficou à porta. O motivo diz-se uma vez, e depois fica no cartão.</summary>
         public override void Refuse(PartItem item)
         {
-            if (Game.I.Steps - refusedAt >= 100 || refused == null) refused = BeltRules.Refuses(kind, item.Shape);
+            if (Game.I.Steps - refusedAt >= 100 || refused == null) refused = TooTall(item) ?? BeltRules.Refuses(kind, item.Shape);
             refusedAt = Game.I.Steps;
             if (told || refused == null) return;
             told = true;
-            Game.I.hud.Toast($"Uma peça parou antes do tapete \"{Conveyor.Names[(int)kind]}\": {refused}.", true);
+            Game.I.hud.Toast(TooTall(item) != null ? $"Uma peça parou antes da ponte: {refused}." : $"Uma peça parou antes do tapete \"{Conveyor.Names[(int)kind]}\": {refused}.", true);
         }
         internal void Forget() => (told, refused, refusedAt, rough, cause) = (false, null, -1000, 0, 0);
         /// <summary>Mecanismo do canto, ou null se a peça segue a tela.</summary>
@@ -272,6 +275,10 @@ namespace Factory
         public Entity next;
         /// <summary>Não andou neste passo.</summary>
         public bool still;
+        /// <summary>Onde a peça foi posta da última vez, para não a pôr outra vez no mesmo sítio.</summary>
+        internal (float t, int inDir, int outDir, int fit) put = (-1, 0, 0, 0);
+        /// <summary>Já andou, mas a peça ainda não foi posta no sítio.</summary>
+        internal bool late;
     }
 
     /// <summary>Move as peças pelos tapetes, sem física. Cada célula leva uma peça de cada vez, menos nos tapetes que as juntam em fila.</summary>
@@ -385,10 +392,14 @@ namespace Factory
                 Place(r);
             }
 
+            // Só os cantos com mecanismo precisam de saber por onde vão as peças.
             progress.Clear();
-            foreach (var r in riders) progress[r.belt] = r.t;
             foreach (var e in grid.entities)
-                if (e is Belt b && b.Device != null) b.Animate(dt * b.Speed / CornerDevice.Speed, progress.TryGetValue(b, out float p) ? p : -1);
+                if (e is Belt b && b.Device != null)
+                {
+                    if (progress.Count == 0) foreach (var r in riders) progress[r.belt] = r.t;
+                    b.Animate(dt * b.Speed / CornerDevice.Speed, progress.TryGetValue(b, out float p) ? p : -1);
+                }
         }
 
         /// <summary>Onde a peça espera por uma saída.</summary>
@@ -440,6 +451,7 @@ namespace Factory
         public void Show(float time)
         {
             runs.Show(time);
+            foreach (var r in riders) if (r.late && Crowd.Sight(FactoryGrid.World(r.belt.cell) + Vector3.up, 3) < float.MaxValue) Put(r);
             if (time <= 0) return;
             foreach (var s in surfaces)
                 if (s.Value) s.Value.SetTextureOffset("_BaseMap", new Vector2(0, Mathf.Repeat(s.Value.GetTextureOffset("_BaseMap").y - Balance.BeltSpeed(s.Key.kind, s.Key.level) * time, 1)));
@@ -450,6 +462,7 @@ namespace Factory
 
         static void Off(Rider r)
         {
+            if (r.late) Put(r);
             var on = r.belt.on;
             on.Remove(r);
             if (r.belt.inside == r.item) r.belt.inside = on.Count > 0 ? on[on.Count - 1].item : null;
@@ -538,6 +551,7 @@ namespace Factory
             float need = Half(r.item, out _) + Half(a.item, out _) + Touch, room = (away - need) / r.belt.Path;
             // A direito basta a distância pelo caminho; numa curva os cantos de dentro aproximam-se.
             if (!turns || away > 2 * need + 0.5f) return r.t + Mathf.Min(step, room);
+            if (a.late) Put(a);
             float now = Gap(r, r.t, a.item);
             for (int k = 0; k < 4; k++, step /= 2)
             {
@@ -625,7 +639,7 @@ namespace Factory
                 var e = grid[c];
                 if (e == null || e.off || !e.HasRoom(r.item, c, d)) continue;
                 // Dentro do mesmo tapete já não se recusa: a peça segue, mas gasta-o mais.
-                if (!(e is Belt n && n.kind == r.belt.kind && n.resist >= r.belt.resist) && !e.Takes(r.item, c)) { e.Refuse(r.item, c); continue; }
+                if (e is Belt low && low.TooTall(r.item) != null || !(e is Belt n && n.kind == r.belt.kind && n.resist >= r.belt.resist) && !e.Takes(r.item, c)) { e.Refuse(r.item, c); continue; }
                 return d;
             }
             return -1;
@@ -645,8 +659,21 @@ namespace Factory
             return true;
         }
 
+        /// <summary>Quantas vezes os tapetes mudaram de feitio.</summary>
+        internal static int Fits;
         static void Place(Rider r)
         {
+            // Com muitas máquinas, a peça só se põe no sítio uma vez por imagem, e só se alguém a vir (Settle).
+            if (Crowd.Ready && Crowd.Still && !Crowd.Everything) { r.late = true; return; }
+            Put(r);
+        }
+
+        static void Put(Rider r)
+        {
+            r.late = false;
+            var now = (r.t, r.inDir, r.outDir, Fits);
+            if (r.put == now) return;
+            r.put = now;
             Pose(r, out var p, out var q);
             r.item.t.SetPositionAndRotation(p, q);
         }

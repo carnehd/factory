@@ -56,9 +56,10 @@ namespace Factory
             return true;
         }
 
-        static bool SameColours(PartShape a, PartShape b)
+        internal static bool SameColours(PartShape a, PartShape b)
         {
-            for (int c = 0; c < FaceTag.PaintNames.Length; c++)
+            // Conta também as cores misturadas, que só interessam se uma das peças as tiver.
+            foreach (int c in Paints.On(a, b))
                 if (Mathf.Abs(a.TagShare(FaceTag.FirstPaint + c) - b.TagShare(FaceTag.FirstPaint + c)) > 1 - MinPaint) return false;
             return true;
         }
@@ -147,6 +148,56 @@ namespace Factory
                 if (o?.stages != null) for (int i = 0; i < o.stages.Length; i++) if (Near(o.stages[i]) && Order.SameMaterials(s, o.stages[i]) && s.Similarity(o.stages[i]) >= Order.MinSimilarity) return $"{o.stageNames[i]}, de {o.title}";
             }
             return null;
+        }
+
+        /// <summary>Uma peça que se pode mandar aceitar no controlo: o objeto de um pedido, ou uma das peças e montagens dele.</summary>
+        public sealed class Model
+        {
+            public string name;
+            public Order order;
+            /// <summary>A peça ou a montagem do pedido, ou -1.</summary>
+            public int part = -1, stage = -1;
+            public PartShape Shape => part >= 0 ? order.parts[part] : stage >= 0 ? order.stages[stage] : order.target;
+            public bool Ok(PartShape s)
+            {
+                var t = Shape;
+                // Com volumes muito diferentes nunca são parecidas. Poupa a comparação, que é demorada.
+                if (Mathf.Min(s.volume, t.volume) < 0.85f * Mathf.Max(s.volume, t.volume)) return false;
+                return part >= 0 ? order.PartOk(part, s) : stage >= 0 ? Order.SameMaterials(s, t) && Order.SameColours(s, t) && s.Similarity(t) >= Order.MinSimilarity : order.Accepts(s);
+            }
+
+            /// <summary>O que falta a esta peça para ser igual, dito numa frase.</summary>
+            public string Wrong(PartShape s)
+            {
+                var t = Shape;
+                if (Bending.Cracked(s)) return "A chapa rachou ao dobrar";
+                if (s.substance == Substance.Areia) return "A areia tem de passar primeiro no forno";
+                if (!Order.SameMaterials(s, t)) return s.bodies.Count < t.bodies.Count ? $"Falta juntar as peças de «{name}»" : $"Material errado: «{name}» é de {t.substance.ToString().ToLower()}";
+                if (s.bodies.Count < t.bodies.Count) return $"Falta juntar as peças de «{name}»";
+                float like = s.Similarity(t);
+                if (like < Order.MinSimilarity) return $"Forma errada: {Mathf.FloorToInt(like * 100)}% igual a «{name}», e são precisos {Mathf.CeilToInt(Order.MinSimilarity * 100)}%";
+                return order.paint >= 0 && part < 0 && stage < 0 ? $"Falta a cor {FaceTag.PaintNames[order.paint].ToLower()}" : $"As cores não são as de «{name}»";
+            }
+        }
+
+        /// <summary>Todas as peças que se podem escolher no controlo: as do pedido de agora primeiro, e depois as dos já feitos.</summary>
+        public List<Model> Models()
+        {
+            var all = new List<Model>();
+            var names = new HashSet<string>();
+            void Add(Model m) { if (m.Shape != null && names.Add(m.name)) all.Add(m); }
+            var orders = new List<Order> { Current };
+            orders.AddRange(projectParts);
+            orders.AddRange(Past());
+            orders.Add(simple);
+            foreach (var o in orders)
+            {
+                if (o == null) continue;
+                Add(new Model { name = o.title, order = o });
+                if (o.parts != null) for (int i = 0; i < o.parts.Length; i++) Add(new Model { name = $"{o.partNames[i]}, de {o.title}", order = o, part = i });
+                if (o.stages != null) for (int i = 0; i < o.stages.Length; i++) Add(new Model { name = $"{o.stageNames[i]}, de {o.title}", order = o, stage = i });
+            }
+            return all;
         }
 
         /// <summary>O lampião passa à frente dos outros pedidos, se ainda não foi feito.</summary>
@@ -285,7 +336,7 @@ namespace Factory
                 new ToolStep { type = ToolType.Junta, fixing = Fixing.Encaixe },
                 Make("Roda", "", RawForm.Cilindro, 1, 0, Blade(0, 0, 0.2f), Hole(0, 0, 0.4f)),
                 Make("Eixo", "", RawForm.Cilindro, 1, 0, new ToolStep { type = ToolType.Torno, profile = TurnProfile.Cilindro, amount = 0.38f })));
-            queue.Enqueue(Make("Telhado azul", "Duas lâminas inclinadas fazem o bico. Pinta no fim.", RawForm.Cubo, 8, 120,
+            queue.Enqueue(Make("Telhado azul", "Uma lâmina inclinada, Rodar 180° e a mesma lâmina fazem o bico. Pinta no fim.", RawForm.Cubo, 8, 120,
                 Blade(45, 0, 0.75f, 0.75f), Blade(45, 180, 0.75f, 0.25f), Paint(1)));
             queue.Enqueue(Make("Jarra", "No Forno: Desenho oco, com 70 de diâmetro e 100 de altura. Segue a linha tracejada.", RawKind.Sand, 6, 140, new ToolStep {
                 type = ToolType.Molde, profile = TurnProfile.Desenho, hollow = true, size = new Vector3(0.7f, 1, 0.7f), radii = new[] { 0.6f, 0.85f, 1, 0.95f, 0.75f, 0.5f, 0.4f, 0.45f, 0.6f } }));

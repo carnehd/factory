@@ -76,6 +76,7 @@ namespace Factory
             LookAtNow();
             ordersBox.style.display = DisplayStyle.Flex;
             Aside(true);
+            RefreshBar();
             RefreshOrders(true);
         }
 
@@ -91,13 +92,14 @@ namespace Factory
             heroGrab = null;
             heroPitch = 0;
             Aside(false);
+            RefreshBar();
             ShowHero(game.orders.Current.target);
         }
 
-        /// <summary>O cartão do pedido esconde-se e os avisos chegam-se para o lado da coluna.</summary>
+        /// <summary>Os avisos chegam-se para o lado da coluna.</summary>
         void Aside(bool on)
         {
-            orderCard.style.display = on ? DisplayStyle.None : DisplayStyle.Flex;
+            orderCard.EnableInClassList("open", on);
             alerts.EnableInClassList("by-orders", on);
             toast.EnableInClassList("by-orders", on);
         }
@@ -206,7 +208,7 @@ namespace Factory
             float low = root.worldBound.height - 102, left = ordersBox.worldBound.xMin;
             foreach (var b in bottomBox.Children())
                 if (b.resolvedStyle.display != DisplayStyle.None && b.worldBound.height > 1 && b.worldBound.xMax > left) low = Mathf.Min(low, b.worldBound.yMin - 8);
-            ordersBox.style.maxHeight = Mathf.Max(320, low - 70);
+            ordersBox.style.maxHeight = Mathf.Max(320, low - 75);
             if (made.Count > 600) made.Clear();
             RefreshOrders();
         }

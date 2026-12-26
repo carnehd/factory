@@ -43,6 +43,7 @@ namespace Factory
         public override void Enter(PartItem item, Vector2Int c, int dir, float overshoot)
         {
             Gone++;
+            Checker.End(item, Checker.Wrong, 0, null);
             inside.Add(new Piece { item = item, dir = dir, t = overshoot / Slide, tall = item.HalfHeight * 2 });
             Place(inside[inside.Count - 1]);
         }

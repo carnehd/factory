@@ -73,6 +73,11 @@ namespace Factory
 
         // ---------- O que fica por baixo ----------
 
+        /// <summary>Daqui sobe a tinta de uma bomba, ou a cor feita por uma misturadora.</summary>
+        internal bool Foot(Vector2Int c) => grid[c] is Pump || grid[c] is Vat { Mixes: true } v && v.Out == c;
+        /// <summary>A misturadora ou o depósito onde os tubos desta célula acabam, ou null.</summary>
+        internal Vat EndsAt(Vector2Int c) => grid[c] is Vat v && v.cell == c ? v : null;
+
         /// <summary>A célula de cada uma das três entradas de tinta de uma cabine, pela ordem de RealBooth.InletAt.</summary>
         public static Vector2Int InletCell(Vector2Int center, int rot, int i) => i == 2 ? center : center + Dir.Cell(rot) + (i == 1 ? Dir.Cell(rot + 3) : Vector2Int.zero);
         public static Vector2Int InletCell(Machine m, int i) => InletCell(m.center, m.rot, i);
@@ -99,9 +104,15 @@ namespace Factory
             : grid[c] is LiftStation ? "Está aqui um elevador: o tubo tem de dar a volta."
             : BoothAt(c) != null && Inlet(c) == null ? "Aqui sai o ar da cabine. As três entradas de tinta ficam nos outros cantos." : null;
 
+        /// <summary>
+        /// O forno chega ao teto. Um tubo novo dá a volta; os que já estavam por cima de um forno de antes ficam onde estão.
+        /// </summary>
+        string Tall(Vector2Int c) => grid[c] is Machine { bp: { IsFurnace: true } } ? "Está aqui um forno, que chega ao teto: o tubo tem de dar a volta." : null;
+
         /// <summary>Porque é que esta máquina não pode ficar aqui, por causa dos tubos. Null se pode.</summary>
         public string Refuse(MachineBlueprint bp, Vector2Int center, int rot)
         {
+            if (bp != null && bp.IsFurnace) return Over(Machine.Footprint(center, rot, bp)) ? "Passa aqui um tubo de tinta, e o forno chega ao teto. Muda primeiro o tubo." : null;
             if (bp == null || !bp.IsBooth) return null;
             var all = Machine.Footprint(center, rot, bp);
             const string no = "Passa aqui um tubo de tinta. Por cima da cabine só ficam os tubos que acabam nas entradas dela.";
@@ -152,7 +163,7 @@ namespace Factory
         public int Fed(List<Tube> net)
         {
             int n = 0;
-            foreach (var t in net) if (Drop(t.cell) == t) n++;
+            foreach (var t in net) if (Drop(t.cell) == t || EndsAt(t.cell) is Vat v && (v.Mixes || v.from == t)) n++;
             return n;
         }
 
@@ -257,13 +268,13 @@ namespace Factory
         /// <summary>Porque é que uma bomba não pode ficar aqui, ou null.</summary>
         public string RefusePump(Vector2Int c, int ink, Pump moving = null)
         {
-            if (!FactoryGrid.Inside(c) || grid[c] != null && grid[c] != moving) return "Aqui não cabe. A bomba ocupa 1 célula.";
+            if (grid.Taken(c, moving)) return "Aqui não cabe. A bomba ocupa 1 célula.";
             if (!(At(c) is Tube t)) return null;
             if (All(c).Count > 1) return "Passam aqui vários tubos, e uma bomba só se liga a um. Põe-na onde passe só esse.";
             var net = Net(t);
             var pumps = PumpsOf(net);
             pumps.Remove(moving);
-            if (pumps.Exists(p => p.Ink != ink)) return TwoColours;
+            if (pumps.Exists(p => p.Ink != ink) || net.Exists(n => grid[n.cell] is Vat { Mixes: true } v && v.Out == n.cell)) return TwoColours;
             var graph = new Graph();
             foreach (var n in net) graph.Add(n.kind);
             for (int i = 0; i < net.Count; i++) for (int d = 0; d < 2; d++) if (Next(net[i], d) is Tube n) graph.Link(i, net.IndexOf(n));
@@ -275,9 +286,42 @@ namespace Factory
         /// <summary>Células que ainda têm tinta de outra cor, e que se perde ao mudar esta bomba para esta cor.</summary>
         public int Lost(Pump p, int ink)
         {
+            return At(p.cell) is Tube t ? Lost(t, ink) : 0;
+        }
+
+        /// <summary>O mesmo, a contar deste tubo e de tudo o que vem depois dos depósitos abertos que ele enche.</summary>
+        int Lost(Tube from, int ink)
+        {
             int n = 0;
-            if (At(p.cell) is Tube t) foreach (var o in Net(t)) if (o.ink >= 0 && o.ink != ink) n++;
+            var done = new HashSet<Tube>();
+            var open = new Queue<Tube>();
+            open.Enqueue(from);
+            while (open.Count > 0)
+            {
+                if (done.Contains(open.Peek())) { open.Dequeue(); continue; }
+                foreach (var o in Net(open.Dequeue()))
+                {
+                    done.Add(o);
+                    if (o.ink >= 0 && o.ink != ink) n++;
+                    if (EndsAt(o.cell) is Vat { Mixes: false, Closed: false } v && v.from == o) foreach (var next in All(o.cell)) if (next != o) open.Enqueue(next);
+                }
+            }
             return n;
+        }
+
+        /// <summary>O mesmo, ao mudar a cor que esta misturadora faz.</summary>
+        public int Lost(Vat v, int ink) => At(v.Out) is Tube t ? Lost(t, ink) : 0;
+
+        /// <summary>Porque é que uma misturadora ou um depósito não pode ficar aqui, ou null.</summary>
+        public string RefuseVat(VatKind kind, Vector2Int c, int rot, Vat moving = null)
+        {
+            foreach (var p in Vat.Footprint(kind, c, rot))
+                if (grid.Taken(p, moving)) return kind == VatKind.Misturadora ? "Aqui não cabe. A misturadora ocupa 2 células, lado a lado." : "Aqui não cabe. O depósito ocupa 1 célula.";
+            if (All(c) is List<Tube> here && (here.Exists(t => t.Ways > 1) || here.Count > (kind == VatKind.Misturadora ? 3 : 2))) return "Passa aqui um tubo de tinta. Por cima só ficam os que acabam nas bocas dela.";
+            if (kind != VatKind.Misturadora || !(All(c + Dir.Cell(rot + 1)) is List<Tube> above)) return null;
+            if (above.Count > 1) return "Passam aqui vários tubos, e a saída da misturadora só se liga a um.";
+            var net = Net(above[0]);
+            return net.Exists(t => grid[t.cell] is Pump || grid[t.cell] is Vat { Mixes: true } v && v != moving && v.Out == t.cell) ? TwoColours : null;
         }
 
         /// <summary>O que custa essa tinta, em euros inteiros.</summary>
@@ -290,31 +334,93 @@ namespace Factory
         public void Refresh(bool now = false)
         {
             seen = grid.Version;
-            var done = new HashSet<Tube>();
             var every = Every();
             foreach (var t in every) t.far = -1;
+
+            // Cada rede, quem lhe dá a tinta e de que cor.
+            var nets = new List<List<Tube>>();
+            var of = new Dictionary<Tube, int>();
             foreach (var first in every)
             {
-                if (!done.Add(first)) continue;
+                if (of.ContainsKey(first)) continue;
                 var net = Net(first);
-                done.UnionWith(net);
-                var pumps = PumpsOf(net);
-                int ink = pumps.Count > 0 ? pumps[0].Ink : -1;
+                foreach (var t in net) of[t] = nets.Count;
+                nets.Add(net);
+            }
+            int[] inks = new int[nets.Count], from = new int[nets.Count];
+            var feet = nets.ConvertAll(_ => new List<Vector2Int>());
+            void Give(int n, int ink, Vector2Int at) { (inks[n], from[n]) = (ink, from[n] + 1); feet[n].Add(at); }
+            var vats = new List<Vat>();
+            foreach (var e in grid.entities) if (e is Vat v) { vats.Add(v); v.from = null; }
+            for (int n = 0; n < nets.Count; n++)
+            {
+                inks[n] = -1;
+                foreach (var p in PumpsOf(nets[n])) Give(n, p.Ink, p.cell);
+            }
+            foreach (var v in vats) if (v.Mixes && At(v.Out) is Tube t) Give(of[t], -1, v.Out);
+            // Um depósito fechado dá o que tem. Um aberto enche do primeiro tubo que traga tinta, e só depois a dá aos outros.
+            void Pour(Vat v) { foreach (var t in All(v.cell) ?? new List<Tube>()) if (t != v.from && from[of[t]] == 0) Give(of[t], v.Ink, v.cell); }
+            foreach (var v in vats) if (!v.Mixes && v.Closed) Pour(v);
+            for (bool again = true; again;)
+            {
+                again = false;
+                foreach (var v in vats)
+                {
+                    if (v.Mixes)
+                    {
+                        int has = 0;
+                        bool odd = false;
+                        foreach (var t in All(v.cell) ?? new List<Tube>())
+                            if (inks[of[t]] is int k && k >= 0) { if (Paints.IsBase(k)) has |= 1 << System.Array.FindIndex(Paints.Parts(k), p => p > 0); else odd = true; }
+                        int was = v.Ink;
+                        v.Take(has, odd);
+                        if (At(v.Out) is Tube o && inks[of[o]] != v.Ink) { inks[of[o]] = v.Ink; again = true; }
+                    }
+                    else if (!v.Closed && v.from == null && (All(v.cell) ?? new List<Tube>()).Find(t => from[of[t]] > 0) is Tube source)
+                    {
+                        v.from = source;
+                        if (inks[of[source]] >= 0) v.Fill(inks[of[source]]);
+                        Pour(v);
+                        again = true;
+                    }
+                    else if (!v.Closed && v.from != null && inks[of[v.from]] is int late && late >= 0 && late != v.Ink)
+                    {
+                        // A cor chegou depois: passa-a adiante.
+                        v.Fill(late);
+                        foreach (var t in All(v.cell)) if (t != v.from && feet[of[t]].Contains(v.cell)) inks[of[t]] = late;
+                        again = true;
+                    }
+                }
+                // Ninguém enche estes: dão o que têm guardado.
+                if (!again) foreach (var v in vats) if (!v.Mixes && !v.Closed && v.from == null && (All(v.cell) ?? new List<Tube>()).Exists(t => from[of[t]] == 0)) { Pour(v); again = true; break; }
+            }
+
+            for (int n = 0; n < nets.Count; n++)
+            {
+                var net = nets[n];
+                int ink = inks[n];
                 var open = new List<Tube>();
-                foreach (var t in net) if (grid[t.cell] is Pump) { t.far = 0; open.Add(t); }
+                foreach (var t in net) if (feet[n].Contains(t.cell)) { t.far = 0; open.Add(t); }
                 for (int i = 0; i < open.Count; i++)
                     for (int d = 0; d < 4; d++)
-                        if (Next(open[i], d) is Tube n && n.far < 0) { n.far = open[i].far + 1; open.Add(n); }
+                        if (Next(open[i], d) is Tube o && o.far < 0) { o.far = open[i].far + 1; open.Add(o); }
                 foreach (var t in net)
                 {
                     if (ink < 0 || now) { t.wait = 0; t.ink = t.next = ink; }
                     else if (t.ink == ink) (t.next, t.wait) = (ink, 0);
                     else if (t.next != ink || t.wait <= 0) (t.next, t.wait) = (ink, (t.far + 1) * Flow);
                 }
-                foreach (var p in pumps) p.Feeds = Fed(net);
+                foreach (var p in PumpsOf(net)) p.Feeds = Fed(net);
             }
             foreach (var e in grid.entities) if (e is Pump p && At(p.cell) == null) p.Feeds = 0;
+            foreach (var v in vats)
+            {
+                v.Feeds = 0;
+                if (v.Mixes) { if (At(v.Out) is Tube t) v.Feeds = Fed(nets[of[t]]); }
+                else foreach (var t in All(v.cell) ?? new List<Tube>()) if (t != v.from) v.Feeds += Fed(nets[of[t]]);
+            }
             foreach (var t in every) Show(t);
+            foreach (var v in vats) if (v.Mixes) v.Mark((All(v.cell) ?? new List<Tube>()).ConvertAll(t => { var p = Lines(t)[0].p; return (p[p.Length - 1], inks[of[t]]); }));
             Feed();
         }
 
@@ -381,7 +487,7 @@ namespace Factory
         }
 
         /// <summary>As linhas por onde este tubo passa, a contar do chão da célula.</summary>
-        internal List<RealTube.Leg> Lines(Tube t) => t.legs ??= RealTube.Legs(Shapes(t.cell)[All(t.cell).IndexOf(t)], grid[t.cell] is Pump, Inlet(t.cell)?.rot ?? -1, All(t.cell).Count > 1);
+        internal List<RealTube.Leg> Lines(Tube t) => t.legs ??= RealTube.Legs(Shapes(t.cell)[All(t.cell).IndexOf(t)], Foot(t.cell), Inlet(t.cell)?.rot ?? -1, All(t.cell).Count > 1);
 
         public void Tick(float dt)
         {
@@ -408,18 +514,18 @@ namespace Factory
 
         void Show(Tube t)
         {
-            var pump = grid[t.cell] as Pump;
+            bool pump = Foot(t.cell);
             var booth = Inlet(t.cell);
             bool slab = FactoryGrid.Inside(FactoryGrid.On(1, t.cell));
             var s = Shapes(t.cell)[All(t.cell).IndexOf(t)];
             bool crowd = All(t.cell).Count > 1;
-            string look = $"{(int)t.kind} {t.links} {t.at} {crowd} {s.drop} {s.jog} {(pump != null ? "bomba" : booth != null ? "cabine " + booth.rot : "")} {slab} {(slab ? 0 : Hangar.Roof)}";
+            string look = $"{(int)t.kind} {t.links} {t.at} {crowd} {s.drop} {s.jog} {(pump ? "bomba" : booth != null ? "cabine " + booth.rot : "")} {slab} {(slab ? 0 : Hangar.Roof)}{Way(s)}";
             if (look != t.look)
             {
                 (t.look, t.legs) = (look, null);
                 t.jog = s.jog;
                 if (t.go) Object.Destroy(t.go);
-                (t.go, t.paint) = RealTube.Build(t, s, pump != null, booth?.rot ?? -1, crowd, slab, game.world);
+                (t.go, t.paint) = RealTube.Build(t, s, pump, booth?.rot ?? -1, crowd, slab, game.world);
                 FactoryGrid.Paint(t.go, FactoryGrid.Level(t.cell));
             }
             Dye(t);

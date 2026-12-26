@@ -363,6 +363,7 @@ namespace Factory
         void ShowBody()
         {
             if (Draft.IsFurnace != exitView) game.rig.FaceWorkshopExit(exitView = Draft.IsFurnace);
+            if (Draft.IsFurnace) game.rig.WorkshopRoom(8.4f);
             string key = Draft.color + "|" + Draft.UsesSecondOutlet + "|" + Draft.Kind + (Draft.IsAssembler ? "|" + Draft.steps[0].fixing + Draft.steps[0].claw : Draft.IsBooth ? "|" + Draft.steps[0].color : "") + (Draft.cell == MachineKind.Diamante ? string.Join(",", Draft.steps.ConvertAll(s => s.diameter)) : "");
             if (key == bodyKey && body) return;
             bodyKey = key;
@@ -496,6 +497,7 @@ namespace Factory
             var (input, r) = chain[Selected];
             glassCell?.Pose(input, step);
             tool?.Changed();
+            Reach(input);
             tool?.Pose(input, 0, arm, false);
             if (step.type == ToolType.Molde)
             {
@@ -522,6 +524,17 @@ namespace Factory
             // As duas metades aparecem afastadas, para se ver o corte.
             offcut.t.localPosition = c + r.offcutCenter * S + step.Direction * (Draft.IsGlass ? 0.09f : 0.14f);
             Tint(offcut, step.offcut == Offcut.Lixo ? Waste : Draft.Nests ? Chosen : Spare);
+        }
+
+        /// <summary>Quanto falta a um braço normal para fazer o passo escolhido, em metros.</summary>
+        float farBy;
+
+        /// <summary>Vê se o braço chega a este passo. Se não chega, mostra-o já com a extensão que é preciso comprar.</summary>
+        void Reach(PartShape input)
+        {
+            farBy = tool != null && arm != null && !chain[Selected].result.missed ? ArmReach.Step(tool, arm, input) : 0;
+            arm?.Extend(from is { Extended: true } || ArmReach.Lacks(farBy));
+            arm?.Mark();
         }
 
         static void Tint(PartItem p, Color c)
@@ -557,6 +570,9 @@ namespace Factory
 
         // ---------- Teste ----------
 
+        /// <summary>Algum passo deste desenho só se faz com a extensão?</summary>
+        internal bool NeedsMore => Draft.IsAssembler ? joint != null && joint.Ok && ArmReach.Lacks(ArmReach.Join(Draft, ArmReach.Key(Draft), first, second)) : Draft.steps.Count > 0 && ArmReach.Lacks(ArmReach.Need(Draft, ArmReach.Key(Draft), TestPiece()));
+
         void ToggleTest()
         {
             if (Testing) { StopTest(); Refresh(); return; }
@@ -574,6 +590,7 @@ namespace Factory
             if (offcut != null) offcut.t.gameObject.SetActive(false);
             handles.style.display = DisplayStyle.None;
             test = new MachineCore(Draft.Clone(false), stage, this) { fine = true };
+            test.Extend(from is { Extended: true } || NeedsMore);
             pop = Pop.None;
             asking = false;
             pick = 0;

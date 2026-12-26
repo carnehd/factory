@@ -13,7 +13,9 @@ namespace Factory
     {
         public const int StartMoney = 1500;
         /// <summary>Enquanto o jogo se faz, abre sempre com pelo menos isto, para se poder experimentar tudo. Nos ensaios não conta.</summary>
-        public const int TrialMoney = 500000;
+        public const int TrialMoney = 100000000;
+        /// <summary>O ensaio disto liga-o. Os outros contam com o dinheiro que lá puseram.</summary>
+        public static bool trialMoneyInTests;
         public const int ScrapPrice = 2;
 
         public static Game I { get; private set; }
@@ -41,7 +43,7 @@ namespace Factory
         internal RoomLight room;
         public Transform world;
 
-        public int Money { get; private set; } = StartMoney;
+        public int Money { get; internal set; } = StartMoney;
         public Accounts accounts;
         public Power power;
         public Lines lines;
@@ -70,6 +72,21 @@ namespace Factory
         public static float SaveEvery = 30;
         SaveFile file;
         float nextSave;
+
+        /// <summary>Os ensaios entram direto, sem menu inicial. Só o do próprio menu liga isto.</summary>
+        public static bool menuInTests;
+        /// <summary>Está à vista o menu inicial. A fábrica que se vê por trás é a do último jogo, parada.</summary>
+        public static bool AtMenu { get; private set; } = true;
+        /// <summary>A pasta do jogo aberto, quando há vários.</summary>
+        static string playing;
+        bool many;
+        /// <summary>A pasta onde estão os jogos guardados e as máquinas desenhadas.</summary>
+        public string Root { get; private set; }
+        /// <summary>O jogo que o Continuar abre, ou null.</summary>
+        public SavedGames.Entry LastGame { get; private set; }
+        public string StartTrouble { get; private set; }
+        string later;
+        (Vector3 pivot, float dist, float yaw, float pitch) usual;
         /// <summary>Só se guarda depois de tudo montado, e nunca depois de pedir uma fábrica nova.</summary>
         bool saves;
 
@@ -92,6 +109,7 @@ namespace Factory
             // Aqui e não no campo: os objetos da cena nascem antes de os ensaios escolherem a velocidade.
             simSpeed = startSpeed;
             I = this;
+            SteadyMouse.Begin();
             Ui.UseFont(GetComponent<UIDocument>().rootVisualElement);
             var args = System.Environment.GetCommandLineArgs();
             FrameLimit.ForPlayer(args);
@@ -146,6 +164,9 @@ namespace Factory
                 return;
             }
             Fx.Clear();
+            // O desenho para muitas máquinas está sempre ligado. Com -antes vê-se o de antes.
+            Crowd.Ready = System.Array.IndexOf(System.Environment.GetCommandLineArgs(), "-antes") < 0;
+            Crowd.Set(Crowd.Ready, Crowd.Ready, Crowd.Ready, Crowd.Ready && AutoShadows);
             world = new GameObject("Fábrica").transform;
             Floors.Clear();
             grid = new FactoryGrid();
@@ -158,7 +179,18 @@ namespace Factory
             if (tests != "") { saveFolder = tests; start = testStart; }
 #endif
             string folder = saveFolder ?? (Trying ? TryFolder() : Application.persistentDataPath);
-            if (saveFolder == null || saveInTests) file = new SaveFile(folder);
+            Root = folder;
+            many = saveFolder == null ? !Trying || NewLook : menuInTests;
+            string home = folder;
+            if (many)
+            {
+                StartTrouble = SavedGames.Adopt(folder);
+                if (playing == null) AtMenu = true;
+                if (AtMenu) playing = (LastGame = SavedGames.Latest(folder))?.folder;
+                home = playing;
+            }
+            else AtMenu = false;
+            if (home != null && (saveFolder == null || saveInTests || many)) file = new SaveFile(home);
             var saved = file?.Read();
             // O edifício monta-se já com o tamanho que a fábrica tinha.
             FactoryGrid.SetLevels(1);
@@ -202,7 +234,9 @@ namespace Factory
             var args2 = System.Environment.GetCommandLineArgs();
             int purse = System.Array.IndexOf(args2, "-dinheiro");
             if (Trying && purse >= 0 && purse + 1 < args2.Length && int.TryParse(args2[purse + 1], out int n)) Money = n;
-            else if (saveFolder == null && !Application.isEditor) Money = Mathf.Max(Money, TrialMoney);
+            else if (saveFolder == null ? !Application.isEditor : trialMoneyInTests) Money = Mathf.Max(Money, TrialMoney);
+            // Um jogo novo aparece logo na lista.
+            if (saves && many && saved == null) Save(true);
             if (InspectorTrial.On) InspectorTrial.Begin(this);
             if (SandTrial.On) SandTrial.Begin(this);
             if (QueueTrial.On) QueueTrial.Begin(this);
@@ -212,25 +246,40 @@ namespace Factory
             if (ShineTrial.On) ShineTrial.Begin(this);
             if (BendTrial.On) BendTrial.Begin(this);
             if (ClawTrial.On) ClawTrial.Begin(this);
+            if (OvenTrial.On) OvenTrial.Begin(this);
+            if (StrollTrial.On) StrollTrial.Begin(this);
+            if (VatTrial.On) VatTrial.Begin(this);
+            if (CrossTrial.On) CrossTrial.Begin(this);
+            if (ReachTrial.On) ReachTrial.Begin(this);
+            if (CheckerTrial.On) CheckerTrial.Begin(this);
+            if (CareTrial.On) CareTrial.Begin(this);
+            if (CrowdTrial.On) CrowdTrial.Begin(this);
+            if (ThousandTrial.On) ThousandTrial.Begin(this);
+            if (LiftTrial.On) LiftTrial.Begin(this);
         }
 
         // ---------- Guardar ----------
 
         /// <summary>Factory.exe -teste: joga-se numa cópia da fábrica, para experimentar uma versão sem mexer na que se guarda.</summary>
-        static bool Trying => System.Array.IndexOf(System.Environment.GetCommandLineArgs(), "-teste") >= 0 || Lantern.On || InspectorTrial.On || SandTrial.On || SketchTrial.On || QueueTrial.On || GlassTrial.On || ColdTrial.On || ShineTrial.On || BendTrial.On || ClawTrial.On;
+        static bool Trying => System.Array.IndexOf(System.Environment.GetCommandLineArgs(), "-teste") >= 0 || NewLook || Lantern.On || InspectorTrial.On || SandTrial.On || SketchTrial.On || QueueTrial.On || GlassTrial.On || ColdTrial.On || ShineTrial.On || BendTrial.On || ClawTrial.On || OvenTrial.On || StrollTrial.On || VatTrial.On || CrossTrial.On || ReachTrial.On || CheckerTrial.On || CareTrial.On || CrowdTrial.On || ThousandTrial.On || LiftTrial.On;
+
+        /// <summary>Factory.exe -layout: o ecrã de jogo novo, numa cópia da fábrica.</summary>
+        static bool NewLook => System.Array.IndexOf(System.Environment.GetCommandLineArgs(), "-layout") >= 0;
 
         static string TryFolder()
         {
-            string to = Path.Combine(Application.persistentDataPath, ClawTrial.On ? "teste-garras" : BendTrial.On ? "teste-dobrar" : ShineTrial.On ? "teste-polir" : ColdTrial.On ? "teste-vidro-frio" : GlassTrial.On ? "teste-vidro-2" : QueueTrial.On ? "teste-fila" : SketchTrial.On ? "teste-desenho" : SandTrial.On ? "teste-lixa" : InspectorTrial.Again ? "teste-centimetros" : InspectorTrial.On ? "teste-inspecao" : Lantern.On ? "teste-lampiao" : "teste");
+            string to = Path.Combine(Application.persistentDataPath, LiftTrial.On ? LiftTrial.Folder : ThousandTrial.On ? "teste-mil" : CrowdTrial.On ? "teste-linha" : CareTrial.On ? "teste-desgaste" : CheckerTrial.On ? CheckerTrial.Page ? "teste-pagina" : "teste-controlo" : ReachTrial.On ? "teste-extensao" : CrossTrial.On ? "teste-cruzar-2" : VatTrial.On ? "teste-tinta" : StrollTrial.On ? "teste-andar" : OvenTrial.On ? "teste-forno-2" : ClawTrial.On ? "teste-garras" : BendTrial.On ? "teste-dobrar" : ShineTrial.On ? "teste-polir" : ColdTrial.On ? "teste-vidro-frio" : GlassTrial.On ? "teste-vidro-2" : QueueTrial.On ? "teste-fila" : SketchTrial.On ? "teste-desenho" : SandTrial.On ? "teste-lixa" : InspectorTrial.Again ? "teste-centimetros" : InspectorTrial.On ? "teste-inspecao" : Lantern.On ? "teste-lampiao" : NewLook ? "teste-layout" : "teste");
             if (Directory.Exists(to)) return to;
             Directory.CreateDirectory(to);
+            if (ThousandTrial.On) { ThousandTrial.Copy(to); return to; }
             // Esta começa vazia, para montar a linha de experiência.
-            if (InspectorTrial.On && !InspectorTrial.Again || SandTrial.On || SketchTrial.On || QueueTrial.On || GlassTrial.On) return to;
+            if (InspectorTrial.On && !InspectorTrial.Again || SandTrial.On || SketchTrial.On || QueueTrial.On || GlassTrial.On || OvenTrial.On || VatTrial.On || CrossTrial.On || ReachTrial.On || CheckerTrial.On || CareTrial.On || CrowdTrial.On || LiftTrial.On) return to;
             string origin = InspectorTrial.Again ? Path.Combine(Application.persistentDataPath, "teste-inspecao") : Application.persistentDataPath;
             InspectorTrial.copied = InspectorTrial.Again;
             foreach (string f in new[] { "fabrica.json", "maquinas.json" })
             {
-                string from = Path.Combine(origin, f);
+                // Com vários jogos, experimenta-se com o último.
+                string from = Path.Combine(f == "fabrica.json" && SavedGames.Latest(origin) is SavedGames.Entry last ? last.folder : origin, f);
                 if (File.Exists(from)) File.Copy(from, Path.Combine(to, f));
             }
             return to;
@@ -257,9 +306,11 @@ namespace Factory
                     say ??= $"{(lost == 1 ? "Uma coisa da fábrica guardada não deu" : lost + " coisas da fábrica guardada não deram")} para repor. Ficou uma cópia do ficheiro.";
                 }
             }
-            if (say != null) hud.Toast(say, true);
+            if (say != null && !AtMenu) hud.Toast(say, true);
+            later = AtMenu ? say : null;
             nextSave = Time.unscaledTime + SaveEvery;
-            saves = file != null;
+            saves = file != null && !AtMenu;
+            if (AtMenu) OpenStart();
         }
 
         /// <summary>Guarda já. Com wait só volta depois de estar no disco.</summary>
@@ -293,9 +344,81 @@ namespace Factory
             }
         }
 
-        /// <summary>Começa do zero. As máquinas desenhadas ficam, e a fábrica antiga também, num ficheiro à parte.</summary>
+        // ---------- Menu inicial ----------
+
+        void OpenStart()
+        {
+            usual = rig.Factory;
+            var seen = grid.entities.Find(e => e is Machine) ?? grid.entities.Find(e => e is Belt) ?? (Entity)dock;
+            menuAt = FactoryGrid.World(seen.cells[0]);
+            hud.ShowStart(true);
+        }
+
+        Vector3 menuAt;
+        void TickStart()
+        {
+            // Dá a volta muito devagar, com o que se vê à direita dos botões.
+            float yaw = 32 + 14 * Mathf.Sin(Time.unscaledTime * 0.05f);
+            rig.LookAt(menuAt + Quaternion.Euler(0, yaw, 0) * new Vector3(-2.6f, 0.6f, 1.2f), 11, yaw, 24);
+            rig.Tick(false, false);
+            room.Tick();
+            storeRoom.Tick();
+            floors.Reflect(rig.cam, ViewLevel, Reflections);
+            belts.Show(0);
+            warehouse.Show(0);
+            hud.TickStart();
+        }
+
+        /// <summary>O último jogo já está montado por trás do menu: é só começar a andar.</summary>
+        public void Continue()
+        {
+            if (!AtMenu || LastGame == null) return;
+            AtMenu = false;
+            rig.LookAt(usual.pivot, usual.dist, usual.yaw, usual.pitch);
+            hud.ShowStart(false);
+            if (later != null) hud.Toast(later, true);
+            nextSave = Time.unscaledTime + SaveEvery;
+            saves = file != null;
+        }
+
+        public bool NewGame()
+        {
+            try { return Change(SavedGames.Create(Root)); }
+            catch (System.Exception e) { Debug.LogWarning("Não consegui criar o jogo novo: " + e.Message); return false; }
+        }
+
+        public bool LoadGame(string folder) => Change(folder);
+
+        /// <summary>Guarda o jogo e volta ao menu inicial.</summary>
+        public void ToStart()
+        {
+            if (!many) return;
+            if (!Change(null)) hud.Toast("Não consegui guardar a fábrica, por isso não saí dela.", true);
+        }
+
+        /// <summary>Há vários jogos: não é um ensaio nem uma experiência.</summary>
+        public bool ManyGames => many;
+
+        /// <summary>Guarda o que está aberto e abre outro jogo, ou o menu com null. Se não conseguir guardar, não muda nada.</summary>
+        bool Change(string to)
+        {
+            if (saves)
+            {
+                Save(true);
+                if (file.Failed != null) return false;
+            }
+            saves = false;
+            file?.Dispose();
+            playing = to;
+            AtMenu = to == null;
+            SceneManager.LoadScene(SceneManager.GetActiveScene().buildIndex);
+            return true;
+        }
+
+        /// <summary>Começa do zero. As máquinas desenhadas ficam, e a fábrica antiga também: na lista dos jogos ou, nas experiências, num ficheiro à parte.</summary>
         public void NewFactory()
         {
+            if (many) { if (!NewGame()) hud.Toast("Não consegui guardar a fábrica atual. Não mudei nada.", true); return; }
             if (file != null)
             {
                 Save(true);
@@ -377,11 +500,14 @@ namespace Factory
                 showroom.Tick(Mathf.Min(Time.deltaTime, 0.05f));
                 return;
             }
+            rig.ShowSky(!workshop.IsOpen && !showroom.IsOpen);
+            if (AtMenu) { TickStart(); return; }
             bool keysFree = !hud.Typing;
             bool pointerFree = !hud.PointerOverUi();
-            if (Driving) { }
+            bool page = hud.PageOpen;
+            if (Driving || Walking || Serving || page) { }
             else rig.Tick(pointerFree, keysFree);
-            if (Driving) { }
+            if (Driving || Walking || Serving || page) { }
             else if (workshop.IsOpen) workshop.Tick(pointerFree);
             else if (showroom.IsOpen) showroom.Tick(Mathf.Min(Time.deltaTime, 0.05f));
             else build.Tick(pointerFree, keysFree);
@@ -390,9 +516,12 @@ namespace Factory
             // Na Oficina o tempo para: desenhar com calma não gasta o dia.
             if (workshop.IsOpen) Fx.Tick(Mathf.Min(Time.deltaTime, 0.05f)); else Simulate(Time.deltaTime);
             if (Driving) Drive(Time.deltaTime, !pointerFree);
+            if (Walking && !stroll.Tick(Time.unscaledDeltaTime)) StopWalking();
+            if (Serving && !service.Tick(Mathf.Min(Time.unscaledDeltaTime, 0.05f), !pointerFree)) StopServing();
             storeRoom.Tick();
             TickSave();
             hud.Tick();
+            Crowd.Tick();
         }
 
         /// <summary>O armazém das estantes como sala fechada.</summary>
@@ -403,6 +532,19 @@ namespace Factory
         {
             get => storeOpen ??= saveFolder != null ? System.Array.IndexOf(System.Environment.GetCommandLineArgs(), "-armazem-fechado") < 0 : PlayerPrefs.GetInt("armazem", 0) != 0;
             set { storeOpen = value; if (saveFolder == null) { PlayerPrefs.SetInt("armazem", value ? 1 : 0); PlayerPrefs.Save(); } }
+        }
+
+        bool? autoShadows;
+        /// <summary>Opção do Menu, só com o desenho para muitas máquinas: encurta as sombras ao longe quando o jogo não chega aos 60.</summary>
+        public bool AutoShadows
+        {
+            get => autoShadows ??= saveFolder != null || PlayerPrefs.GetInt("sombras", 1) != 0;
+            set
+            {
+                autoShadows = value;
+                Crowd.Set(Crowd.Batch, Crowd.Levels, Crowd.Still, value);
+                if (saveFolder == null) { PlayerPrefs.SetInt("sombras", value ? 1 : 0); PlayerPrefs.Save(); }
+            }
         }
 
         bool? reflections;
@@ -444,7 +586,7 @@ namespace Factory
             belts.Tick(SimStep);
             tubes.Tick(SimStep);
             if (accounts.Step() is DayData day) CloseDay(day);
-            if (Steps % BeltCare.Every == 0) { care.Step(); Include(); Replenish(); WatchYard(); }
+            if (Steps % BeltCare.Every == 0) { care.Step(); ArmCare.Step(this); Include(); Replenish(); WatchYard(); }
         }
 
         /// <summary>No fim do dia pagam-se as contas todas. Se o dinheiro não chegar, a fábrica fica em dívida e continua.</summary>
@@ -790,10 +932,56 @@ namespace Factory
             return p;
         }
 
+        // ---------- Misturadora e depósito ----------
+
+        /// <summary>As receitas de tinta desta fábrica. Vão no ficheiro dela.</summary>
+        public readonly PaintBook recipes = new PaintBook(null);
+
+        public Vat PlaceVat(VatKind kind, Vector2Int c, int rot)
+        {
+            if (tubes.RefuseVat(kind, c, rot) is string no) { hud.Toast(no, true); return null; }
+            if (Money < Vat.Price(kind)) { hud.Toast(Short(Vat.Price(kind)), true); return null; }
+            Spend(Vat.Price(kind));
+            return PutVat(new Vat(kind, c, rot, world));
+        }
+
+        Vat PutVat(Vat v)
+        {
+            grid.Add(v);
+            tubes.Refresh();
+            return v;
+        }
+
+        /// <summary>Quanto custa passar esta misturadora para outra cor: a tinta que vai nos tubos dela perde-se.</summary>
+        public int FlushCost(Vat v, int recipe) => Tubes.FlushPrice(tubes.Lost(v, recipe));
+
+        /// <summary>Escolhe a cor que a misturadora faz.</summary>
+        public bool SetRecipe(Vat v, int recipe)
+        {
+            if (!v.Mixes || !Paints.Exists(recipe) || Paints.IsBase(recipe)) return false;
+            if (v.Recipe == recipe) return true;
+            int cells = tubes.Lost(v, recipe), cost = Tubes.FlushPrice(cells);
+            if (cost > 0 && Money < cost) { hud.Toast(Short(cost), true); return false; }
+            Money -= cost;
+            accounts.Today.material += cost;
+            v.Recipe = recipe;
+            tubes.Refresh();
+            v.Redraw();
+            if (cost > 0) hud.Toast($"O tubo limpou-se: perdeu-se a tinta de {(cells == 1 ? "1 célula" : cells + " células")}, {Ui.Euro(cost)}.", false);
+            return true;
+        }
+
+        /// <summary>Fecha a entrada de um depósito, que guarda a cor que tem, ou volta a abri-la.</summary>
+        public void CloseTank(Vat v, bool closed)
+        {
+            v.Closed = closed;
+            tubes.Refresh();
+        }
+
         // ---------- Lixo ----------
 
         /// <summary>Porque é que o lixo não pode ficar aqui, ou null.</summary>
-        public string RefuseBin(Vector2Int c, Bin moving = null) => !FactoryGrid.Inside(c) || grid[c] != null && grid[c] != moving ? "Aqui não cabe. O lixo ocupa 1 célula." : null;
+        public string RefuseBin(Vector2Int c, Bin moving = null) => grid.Taken(c, moving) ? "Aqui não cabe. O lixo ocupa 1 célula." : null;
 
         public Bin PlaceBin(Vector2Int c, int rot)
         {
@@ -815,7 +1003,7 @@ namespace Factory
         // ---------- Mesa giratória ----------
 
         /// <summary>Porque é que uma mesa giratória não pode ficar aqui, ou null.</summary>
-        public string RefuseTurner(Vector2Int c, Turner moving = null) => !FactoryGrid.Inside(c) || grid[c] != null && grid[c] != moving ? "Aqui não cabe. A mesa giratória ocupa 1 célula." : null;
+        public string RefuseTurner(Vector2Int c, Turner moving = null) => grid.Taken(c, moving) ? "Aqui não cabe. A mesa giratória ocupa 1 célula." : null;
 
         /// <param name="turns">Quartos de volta para a direita, de 1 a 3.</param>
         public Turner PlaceTurner(int turns, Vector2Int c, int rot)
@@ -838,7 +1026,7 @@ namespace Factory
         // ---------- Inspeção ----------
 
         /// <summary>Porque é que uma inspeção não pode ficar aqui, ou null.</summary>
-        public string RefuseInspector(Vector2Int c, Inspector moving = null) => !FactoryGrid.Inside(c) || grid[c] != null && grid[c] != moving ? "Aqui não cabe. A inspeção ocupa 1 célula." : null;
+        public string RefuseInspector(Vector2Int c, Inspector moving = null) => grid.Taken(c, moving) ? "Aqui não cabe. A inspeção ocupa 1 célula." : null;
 
         public Inspector PlaceInspector(Vector2Int c, int rot)
         {
@@ -857,12 +1045,85 @@ namespace Factory
             return i;
         }
 
+        // ---------- Cruzar tapetes ----------
+
+        /// <summary>Porque é que este cruzamento não pode ficar aqui, ou null. Os tapetes que lá estão dão-lhe o lugar.</summary>
+        public string RefuseCross(CrossKind kind, Vector2Int c, int rot, Crossover moving = null)
+        {
+            bool Shut(Vector2Int p) => !FactoryGrid.Inside(p) || grid[p] != null && grid[p] != moving && !(grid[p] is Belt { Wide: 1 }) || grid.Over(p) is Crossover b && b != moving;
+            foreach (var p in Crossover.Footprint(kind, c, rot))
+                if (Shut(p)) return kind == CrossKind.Ponte ? "Aqui não cabe. A ponte precisa de 7 células a direito: 3 livres de cada lado, e no meio só o tapete de baixo." : "Aqui não cabe. O cruzamento ocupa 1 célula, livre ou com um tapete.";
+            if (kind != CrossKind.Ponte) return null;
+            if (Shut(c)) return "Por baixo da ponte só cabe um tapete de uma célula de largura.";
+            // O de baixo tem de passar a direito, para o outro lado.
+            return grid[c] is Belt { outs: > 0 } && Across(c, rot) < 0 ? "O tapete de baixo tem de atravessar a ponte, e não ir com ela. Roda-a com R." : null;
+        }
+
+        public Crossover PlaceCross(CrossKind kind, Vector2Int c, int rot)
+        {
+            if (RefuseCross(kind, c, rot) is string no) { hud.Toast(no, true); return null; }
+            int belts = 0;
+            foreach (var p in Crossover.Footprint(kind, c, rot)) belts += grid[p] is Belt b ? b.Refund : 0;
+            if (Money + belts < Crossover.Price(kind)) { hud.Toast(Short(Crossover.Price(kind)), true); return null; }
+            Spend(Crossover.Price(kind));
+            return PutCross(new Crossover(kind, c, rot, world));
+        }
+
+        /// <summary>Para que lado este tapete atravessa uma ponte virada para rot, ou -1 se só vai ao longo dela.</summary>
+        int Across(Vector2Int c, int rot)
+        {
+            foreach (int d in new[] { rot + 1 & 3, rot + 3 & 3 }) if (grid[c - Dir.Cell(d)] is Belt f && f.HasOut(d)) return d;
+            foreach (int d in new[] { rot + 1 & 3, rot + 3 & 3 }) if (grid[c] is Belt b && b.HasOut(d)) return d;
+            return -1;
+        }
+
+        Crossover PutCross(Crossover x)
+        {
+            // Os tapetes que lá estavam saem, e o dinheiro deles volta. O de baixo da ponte deixa de se juntar ao de cima.
+            foreach (var p in x.cells) if (grid[p] is Belt b) { Spend(-b.Refund); grid.Remove(b); }
+            if (x.Bridge && grid[x.cell] is Belt low && Across(x.cell, x.rot) is int side && side >= 0) low.outs = 1 << side;
+            grid.Add(x);
+            for (int l = 0; l < x.Lanes; l++) if (grid[x.FeedCell(l)] is Belt b && b.outs == 0) b.outs = 1 << (x.rot + l & 3);
+            DropLooseOuts();
+            RefreshBelts();
+            return x;
+        }
+
+        // ---------- Controlo ----------
+
+        /// <summary>O que custa o próximo controlo: o primeiro é grátis.</summary>
+        public int CheckerPrice => grid.entities.Exists(e => e is Checker { Refund: 0 }) ? Balance.CheckerPrice : 0;
+
+        /// <summary>Porque é que o controlo não pode ficar aqui, ou null.</summary>
+        public string RefuseChecker(Vector2Int c, int rot, Checker moving = null)
+        {
+            foreach (var p in Checker.Footprint(c, rot)) if (grid.Taken(p, moving)) return "Aqui não cabe. O controlo precisa de 3 × 2 células livres.";
+            return null;
+        }
+
+        public Checker PlaceChecker(Vector2Int c, int rot)
+        {
+            if (RefuseChecker(c, rot) is string no) { hud.Toast(no, true); return null; }
+            int price = CheckerPrice;
+            if (Money < price) { hud.Toast(Short(price), true); return null; }
+            Spend(price);
+            return PutChecker(new Checker(c, rot, world, price));
+        }
+
+        Checker PutChecker(Checker k)
+        {
+            grid.Add(k);
+            if (grid[k.FeedCell] is Belt b && b.outs == 0) b.outs = 1 << k.rot;
+            RefreshBelts();
+            return k;
+        }
+
         // ---------- Arrefecer e reciclar vidro ----------
 
         /// <summary>Porque é que esta máquina de vidro não pode ficar aqui, ou null.</summary>
         public string RefusePlant(PlantKind kind, Vector2Int c, int rot, GlassPlant moving = null)
         {
-            foreach (var p in GlassPlant.Footprint(c, rot)) if (!FactoryGrid.Inside(p) || grid[p] != null && grid[p] != moving) return "Aqui não cabe. São precisas 2 células livres, a direito.";
+            foreach (var p in GlassPlant.Footprint(c, rot)) if (grid.Taken(p, moving)) return "Aqui não cabe. São precisas 2 células livres, a direito.";
             return kind == PlantKind.Reciclar && FactoryGrid.Level(c) != 0 ? "A de reciclar só fica no rés do chão: é lá que a empilhadora vem buscar a areia." : null;
         }
 
@@ -934,7 +1195,7 @@ namespace Factory
 
         public bool CanPlace(Vector2Int c, int rot, MachineBlueprint bp = null)
         {
-            foreach (var p in Machine.Footprint(c, rot, bp)) if (!grid.Free(p)) return false;
+            foreach (var p in Machine.Footprint(c, rot, bp)) if (grid.Taken(p)) return false;
             return tubes.Refuse(bp, c, rot) == null;
         }
 
@@ -947,7 +1208,20 @@ namespace Factory
             if (FloorNo(bp, c, rot) is string no) { hud.Toast(no, true); return null; }
             if (Money < bp.Cost) { hud.Toast(Short(bp.Cost), true); return null; }
             Spend(bp.Cost);
-            return Put(new Machine(bp, c, rot, world));
+            var made = new Machine(bp, c, rot, world);
+            made.SetArm(1);
+            return Put(made);
+        }
+
+        /// <summary>Compra a extensão do braço desta máquina. A máquina fica como está, com o que tem dentro.</summary>
+        public bool ExtendArm(Machine m)
+        {
+            if (!m.HasArm || m.Extended) return false;
+            if (Money < Balance.ExtendPrice) { hud.Toast(Short(Balance.ExtendPrice), true); return false; }
+            Spend(Balance.ExtendPrice);
+            m.Extend(Balance.ExtendPrice);
+            hud.Toast($"Extensão montada em «{m.bp.name}»: o braço chega mais 30 cm.", false);
+            return true;
         }
 
         Machine Put(Machine m)
@@ -969,14 +1243,17 @@ namespace Factory
         {
             if (e is Shelf s) return warehouse.RefuseMove(s, c, rot) == null;
             if (e is Dock d) return warehouse.RefuseDock(c, rot, d) == null;
-            if (e is LiftStation l) return LiftFits(l.kind, c, rot, l);
+            if (e is LiftStation l) return LiftFits(l.kind, c, rot, l, l.old);
             if (e is Pump w) return tubes.RefusePump(c, w.Ink, w) == null;
+            if (e is Crossover x) return RefuseCross(x.kind, c, rot, x) == null;
+            if (e is Vat a) return tubes.RefuseVat(a.kind, c, rot, a) == null;
             if (e is Bin t) return RefuseBin(c, t) == null;
             if (e is Turner u) return RefuseTurner(c, u) == null;
             if (e is Inspector v) return RefuseInspector(c, v) == null;
+            if (e is Checker k) return RefuseChecker(c, rot, k) == null;
             if (e is GlassPlant q) return RefusePlant(q.kind, c, rot, q) == null;
             if (e is Machine b && tubes.Refuse(b.bp, c, rot) != null) return false;
-            foreach (var p in e is Delivery ? Delivery.Footprint(c, rot) : (IEnumerable<Vector2Int>)Machine.Footprint(c, rot, (e as Machine)?.bp)) if (!FactoryGrid.Inside(p) || (grid[p] != null && grid[p] != e)) return false;
+            foreach (var p in e is Delivery ? Delivery.Footprint(c, rot) : (IEnumerable<Vector2Int>)Machine.Footprint(c, rot, (e as Machine)?.bp)) if (grid.Taken(p, e)) return false;
             return !(e is Machine m) || FloorNo(m.bp, c, rot) == null;
         }
 
@@ -985,7 +1262,7 @@ namespace Factory
         {
             if (!CanMove(e, c, rot))
             {
-                hud.Toast(e is Shelf k ? warehouse.RefuseMove(k, c, rot) : e is Dock n ? warehouse.RefuseDock(c, rot, n) : e is Pump w ? tubes.RefusePump(c, w.Ink, w) : e is Bin bin ? RefuseBin(c, bin) : e is Turner mesa ? RefuseTurner(c, mesa) : e is Inspector look ? RefuseInspector(c, look) : e is GlassPlant cold ? RefusePlant(cold.kind, c, rot, cold) : e is Machine u && tubes.Refuse(u.bp, c, rot) is string over ? over : e is LiftStation ? "Aqui não cabe. O elevador precisa do mesmo espaço livre em todos os níveis." : e is Delivery ? "Aqui não cabe. A entrega ocupa 2 por 3 células." : e is Machine o && FloorNo(o.bp, c, rot) is string no ? no : e is Machine { bp: { IsBooth: true } } ? "Aqui não cabe. A cabine ocupa 2 por 2 células." : "Aqui não cabe. São precisas 2 células livres.", true);
+                hud.Toast(e is Shelf k ? warehouse.RefuseMove(k, c, rot) : e is Dock n ? warehouse.RefuseDock(c, rot, n) : e is Pump w ? tubes.RefusePump(c, w.Ink, w) : e is Vat vat ? tubes.RefuseVat(vat.kind, c, rot, vat) : e is Crossover bridge ? RefuseCross(bridge.kind, c, rot, bridge) : e is Bin bin ? RefuseBin(c, bin) : e is Turner mesa ? RefuseTurner(c, mesa) : e is Inspector look ? RefuseInspector(c, look) : e is Checker judge ? RefuseChecker(c, rot, judge) : e is GlassPlant cold ? RefusePlant(cold.kind, c, rot, cold) : e is Machine u && tubes.Refuse(u.bp, c, rot) is string over ? over : e is LiftStation ? "Aqui não cabe. O elevador precisa do mesmo espaço livre em todos os níveis." : e is Delivery ? "Aqui não cabe. A entrega ocupa 2 por 3 células." : e is Machine o && FloorNo(o.bp, c, rot) is string no ? no : e is Machine { bp: { IsBooth: true } } ? "Aqui não cabe. A cabine ocupa 2 por 2 células." : "Aqui não cabe. São precisas 2 células livres.", true);
                 return null;
             }
             if (e is Delivery) return MoveDelivery(c, rot);
@@ -1001,13 +1278,28 @@ namespace Factory
             if (e is Machine m)
             {
                 RemoveEntity(m);
-                moved = Put(new Machine(m.bp, c, rot, world, m.Refund, m.Made) { id = m.id, Chosen = m.Chosen });
+                var same = new Machine(m.bp, c, rot, world, m.Paid, m.Made) { id = m.id, Chosen = m.Chosen };
+                same.SetArm(m.Arm);
+                same.SetWear(m.wear);
+                moved = Put(same);
                 tubes.Refresh();
             }
             else if (e is Pump p)
             {
                 RemoveEntity(p);
                 moved = PutPump(new Pump(p.Ink, c, rot, world, p.Refund) { id = p.id });
+            }
+            else if (e is Crossover x)
+            {
+                RemoveEntity(x);
+                moved = PutCross(new Crossover(x.kind, c, rot, world, x.Refund, x.Made) { id = x.id });
+            }
+            else if (e is Vat q)
+            {
+                RemoveEntity(q);
+                var t = new Vat(q.kind, c, rot, world, q.Refund) { id = q.id, Closed = q.Closed, Recipe = q.Recipe };
+                if (!q.Mixes) t.Fill(q.Ink);
+                moved = PutVat(t);
             }
             else if (e is Turner r)
             {
@@ -1020,6 +1312,12 @@ namespace Factory
                 var data = n.Data(c);
                 RemoveEntity(n);
                 moved = PutInspector(new Inspector(data, c, rot, world));
+            }
+            else if (e is Checker judge2)
+            {
+                var data = judge2.Data(c);
+                RemoveEntity(judge2);
+                moved = PutChecker(new Checker(data, c, rot, world));
             }
             else if (e is GlassPlant y)
             {
@@ -1047,13 +1345,9 @@ namespace Factory
             }
             else if (e is LiftStation l)
             {
-                var routes = new int[FactoryGrid.Levels];
-                for (int i = 0; i < routes.Length; i++) routes[i] = l.Route(i);
+                var data = l.Data(l.origin);
                 RemoveEntity(l);
-                var t = PlaceLift(l.kind, l.down, c, rot, l.id);
-                for (int i = 0; i < routes.Length; i++) t.SetRoute(i, routes[i]);
-                RefreshBelts();
-                moved = t;
+                moved = PutLift(LiftStation.From(data, new Vector2Int(c.x, FactoryGrid.Z(c)), rot, world));
             }
             Money = money;
             accounts.Today.built = built;
@@ -1266,9 +1560,12 @@ namespace Factory
         /// <summary>Deixa como novos estes tapetes, ou todos.</summary>
         public void CareBelts(IReadOnlyList<Belt> some = null)
         {
-            if (some == null) { var all = new List<Belt>(); foreach (var e in grid.entities) if (e is Belt b) all.Add(b); some = all; }
+            bool all = some == null;
+            if (all) { var belts = new List<Belt>(); foreach (var e in grid.entities) if (e is Belt b) belts.Add(b); some = belts; }
             care.Renew(some);
-            hud.Toast("Manutenção feita. Os tapetes estão como novos.", false);
+            bool lifts = false;
+            if (all) foreach (var e in grid.entities) if (e is LiftStation l) { l.wear = l.fault = l.broken = 0; lifts = true; }
+            hud.Toast($"Manutenção feita. Os tapetes{(lifts ? " e os elevadores" : "")} estão como novos.", false);
         }
 
         public void RepairBelts(IReadOnlyList<Belt> some)
@@ -1283,7 +1580,7 @@ namespace Factory
             if (Money < Balance.CarePrice) { hud.Toast(Short(Balance.CarePrice), true); return false; }
             Spend(Balance.CarePrice);
             care.Auto = true;
-            hud.Toast("Manutenção automática comprada. Os tapetes deixam de se gastar.", false);
+            hud.Toast("Manutenção automática comprada. Os tapetes e os elevadores deixam de se gastar.", false);
             return true;
         }
 
@@ -1325,11 +1622,18 @@ namespace Factory
             return delivery;
         }
 
+        /// <summary>Muda sempre que os tapetes ou o que está à volta deles mudam.</summary>
+        public int BeltsVersion { get; private set; }
+
+        /// <summary>O que a saída dos camiões paga agora por uma peça destas.</summary>
+        public int PriceOf(PartShape s) => orders.Current.Accepts(s) ? orders.Current.price : orders.PastFor(s) is Order o ? o.PastPrice : ScrapPrice;
+
         public void RefreshBelts()
         {
             BeltLanes.Fit(grid);
             foreach (var e in grid.entities) if (e is Belt b) b.Rebuild(grid);
             belts.Runs.Dirty = true;
+            BeltsVersion++;
             groups?.Tidy();
             power?.Fit();
             zones?.Fit();
@@ -1498,6 +1802,70 @@ namespace Factory
             else if (seatFloor.Truck.Manual) seatFloor.Truck.Follow();
         }
 
+        // ---------- Andar a pé ----------
+
+        Stroll stroll;
+        public Stroll Stroll => stroll;
+        public bool Walking => stroll != null;
+
+        /// <summary>Desce à fábrica, no sítio livre mais perto de onde a câmara está a olhar.</summary>
+        public void StartWalking()
+        {
+            if (Walking || Serving || Driving || workshop.IsOpen || showroom.IsOpen) return;
+            build.SetMode(BuildMode.Select);
+            build.Drop();
+            hud.ShowMenu(false);
+            stroll = new Stroll(this, rig.Aim.pivot, rig.Aim.yaw);
+        }
+
+        public void StopWalking()
+        {
+            if (!Walking) return;
+            var s = stroll;
+            stroll = null;
+            s.Leave();
+        }
+
+        // ---------- Manutenção dos braços ----------
+
+        ArmService service;
+        public ArmService Service => service;
+        public bool Serving => service != null;
+
+        /// <summary>Paga uma peça nova para um braço. Conta como manutenção do dia, e não como obra.</summary>
+        internal void PayParts(int price) { Money -= price; accounts.Today.parts += price; }
+
+        /// <summary>Troca já as peças gastas deste braço, pelo preço inteiro.</summary>
+        public bool CareArm(Machine m)
+        {
+            var due = ArmCare.Due(m.wear);
+            if (due.Count == 0) return false;
+            int price = ArmCare.Price(due, false);
+            if (Money < price) { hud.Toast(Short(price), true); return false; }
+            PayParts(price);
+            foreach (int z in due) m.wear[z] = 0;
+            hud.Toast($"Manutenção feita em «{m.bp.name}», por {Ui.Euro(price)}: {string.Join(", ", due.ConvertAll(z => Balance.ArmParts[z].ToLower()))}.", false);
+            return true;
+        }
+
+        /// <summary>Abre a manutenção à mão deste braço.</summary>
+        public void StartServing(Machine m)
+        {
+            if (Walking || Serving || Driving || workshop.IsOpen || showroom.IsOpen || !m.HasArm || m.removed) return;
+            build.SetMode(BuildMode.Select);
+            build.Drop();
+            hud.ShowMenu(false);
+            service = new ArmService(this, m);
+        }
+
+        public void StopServing()
+        {
+            if (!Serving) return;
+            var s = service;
+            service = null;
+            s.Leave();
+        }
+
         // ---------- Trajetos das empilhadoras ----------
 
         /// <summary>Desenha ou apaga um bocado do trajeto de uma empilhadora. É grátis.</summary>
@@ -1658,31 +2026,74 @@ namespace Factory
 
         // ---------- Elevadores ----------
 
-        public bool CanPlaceLift(LiftKind kind, Vector2Int c, int rot) => LiftFits(kind, c, rot, null);
+        public bool CanPlaceLift(LiftKind kind, Vector2Int c, int rot, bool old = false) => LiftFits(kind, c, rot, null, old);
 
-        bool LiftFits(LiftKind kind, Vector2Int c, int rot, Entity moving)
+        bool LiftFits(LiftKind kind, Vector2Int c, int rot, Entity moving, bool old)
         {
             var origin = new Vector2Int(c.x, FactoryGrid.Z(c));
-            int levels = LiftStation.Reach(kind, origin, rot);
+            int levels = LiftStation.Reach(kind, origin, rot, old);
             if (levels < 2) return false;
-            foreach (var p in LiftStation.Footprint(kind, origin, rot))
+            foreach (var p in LiftStation.Footprint(kind, origin, rot, old))
                 for (int l = 0; l < levels; l++)
                 {
                     var at = FactoryGrid.On(l, p);
-                    if (grid[at] != null && grid[at] != moving || grid.tubes.ContainsKey(at)) return false;
+                    if (grid[at] != null && grid[at] != moving || grid.Over(at) != null || grid.tubes.ContainsKey(at)) return false;
                 }
             return true;
         }
 
         /// <summary>Põe um elevador a atravessar os níveis todos que há neste sítio. São precisos pelo menos dois.</summary>
-        public LiftStation PlaceLift(LiftKind kind, bool down, Vector2Int c, int rot, int id = 0)
+        public LiftStation PlaceLift(LiftKind kind, bool down, Vector2Int c, int rot)
         {
             if (!CanPlaceLift(kind, c, rot))
             {
                 hud.Toast(FactoryGrid.Levels < 2 ? "Primeiro é preciso um segundo nível. Compra-o no \"+\", em cima." : "Aqui não cabe. O elevador precisa do mesmo espaço livre em pelo menos dois níveis seguidos, também sem tubos de tinta no teto.", true);
                 return null;
             }
-            var s = new LiftStation(kind, down, new Vector2Int(c.x, FactoryGrid.Z(c)), rot, world) { id = id };
+            int price = LiftPrice(kind, c, rot);
+            if (Money < price) { hud.Toast(Short(price), true); return null; }
+            Spend(price);
+            return PutLift(new LiftStation(kind, down, new Vector2Int(c.x, FactoryGrid.Z(c)), rot, world) { paid = price });
+        }
+
+        /// <summary>O preço de um elevador neste sítio, conforme os níveis que lá atravessa.</summary>
+        public static int LiftPrice(LiftKind kind, Vector2Int c, int rot) => Balance.LiftPrice(kind, LiftStation.Reach(kind, new Vector2Int(c.x, FactoryGrid.Z(c)), rot));
+
+        /// <summary>Melhora um elevador até este nível. Nunca baixa.</summary>
+        public bool RaiseLift(LiftStation l, int level)
+        {
+            if (level <= l.level) return false;
+            int cost = Balance.LiftUpgrade(l.kind, l.level, level);
+            if (Money < cost) { hud.Toast(Short(cost), true); return false; }
+            Spend(cost);
+            l.paid += cost;
+            l.level = level;
+            return true;
+        }
+
+        public void PaceLift(LiftStation l, int pace) => l.pace = Mathf.Clamp(pace, Balance.MinPace, 100);
+
+        /// <summary>
+        /// Acerta um elevador com os tapetes que o alimentam: ele passa a andar pelo menos ao fim do verde, e eles não entregam mais do que
+        /// ele leva. Um tapete não anda abaixo do mínimo do cursor.
+        /// </summary>
+        public void MatchLift(LiftStation l)
+        {
+            if (l.Pace < Balance.GreenPace) PaceLift(l, Balance.GreenPace);
+            foreach (var b in l.Feeders)
+            {
+                int pace = l.PaceFor(b);
+                if (b.Pace > pace) PaceBelts(care.PiecesOf(new[] { b }).SelectMany(p => p).ToList(), pace);
+            }
+            hud.Toast($"Acertado. O elevador leva até {l.FullRate:0} peças por minuto.", false);
+        }
+
+        public void RepairLift(LiftStation l) { l.broken = l.fault = 0; hud.Toast("Elevador reparado.", false); }
+
+        public void CareLift(LiftStation l) { l.wear = l.fault = l.broken = 0; hud.Toast("Manutenção feita. O elevador está como novo.", false); }
+
+        LiftStation PutLift(LiftStation s)
+        {
             grid.Add(s);
             // Os tapetes que já acabavam em frente a uma entrada ficam ligados.
             for (int l = 0; l < s.Levels; l++)

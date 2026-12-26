@@ -437,7 +437,9 @@ namespace Factory
 
         /// <summary>Malhas usadas por vários modelos ao mesmo tempo. Nunca se apagam com um deles.</summary>
         static readonly HashSet<Mesh> shared = new HashSet<Mesh>();
+        internal static HashSet<Mesh> Shared => shared;
         public static void Share(Mesh mesh) { if (mesh) shared.Add(mesh); }
+        internal static void Unshare(Mesh mesh) => shared.Remove(mesh);
 
         /// <summary>Apaga um modelo e as malhas feitas só para ele.</summary>
         public static void DestroyTree(GameObject go)

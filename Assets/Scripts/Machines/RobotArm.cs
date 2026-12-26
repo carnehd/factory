@@ -14,7 +14,7 @@ namespace Factory
         internal static readonly Vector3 Between = new Vector3(-0.5f, 0, 0.3f);
         public readonly Vector3 foot;
         /// <summary>Sítio do punho quando não há nada para fazer: por cima da borda do tapete.</summary>
-        public readonly Vector3 restAt;
+        public Vector3 restAt { get; private set; }
         /// <summary>De onde o braço chega melhor à peça: de cima, do lado do pé e da entrada.</summary>
         public static readonly Vector3 Side = new Vector3(-0.35f, 1, -0.35f);
 
@@ -36,7 +36,24 @@ namespace Factory
         }
 
         /// <summary>A câmara está a ver o braço de perto.</summary>
-        public bool Seen => near.isVisible;
+        public bool Seen => Crowd.Ready ? sight < Crowd.Near : near.isVisible;
+        /// <summary>A que distância está a câmara que o vê, ou infinito.</summary>
+        float sight = float.PositiveInfinity;
+        readonly int turn;
+        static int turns;
+        /// <summary>Vale a pena mexer o braço nesta imagem. Fora da vista não, e muito longe já é um bloco parado.</summary>
+        /// <summary>Nas contas do jogo o braço não se mexe: mexe-se depois, uma vez por imagem, se alguém o vir.</summary>
+        internal bool Later => !Watched || Crowd.Ready && Crowd.Still && CatchUp != null && !now;
+        bool now;
+        internal Posing Now() { now = true; return new Posing { arm = this }; }
+        internal struct Posing : System.IDisposable { internal RobotArm arm; public void Dispose() => arm.now = false; }
+        internal bool Watched => !Crowd.Still || sight < (Crowd.Levels ? Crowd.Block * 1.05f : float.MaxValue) && (sight < 25 || (Time.frameCount + turn) % (sight < 60 ? 2 : 4) == 0);
+        /// <summary>Põe o braço como devia estar, quando volta a ser visto.</summary>
+        internal System.Action CatchUp;
+        /// <summary>Raio que apanha a máquina, o braço levantado e a sombra dele.</summary>
+        const float Round = 3.6f;
+        /// <summary>Até onde se fazem as mangueiras. Mais longe que o pormenor, para não desaparecerem na troca.</summary>
+        const float HoseTo = 28;
 
         // ---------- Com outra ferramenta ----------
 
@@ -57,12 +74,14 @@ namespace Factory
         RobotArm(int color, Transform parent, bool twoTables, RealReach.Lines lines = null, bool sand = false, System.Action<RobotArm, Part.Group> dress = null)
         {
             (this.lines, this.sand) = (lines, sand);
+            turn = turns++;
             foot = twoTables ? Between : Beside;
             at = restAt = twoTables ? new Vector3(-0.5f, 1.75f, -0.1f) : new Vector3(-0.5f, 1.7f, 0);
             root = new GameObject("Braço robô").transform;
             root.SetParent(parent, false);
             root.gameObject.layer = parent.gameObject.layer;
-            var g = new Part.Group();
+            var g = group = new Part.Group();
+            paint = color;
             upper = Part.Get("Braço", k => { RealSaw.Upper(k); RealTips.Tubes(k, true); }).Show(root, g, color);
             near = g.First;
             turret = Part.Get("Torre", RealSaw.Turret).Show(root, g, color);
@@ -123,32 +142,94 @@ namespace Factory
             shoulder = foot + turret.localRotation * RealSaw.Shoulder;
             d = w - shoulder;
             float x = Vector3.Dot(d, fwd), len = Mathf.Max(0.12f, new Vector2(x, d.y).magnitude);
-            // Para lá do alcance o braço estica um pouco, em vez de largar a ponta.
-            float stretch = Mathf.Max(1, len / ((Link1 + Link2) * 0.999f)), l1 = Link1 * stretch, l2 = Link2 * stretch;
-            Longest = Mathf.Max(Longest, stretch);
+            // O braço nunca estica. Com a extensão, o tubo sai só o que faltar, quando o cotovelo já está quase direito.
+            const float most = (Link1 + Link2) * 0.999f;
+            float over = Mathf.Max(0, len - most), slid = Extended ? Mathf.Clamp(len - 0.97f * (Link1 + Link2), 0, RealReach.Stroke) : 0, l1 = Link1, l2 = Link2 + slid;
+            Lacked = Mathf.Max(Lacked, over);
+            over = Mathf.Max(0, over - (Extended ? RealReach.Stroke : 0));
+            Longest = Mathf.Max(Longest, 1 + over / most);
+            if (over > ArmReach.Slack)
+            {
+                // Não chega: fica todo estendido na direção do trabalho, e a ponta fica por alcançar.
+                w = shoulder + (fwd * x + up * d.y).normalized * (l1 + l2) * 0.999f;
+                d = w - shoulder;
+                (x, len) = (Vector3.Dot(d, fwd), (l1 + l2) * 0.999f);
+            }
+            len = Mathf.Min(len, (l1 + l2) * 0.999f);
             float rise = Mathf.Atan2(d.y, x) + Mathf.Acos(Mathf.Clamp((l1 * l1 + len * len - l2 * l2) / (2 * l1 * len), -1, 1));
             Vector3 one = fwd * Mathf.Cos(rise) + up * Mathf.Sin(rise), elbow = shoulder + one * l1, two = (w - elbow).normalized;
-            Put(upper, shoulder, right, one, stretch);
-            Put(fore, elbow, right, two, stretch);
+            Put(upper, shoulder, right, one);
+            Put(fore, elbow, right, two);
 
             // O eixo do punho fica a direito com o antebraço e com a ponta. Dos dois lados possíveis, o mais perto do que estava.
             if (Vector3.Dot(axis, right) < -0.2f) axis = right;
             Vector3 a = Vector3.Cross(outward, two);
             if (Vector3.Dot(a, axis) < 0) a = -a;
             axis = Vector3.ProjectOnPlane(a + axis * 0.06f, outward).normalized;
-            Put(fork, w - two * Link2, Vector3.ProjectOnPlane(axis, two).normalized, two, 1);
-            Put(hand, w, axis, outward, 1);
+            Put(fork, w - two * Link2, Vector3.ProjectOnPlane(axis, two).normalized, two);
+            Put(hand, w, axis, outward);
             moved = true;
         }
 
-        /// <summary>O mais que algum braço já teve de esticar. 1 é nada.</summary>
+        // ---------- Extensão ----------
+
+        /// <summary>Tem a extensão: um tubo de aço que sai do antebraço até 30 cm.</summary>
+        public bool Extended { get; private set; }
+        /// <summary>O mais que faltou a um braço normal desde que se pôs a zero, em metros.</summary>
+        internal float Lacked;
+        internal GameObject Root => root.gameObject;
+        readonly Part.Group group;
+        readonly int paint;
+        GameObject sleeve, tube;
+
+        /// <summary>Monta ou tira a extensão.</summary>
+        public void Extend(bool on)
+        {
+            if (Extended == on) return;
+            Extended = on;
+            if (on && !sleeve)
+            {
+                sleeve = Part.Get("Extensão, camisa", RealReach.Sleeve).Show(fore, group, paint).gameObject;
+                tube = Part.Get("Extensão, tubo", RealReach.Tube).Show(fork, group, paint).gameObject;
+                group.Close(root.gameObject);
+                foreach (var t in root.GetComponentsInChildren<Transform>(true)) t.gameObject.layer = root.gameObject.layer;
+            }
+            if (sleeve) { sleeve.SetActive(on); tube.SetActive(on); }
+            Bend(at, dir);
+        }
+
+        // ---------- Manutenção ----------
+
+        /// <summary>Onde fica a ponta com o braço parado para manutenção: estendido para a frente, com as tampas viradas para fora da máquina.</summary>
+        Vector3 ServeAt => foot + RealSaw.Shoulder + new Vector3(0, 0.07f - Flange, 0.8f);
+        /// <summary>Tem a torre e o garfo abertos no lugar dos dele, e as mangueiras não passam à frente das tampas.</summary>
+        bool opened;
+        internal Transform Fork => fork;
+        internal int Paint => paint;
+
+        /// <summary>Faz uma coisa com o sítio de descanso trocado pelo da manutenção.</summary>
+        internal void Serving(System.Action pose)
+        {
+            var was = restAt;
+            restAt = ServeAt;
+            try { pose(); } finally { restAt = was; }
+        }
+
+        /// <summary>Esconde a torre e o garfo, para se porem no lugar os que se abrem, ou volta a mostrá-los.</summary>
+        internal void Open(bool on)
+        {
+            opened = on;
+            moved = true;
+            foreach (var t in new[] { turret, fork }) foreach (Transform c in t) if (c.name is "Perto" or "Sombra" or "Meio" or "Longe") c.gameObject.SetActive(!on);
+        }
+
+        /// <summary>O mais que faltou a algum braço para chegar ao trabalho. 1 é nada.</summary>
         public static float Longest { get; internal set; } = 1;
 
-        static void Put(Transform t, Vector3 p, Vector3 x, Vector3 y, float stretch)
+        static void Put(Transform t, Vector3 p, Vector3 x, Vector3 y)
         {
             t.localPosition = p;
             t.localRotation = Quaternion.LookRotation(Vector3.Cross(x, y), y);
-            t.localScale = new Vector3(1, stretch, 1);
         }
 
         // ---------- Mangueiras a mais ----------
@@ -225,16 +306,30 @@ namespace Factory
         sealed class Flow : MonoBehaviour
         {
             public RobotArm arm;
-            void LateUpdate() => arm.Tubes();
+            bool placed;
+            Vector3 middle;
+            void LateUpdate()
+            {
+                if (Crowd.Ready)
+                {
+                    // A máquina não sai do sítio: basta ver onde está de vez em quando.
+                    if (!placed || (Time.frameCount + arm.turn) % 32 == 0) (placed, middle) = (true, arm.root.position + Vector3.up * 0.9f);
+                    arm.sight = Crowd.Sight(middle, Round);
+                    if (arm.Watched) arm.CatchUp?.Invoke();
+                }
+                arm.Tubes();
+            }
         }
 
         void Tubes()
         {
-            bool seen = near.isVisible;
+            bool seen = Crowd.Ready ? sight < (Crowd.Levels ? HoseTo : Crowd.Near) : near.isVisible;
             if (tubes && tubes.gameObject.activeSelf != seen) tubes.gameObject.SetActive(seen);
             if (!seen)
             {
                 if (!tubes || (away += Time.unscaledDeltaTime) < 10) return;
+                foreach (var h in new[] { main, air, cable, feed }) h?.Drop();
+                foreach (var h in more) h.Drop();
                 Kit.DestroyTree(tubes.gameObject);
                 tubes = null;
                 return;
@@ -246,9 +341,31 @@ namespace Factory
                 if (made == Time.frameCount) return;
                 made = Time.frameCount;
                 Dress();
+                return;
             }
-            else if (moved) Flex();
+            if (Crowd.Ready)
+            {
+                bool dark = !Crowd.Levels || sight < 10;
+                main.Dark = air.Dark = cable.Dark = dark;
+                if (feed != null) feed.Dark = dark;
+                foreach (var h in more) h.Dark = dark;
+                // Com folga, para não andar sempre a trocar com a câmara parada na fronteira.
+                if (Crowd.Levels && (sight > 11 || sight < 10))
+                {
+                    bool plain = sight > 11;
+                    main.Plain = air.Plain = cable.Plain = plain;
+                    if (feed != null) feed.Plain = plain;
+                    foreach (var h in more) h.Plain = plain;
+                }
+            }
+            if (!moved || Crowd.Ready && sight >= 12 && (Time.frameCount + turn) % 2 != 0) return;
+            Hose.Together = Crowd.Ready;
+            Flex();
+            Hose.Together = false;
         }
+
+        /// <summary>Para os ensaios: quanto as mangueiras desenhadas falham o braço, em metros, ou -1 se não as tem à vista.</summary>
+        internal float HoseGap() => !tubes || !tubes.gameObject.activeSelf || moved ? -1 : Mathf.Max(main.Gap(), Mathf.Max(air.Gap(), cable.Gap()));
 
         /// <summary>Faz já as mangueiras, para uma fotografia.</summary>
         public void Dress()
@@ -270,17 +387,21 @@ namespace Factory
             moved = false;
             Leads();
             Vector3 T(float a, float b, float c) => turret.localPosition + turret.localRotation * new Vector3(a * turret.localScale.x, b, c);
-            Vector3 U(float a, float b, float c) => upper.localPosition + upper.localRotation * new Vector3(a, b * upper.localScale.y, c);
-            Vector3 F(float a, float b, float c) => fore.localPosition + fore.localRotation * new Vector3(a, b * fore.localScale.y, c);
+            Vector3 U(float a, float b, float c) => upper.localPosition + upper.localRotation * new Vector3(a, b, c);
+            Vector3 F(float a, float b, float c) => fore.localPosition + fore.localRotation * new Vector3(a, b, c);
+            // Com a extensão, a mangueira faz um laço de folga, que estica com o tubo.
+            float slid = Extended ? (fork.localPosition - fore.localPosition).magnitude : 0;
+            Vector3 Loop(float a, float c) => F(a, 0.62f + slid * 0.4f, c - 0.035f - (RealReach.Stroke - slid) * 0.3f);
             Vector3 H(float a, float b, float c) => hand.localPosition + hand.localRotation * new Vector3(a, b, c);
             Vector3 end = plugged ? plug : H(0.045f, -0.085f, -0.03f), way = plugged ? plugDir : (hand.localRotation * new Vector3(1, 0.5f, -0.5f)).normalized;
             if (lines != null) (end, way) = (H(0.077f, -Flange + 0.002f, 0), dir);
             // A caminho da ponta passa ao lado do punho, do lado em que ela tem a ligação.
             Vector3 side = Vector3.ProjectOnPlane(end - hand.localPosition, dir);
             side = side.sqrMagnitude > 1e-4f ? side.normalized : fork.localRotation * Vector3.right;
+            if (opened) side = fork.localRotation * Vector3.right;
             Vector3 by = hand.localPosition + side * 0.125f + dir * 0.02f;
             main.Set(T(-0.055f, 0.74f, -0.145f), T(-0.055f, 0.82f, -0.15f), U(-0.055f, 0.19f, -0.125f), U(-0.055f, 0.35f, -0.122f), U(-0.055f, 0.5f, -0.125f), U(-0.055f, 0.69f, -0.155f),
-                F(-0.05f, 0.1f, -0.15f), F(-0.045f, 0.31f, -0.12f), F(-0.045f, 0.44f, -0.11f), F(-0.045f, 0.56f, -0.108f), Vector3.Lerp(F(-0.02f, 0.68f, -0.14f), by, 0.35f), by, end + way * 0.05f, end);
+                F(-0.05f, 0.1f, -0.15f), F(-0.045f, 0.31f, -0.12f), F(-0.045f, 0.44f, -0.11f), F(-0.045f, 0.56f, -0.108f), Extended ? Loop(-0.04f, -0.11f) : Vector3.Lerp(F(-0.02f, 0.68f, -0.14f), by, 0.35f), by, end + way * 0.05f, end);
             if (lines != null)
             {
                 // No espaço da flange. Com a ferramenta rodada no punho, o tubo acompanha-a aos poucos.
@@ -296,8 +417,10 @@ namespace Factory
                         F(-0.075f, 0.1f, -0.155f), F(-0.07f, 0.31f, -0.13f), F(-0.07f, 0.56f, -0.12f), G(0.16f, 0.06f), G(0.05f, 0.035f), G(0.015f, 0.009f), G(0, 0));
                 }
             }
+            else if (opened) air.Set(T(0.005f, 0.74f, -0.145f), T(0.005f, 0.82f, -0.145f), U(-0.018f, 0.19f, -0.115f), U(-0.02f, 0.35f, -0.104f), U(-0.02f, 0.5f, -0.112f), U(-0.018f, 0.7f, -0.13f),
+                F(-0.012f, 0.1f, -0.125f), F(-0.01f, 0.31f, -0.105f), F(-0.014f, 0.44f, -0.088f), F(-0.01f, 0.56f, -0.095f), Extended ? Loop(0.05f, -0.09f) : F(0.05f, 0.7f, -0.1f), H(0.107f, 0.03f, 0.05f), H(0.075f, -0.07f, 0.095f), H(0.01f, -0.1f, 0.06f), H(-0.015f, -0.1f, 0.047f));
             else air.Set(T(0.005f, 0.74f, -0.145f), T(0.005f, 0.82f, -0.145f), U(-0.018f, 0.19f, -0.115f), U(-0.02f, 0.35f, -0.104f), U(-0.02f, 0.5f, -0.112f), U(-0.018f, 0.7f, -0.13f),
-                F(-0.012f, 0.1f, -0.125f), F(-0.01f, 0.31f, -0.105f), F(-0.014f, 0.44f, -0.088f), F(-0.01f, 0.56f, -0.095f), F(-0.03f, 0.72f, -0.1f), H(-0.06f, 0.03f, 0.075f), H(-0.035f, -0.06f, 0.075f), H(-0.015f, -0.1f, 0.047f));
+                F(-0.012f, 0.1f, -0.125f), F(-0.01f, 0.31f, -0.105f), F(-0.014f, 0.44f, -0.088f), F(-0.01f, 0.56f, -0.095f), Extended ? Loop(-0.005f, -0.09f) : F(-0.03f, 0.72f, -0.1f), H(-0.06f, 0.03f, 0.075f), H(-0.035f, -0.06f, 0.075f), H(-0.015f, -0.1f, 0.047f));
             cable.Set(T(0.045f, 0.74f, -0.145f), T(0.045f, 0.82f, -0.145f), U(0.012f, 0.19f, -0.105f), U(0.012f, 0.35f, -0.094f), U(0.012f, 0.5f, -0.1f), U(0.02f, 0.72f, -0.115f),
                 F(0.03f, 0.03f, -0.19f), F(0.048f, 0.07f, -0.2f), F(0.048f, 0.07f, -0.18f));
         }

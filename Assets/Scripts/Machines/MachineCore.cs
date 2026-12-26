@@ -8,6 +8,8 @@ namespace Factory
         /// <summary>Tenta garantir lugar para a peça à saída (0 = frente, 1 = lado).</summary>
         bool TryReserveOut(int slot, PartItem item);
         void PushOut(int slot, PartItem item);
+        /// <summary>Porque é que o braço não chega para juntar estas duas peças, ou null.</summary>
+        string TooFar(PartShape one, PartShape two) => null;
     }
 
     /// <summary>
@@ -27,6 +29,8 @@ namespace Factory
             public PartItem item;
             public Vector3 from;
             public float dist, length;
+            /// <summary>Onde a peça foi posta da última vez.</summary>
+            public Vector3? held;
             public bool reserved;
         }
 
@@ -80,6 +84,31 @@ namespace Factory
         internal const string Cracking = "A chapa racha: ";
         /// <summary>Porque é que a última peça passou sem ser trabalhada, ou null.</summary>
         public string Skipped { get; private set; }
+        /// <summary>Só nas de juntar: porque é que o braço não chega às peças que lá estão, ou null.</summary>
+        public string Far { get; private set; }
+        /// <summary>A parte da velocidade que o braço tem. Gasto, trabalha mais devagar. O tapete da máquina anda sempre igual.</summary>
+        internal float Pace = 1;
+
+        // ---------- Manutenção ----------
+
+        internal RobotArm Arm => arm;
+        /// <summary>As peças que estão agora na máquina.</summary>
+        internal IEnumerable<PartItem> Inside { get { foreach (var p in new[] { main, second, carried, slots[0].item, slots[1].item }) if (p != null) yield return p; } }
+        /// <summary>O braço não está a trabalhar nem segura nada.</summary>
+        bool Parked => !entering && carried == null && (AloneFirst != null || (main == null || step >= bp.steps.Count) && resting >= RestTime);
+        /// <summary>Acaba já a peça que tem nas mãos, para o braço ficar livre.</summary>
+        internal void Settle() { for (int i = 0; i < 4000 && !Parked; i++) Tick(0.02f); }
+        /// <summary>Leva o braço, aos poucos, para onde se faz a manutenção. Antes chama-se Arm.Mark.</summary>
+        internal void Park(float k) => arm.Serving(() => { if (assembly != null) assembly.Rest(k); else if (tools.Count > 0) tools[shown].Serve(arm, k); });
+        /// <summary>O braço volta ao sítio dele.</summary>
+        internal void Unpark()
+        {
+            arm.Mark();
+            if (AloneFirst != null) assembly.Rest(1); else resting = 0;
+        }
+
+        /// <summary>Monta ou tira a extensão do braço.</summary>
+        public void Extend(bool on) => arm?.Extend(on);
 
         public MachineCore(MachineBlueprint bp, Transform parent, IMachineHost host)
         {
@@ -96,6 +125,19 @@ namespace Factory
             ShowTool(0);
             if (tools.Count > 0) tools[0].Rest(arm, 1);
             SetLamp(0);
+            if (arm != null && booth == null && assembly == null) arm.CatchUp = CatchUp;
+            Crowd.Pack(root.transform);
+        }
+
+        /// <summary>Não se mexeu porque ninguém via.</summary>
+        bool stale;
+        void CatchUp()
+        {
+            if (!stale) return;
+            stale = false;
+            // Uma só vez por imagem, por muitos passos que o jogo tenha dado.
+            using var _ = arm.Now();
+            if (main != null && !entering && step < bp.steps.Count) TickStep(0); else TickRest(0);
         }
 
         /// <summary>As mangueiras só se fazem quando alguém as vê: para uma fotografia têm de estar já prontas.</summary>
@@ -134,8 +176,11 @@ namespace Factory
 
         public bool Empty => glass != null ? glass.Empty : main == null && second == null && carried == null && slots[0].item == null && slots[1].item == null;
 
+        int lit = -1;
         void SetLamp(int on)
         {
+            if (lit == on) return;
+            lit = on;
             for (int i = 0; i < 3; i++) if (lamps[i].activeSelf != (i == on)) lamps[i].SetActive(i == on);
         }
 
@@ -152,6 +197,7 @@ namespace Factory
             resting += dt;
             assembly?.Rest(resting >= RestTime ? 1 : Mathf.SmoothStep(0, 1, resting / RestTime) * 0.999f);
             if (tools.Count == 0) return;
+            if (resting < RestTime && arm != null && arm.Later) { stale = true; return; }
             tools[shown].Rest(arm, Mathf.SmoothStep(0, 1, resting / RestTime));
             if (resting < RestTime || shown == 0) return;
             // Já recolhido, troca para a ponta do primeiro passo.
@@ -204,6 +250,8 @@ namespace Factory
                 if (!SecondReady) { Waiting = true; return; }
                 joint = Joint.MakeCached(main.Shape, second.Shape, bp.steps[0]);
                 Problem = joint.problem;
+                // O braço não chega: as duas ficam à espera de uma extensão.
+                if ((Far = joint.Ok ? host?.TooFar(main.Shape, second.Shape) : null) != null) { Blocked = true; return; }
                 assembly.Begin(main, second, joint);
                 t = 1;
             }
@@ -240,8 +288,11 @@ namespace Factory
                 secondT = Mathf.Min(1, secondT + dt * Feed / Edge);
                 PlaceSecond();
             }
+            var leaving = slots[0].item;
+            float moved = leaving != null ? -slots[0].dist : 0;
             TickSlot(0, dt);
             TickSlot(1, dt);
+            if (leaving != null) moved += Mathf.Min(slots[0].dist, slots[0].length);
             if (main != null)
             {
                 if (entering)
@@ -252,9 +303,14 @@ namespace Factory
                     main.t.localRotation = Quaternion.identity;
                     if (z >= 0) { entering = false; BeginStep(0); }
                 }
-                else TickStep(dt);
+                else TickStep(dt * Pace);
             }
-            if (main == null || entering || step >= bp.steps.Count) TickRest(dt);
+            if (main == null || entering || step >= bp.steps.Count) TickRest(dt * Pace);
+            if (tools.Count > 0 && tools[0].oven != null && bp.IsFurnace)
+            {
+                bool sand = main != null && main.Shape.substance == Substance.Areia, wrong = main != null && !sand && main.Shape.substance != Substance.Vidro;
+                tools[0].oven.Tick(dt, Mathf.Max(moved, entering ? dt * Feed : 0), entering && sand ? Mathf.Clamp01(t / Edge) : 0, wrong ? main.Shape.size.y * S : 0);
+            }
             SetLamp(Blocked ? 2 : main != null && !Waiting ? 1 : 0);
         }
 
@@ -361,6 +417,8 @@ namespace Factory
 
             t += dt / Tools.Duration(s, before.substance);
             float u = Mathf.Min(1, t), swap = ToolVisual.SwapAt(s.type);
+            // Longe da vista só contam os momentos em que alguma coisa muda; o trabalho acaba à mesma hora.
+            if (arm != null && arm.Later && t < 1 && (swapped || u < swap)) { stale = true; return; }
             tools[step].Pose(before, u, arm);
             // As aparas saem da boca do furo enquanto a broca desce.
             if (s.type == ToolType.Broca && !result.missed && arm.Seen && tools[step].Chip(u))
@@ -389,19 +447,18 @@ namespace Factory
                 float k = Mathf.SmoothStep(0, 1, Mathf.InverseLerp(swap, 1, u));
                 main.t.localPosition = Vector3.Lerp(settleFrom, ToolVisual.Center(main.Shape), k);
             }
-            if (s.type == ToolType.Molde && !result.missed) main.Tint(Heat(u));
+            if (s.type == ToolType.Molde && !result.missed)
+            {
+                main.t.localPosition = tools[step].oven.Place(main.Shape, u, swapped);
+                if (swapped) main.Tint(hot);
+            }
             if (t < 1) return;
             main.t.localPosition = ToolVisual.Center(main.Shape);
             BeginStep(step + 1);
         }
 
+        /// <summary>Do forno sai vidro ainda laranja, que só arrefece no tapete ou no túnel.</summary>
         static readonly Color hot = new Color(1, 0.42f, 0.1f, 0.96f);
-
-        /// <summary>A areia fica em brasa, e sai vidro ainda laranja, que só arrefece no tapete ou no túnel.</summary>
-        Color? Heat(float u)
-        {
-            return swapped ? hot : Color.Lerp(Color.white, hot, Mathf.InverseLerp(0.1f, 0.45f, u));
-        }
 
         GameObject dust, curls;
         /// <summary>A serradura que cai debaixo da mesa, a partir do primeiro corte em madeira.</summary>
@@ -457,6 +514,7 @@ namespace Factory
             o.item = item;
             o.from = from;
             o.dist = 0;
+            o.held = null;
             o.length = slot == 0 ? Out - from.z : Edge - from.x;
             o.reserved = false;
         }
@@ -474,7 +532,8 @@ namespace Factory
             }
             // Sai a direito; é o tapete que a leva ao meio e a faz descer.
             Vector3 p = o.from + (slot == 0 ? Vector3.forward : Vector3.right) * Mathf.Min(o.dist, o.length);
-            o.item.t.localPosition = p;
+            // À espera de lugar não sai do sítio.
+            if (!Blocked || o.reserved || o.dist != wait || o.held != p) { o.item.t.localPosition = p; o.held = p; }
             if (o.dist < o.length) return;
             var item = o.item;
             o.item = null;
@@ -523,7 +582,7 @@ namespace Factory
                 g2.Close(holder);
                 return cell;
             }
-            if (bp.IsFurnace) return Furnace(bp, Pal.MachineColors[Mathf.Clamp(bp.color, 0, Pal.MachineColors.Length - 1)], parent);
+            if (bp.IsFurnace) return Oven.Body(bp, parent);
             var root = new GameObject((bp.IsAssembler ? "Montagem " : "Máquina ") + bp.name);
             root.transform.SetParent(parent, false);
             root.layer = parent.gameObject.layer;
@@ -538,7 +597,7 @@ namespace Factory
         }
 
         /// <summary>Onde está o quadro elétrico. Numa montagem fica entre as mesas, virado para a entrada.</summary>
-        static (Vector3 at, Quaternion turn) Panel(MachineBlueprint bp) => bp.IsBooth ? Booth.Panel :
+        static (Vector3 at, Quaternion turn) Panel(MachineBlueprint bp) => bp.IsBooth ? Booth.Panel : bp.IsFurnace ? (Oven.PanelAt, Quaternion.Euler(0, 180, 0)) :
             bp.IsAssembler ? (new Vector3(-0.5f, 0.2f, -0.34f), Quaternion.Euler(0, 180, 0)) : (new Vector3(-1.11f, 0.4f, 0.235f), Quaternion.identity);
 
         static readonly Mesh[] lampMesh = new Mesh[3];
@@ -553,15 +612,14 @@ namespace Factory
                 Kit.Share(lampMesh[which]);
             }
             var go = Kit.Show("Luz", root, lampMesh[which], lampMats[which]);
-            if (bp.IsFurnace)
-            {
-                go.transform.localPosition = new Vector3(-1.38f, 0.8f + which * 0.04f, -0.36f);
-                return go;
-            }
             var (at, turn) = Panel(bp);
             go.transform.localPosition = at + turn * new Vector3(-0.08f, 0.31f + which * 0.04f, 0.075f);
             return go;
         }
+
+        /// <summary>A mesma luz, para o que não é uma máquina com quadro.</summary>
+        internal static GameObject StateLamp(Transform root, int which) => Lamp(plain, root, which);
+        static readonly MachineBlueprint plain = new MachineBlueprint();
 
         static readonly Mesh[] arrowMesh = new Mesh[3];
         static readonly Material[][] arrowMats = new Material[3][];
@@ -579,45 +637,6 @@ namespace Factory
                 Kit.Share(arrowMesh[kind] = k.ToMesh("Setas", out arrowMats[kind]));
             }
             Kit.Show("Setas", root, arrowMesh[kind], arrowMats[kind]);
-        }
-
-        /// <summary>Forno: um túnel de tijolo por cima do tapete e, na célula ao lado, o queimador.</summary>
-        static GameObject Furnace(MachineBlueprint bp, int c, Transform parent)
-        {
-            const float top = BeltPath.Top;
-            var k = new Kit();
-            k.Box(new Vector3(-0.5f, 0.1f, 0), new Vector3(1.94f, 0.2f, 0.96f), Pal.Charcoal, 0.04f);
-            k.Box(new Vector3(-1, 0.24f, 0), new Vector3(0.86f, 0.08f, 0.86f), c, 0.03f);
-            k.Box(new Vector3(0, 0.27f, 0), new Vector3(0.82f, 0.18f, 0.96f), Pal.SteelDark, 0.02f);
-            k.Box(new Vector3(0, top - 0.04f, 0), new Vector3(0.74f, 0.08f, 0.78f), Pal.SteelDark, 0.02f);
-            foreach (int s in sides)
-            {
-                k.Rod(new Vector3(-0.38f, top - 0.045f, s * 0.44f), new Vector3(0.38f, top - 0.045f, s * 0.44f), 0.04f, 6, Pal.Steel);
-                // Paredes com tijolo refratário por dentro e cintas de aço por fora.
-                k.Box(new Vector3(s * 0.435f, top + 0.3f, 0), new Vector3(0.1f, 0.82f, 0.82f), c, 0.02f);
-                for (int r = 0; r < 4; r++)
-                    for (int i = 0; i < 4; i++)
-                        k.Box(new Vector3(s * 0.38f, top + 0.09f + r * 0.16f, -0.29f + i * 0.195f), new Vector3(0.02f, 0.145f, 0.18f), (r + i) % 2 == 0 ? Pal.Orange : Pal.Red);
-                foreach (int z in sides) k.Box(new Vector3(s * 0.45f, top + 0.3f, z * 0.3f), new Vector3(0.1f, 0.84f, 0.06f), Pal.Charcoal, 0.01f);
-                k.Box(new Vector3(0, top + 0.7f, s * 0.4f), new Vector3(0.96f, 0.12f, 0.08f), Pal.Charcoal, 0.015f);
-            }
-            k.Box(new Vector3(0, top + 0.69f, 0), new Vector3(0.78f, 0.02f, 0.72f), Pal.GlowWarm);
-            k.Box(new Vector3(0, top + 0.76f, 0), new Vector3(0.96f, 0.12f, 0.82f), c, 0.03f);
-            k.Box(new Vector3(0, top + 0.86f, 0), new Vector3(0.6f, 0.1f, 0.54f), Pal.Charcoal, 0.03f);
-            k.Cyl(new Vector3(0, top + 0.9f, 0), 0.15f, 0.12f, 0.34f, 12, Pal.SteelDark).Cyl(new Vector3(0, top + 1.24f, 0), 0.16f, 0.16f, 0.05f, 12, Pal.Steel);
-
-            // Botija de gás, ventoinha e tubo para a câmara.
-            k.Cyl(new Vector3(-1.12f, 0.28f, -0.08f), 0.17f, 0.17f, 0.52f, 14, Pal.Blue).Cyl(new Vector3(-1.12f, 0.8f, -0.08f), 0.17f, 0.06f, 0.1f, 14, Pal.Blue)
-                .Cyl(new Vector3(-1.12f, 0.9f, -0.08f), 0.035f, 0.035f, 0.08f, 8, Pal.SteelLight);
-            k.Rod(new Vector3(-1.12f, 0.94f, -0.08f), new Vector3(-0.72f, 0.94f, -0.08f), 0.025f, 6, Pal.Steel).Rod(new Vector3(-0.72f, 0.95f, -0.08f), new Vector3(-0.72f, 0.6f, -0.08f), 0.025f, 6, Pal.Steel);
-            k.Box(new Vector3(-0.72f, 0.48f, 0.04f), new Vector3(0.26f, 0.38f, 0.42f), Pal.SteelDark, 0.03f).Rod(new Vector3(-0.62f, 0.52f, 0.04f), new Vector3(-0.47f, 0.52f, 0.04f), 0.09f, 10, Pal.Steel);
-
-            k.Box(new Vector3(-1.36f, 0.48f, 0.33f), new Vector3(0.16f, 0.42f, 0.22f), Pal.Charcoal, 0.025f);
-            k.Box(new Vector3(-1.445f, 0.57f, 0.33f), new Vector3(0.02f, 0.14f, 0.16f), Pal.GlowBlue);
-            k.Cyl(new Vector3(-1.38f, 0.28f, -0.36f), 0.02f, 0.02f, 0.52f, 6, Pal.SteelDark);
-            k.Arrow(new Vector3(-0.66f, 0.285f, -0.32f), 0, 0.2f, Pal.Green);
-            k.Arrow(new Vector3(-0.66f, 0.285f, 0.34f), 0, 0.2f, Pal.Orange);
-            return k.Build("Forno " + bp.name, parent);
         }
     }
 }

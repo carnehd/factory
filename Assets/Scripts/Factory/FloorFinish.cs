@@ -264,11 +264,15 @@ namespace Factory
         static readonly int map = Shader.PropertyToID("_FloorMirrorMap"), size = Shader.PropertyToID("_FloorMirrorSize");
         /// <summary>Camada das claraboias e vigas, que só se veem no reflexo.</summary>
         public const int Ceiling = 30;
+        /// <summary>Camada da luz das janelas: só a veem o chão polido e os metais. Quem joga vê o céu pelo vidro.</summary>
+        public const int Daylight = 28;
 
+        internal const string Name = "Câmara espelhada";
         readonly Camera main, cam;
         /// <summary>Altura do chão que reflete. Os outros ficam com o reflexo genérico.</summary>
         public float height;
         RenderTexture rt;
+        Vector3 seenFrom, seenTo;
 
         public bool On { get; private set; }
 
@@ -276,11 +280,11 @@ namespace Factory
         {
             this.main = main;
             this.height = height;
-            cam = new GameObject("Câmara espelhada").AddComponent<Camera>();
+            cam = new GameObject(Name).AddComponent<Camera>();
             cam.depth = main.depth - 10;
             cam.clearFlags = CameraClearFlags.SolidColor;
             cam.backgroundColor = Color.clear;
-            cam.cullingMask = main.cullingMask | 1 << Ceiling;
+            cam.cullingMask = main.cullingMask | 1 << Ceiling | 1 << Daylight;
             cam.allowMSAA = false;
             var data = cam.gameObject.AddComponent<UniversalAdditionalCameraData>();
             data.renderPostProcessing = false;
@@ -288,9 +292,17 @@ namespace Factory
             // Obrigavam a desenhar as sombras outra vez, e num reflexo desfocado mal se notam.
             data.renderShadows = false;
             data.requiresDepthOption = CameraOverrideOption.Off;
-            RenderPipelineManager.beginCameraRendering += (_, c) => { if (c == cam) Extras(false); };
-            RenderPipelineManager.endCameraRendering += (_, c) => { if (c == cam) Extras(true); };
+            RenderPipelineManager.beginCameraRendering += (_, c) => { if (c == cam) { Extras(false); Rough(true); } };
+            RenderPipelineManager.endCameraRendering += (_, c) => { if (c == cam) { Extras(true); Rough(false); } };
             Set(false);
+        }
+
+        static float bias;
+        /// <summary>O reflexo é desfocado: com muitas máquinas chegam-lhe as versões de longe.</summary>
+        static void Rough(bool on)
+        {
+            if (on && bias == 0 && Crowd.Levels) { bias = QualitySettings.lodBias; QualitySettings.lodBias = bias * 0.35f; }
+            else if (!on && bias > 0) { QualitySettings.lodBias = bias; bias = 0; }
         }
 
         /// <summary>
@@ -358,7 +370,7 @@ namespace Factory
             }
             Shader.SetGlobalTexture(map, rt);
             Shader.SetGlobalVector(size, new Vector4(1f / w, 1f / h, 1, height));
-            int mask = main.cullingMask | 1 << Ceiling;
+            int mask = main.cullingMask | 1 << Ceiling | 1 << Daylight;
             // Os níveis por baixo deste não se podem refletir nele.
             for (int l = Mathf.RoundToInt(height / Lift.LevelHeight) - 1; l > 0; l--) mask &= ~(1 << FactoryGrid.Layer(l));
             cam.cullingMask = mask;
@@ -367,7 +379,12 @@ namespace Factory
             f.y = -f.y;
             // O de cima fica virado para baixo, para a imagem não sair trocada de lado.
             u = -new Vector3(u.x, -u.y, u.z);
-            cam.transform.SetPositionAndRotation(p, Quaternion.LookRotation(f, u));
+            var q = Quaternion.LookRotation(f, u);
+            // Com a câmara parada, basta desenhar o reflexo imagem sim, imagem não: é desfocado e não se nota.
+            bool same = Crowd.Ready && Crowd.Levels && (seenFrom - p).sqrMagnitude < 1e-8f && (seenTo - f).sqrMagnitude < 1e-10f && cam.fieldOfView == main.fieldOfView;
+            (seenFrom, seenTo) = (p, f);
+            cam.enabled = !same || Time.frameCount % 2 == 0;
+            cam.transform.SetPositionAndRotation(p, q);
             cam.fieldOfView = main.fieldOfView;
             cam.aspect = main.aspect;
             cam.nearClipPlane = main.nearClipPlane;

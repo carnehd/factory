@@ -6,55 +6,114 @@ namespace Factory
     /// <summary>Mangueira ou cabo que passa por vários pontos e se dobra com eles. Com anéis fica corrugada.</summary>
     public sealed class Hose
     {
-        const int Sides = 10, Fine = 160;
-        readonly float r;
-        readonly int rings;
+        const int Fine = 160;
+        readonly float r, length;
         readonly bool ribs;
-        readonly Mesh mesh;
-        readonly Vector3[] v, n, line = new Vector3[Fine + 1];
+        readonly MeshFilter shown;
+        /// <summary>A mangueira com os anéis todos, e a lisa, que só se faz se for precisa.</summary>
+        Cut whole, light;
+        readonly Vector3[] line = new Vector3[Fine + 1];
         readonly float[] far = new float[Fine + 1];
 
-        public int Triangles { get; }
+        /// <summary>Uma forma de a desenhar: quantos anéis e quantos lados leva.</summary>
+        sealed class Cut
+        {
+            public readonly int rings, sides;
+            public readonly Mesh mesh;
+            public readonly Vector3[] v, n;
+            public readonly float[] cos, sin;
+            public readonly int triangles;
+
+            public Cut(string name, float r, float length, int rings, int sides)
+            {
+                (this.rings, this.sides) = (rings, sides);
+                v = new Vector3[rings * (sides + 1)];
+                n = new Vector3[v.Length];
+                (cos, sin) = (Circle(Mathf.Cos, sides), Circle(Mathf.Sin, sides));
+                // Todas as mangueiras com a mesma medida se ligam da mesma maneira: só se faz uma vez.
+                if (!made.TryGetValue((r, length, rings, sides), out var kept)) made[(r, length, rings, sides)] = kept = Wire(r, length, rings, sides);
+                var (place, tr) = kept;
+                mesh = new Mesh { name = name };
+                mesh.MarkDynamic();
+                mesh.vertices = v;
+                mesh.normals = n;
+                mesh.SetUVs(0, place);
+                mesh.SetUVs(1, place);
+                mesh.colors = new Color[v.Length];
+                mesh.SetTriangles(tr, 0);
+                triangles = tr.Length / 3;
+            }
+
+            static readonly Dictionary<(float, float, int, int), (Vector2[], int[])> made = new Dictionary<(float, float, int, int), (Vector2[], int[])>();
+            static (Vector2[], int[]) Wire(float r, float length, int rings, int sides)
+            {
+                var place = new Vector2[rings * (sides + 1)];
+                var tr = new int[(rings - 1) * sides * 6];
+                for (int i = 0, k = 0; i < rings; i++)
+                    for (int j = 0; j <= sides; j++)
+                    {
+                        int x = i * (sides + 1) + j;
+                        place[x] = new Vector2(j * r * 6.3f / sides, i * length / rings);
+                        if (i == 0 || j == 0) continue;
+                        int a = x - sides - 2, b = x - sides - 1;
+                        (tr[k++], tr[k++], tr[k++], tr[k++], tr[k++], tr[k++]) = (a, b, x, a, x, x - 1);
+                    }
+                return (place, tr);
+            }
+        }
+
+        bool plain;
+        /// <summary>De longe os anéis são mais finos do que um ponto do ecrã: basta um tubo liso, que se dobra com muito menos contas.</summary>
+        internal bool Plain
+        {
+            set
+            {
+                if (plain == value) return;
+                plain = value;
+                if (plain) light ??= new Cut(whole.mesh.name, r, length, Mathf.CeilToInt(length / 0.035f) + 2, 6);
+                shown.sharedMesh = (plain ? light : whole).mesh;
+                var p = last;
+                last = null;
+                if (p != null) Set(p);
+            }
+        }
+
+        /// <summary>Apaga a forma que não está à vista: a outra vai com o objeto.</summary>
+        internal void Drop() { if (light != null) Object.Destroy((plain ? whole : light).mesh); }
+
+        /// <summary>Para os ensaios: a que distância está a ponta desenhada do sítio onde devia estar.</summary>
+        internal float Gap()
+        {
+            var use = plain ? light : whole;
+            var at = use.mesh.vertices;
+            Vector3 end = Vector3.zero;
+            for (int j = 0; j < use.sides; j++) end += at[at.Length - 1 - j] / use.sides;
+            return Vector3.Distance(end, last[last.Length - 1]);
+        }
+
+        public int Triangles => whole.triangles;
+        readonly MeshRenderer look;
+        /// <summary>De longe a sombra de uma mangueira não se distingue da do braço.</summary>
+        internal bool Dark { set { var m = value ? UnityEngine.Rendering.ShadowCastingMode.On : UnityEngine.Rendering.ShadowCastingMode.Off; if (look.shadowCastingMode != m) look.shadowCastingMode = m; } }
 
         /// <param name="length">Comprimento aproximado, para saber quantos anéis leva.</param>
         public Hose(string name, Transform parent, Material mat, float r, float length, bool ribs)
         {
             this.r = r;
             this.ribs = ribs;
-            rings = ribs ? Mathf.CeilToInt(length / 0.011f) * 4 : Mathf.CeilToInt(length / 0.02f) + 2;
-            v = new Vector3[rings * (Sides + 1)];
-            n = new Vector3[v.Length];
-            var place = new Vector2[v.Length];
-            var tr = new List<int>();
-            for (int i = 0; i < rings; i++)
-                for (int j = 0; j <= Sides; j++)
-                {
-                    int x = i * (Sides + 1) + j;
-                    place[x] = new Vector2(j * r * 0.63f, i * length / rings);
-                    if (i == 0 || j == 0) continue;
-                    int a = x - Sides - 2, b = x - Sides - 1;
-                    tr.AddRange(new[] { a, b, x, a, x, x - 1 });
-                }
-            mesh = new Mesh { name = name };
-            mesh.MarkDynamic();
-            mesh.vertices = v;
-            mesh.normals = n;
-            mesh.SetUVs(0, place);
-            mesh.SetUVs(1, place);
-            mesh.colors = new Color[v.Length];
-            mesh.SetTriangles(tr, 0);
-            Triangles = tr.Count / 3;
-            Kit.Show(name, parent, mesh, mat);
+            this.length = length;
+            whole = new Cut(name, r, length, ribs ? Mathf.CeilToInt(length / 0.011f) * 4 : Mathf.CeilToInt(length / 0.02f) + 2, 10);
+            look = Kit.Show(name, parent, whole.mesh, mat).GetComponent<MeshRenderer>();
+            shown = look.GetComponent<MeshFilter>();
         }
 
         Vector3[] last;
-        static readonly float[] cos = Circle(Mathf.Cos), sin = Circle(Mathf.Sin);
         const UnityEngine.Rendering.MeshUpdateFlags Quick = UnityEngine.Rendering.MeshUpdateFlags.DontValidateIndices | UnityEngine.Rendering.MeshUpdateFlags.DontRecalculateBounds;
 
-        static float[] Circle(System.Func<float, float> f)
+        static float[] Circle(System.Func<float, float> f, int sides)
         {
-            var a = new float[Sides + 1];
-            for (int j = 0; j <= Sides; j++) a[j] = f(j * Mathf.PI * 2 / Sides);
+            var a = new float[sides + 1];
+            for (int j = 0; j <= sides; j++) a[j] = f(j * Mathf.PI * 2 / sides);
             return a;
         }
 
@@ -68,6 +127,49 @@ namespace Factory
             for (int i = 0; same && i < p.Length; i++) same = (p[i] - last[i]).sqrMagnitude < 1e-9f;
             if (same) return;
             last = p;
+            if (!Together) { Work(); Upload(); }
+            else if (!waiting)
+            {
+                if (!hooked) { hooked = true; Application.onBeforeRender += Flush; }
+                waiting = true;
+                queue.Add(this);
+            }
+        }
+
+        /// <summary>Com muitos braços as mangueiras fazem-se todas ao mesmo tempo, nos vários núcleos, mesmo antes de se desenhar a imagem.</summary>
+        internal static bool Together;
+        static readonly List<Hose> queue = new List<Hose>();
+        bool waiting;
+        Bounds around;
+
+        static bool hooked;
+        static void Flush()
+        {
+            if (queue.Count == 0) return;
+            System.Threading.Tasks.Parallel.For(0, queue.Count, i => queue[i].Work());
+            foreach (var h in queue) { h.waiting = false; h.Upload(); }
+            queue.Clear();
+        }
+
+        void Upload()
+        {
+            var use = plain ? light : whole;
+            if (!use.mesh) return;
+            use.mesh.SetVertices(use.v, 0, use.v.Length, Quick);
+            use.mesh.SetNormals(use.n, 0, use.n.Length, Quick);
+            use.mesh.bounds = around;
+        }
+
+        /// <summary>Só contas: pode correr em qualquer núcleo.</summary>
+        void Work()
+        {
+            var p = last;
+            var use = plain ? light : whole;
+            int rings = use.rings, Sides = use.sides, Fine = plain ? 48 : Hose.Fine;
+            bool ribs = this.ribs && !plain;
+            // Com os anéis, a parte de fora e a de dentro ficam em média a esta distância do meio.
+            float r = this.ribs && plain ? this.r * 0.94f : this.r;
+            var (v, n, cos, sin) = (use.v, use.n, use.cos, use.sin);
             int spans = p.Length - 1;
             Vector3 low = p[0], high = p[0];
             for (int i = 0; i <= Fine; i++)
@@ -110,9 +212,7 @@ namespace Factory
                     m.z = (dz + fz) * unit;
                 }
             }
-            mesh.SetVertices(v, 0, v.Length, Quick);
-            mesh.SetNormals(n, 0, n.Length, Quick);
-            mesh.bounds = new Bounds((low + high) / 2, high - low + Vector3.one * (r * 2));
+            around = new Bounds((low + high) / 2, high - low + Vector3.one * (r * 2));
         }
     }
 }

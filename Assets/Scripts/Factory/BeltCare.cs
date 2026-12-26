@@ -5,7 +5,7 @@ using UnityEngine;
 namespace Factory
 {
     /// <summary>
-    /// Desgaste, avarias e manutenção dos tapetes. Cada tapete inteiro, de uma ponta à outra, gasta-se por igual. O desgaste normal
+    /// Desgaste, avarias e manutenção dos tapetes e dos elevadores. Cada tapete inteiro, de uma ponta à outra, gasta-se por igual. O desgaste normal
     /// é muito lento e só os erros o aceleram. Uma avaria só aparece a um tapete já gasto com um erro por corrigir, e avisa antes.
     /// </summary>
     public sealed class BeltCare
@@ -37,7 +37,9 @@ namespace Factory
             const float days = Every / (float)Accounts.DaySteps;
             Since += days;
             var pieces = Pieces;
-            bool down = pieces.Exists(p => p[0].broken > 0);
+            var lifts = new List<LiftStation>();
+            foreach (var e in game.grid.entities) if (e is LiftStation l) lifts.Add(l);
+            bool down = pieces.Exists(p => p[0].broken > 0) || lifts.Exists(l => l.broken > 0);
             foreach (var piece in pieces)
             {
                 var b0 = piece[0];
@@ -94,6 +96,35 @@ namespace Factory
                 Since = 0;
                 game.hud.Toast("Um tapete avariou. Clica nele para o reparar, ou espera que fique pronto sozinho.", true);
             }
+            foreach (var l in lifts) down |= Lifted(l, days, down);
+        }
+
+        /// <summary>O mesmo para um elevador: gasta-se a trabalhar, e mais depressa com o cursor alto ou com uma saída entupida.</summary>
+        bool Lifted(LiftStation l, float days, bool down)
+        {
+            if (l.off) return false;
+            if (l.broken > 0)
+            {
+                l.broken = Mathf.Max(0, l.broken - Every * Game.SimStep);
+                if (l.broken <= 0) { l.fault = 0; game.hud.Toast("O elevador avariado já foi reparado.", false); }
+                return false;
+            }
+            l.Watch();
+            if (l.Slow && !l.Matched && !l.told) { l.told = true; game.hud.Toast($"Um elevador leva menos peças do que o tapete lhe entrega. Clica nele e depois em \"Acertar\".", true); }
+            int cause = (l.Pace > Balance.GreenPace ? FastPace : 0) | (l.jam >= JamAfter ? Jammed : 0);
+            bool busy = l.Carrying > 0;
+            if (busy) l.wear = Mathf.Min(1, l.wear + days / Balance.BeltLife * Balance.PaceWear(l.Pace) * ((cause & Jammed) != 0 ? Balance.JamWear : 1));
+            if (Auto && Balance.WearState(l.wear) > 0) l.wear = 0;
+            int state = Balance.WearState(l.wear);
+            float due = state == 3 ? Balance.BreakVeryWorn : Balance.BreakWorn, had = l.fault;
+            l.cause = cause;
+            l.fault = state < 2 || cause == 0 ? 0 : had + (busy ? days : 0);
+            if (l.fault >= due / 2 && had < due / 2) game.hud.Toast($"Elevador {Balance.WearNames[state].ToLower()}: {CauseOf(cause)}. Corrige isto ou faz a manutenção, senão avaria.", true);
+            if (l.fault < due || down || Since < Balance.BreakEvery) return false;
+            l.broken = Balance.RepairTime;
+            Since = 0;
+            game.hud.Toast("Um elevador avariou. Clica nele para o reparar, ou espera que fique pronto sozinho.", true);
+            return true;
         }
 
         /// <summary>Todos os tapetes inteiros, cada um com as células dele.</summary>

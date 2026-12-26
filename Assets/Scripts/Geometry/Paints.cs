@@ -162,6 +162,14 @@ namespace Factory
             for (int i = 0; i < mixes.Count; i++) if (Id(mixes[i]) != OldGreen) yield return First + i;
         }
 
+        /// <summary>As cores com que estas peças estão pintadas.</summary>
+        internal static IEnumerable<int> On(params PartShape[] parts)
+        {
+            var all = new SortedSet<int>();
+            foreach (var s in parts) foreach (int key in s.SubmeshTags) if (key % 1000 - FaceTag.FirstPaint is int c && Exists(c)) all.Add(c);
+            return all;
+        }
+
         /// <summary>Partes de uma cor, pela ordem das cores base.</summary>
         public static int[] Parts(int id)
         {
@@ -292,6 +300,13 @@ namespace Factory
                 data = new File1();
                 File.Copy(path, path + ".estragado", true);
             }
+        }
+
+        /// <summary>As receitas que vieram no ficheiro da fábrica.</summary>
+        internal void Restore(List<Entry> saved)
+        {
+            data.recipes.Clear();
+            foreach (var e in saved ?? new List<Entry>()) if (e != null && !string.IsNullOrWhiteSpace(e.name) && Paints.Exists(e.color) && data.recipes.Count < Most) data.recipes.Add(e);
         }
 
         /// <summary>Guarda uma receita. Com um nome que já há, troca-a. Devolve falso se não couber ou não tiver nome.</summary>

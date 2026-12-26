@@ -78,6 +78,7 @@ namespace Factory
             go = new GameObject("Entrada");
             go.transform.SetParent(parent, false);
             model = new RealEntry(go.transform);
+            Crowd.Thin(go.transform);
             Sit(cell, rot);
         }
 

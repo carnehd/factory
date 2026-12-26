@@ -187,7 +187,9 @@ namespace Factory
     public sealed class RealTanks
     {
         /// <summary>More = o que os tanques cresceram em altura, sem ocuparem mais chão: 2,2 m até à tampa.</summary>
-        const float Rad = 0.37f, Tray = 0.005f, More = 0.74f, Beam = 2.42f;
+        const float Rad = 0.37f, Tray = 0.005f, Beam = 2.42f;
+        /// <summary>No jogo são mais baixos, para caberem debaixo dos tubos do teto.</summary>
+        internal static float More = 0.74f;
         static readonly Vector3 X = Vector3.right, Y = Vector3.up, Z = Vector3.forward;
         static readonly int[] Sides = { -1, 1 };
         static readonly string[] Inks = { "RealInkRed", "RealInkYellow", "RealInkBlue", "RealInkWhite", "RealInkBlack" };
@@ -220,7 +222,7 @@ namespace Factory
         /// <summary>Altura da tampa a uma distância do meio.</summary>
         static float Lid(float r) => 1.345f + More + 0.115f * Mathf.Sqrt(Mathf.Max(0, 1 - r * r / (0.362f * 0.362f)));
 
-        static void Tank(Link k, string ink, float level, int seed)
+        internal static void Tank(Link k, string ink, float level, int seed)
         {
             RealPlumbing.Tray(k, new Vector3(0, 0, -0.035f), 0.95f, 0.87f, 0.085f);
             RealPlumbing.Drips(k, ink, new Vector3(0, Tray, -0.035f), 0.84f, 0.76f, 46, 30 + seed);
@@ -256,7 +258,8 @@ namespace Factory
             }
 
             // Faixa de cor.
-            k.On(ink, default, X, Z, Y).Turn(72, (1.4f, Rad), (1.4f, Rad + 0.0013f), (1.72f, Rad + 0.0013f), (1.72f, Rad));
+            float band = 1.4f + Mathf.Min(0, More - 0.74f) * 0.7f;
+            k.On(ink, default, X, Z, Y).Turn(72, (band, Rad), (band, Rad + 0.0013f), (band + 0.32f, Rad + 0.0013f), (band + 0.32f, Rad));
 
             // Boca do meio, com abraçadeira, por onde entram os cabos, e a sonda de nível.
             Vector3 top = Y * More;
@@ -273,9 +276,10 @@ namespace Factory
             k.On(Metal, new Vector3(0.13f, More, 0.17f), X, Z, Y).Turn(20, (1.4f, 0.014f), (1.475f, 0.014f), (1.478f, 0.024f), (1.498f, 0.026f), (1.504f, 0.02f), (1.507f, 0));
 
             // Visor de nível: placa branca com riscos, tubo de vidro e a tinta lá dentro.
-            const float low = 0.655f, high = 1.2f + More, reach = Rad + 0.034f;
+            const float low = 0.655f, reach = Rad + 0.034f;
+            float high = 1.2f + More;
             k.On("RealInkWhite", new Vector3(0, (low + high) / 2, -Rad - 0.004f), X, Y, -Z).Plate(Mold.Rect(0.052f, high - low - 0.03f, 0.006f), 0, 0.004f, 0.001f);
-            for (int i = 0; i <= 50; i++)
+            for (int i = 0; i <= 50 && low + 0.04f + i * 0.0241f < high - 0.035f; i++)
                 foreach (int e in Sides)
                     k.On("RealInkBlack", new Vector3(e * (i % 5 == 0 ? 0.0175f : 0.0205f), low + 0.04f + i * 0.0241f, -Rad - 0.008f), X, Y, -Z).Plate(Mold.Rect(i % 5 == 0 ? 0.013f : 0.007f, 0.0018f, 0), 0, 0.0004f);
             foreach (float y in new[] { low, high })
@@ -296,12 +300,12 @@ namespace Factory
             RealPlumbing.BallValve(k, exit + Y * 0.325f, Y, -Z, X, 0.019f);
             // O tubo que sobe vem preso ao tanque.
             Vector3 up2 = Riser;
-            foreach (float y in new[] { 0.68f, 1.31f, 1.94f }) RealPlumbing.Clamp(k, up2 + Y * y, Y, Vector3.Lerp(up2, default, 1 - Rad / up2.magnitude) + Y * y);
+            foreach (float y in new[] { 0.68f, 1.31f, 1.94f }) if (y < 1.2f + More) RealPlumbing.Clamp(k, up2 + Y * y, Y, Vector3.Lerp(up2, default, 1 - Rad / up2.magnitude) + Y * y);
             foreach (float y in new[] { 0.42f, 1.6f }) RealPlumbing.Flange(k, up2 + Y * y, Y);
         }
 
         /// <summary>Sítio do tubo que sobe, a contar do meio do tanque.</summary>
-        static readonly Vector3 Riser = new Vector3(0.425f, 0, -0.12f);
+        internal static readonly Vector3 Riser = new Vector3(0.425f, 0, -0.12f);
 
         static void Rack(Link k, Vector3 first)
         {

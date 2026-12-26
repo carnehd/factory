@@ -520,7 +520,7 @@ namespace Factory
             dot = Ui.Box("fork-dot", "upgrade-dot");
             dot.Add(new Icon("gear", 34));
             r = Row(dot, false, null);
-            about = Names("Manutenção automática", "Trata sozinha do desgaste dos tapetes, para andarem sempre como novos.");
+            about = Names("Manutenção automática", "Trata sozinha do desgaste dos tapetes e dos elevadores, para andarem sempre como novos.");
             about.AddToClassList("wide");
             r.Add(about);
             r.Add(Ui.Box("grow"));
@@ -652,10 +652,12 @@ namespace Factory
                 }
                 foreach (var z in l.zones) foreach (var p in z.Rect.allPositionsWithin) Square(p, Color.Lerp(Pal.Get(Zones.Colors[z.color].pal), Color.white, 0.6f));
                 foreach (var b in l.belts) Square(b.cell, new Color(0.24f, 0.29f, 0.35f));
-                foreach (var e in l.lifts) foreach (var p in LiftStation.Footprint((LiftKind)e.kind, e.cell, e.rot)) Square(p, new Color(0.18f, 0.48f, 0.82f));
+                foreach (var e in l.lifts) foreach (var p in LiftStation.Footprint((LiftKind)e.kind, e.cell, e.rot, e.era == 0)) Square(p, new Color(0.18f, 0.48f, 0.82f));
                 foreach (var b in l.bins) Square(b.cell, new Color(0.12f, 0.64f, 0.54f));
                 foreach (var t in l.turners) Square(t.cell, new Color(0.12f, 0.64f, 0.54f));
                 foreach (var v in l.inspectors) Square(v.cell, new Color(0.12f, 0.64f, 0.54f));
+                foreach (var x in l.crosses) foreach (var p in Crossover.Footprint((CrossKind)x.kind, x.cell, x.rot)) Square(p, new Color(0.45f, 0.5f, 0.56f));
+                foreach (var k in l.checkers) foreach (var p in Checker.Footprint(k.cell, k.rot)) Square(p, new Color(0.12f, 0.64f, 0.54f));
                 foreach (var q in l.plants) foreach (var p in GlassPlant.Footprint(q.cell, q.rot)) Square(p, new Color(0.12f, 0.64f, 0.54f));
                 foreach (var m in l.machines) foreach (var p in Machine.Footprint(m.cell, m.rot, l.designs[m.design])) Square(p, new Color(0.12f, 0.64f, 0.54f));
             };
