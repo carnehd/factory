@@ -241,6 +241,11 @@ namespace Factory
         public static Vector3 World(Vector2Int c) => new Vector3(c.x, Level(c) * Lift.LevelHeight, Z(c));
         public Entity this[Vector2Int c] => map.TryGetValue(c, out var e) ? e : null;
         public bool Free(Vector2Int c) => Inside(c) && !map.ContainsKey(c);
+        /// <summary>As pontes, pela célula que lhes fica por baixo. Só lá cabe um tapete.</summary>
+        readonly Dictionary<Vector2Int, Crossover> bridges = new Dictionary<Vector2Int, Crossover>();
+        public Crossover Over(Vector2Int c) => bridges.TryGetValue(c, out var b) ? b : null;
+        /// <summary>Não cabe aqui nada que não seja um tapete: a célula está ocupada, ou fica por baixo de uma ponte.</summary>
+        public bool Taken(Vector2Int c, Entity but = null) => !Inside(c) || this[c] != null && this[c] != but || Over(c) is Crossover b && b != but;
 
         /// <summary>O último número dado a uma coisa, uma zona ou uma marcação. Nunca se repetem.</summary>
         public int LastId { get; private set; }
@@ -265,6 +270,7 @@ namespace Factory
             Version++;
             if (e.id <= 0) e.id = NewId(); else Seen(e.id);
             entities.Add(e);
+            if (e is Crossover { Bridge: true } b) bridges[b.cell] = b;
             foreach (var c in e.cells) map[c] = e;
         }
 
@@ -273,6 +279,7 @@ namespace Factory
             e.removed = true;
             Version++;
             entities.Remove(e);
+            if (e is Crossover { Bridge: true } b) bridges.Remove(b.cell);
             foreach (var c in e.cells) map.Remove(c);
             e.OnRemoved();
             if (e.go) Object.Destroy(e.go);
@@ -332,6 +339,9 @@ namespace Factory
                 if (!p.t || !p.Hot) warm.RemoveAt(i);
             }
         }
+
+        /// <summary>De que controlo saiu, e como é que ele a contou. Acaba quando a peça chega ao fim da linha.</summary>
+        internal CheckerLog.Ticket ticket;
 
         /// <summary>Quanto é da peça de areia, ou da chapa, de que saiu: 1 é a peça inteira. É o que conta para a reciclar.</summary>
         public float share = 1;

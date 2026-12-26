@@ -47,9 +47,6 @@ namespace Factory
         bool Joint(Belt b) => b.Crossing || b.row != null && rolled.Contains(b.row);
         bool Narrow(Belt b) => b.InRun && !Joint(b) && (b.row == null || !flat.Contains(b.row));
 
-        /// <summary>O primeiro tapete feito com cada forma, e onde começa.</summary>
-        readonly Dictionary<string, (RealBelt belt, Vector3 at)> models = new Dictionary<string, (RealBelt, Vector3)>();
-
         public BeltRuns(FactoryGrid g) { grid = g; }
 
         /// <param name="time">O tempo de jogo que passou.</param>
@@ -62,7 +59,7 @@ namespace Factory
                 if (r.still || r.cells[0].Halted) continue;
                 float move = r.cells[0].Speed * time;
                 if (move <= 0) continue;
-                if (r.belt != null && r.cells[0].Queues) { Turn(r, move); continue; }
+                if (r.belt != null && r.cells[0].Queues) { if (!r.belt.Wait(ref move)) Turn(r, move); continue; }
                 r.belt?.Move(move);
                 r.crossing?.Move(move);
             }
@@ -87,7 +84,7 @@ namespace Factory
         Belt At(Vector2Int c) => grid[c] as Belt;
 
         /// <summary>A célula para onde este tapete continua sem interrupção, ou null.</summary>
-        Belt After(Belt b) => b.outs != 0 && At(b.cell + Dir.Cell(b.To)) is Belt n && Narrow(n) && n.From == b.To && Same(b, n) ? n : null;
+        Belt After(Belt b) => b.outs != 0 && At(b.cell + Dir.Cell(b.To)) is Belt n && Narrow(n) && n.From == b.To && Same(b, n) && grid.Over(n.cell) == null ? n : null;
         static bool Same(Belt a, Belt b) => a.off == b.off && a.level == b.level && a.kind == b.kind && a.Pace == b.Pace && a.resist == b.resist;
         Belt Before(Belt b) => At(b.cell - Dir.Cell(b.From)) is Belt p && Narrow(p) && After(p) == b ? p : null;
 
@@ -95,6 +92,7 @@ namespace Factory
         public void Fit()
         {
             Dirty = false;
+            BeltSystem.Fits++;
             Remade = 0;
             foreach (var r in runs.Values) r.used = false;
             Pieces.Clear();
@@ -199,20 +197,7 @@ namespace Factory
             r.cells = cells;
             if (!made) return;
             r.still = first.off;
-            // Um tapete com a forma de outro que já existe usa as malhas dele.
-            string like = null;
-            if (RealBelt.Copies(first.kind))
-            {
-                var form = new StringBuilder(head).Append(start ? 1 : 0).Append(end ? 1 : 0).Append(stop ? 1 : 0).Append((int)first.kind);
-                foreach (var (at, a, b) in steps) { var by = at - steps[0].Item1; form.Append(' ').Append(by.x).Append(',').Append(by.z).Append(',').Append(a * 4 + b); }
-                like = form.ToString();
-            }
-            if (like != null && models.TryGetValue(like, out var model) && !model.belt.Gone) r.belt = new RealBelt(model.belt, steps[0].Item1 - model.at, first.go.transform.parent);
-            else
-            {
-                r.belt = new RealBelt(steps, first.go.transform.parent, start, end, stop, first.kind, wide);
-                if (like != null) models[like] = (r.belt, steps[0].Item1);
-            }
+            r.belt = new RealBelt(steps, first.go.transform.parent, start, end, stop, first.kind, wide);
             FactoryGrid.Paint(r.belt.t.gameObject, FactoryGrid.Level(first.cell));
         }
 

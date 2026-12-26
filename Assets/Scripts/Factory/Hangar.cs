@@ -126,6 +126,8 @@ namespace Factory
         {
             float h = 4.6f + (FactoryGrid.Levels - 1) * Lift.LevelHeight;
             var k = new Kit();
+            var light = new Kit();
+            var glass = new RealSaw.Link("Vidros", parent);
             bool real = Kind < RealWall.Names.Length;
             var full = new List<Edge>();
             // Paredes inteiras ao fundo e à esquerda; à frente só uma baixinha, para se ver lá para dentro; à direita nenhuma.
@@ -134,12 +136,47 @@ namespace Factory
                 if (e.along && e.side < 0) Front(k, e);
                 else if (!e.along && e.side > 0) continue;
                 else if (real) full.Add(e);
-                else Wall(k, e.Point(e.from - 0.5f, 0, 0), e.Way, e.Count, h, -e.Out);
+                else Wall(k, glass, light, e.Point(e.from - 0.5f, 0, 0), e.Way, e.Count, h, -e.Out);
             }
+            glass.Show();
+            RealWall.Reflected(light.Build("Luz de fora", parent).transform);
             if (real) RealWall.Around(parent, Kind, full, h, out h);
             k.Build("Paredes", parent);
             var b = FactoryGrid.IndoorBounds;
             FloorMirror.Roof(parent, new Rect(b.x - 0.5f, b.y - 0.5f, b.width, b.height), Roof = h + 2.6f);
+        }
+
+        /// <summary>
+        /// As paredes que de cima não se põem, para se ver lá para dentro: a da direita e a da frente, com o portão aberto. Só fazem falta a
+        /// quem anda a pé, e não fazem sombra, para a luz ficar como sempre.
+        /// </summary>
+        public static GameObject Rest(Transform parent)
+        {
+            var root = new GameObject("Paredes de quem anda a pé");
+            root.transform.SetParent(parent, false);
+            float h = 4.6f + (FactoryGrid.Levels - 1) * Lift.LevelHeight;
+            var k = new Kit();
+            var full = new List<Edge>();
+            foreach (var e in Outline.Of(FactoryGrid.Indoor, FactoryGrid.IndoorBounds))
+            {
+                if (!(e.along ? e.side < 0 : e.side > 0)) continue;
+                bool gate = e.along && e.line == FactoryGrid.StoreSouth && e.from <= Warehouse.GateWest && e.to >= Warehouse.GateEast;
+                if (!gate) { full.Add(e); continue; }
+                if (e.from < Warehouse.GateWest) full.Add(new Edge(true, e.side, e.line, e.from, Warehouse.GateWest - 1, e.openA, false));
+                if (e.to > Warehouse.GateEast) full.Add(new Edge(true, e.side, e.line, Warehouse.GateEast + 1, e.to, false, e.openB));
+            }
+            if (Kind < RealWall.Names.Length) RealWall.Around(root.transform, Kind, full, h, out _);
+            else
+            {
+                var light = new Kit();
+                var glass = new RealSaw.Link("Vidros", root.transform);
+                foreach (var e in full) Wall(k, glass, light, e.Point(e.from - 0.5f, 0, 0), e.Way, e.Count, h, -e.Out);
+                glass.Show();
+                RealWall.Reflected(light.Build("Luz de fora", root.transform).transform);
+            }
+            k.Build("Paredes", root.transform);
+            foreach (var r in root.GetComponentsInChildren<Renderer>()) r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            return root;
         }
 
         /// <summary>Parede da frente cortada baixinha, para se ver lá para dentro, com o portão das empilhadoras.</summary>
@@ -162,29 +199,46 @@ namespace Factory
             k.Box(new Vector3((g0 + g1) / 2, 3.1f, z - 0.16f), new Vector3(1.2f, 0.1f, 0.03f), Pal.GlowGreen, 0.01f);
         }
 
-        static void Wall(Kit k, Vector3 origin, Vector3 along, float length, float h, Vector3 inward)
+        /// <param name="light">A luz das janelas, que só se vê nos reflexos.</param>
+        static void Wall(Kit k, RealSaw.Link glass, Kit light, Vector3 origin, Vector3 along, float length, float h, Vector3 inward)
         {
             Vector3 Size(float l, float y, float d) => new Vector3(Mathf.Abs(along.x) * l + Mathf.Abs(inward.x) * d, y, Mathf.Abs(along.z) * l + Mathf.Abs(inward.z) * d);
-            k.Box(origin + along * length / 2 + Vector3.up * h / 2 - inward * 0.1f, Size(length, h, 0.2f), Pal.WallLight);
+            int bays = Mathf.Max(1, Mathf.RoundToInt(length / 5.2f));
+            // Num troço curto não cabe uma janela. Uma fila por cada nível.
+            const float half = 1.22f, tall = 0.57f;
+            int rows = length / bays > 3.2f ? FactoryGrid.Levels : 0;
+            float Low(int row) => 3.15f + row * Lift.LevelHeight - tall;
+            void Solid(float s0, float s1, float y0, float y1) => k.Box(origin + along * (s0 + s1) / 2 + Vector3.up * (y0 + y1) / 2 - inward * 0.1f, Size(s1 - s0, y1 - y0, 0.2f), Pal.WallLight);
+            for (int r = 0; r <= rows; r++) Solid(0, length, r == 0 ? 0 : Low(r - 1) + tall * 2, r == rows ? h : Low(r));
+            for (int r = 0; r < rows; r++)
+                for (int i = 0; i <= bays; i++)
+                    Solid(i == 0 ? 0 : length * (i - 0.5f) / bays + half, i == bays ? length : length * (i + 0.5f) / bays - half, Low(r), Low(r) + tall * 2);
             k.Box(origin + along * length / 2 + Vector3.up * 0.6f + inward * 0.02f, Size(length, 1.2f, 0.08f), Pal.WallDark);
             k.Box(origin + along * length / 2 + Vector3.up * 1.23f + inward * 0.03f, Size(length, 0.07f, 0.12f), Pal.Yellow);
             k.Box(origin + along * length / 2 + Vector3.up * (h + 0.06f), Size(length + 0.2f, 0.16f, 0.4f), Pal.SteelDark);
             // Chapa ondulada, pilares e janelas.
             for (float s = 0.2f; s < length; s += 0.4f)
-                k.Box(origin + along * s + Vector3.up * (h + 1.25f) / 2 + inward * 0.02f, Size(0.14f, h - 1.3f, 0.06f), Pal.WallLight);
-            int bays = Mathf.Max(1, Mathf.RoundToInt(length / 5.2f));
+            {
+                float from = 1.275f, to = h - 0.025f;
+                void Rib(float y0, float y1) => k.Box(origin + along * s + Vector3.up * (y0 + y1) / 2 + inward * 0.02f, Size(0.14f, y1 - y0, 0.06f), Pal.WallLight);
+                if (Mathf.Abs(Mathf.Repeat(s, length / bays) - length / bays / 2) < half + 0.07f) for (int r = 0; r < rows; from = Low(r) + tall * 2, r++) Rib(from, Low(r));
+                Rib(from, to);
+            }
             for (int i = 0; i <= bays; i++)
                 k.Box(origin + along * (length * i / bays) + Vector3.up * h / 2 + inward * 0.12f, Size(0.28f, h, 0.28f), Pal.SteelDark, 0.03f);
-            // Num troço curto não cabe uma janela.
-            for (int i = 0; i < bays * FactoryGrid.Levels && length / bays > 3.2f; i++)
+            for (int i = 0; i < bays * rows; i++)
             {
-                // Uma fila de janelas por cada nível.
                 float up = i / bays * Lift.LevelHeight, at = length * (i % bays + 0.5f) / bays;
                 Vector3 c = origin + along * at + Vector3.up * (3.15f + up) + inward * 0.06f;
-                k.Box(c, Size(2.6f, 1.3f, 0.12f), Pal.Charcoal, 0.03f);
-                for (int p = -1; p <= 1; p++)
-                    for (int r = 0; r < 2; r++)
-                        k.Box(c + along * (p * 0.82f) + Vector3.up * (r * 0.58f - 0.29f) + inward * 0.05f, Size(0.74f, 0.5f, 0.06f), Pal.Window);
+                foreach (int d in new[] { -1, 1 })
+                {
+                    k.Box(c + Vector3.up * (d * 0.6f), Size(2.6f, 0.1f, 0.12f), Pal.Charcoal, 0.03f);
+                    k.Box(c + along * (d * 1.245f), Size(0.11f, 1.1f, 0.12f), Pal.Charcoal, 0.03f);
+                    k.Box(c + along * (d * 0.41f), Size(0.08f, 1.1f, 0.1f), Pal.Charcoal, 0.02f);
+                }
+                k.Box(c, Size(2.4f, 0.08f, 0.1f), Pal.Charcoal, 0.02f);
+                glass.On(RealWall.Pane, c - inward * 0.06f, along, Vector3.up, inward).Plate(Mold.Rect(half * 2, tall * 2, 0), -0.005f, 0.005f);
+                light.Box(c - inward * 0.1f, Size(half * 2, tall * 2, 0.02f), Pal.Window);
                 // Candeeiro por cima das janelas do último nível.
                 if (i < bays * (FactoryGrid.Levels - 1)) continue;
                 Vector3 l = origin + along * at + Vector3.up * (4.15f + up) + inward * 0.35f;

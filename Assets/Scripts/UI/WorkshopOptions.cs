@@ -551,6 +551,14 @@ namespace Factory
         PartShape DrillInput => Selected >= 0 && Selected < chain.Count && chain[Selected].input != null ? chain[Selected].input : TestPiece();
 
         /// <summary>Se a broca é curta para o furo que se pediu, o que falta. Null se chega.</summary>
+        /// <summary>O braço não chega a este passo: quanto falta, e o que se pode fazer.</summary>
+        string Farther()
+        {
+            float need = Draft.IsAssembler ? joint != null && joint.Ok ? ArmReach.Join(Draft, ArmReach.Key(Draft), first, second) : 0 : Selected >= 0 && Selected < Draft.steps.Count ? farBy : 0;
+            if (ArmReach.Say(need, from is { Extended: true }) is not string say) return null;
+            return char.ToUpper(say[0]) + say.Substring(1) + (ArmReach.Beyond(need) ? ". Roda a peça antes, ou muda o sítio." : $". Roda a peça antes, ou compra a extensão ({Balance.ExtendPrice} €) nos Detalhes da máquina.");
+        }
+
         string ShortDrill()
         {
             if (Selected < 0 || Selected >= Draft.steps.Count || Draft.steps[Selected] is not { type: ToolType.Broca } s) return null;
@@ -807,7 +815,7 @@ namespace Factory
         /// <summary>O que está mal no passo escolhido, por cima das opções de baixo.</summary>
         void ShowNotice()
         {
-            string bad = Selected >= 0 && Selected < wrong.Count ? wrong[Selected] : null, say = bad ?? ShortDrill() ?? hint;
+            string bad = Selected >= 0 && Selected < wrong.Count ? wrong[Selected] : null, say = bad ?? Farther() ?? ShortDrill() ?? hint;
             notice.Clear();
             notice.style.display = say == null ? DisplayStyle.None : DisplayStyle.Flex;
             if (say == null) return;

@@ -22,7 +22,12 @@ namespace Factory
         public const float ScanAt = G - 0.06f;
         /// <summary>Segundos de um empurrão, a parte em que a pá já largou a peça e a parte em que já subiu.</summary>
         public const float PushSeconds = 1.9f, Let = 0.72f, Free = 0.84f;
-        const float Pitch = 0.067f, RollR = 0.027f, High = 1.3f, RailY = T + 0.345f, RailZ = -0.26f, Side = 0.53f;
+        const float Pitch = 0.067f, RollR = 0.027f, RailZ = -0.26f, Side = 0.53f;
+        /// <summary>Quanto o pórtico e a calha da pá sobem, enquanto se faz o do jogo: lá passam peças mais altas do que na zona de testes.</summary>
+        static float Rise, Lift;
+        static float High => 1.3f + Rise;
+        static float RailY => T + 0.345f + Lift;
+        readonly float high = High, chainY = ChainY;
         static readonly Vector3 X = Vector3.right, Y = Vector3.up, Z = Vector3.forward;
         static readonly int[] Sides = { -1, 1 };
         const string Black = "RealBlack", Alu = "RealAlu", Galva = "RealGalva", Yellow = "RealYellow", Dark = "RealFrame", Grey = "RealCabinet",
@@ -33,12 +38,14 @@ namespace Factory
         /// <summary>Sítio do meio da pá, e se está em baixo, capaz de empurrar.</summary>
         public float Paddle { get; private set; }
         public bool Low { get; private set; }
+        /// <summary>O fundo da pá, a contar do tapete.</summary>
+        internal float Under => paddle.localPosition.y + 0.009f;
         /// <summary>Resultado que está no ecrã.</summary>
         public int Shown { get; private set; }
         /// <summary>Metade da grossura da pá com a borracha.</summary>
         public const float Thick = 0.017f;
 
-        readonly Link carriage, paddle;
+        readonly Transform carriage, paddle;
         readonly List<Transform> rollers = new List<Transform>(), links = new List<Transform>();
         readonly GameObject green, amber, red;
         readonly GameObject[] screens = new GameObject[4];
@@ -49,19 +56,8 @@ namespace Factory
             t = new GameObject("Controlo realista").transform;
             t.SetParent(parent, false);
             var gate = new Link("Pórtico", t);
-            Gantry(gate);
-            for (int i = 0; i < 3; i++) Eye(gate, new Vector3(0.365f - i * 0.13f, High - 0.085f, G - 0.06f));
-            Scanner(gate);
-            Monitor(gate);
-            var box = new Vector3(0.735f, 0.78f, G + 0.2f);
-            RealSaw.Cabinet(gate, box);
-            foreach (float y in new[] { 0.1f, -0.1f })
-            {
-                // Esquadros que prendem o quadro ao pilar.
-                gate.On(Galva, new Vector3(Side + 0.045f, box.y + y, box.z - 0.02f), X, Y, Z).Plate(Mold.Round(2, (0, -0.02f, 0.003f), (0.16f, -0.02f, 0.003f), (0.16f, 0.02f, 0.003f), (0, 0.02f, 0.003f)), -0.006f, 0, 0.001f, 1);
-                gate.On(Galva, new Vector3(Side + 0.045f, box.y + y, box.z - 0.02f), Z, Y, X).Plate(Mold.Round(2, (-0.006f, -0.02f, 0.003f), (0.07f, -0.02f, 0.003f), (0.07f, 0.02f, 0.003f), (-0.006f, 0.02f, 0.003f)), 0, 0.006f, 0.001f, 1);
-                gate.On(Bolt, new Vector3(Side + 0.051f, box.y + y, box.z + 0.03f), Z, Y, X).Bolt(0.014f, y * 9);
-            }
+            Gate(gate);
+            var box = Box;
             Triangles += gate.Show();
             green = RealSaw.Lamp(t, Pal.GlowGreen, box + new Vector3(-0.08f, 0.31f, 0.075f));
             amber = RealSaw.Lamp(t, Pal.GlowWarm, box + new Vector3(-0.08f, 0.35f, 0.075f));
@@ -72,36 +68,15 @@ namespace Factory
             Rail(cross);
             Triangles += cross.Show();
             Rollers();
-            carriage = new Link("Carro", t);
-            Carriage(carriage);
-            paddle = new Link("Pá", t);
-            Blade(paddle);
-            Triangles += carriage.Show() + paddle.Show();
+            Link car = new Link("Carro", t), push = new Link("Pá", t);
+            Carriage(car);
+            Blade(push);
+            Triangles += car.Show() + push.Show();
+            (carriage, paddle) = (car.t, push.t);
             Chain();
             Cables(box);
 
-            // Tudo o que dá luz: anéis das câmaras, barra, laser e ecrã.
-            var white = Glowing(new Color(0.93f, 0.97f, 1) * 2.6f, null);
-            var glass = new Mold();
-            for (int i = 0; i < 3; i++)
-                glass.Axes(new Vector3(0.365f - i * 0.13f, High - 0.085f - 0.1975f, G - 0.06f), X, Z, -Y).Turn(40, (0, 0.051f), (0.004f, 0.049f), (0.0045f, 0.029f), (0, 0.027f));
-            glass.Axes(new Vector3(0.4455f, T + 0.165f, G), Z, (Y + X * 0.35f).normalized, (-X + Y * 0.35f).normalized).Plate(Mold.Rect(0.4f, 0.03f, 0.006f), 0, 0.004f, 0.001f);
-            glass.Reset().Show("Luz", t, white).GetComponent<MeshRenderer>().shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-            var line = Glowing(new Color(1, 0.05f, 0.03f) * 2.4f, null);
-            Transform Strip(string name)
-            {
-                var go = new Mold().Plate(Mold.Rect(1, 1, 0), -0.5f, 0.5f).Show("Laser", t, line);
-                go.GetComponent<MeshRenderer>().shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-                return go.transform;
-            }
-            (beam, left, right, top, edgeA, edgeB) = (Strip("Feixe"), Strip("Esquerda"), Strip("Direita"), Strip("Topo"), Strip("Aresta"), Strip("Aresta"));
-            for (int i = 0; i < 4; i++)
-            {
-                var m = new Mold();
-                m.Axes(ScreenAt + ScreenTurn * Z * 0.0012f, ScreenTurn * -X, ScreenTurn * Y, ScreenTurn * Z).Label(default, 0.424f, 0.265f, 0, new Rect(0, 0, 1, 1));
-                screens[i] = m.Show("Ecrã", t, Glowing(Color.white * 1.15f, Picture(i - 1)));
-                screens[i].GetComponent<MeshRenderer>().shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-            }
+            (beam, left, right, top, edgeA, edgeB) = Shine();
             var lamp = new GameObject("Claridade").AddComponent<Light>();
             lamp.transform.SetParent(t, false);
             lamp.transform.localPosition = new Vector3(0.1f, High - 0.3f, G - 0.04f);
@@ -117,6 +92,77 @@ namespace Factory
             Verdict(-1);
             Scan(0, 0, 0);
             Push(0, 1);
+        }
+
+        /// <summary>
+        /// O do jogo: o mesmo modelo, com o pórtico e a calha mais altos, partes que servem para todos e o desenho mais leve ao longe.
+        /// </summary>
+        /// <param name="rise">Quanto sobe o pórtico.</param>
+        /// <param name="lift">Quanto sobe a calha da pá.</param>
+        internal RealControl(Transform parent, float rise, float lift)
+        {
+            (Rise, Lift) = (rise, lift);
+            try
+            {
+                (high, chainY) = (High, ChainY);
+                t = new GameObject("Controlo").transform;
+                t.SetParent(parent, false);
+                var g = new Part.Group();
+                Part.Get("Controlo, pórtico", Gate).Show(t, g);
+                Part.Get("Controlo, cruzamento", Crossing).Show(t, g);
+                Part.Get("Controlo, calha", Rail).Show(t, g);
+                carriage = Part.Get("Controlo, carro", Carriage).Show(t, g);
+                paddle = Part.Get("Controlo, pá", Blade).Show(t, g);
+                var known = new HashSet<Renderer>(t.GetComponentsInChildren<Renderer>(true));
+                green = RealSaw.Lamp(t, Pal.GlowGreen, Box + new Vector3(-0.08f, 0.31f, 0.075f));
+                amber = RealSaw.Lamp(t, Pal.GlowWarm, Box + new Vector3(-0.08f, 0.35f, 0.075f));
+                red = RealSaw.Lamp(t, Pal.GlowRed, Box + new Vector3(-0.08f, 0.39f, 0.075f));
+                rollers.AddRange(Rollers(t, roller ? roller : null, out roller));
+                Kit.Share(roller);
+                (beam, left, right, top, edgeA, edgeB) = Shine();
+                // Isto também se vê ao longe. Os cabos e a corrente não.
+                foreach (var r in t.GetComponentsInChildren<Renderer>(true)) if (known.Add(r)) { g.Near(r); g.Far(r); }
+                Chain();
+                Cables(Box);
+                foreach (var r in t.GetComponentsInChildren<Renderer>(true)) if (known.Add(r)) g.Near(r);
+                g.Close(t.gameObject);
+            }
+            finally { (Rise, Lift) = (0, 0); }
+            Verdict(-1);
+            Scan(0, 0, 0);
+            Push(0, 1);
+        }
+        static Mesh roller;
+        static readonly Material[] lit = new Material[6];
+        static Material Lit(int i, System.Func<Material> make) => lit[i] ? lit[i] : lit[i] = make();
+
+        /// <summary>Tudo o que dá luz. Devolve os riscos do laser.</summary>
+        (Transform, Transform, Transform, Transform, Transform, Transform) Shine()
+        {
+            // Tudo o que dá luz: anéis das câmaras, barra, laser e ecrã.
+            var white = Lit(4, () => Glowing(new Color(0.93f, 0.97f, 1) * 2.6f, null));
+            var glass = new Mold();
+            for (int i = 0; i < 3; i++)
+                glass.Axes(new Vector3(0.365f - i * 0.13f, High - 0.085f - 0.1975f, G - 0.06f), X, Z, -Y).Turn(40, (0, 0.051f), (0.004f, 0.049f), (0.0045f, 0.029f), (0, 0.027f));
+            glass.Axes(new Vector3(0.4455f, T + 0.165f, G), Z, (Y + X * 0.35f).normalized, (-X + Y * 0.35f).normalized).Plate(Mold.Rect(0.4f, 0.03f, 0.006f), 0, 0.004f, 0.001f);
+            glass.Reset().Show("Luz", t, white).GetComponent<MeshRenderer>().shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            var line = Lit(5, () => Glowing(new Color(1, 0.05f, 0.03f) * 2.4f, null));
+            Transform Strip(string name)
+            {
+                var go = new Mold().Plate(Mold.Rect(1, 1, 0), -0.5f, 0.5f).Show("Laser", t, line);
+                go.GetComponent<MeshRenderer>().shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                return go.transform;
+            }
+            var strips = (Strip("Feixe"), Strip("Esquerda"), Strip("Direita"), Strip("Topo"), Strip("Aresta"), Strip("Aresta"));
+            for (int i = 0; i < 4; i++)
+            {
+                var m = new Mold();
+                int n = i - 1;
+                m.Axes(ScreenAt + ScreenTurn * Z * 0.0012f, ScreenTurn * -X, ScreenTurn * Y, ScreenTurn * Z).Label(default, 0.424f, 0.265f, 0, new Rect(0, 0, 1, 1));
+                screens[i] = m.Show("Ecrã", t, Lit(i, () => Glowing(Color.white * 1.15f, Picture(n))));
+                screens[i].GetComponent<MeshRenderer>().shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            }
+            return strips;
         }
 
         /// <summary>Material que dá luz própria, com uma imagem ou todo da mesma cor.</summary>
@@ -176,6 +222,26 @@ namespace Factory
         }
 
         // ---------- Pórtico ----------
+
+        static readonly Vector3 Box = new Vector3(0.735f, 0.78f, G + 0.2f);
+
+        /// <summary>O pórtico com tudo o que leva: câmaras, laser, ecrã e quadro.</summary>
+        static void Gate(Link k)
+        {
+            Gantry(k);
+            for (int i = 0; i < 3; i++) Eye(k, new Vector3(0.365f - i * 0.13f, High - 0.085f, G - 0.06f));
+            Scanner(k);
+            Monitor(k);
+            var box = Box;
+            RealSaw.Cabinet(k, box);
+            foreach (float y in new[] { 0.1f, -0.1f })
+            {
+                // Esquadros que prendem o quadro ao pilar.
+                k.On(Galva, new Vector3(Side + 0.045f, box.y + y, box.z - 0.02f), X, Y, Z).Plate(Mold.Round(2, (0, -0.02f, 0.003f), (0.16f, -0.02f, 0.003f), (0.16f, 0.02f, 0.003f), (0, 0.02f, 0.003f)), -0.006f, 0, 0.001f, 1);
+                k.On(Galva, new Vector3(Side + 0.045f, box.y + y, box.z - 0.02f), Z, Y, X).Plate(Mold.Round(2, (-0.006f, -0.02f, 0.003f), (0.07f, -0.02f, 0.003f), (0.07f, 0.02f, 0.003f), (-0.006f, 0.02f, 0.003f)), 0, 0.006f, 0.001f, 1);
+                k.On(Bolt, new Vector3(Side + 0.051f, box.y + y, box.z + 0.03f), Z, Y, X).Bolt(0.014f, y * 9);
+            }
+        }
 
         static void Gantry(Link k)
         {
@@ -387,7 +453,8 @@ namespace Factory
 
         // ---------- Pá ----------
 
-        const float ChainY = RailY + 0.052f, ChainR = 0.032f, ChainFree = 0.5f, ChainZ = RailZ - 0.012f;
+        static float ChainY => RailY + 0.052f;
+        const float ChainR = 0.032f, ChainFree = 0.5f, ChainZ = RailZ - 0.012f;
 
         /// <summary>Calha de alumínio por cima do cruzamento, em dois postes presos às calhas dos tapetes do lado.</summary>
         static void Rail(Link k)
@@ -460,10 +527,10 @@ namespace Factory
             foreach (int s in Sides)
             {
                 k.On(Alu, new Vector3(s * 0.004f, T + 0.136f, z), Z, Y, X * s).Plate(Mold.Rect(0.05f, 0.05f, 0.005f), 0, 0.007f, 0.001f, 1);
-                k.On(Steel, new Vector3(s * 0.029f, T + 0.15f, z), X, Z, Y).Turn(18, (0, 0.0055f), (0.23f, 0.0055f), (0.231f, 0.0045f), (0.231f, 0));
+                k.On(Steel, new Vector3(s * 0.029f, T + 0.15f, z), X, Z, Y).Turn(18, (0, 0.0055f), (0.23f + Lift, 0.0055f), (0.231f + Lift, 0.0045f), (0.231f + Lift, 0));
                 k.On(Bolt, new Vector3(s * 0.011f, T + 0.122f, z + 0.012f), Z, Y, X * s).Bolt(0.01f, s);
             }
-            k.On(Steel, new Vector3(0, T + 0.15f, z), X, Z, Y).Turn(20, (0, 0.0085f), (0.21f, 0.0085f), (0.21f, 0));
+            k.On(Steel, new Vector3(0, T + 0.15f, z), X, Z, Y).Turn(20, (0, 0.0085f), (0.21f + Lift, 0.0085f), (0.21f + Lift, 0));
             k.On(Bolt, new Vector3(0, T + 0.1515f, z), X, Z, Y).Nut(0, 0.024f, 0.009f);
         }
 
@@ -516,15 +583,20 @@ namespace Factory
         // ---------- Movimento ----------
 
         /// <summary>Põe a pá num instante do empurrão, de 0 a 1. side = 1 empurra para +X, -1 para -X.</summary>
-        public void Push(float u, int side)
+        public void Push(float u, int side) => Push(u, side, 0.2f, 0.43f, 0.115f);
+
+        /// <param name="back">Onde a pá desce, do outro lado da peça, a contar do meio.</param>
+        /// <param name="reach">Até onde a empurra.</param>
+        /// <param name="up">Quanto a pá sobe, para as peças passarem por baixo.</param>
+        internal void Push(float u, int side, float back, float reach, float up)
         {
             float K(float a, float b) => Mathf.SmoothStep(0, 1, (u - a) / (b - a));
-            float from = -0.2f * side, to = 0.43f * side;
+            float from = -back * side, to = reach * side;
             Paddle = u < 0.34f ? Mathf.Lerp(0, from, K(0, 0.2f)) : u < Free ? Mathf.Lerp(from, to, K(0.34f, 0.7f)) : Mathf.Lerp(to, 0, K(Free, 1));
             float down = K(0.2f, 0.34f) - K(Let, Free);
             Low = down > 0.9f;
-            carriage.t.localPosition = new Vector3(Paddle, 0, 0);
-            paddle.t.localPosition = new Vector3(Paddle, (1 - down) * 0.115f, 0);
+            carriage.localPosition = new Vector3(Paddle, 0, 0);
+            paddle.localPosition = new Vector3(Paddle, (1 - down) * up, 0);
 
             // A corrente fica deitada, dá a volta e segue por cima até ao carro.
             float bend = (ChainFree + Paddle) / 2, arc = Mathf.PI * ChainR;
@@ -539,15 +611,17 @@ namespace Factory
                     (p, along) = (new Vector3(bend + Mathf.Sin(a) * ChainR, ChainR - Mathf.Cos(a) * ChainR, 0), new Vector3(Mathf.Cos(a), Mathf.Sin(a), 0));
                 }
                 else (p, along) = (new Vector3(bend - (d - bend - arc), ChainR * 2, 0), -X);
-                links[i].localPosition = p + new Vector3(0, ChainY, ChainZ);
+                links[i].localPosition = p + new Vector3(0, chainY, ChainZ);
                 links[i].localRotation = Quaternion.LookRotation(along, new Vector3(-along.y, along.x, 0));
             }
         }
 
         /// <summary>Mostra o resultado no ecrã e na coluna de luzes. -1 = à espera.</summary>
-        public void Verdict(int v)
+        /// <param name="exit">A saída por onde vai, se não for a do costume.</param>
+        public void Verdict(int v, int exit = -1)
         {
             Shown = v;
+            if (v >= 0) Point(v, exit < 0 ? v : exit);
             for (int i = 0; i < 4; i++) screens[i].SetActive(i == v + 1);
             green.SetActive(v == Sell || v == Stock);
             red.SetActive(v == Wrong);
@@ -561,7 +635,7 @@ namespace Factory
         {
             bool any = b > a;
             const float thin = 0.0026f, reach = 0.36f;
-            float ground = T + 0.0008f, x = -0.03f, high = High - 0.2815f;
+            float ground = T + 0.0008f, x = -0.03f, high = this.high - 0.2815f;
             void Set(Transform s, Vector3 a, Vector3 b, float w)
             {
                 Vector3 d = b - a;
@@ -586,9 +660,21 @@ namespace Factory
 
         // ---------- Imagens do ecrã ----------
 
-        /// <summary>Contorno da peça, o visto ou a cruz, e a seta da saída. A seta é como se vê da entrada.</summary>
-        static Texture2D Picture(int v)
+        readonly int[] pointed = { Sell, Stock, Wrong };
+        static readonly Dictionary<int, Material> turned = new Dictionary<int, Material>();
+        /// <summary>A imagem deste resultado com a seta virada para esta saída. Só se faz na primeira vez que é precisa.</summary>
+        void Point(int v, int exit)
         {
+            if (pointed[v] == exit) return;
+            pointed[v] = exit;
+            if (!turned.TryGetValue(v * 3 + exit, out var m) || !m) turned[v * 3 + exit] = m = Glowing(Color.white * 1.15f, Picture(v, exit));
+            screens[v + 1].GetComponent<MeshRenderer>().sharedMaterial = m;
+        }
+
+        /// <summary>Contorno da peça, o visto ou a cruz, e a seta da saída. A seta é como se vê da entrada.</summary>
+        static Texture2D Picture(int v, int exit = -1)
+        {
+            if (exit < 0) exit = v;
             const int w = 512, h = 320;
             var lines = new List<(Vector2 a, Vector2 b, float r, Color c)>();
             Color ink = v switch { Sell => new Color(0.16f, 0.85f, 0.32f), Stock => new Color(0.25f, 0.62f, 1), Wrong => new Color(1, 0.22f, 0.17f), _ => new Color(0.5f, 0.58f, 0.66f) };
@@ -611,7 +697,7 @@ namespace Factory
             Vector2 disc = new Vector2(410, 196);
             if (v >= 0)
             {
-                Vector2 n = new Vector2(410, 72), d = v == Sell ? Vector2.up : v == Stock ? Vector2.left : Vector2.right, e = new Vector2(-d.y, d.x);
+                Vector2 n = new Vector2(410, 72), d = exit == Sell ? Vector2.up : exit == Stock ? Vector2.left : Vector2.right, e = new Vector2(-d.y, d.x);
                 L(n - d * 28, n + d * 26, 6);
                 L(n + d * 28, n + d * 6 + e * 22, 6);
                 L(n + d * 28, n + d * 6 - e * 22, 6);

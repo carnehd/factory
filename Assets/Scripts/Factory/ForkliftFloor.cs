@@ -130,10 +130,14 @@ namespace Factory
                 }
                 foreach (var c in e.cells) if (FactoryGrid.Level(c) == 0) Box(c, e is Belt ? 0.6f : 2.2f);
             }
-            // Paredes: em volta do chão onde se pode andar, menos no portão.
-            var w = Store;
-            for (int x = FactoryGrid.StoreBounds.xMin - 1; x <= yard.room.xMax; x++)
-                for (int z = FactoryGrid.StoreSouth - 1; z <= yard.room.yMax; z++)
+            Walls(Store, yard.room, yard.walls);
+        }
+
+        /// <summary>Paredes: em volta do chão onde se pode andar, menos no portão.</summary>
+        internal static void Walls(Warehouse w, Rect room, List<ForkliftYard.Slab> into)
+        {
+            for (int x = FactoryGrid.StoreBounds.xMin - 1; x <= room.xMax; x++)
+                for (int z = FactoryGrid.StoreSouth - 1; z <= room.yMax; z++)
                 {
                     var c = new Vector2Int(x, z);
                     if (!w.Floor(c)) continue;
@@ -142,7 +146,7 @@ namespace Factory
                         var n = c + Dir.Cell(k);
                         if (w.Floor(n) || (z == FactoryGrid.StoreSouth && n.y < z && x >= Warehouse.GateWest && x <= Warehouse.GateEast)) continue;
                         Vector2 o = new Vector2(c.x, c.y) + (Vector2)Dir.Cell(k) * 0.58f;
-                        yard.walls.Add(new ForkliftYard.Slab(o, k % 2 == 1 ? new Vector2(0.06f, 0.5f) : new Vector2(0.5f, 0.06f), 0, 0, 4));
+                        into.Add(new ForkliftYard.Slab(o, k % 2 == 1 ? new Vector2(0.06f, 0.5f) : new Vector2(0.5f, 0.06f), 0, 0, 4));
                     }
                 }
         }

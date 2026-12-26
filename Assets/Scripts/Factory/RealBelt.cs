@@ -102,6 +102,7 @@ namespace Factory
         internal const float Detail = 18;
         internal static void Swap(LODGroup g, Renderer[] near, Renderer[] far)
         {
+            if (Crowd.Ready) { Crowd.Register(g, near, far); return; }
             g.SetLODs(new[] { new LOD(0.5f, near), new LOD(0, far) });
             g.RecalculateBounds();
             float until = g.size * QualitySettings.lodBias / (2 * Detail * Mathf.Tan(17 * Mathf.Deg2Rad));
@@ -167,8 +168,17 @@ namespace Factory
             (this.openStart, this.openEnd, this.kind, rubber) = (openStart, openEnd, kind, kind == ConveyorKind.Borracha);
             t = new GameObject("Tapete realista").transform;
             t.SetParent(parent, false);
+            if (Crowd.Ready)
+            {
+                // Medidos a partir da primeira célula deles, dois tapetes iguais têm malhas iguais.
+                var home = t.localPosition = steps[0].at;
+                var moved = new List<(Vector3, int, int)>();
+                foreach (var (at, a, b) in steps) moved.Add((at - home, a, b));
+                steps = moved;
+            }
             skin = Mats.Copy(Surface(kind));
             Lay(steps);
+            brief = Crowd.Ready && Length <= Short;
             for (int i = 0; i < segs.Count; i++) Frame(i);
             if (!Rolls) Bed();
             if (openStart) Nose(0); else End(0);
@@ -182,52 +192,37 @@ namespace Factory
                 Triangles += mold.Triangles;
             }
             foreach (var s in sets.Values) Split(s);
+            foreach (var m in new[] { red, white, galva, dark, cast, motor }) m.Free();
+            foreach (var s in sets.Values) foreach (var m in new[] { s.galva, s.bolts, s.steel, s.rubber, s.cast, s.far, s.spin, s.spinFar }) m.Free();
+            if (Crowd.Ready) Crowd.Alike(t);
+            if (brief) Crowd.Belt(t, briefNear, briefFar);
         }
 
-        /// <summary>
-        /// Um tapete igual a outro, noutro sítio: usa as mesmas malhas. Só a tela é dele, porque anda ou para sozinha. Não serve
-        /// para os de rolos nem para os de peças presas (ver Copies).
-        /// </summary>
-        internal RealBelt(RealBelt model, Vector3 shift, Transform parent)
+        /// <summary>Um tapete até este comprimento, em células, muda todo ao mesmo tempo quando a câmara se afasta (só com o Crowd).</summary>
+        const float Short = 6;
+        readonly bool brief;
+        readonly List<Renderer> briefNear = new List<Renderer>(), briefFar = new List<Renderer>();
+        void Apart(GameObject on, Renderer[] near, Renderer[] far)
         {
-            (wide, more, openStart, openEnd, kind, rubber) = (model.wide, model.more, model.openStart, model.openEnd, model.kind, model.rubber);
-            (Length, Triangles, loop, repeats) = (model.Length, model.Triangles, model.loop, model.repeats);
-            t = new GameObject("Tapete realista").transform;
-            t.SetParent(parent, false);
-            t.localPosition = shift;
-            skin = Mats.Copy(Surface(kind));
-            foreach (var g in model.segs) { var mine = g; mine.at += shift; segs.Add(mine); }
-            foreach (Transform from in model.t)
-            {
-                if (!from.GetComponent<LODGroup>())
-                {
-                    var to = Twin(model, from, t).transform;
-                    int drum = model.drums.FindIndex(d => d.t == from);
-                    if (drum >= 0) drums.Add((to, model.drums[drum].r));
-                    continue;
-                }
-                var root = new GameObject(from.name).transform;
-                root.SetParent(t, false);
-                List<Renderer> near = new List<Renderer>(), far = new List<Renderer>();
-                foreach (Transform part in from) (part.name.EndsWith(Away) ? far : near).Add(Twin(model, part, root));
-                Swap(root.gameObject.AddComponent<LODGroup>(), near.ToArray(), far.ToArray());
-            }
+            if (!brief) { Swap(on.AddComponent<LODGroup>(), near, far); return; }
+            briefNear.AddRange(near);
+            briefFar.AddRange(far);
         }
 
-        /// <summary>Como acabam os nomes do que só se vê de longe.</summary>
-        const string Away = "ao longe";
-        internal static bool Copies(ConveyorKind kind) => kind == ConveyorKind.Atual || kind == ConveyorKind.Borracha;
-
-        MeshRenderer Twin(RealBelt model, Transform from, Transform parent)
+        float owed;
+        readonly int order = orders++;
+        static int orders;
+        Vector3? middle;
+        /// <summary>Ninguém vê este tapete a andar: guarda o que falta andar para quando alguém olhar.</summary>
+        internal bool Wait(ref float distance)
         {
-            var mesh = from.GetComponent<MeshFilter>().sharedMesh;
-            var look = from.GetComponent<MeshRenderer>();
-            Kit.Share(mesh);
-            var go = Kit.Show(from.name, parent, mesh, look.sharedMaterial == model.skin ? skin : look.sharedMaterial);
-            (go.transform.localPosition, go.transform.localRotation) = (from.localPosition, from.localRotation);
-            var r = go.GetComponent<MeshRenderer>();
-            r.shadowCastingMode = look.shadowCastingMode;
-            return r;
+            if (!Crowd.Ready || !Crowd.Still) return false;
+            float away = Crowd.Sight(middle ??= t.position + Vector3.up * 0.4f, Length + 1);
+            // A meia distância chega mexê-lo imagem sim, imagem não.
+            if (away > (Crowd.Levels && brief ? Crowd.Middle : float.MaxValue) || away > 16 && (Time.frameCount + order) % 2 == 0) { owed += distance; return true; }
+            distance += owed;
+            owed = 0;
+            return false;
         }
 
         void Split(Set s)
@@ -253,7 +248,7 @@ namespace Factory
             if (s.steel.Triangles > 0) near.Add(Put("Roletes", s.steel, "RealSteel", false));
             if (s.rubber.Triangles > 0) near.Add(Put("Borrachas", s.rubber, "RealRubber", false));
             var far = new List<Renderer>();
-            if (s.far.Triangles > 0) far.Add(Put("Chapa ao longe", s.far, Metal, true));
+            if (s.far.Triangles > 0) far.Add(Put("Ao longe", s.far, Metal, true));
             if (s.spin.Triangles > 0)
             {
                 // A sombra é sempre a do modelo simples: com a do outro gastava-se três vezes mais.
@@ -263,8 +258,7 @@ namespace Factory
                 near.Add(shade);
                 far.Add(Put("Tela ao longe", s.spinFar, null, false));
             }
-            var g = root.gameObject.AddComponent<LODGroup>();
-            Swap(g, near.ToArray(), far.ToArray());
+            Apart(root.gameObject, near.ToArray(), far.ToArray());
         }
 
         // ---------- Percurso ----------
@@ -721,6 +715,7 @@ namespace Factory
         /// <summary>Faz andar a tela e os rolos.</summary>
         public void Move(float distance)
         {
+            if (Wait(ref distance)) return;
             if (Rolls)
             {
                 Turn(distance, true, null);
@@ -757,12 +752,8 @@ namespace Factory
             }
         }
 
-        /// <summary>Já foi apagado: no mesmo instante o Unity ainda o dá como vivo, mas as malhas vão desaparecer.</summary>
-        internal bool Gone { get; private set; }
-
         public void Destroy()
         {
-            Gone = true;
             Object.Destroy(skin);
             foreach (var s in sets.Values) if (s.skin) Object.Destroy(s.skin);
             Kit.DestroyTree(t.gameObject);

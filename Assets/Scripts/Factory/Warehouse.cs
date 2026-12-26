@@ -308,7 +308,7 @@ namespace Factory
 
         /// <summary>O que se está a mudar de sítio: o lugar conta como livre.</summary>
         Entity moving;
-        bool Taken(Vector2Int c) => grid[c] != null && grid[c] != moving;
+        bool Taken(Vector2Int c) => grid[c] != null && grid[c] != moving || grid.Over(c) != null;
 
         /// <summary>O mesmo que Refuse, para mudar de sítio uma estante que já existe.</summary>
         public string RefuseMove(Shelf s, Vector2Int origin, int rot)
@@ -747,7 +747,9 @@ namespace Factory
             var back = new Dictionary<(Vector2Int, int), (Vector2Int, int)>();
             var done = new HashSet<(Vector2Int, int)>();
             var open = new SortedSet<(float cost, int x, int y, int d)>();
-            for (int d = 0; d < 4; d++) { cost[(from, d)] = 0; open.Add((0, from.x, from.y, d)); }
+            // Só no mapa das 1000: começa pelas células mais perto do destino. O caminho custa o mesmo, mas pode ser outro, e isso muda o que as empilhadoras fazem.
+            float Left(Vector2Int c) => ThousandTrial.On ? Mathf.Abs(c.x - to.x) + Mathf.Abs(c.y - to.y) : 0;
+            for (int d = 0; d < 4; d++) { cost[(from, d)] = 0; open.Add((Left(from), from.x, from.y, d)); }
             while (open.Count > 0)
             {
                 var top = open.Min;
@@ -755,6 +757,7 @@ namespace Factory
                 var c = new Vector2Int(top.x, top.y);
                 var at = (c, top.d);
                 if (!done.Add(at)) continue;
+                float spent = cost[at];
                 if (c == to)
                 {
                     var path = new List<Vector2Int>();
@@ -770,7 +773,7 @@ namespace Factory
                 {
                     var n = c + Dir.Cell(d);
                     if (!Step(c, n)) continue;
-                    float price = top.cost + 1 + (d != top.d && c != from ? 1.5f : 0);
+                    float price = spent + 1 + (d != top.d && c != from ? 1.5f : 0);
                     if (track != null && !track.Has(n))
                     {
                         if (only && !By(n, from) && !By(n, to) && !Gate(n)) continue;
@@ -786,7 +789,7 @@ namespace Factory
                     if (done.Contains(key) || (cost.TryGetValue(key, out float old) && old <= price)) continue;
                     cost[key] = price;
                     back[key] = at;
-                    open.Add((price, n.x, n.y, d));
+                    open.Add((price + Left(n), n.x, n.y, d));
                 }
             }
             return null;

@@ -29,6 +29,7 @@ namespace Factory.Dev
             Game.start = Game.testStart;
             System.IO.Directory.CreateDirectory(Game.saveFolder);
             Game.startSpeed = 0;
+            Crowd.Everything = Array.IndexOf(args, "-escondido") < 0;
             PrepareSaving();
             DontDestroyOnLoad(new GameObject("Ensaio do jogo").AddComponent<GameCheck>().gameObject);
         }
@@ -114,6 +115,7 @@ namespace Factory.Dev
             yield return null;
             G.simSpeed = 0;
             if (part == "guardar") yield return Saving();
+            else if (part == "jogos") yield return Games();
             else if (part == "reabrir") Reopen();
             else if (part == "espaco") yield return Space();
             else if (part == "passos") yield return Steps();
@@ -143,6 +145,14 @@ namespace Factory.Dev
             else if (part == "vidrofrio") yield return ColdRules();
             else if (part == "polir") yield return ShineRules();
             else if (part == "garras") yield return ClawRules();
+            else if (part == "forno") yield return OvenRules();
+            else if (part == "andar") yield return StrollRules();
+            else if (part == "tinta") yield return VatRules();
+            else if (part == "cruzar") yield return CrossRules();
+            else if (part == "alcance") yield return ReachRules();
+            else if (part == "controlo") yield return CheckerRules();
+            else if (part == "controlocontas") yield return CheckerMoney();
+            else if (part == "desgaste") yield return CareRules();
             else if (part == "dobrar") yield return BendRules();
             else if (part == "copia") yield return CopyRules();
             else if (part == "vidroareia") yield return CulletRules();
@@ -160,6 +170,8 @@ namespace Factory.Dev
             else if (part == "tapetereal") yield return RealBelts();
             else if (part == "tapeteparado") yield return BeltStops();
             else if (part == "fila") yield return BeltQueues();
+            else if (part == "elevadores") yield return LiftRules();
+            else if (part != null && part.StartsWith("ritmo")) yield return LiftPace(part.Substring(5));
             else yield return Rest();
             Debug.Log($"[Jogo] Ensaio: {(bad == 0 && checks > 0 ? "passou" : "FALHOU")}, {checks} verificações, {bad} problemas");
             Application.Quit();
@@ -421,12 +433,14 @@ namespace Factory.Dev
                     if (!Does(kind.ToString())) continue;
                     Clear();
                     G.ResizeWarehouse(40, 30);
+                    SetMoney(1000000);
                     Check0(G.SetLevels(levels), "não deixou mudar o número de níveis");
                     G.Supply(levels == 3 ? RawForm.Varão : RawForm.Cubo);
                     // Sobe de um em um até ao topo, volta a entrar em cada nível, e desce noutro elevador.
                     var up = G.PlaceLift(kind, false, C(8, 7), 1);
                     var down = G.PlaceLift(kind, true, C(8, 17), 1);
                     if (up == null || down == null) { Check(false, $"não coube o elevador {kind}"); continue; }
+                    up.level = down.level = Balance.LiftLevels - 1;
                     int top = levels - 1;
                     int ux = up.OutCell(0).x, dx = down.OutCell(0).x;
                     G.PlaceBelts(Way(Dock.Out, C(7, 7)), true);

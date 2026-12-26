@@ -331,12 +331,13 @@ namespace Factory
         {
             var f = floors[l];
             lift.Waiting[l] = f.to >= 0 ? f.queue.Count : 0;
+            lift.First[l] = f.to >= 0 && f.queue.Count > 0 ? f.queue[0] : null;
             float move = Run * dt, step = move;
 
             // O tapete de entrada anda todo junto: pára quando a primeira peça encosta ao batente.
             if (f.queue.Count > 0 && f.entering < 0)
             {
-                float stop = -Near - Half(f.queue[0]) - Lift.StopGap;
+                float stop = lift.StopAt(l, f.queue[0]);
                 step = Mathf.Clamp(stop - f.queueAt[0], 0, move);
                 if (step <= 1e-5f && f.to >= 0 && dt > 0 && lift.Request(l, f.queue[0])) { f.entering = f.to; step = move; }
             }

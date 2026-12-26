@@ -63,10 +63,10 @@ namespace Factory
             go.transform.localPosition = FactoryGrid.World(t.cell);
             var legs = Legs(s, pump, booth, crowd);
             // Uma união de tantas em tantas células, e um suporte ao lado dela.
-            bool joint = Mathf.Abs(t.cell.x + FactoryGrid.Z(t.cell)) % 2 == 0, hung = booth < 0 && t.Ways > 0 && (joint || t.Ways != 2);
-            string key = $"Tubo {(int)t.kind} {t.links} {t.at} {s.jog} {(pump ? "bomba" : s.drop ? "cabine " + booth : "")} {joint} {crowd}";
+            bool joint = Mathf.Abs(t.cell.x + FactoryGrid.Z(t.cell)) % 2 == 0, hung = booth < 0 && s.way == null && t.Ways > 0 && (joint || t.Ways != 2);
+            string key = $"Tubo {(int)t.kind} {t.links} {t.at} {s.jog} {(pump ? "bomba" : s.drop ? "cabine " + booth : "")} {joint} {crowd}{Tubes.Way(s)}";
             var g = new Part.Group();
-            Part.Get(key, k => Body(k, t, legs, pump, s.drop, joint, hung, crowd)).Show(go.transform, g);
+            Part.Get(key, k => Body(k, t, legs, pump, s.drop || s.way != null, joint, hung, crowd)).Show(go.transform, g);
             var ink = Part.Get(key + ", tinta", k => Paint(k, t, legs)).Show(go.transform, g);
             g.Close(go);
             var paint = new List<MeshRenderer>();
@@ -111,10 +111,15 @@ namespace Factory
         static Vector3 Aside(int at, int d) => ((d & 1) == 0 ? X : Z) * (Tubes.LaneOf(at, d) * Gap);
         static Vector3 Hold(Tube t) => t.jog > 0 ? Dir.World(First(t)) * -0.3f + Aside(t.at, First(t) + 2) : Dir.World(First(t)) * (Straight(t) ? 0.3f : 0.32f) + Aside(t.at, First(t));
 
+        /// <summary>Onde o tubo passa a borda da célula deste lado.</summary>
+        internal static Vector3 Edge(int at, int d) => Dir.World(d) * 0.5f + Aside(at, d) + Up;
+
         /// <summary>Os caminhos do tubo dentro da célula, a contar do chão dela: o primeiro é o principal, os outros saem dele.</summary>
         internal static List<Leg> Legs(Tubes.Shape s, bool pump, int booth, bool crowd)
         {
             var all = new List<Leg>();
+            // Numa misturadora ou num depósito, o caminho já vem feito.
+            if (s.way != null) { all.Add(new Leg(Tight, s.way)); return all; }
             var ways = new List<int>();
             for (int d = 0; d < 4; d++) if ((s.links >> d & 1) != 0) ways.Add(d);
             Vector3 foot = Y * Riser;

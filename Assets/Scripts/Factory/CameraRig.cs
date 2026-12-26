@@ -36,11 +36,18 @@ namespace Factory
             this.cam = cam;
             cam.fieldOfView = 34;
             cam.nearClipPlane = 0.1f;
-            cam.cullingMask = ~(1 << FloorMirror.Ceiling);
+            cam.cullingMask = ~(1 << FloorMirror.Ceiling | 1 << FloorMirror.Daylight);
             workshop = new View { pivot = workshopPivot, yaw = -34, pitch = 20, dist = 7 };
             FitFactory();
             now = factory;
             Apply();
+        }
+
+        /// <summary>Céu à volta da fábrica. Na Oficina e no mostruário fica o fundo escuro de sempre.</summary>
+        public void ShowSky(bool on)
+        {
+            if (on && !RenderSettings.skybox) RenderSettings.skybox = Mats.Sample("Sky");
+            cam.clearFlags = on ? CameraClearFlags.Skybox : CameraClearFlags.SolidColor;
         }
 
         /// <summary>Afasta a vista da fábrica até caber o armazém todo, sem mexer no ângulo.</summary>
@@ -64,7 +71,7 @@ namespace Factory
             maxDist = 62 * Mathf.Max(1, k);
             cam.farClipPlane = 150 * Mathf.Max(1, k);
             // As sombras têm de chegar ao chão visto de mais longe.
-            if (GraphicsSettings.currentRenderPipeline is UniversalRenderPipelineAsset rp) rp.shadowDistance = 78 * Mathf.Max(1, k);
+            Crowd.Shadows(78 * Mathf.Max(1, k));
             return k;
         }
 
@@ -75,12 +82,16 @@ namespace Factory
         public void ShowLevel(int level)
         {
             factory.pivot.y = level * Lift.LevelHeight;
-            int mask = ~(1 << FloorMirror.Ceiling);
+            int mask = ~(1 << FloorMirror.Ceiling | 1 << FloorMirror.Daylight);
             for (int l = level + 1; l < Lift.MaxLevels; l++) mask &= ~(1 << FactoryGrid.Layer(l));
             cam.cullingMask = mask;
+            Storey.Show(level);
         }
 
         /// <summary>Aproxima a vista da fábrica de um sítio.</summary>
+        /// <summary>A vista de cima, tal como está.</summary>
+        public (Vector3 pivot, float dist, float yaw, float pitch) Factory => (factory.pivot, factory.dist, factory.yaw, factory.pitch);
+
         public void LookAt(Vector3 point, float dist, float yaw, float pitch)
         {
             (factory.yaw, factory.pitch) = (yaw, pitch);
@@ -92,6 +103,19 @@ namespace Factory
             factory.pivot = point;
             factory.dist = dist;
         }
+
+        View kept;
+        /// <summary>Vê de perto uma coisa da fábrica, com ShowFrom, a partir da vista em que se está. Falso volta à de cima.</summary>
+        internal (Vector3 pivot, float dist, float yaw, float pitch) Study(bool on)
+        {
+            var at = now;
+            if (on) { kept = showroom; showroom = at; } else showroom = kept;
+            Go(on ? 2 : 0);
+            return (at.pivot, at.dist, at.yaw, at.pitch);
+        }
+
+        /// <summary>Para onde se olha na vista de cima da fábrica.</summary>
+        public (Vector3 pivot, float yaw) Aim => (factory.pivot, factory.yaw);
 
         public void Switch(bool toWorkshop) => Go(toWorkshop ? 1 : 0);
 

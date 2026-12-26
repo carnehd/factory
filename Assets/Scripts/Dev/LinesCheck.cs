@@ -39,7 +39,7 @@ namespace Factory.Dev
             Check(G.Money == money && G.accounts.Today.built == built, "sem mexer no dinheiro nem nas obras do dia");
             Check(G.grid.entities.Count == things - 1 - line.belts.Count && !G.grid.entities.OfType<Machine>().Any(), "e tira tudo da fábrica");
             var after = G.accounts.Now();
-            Check(Near(before.upkeep - after.upkeep, 20 + line.belts.Count * 0.4) && after.light < before.light && Near(after.rent, before.rent), "guardada, não gasta luz nem manutenção");
+            Check(Near(before.upkeep - after.upkeep, line.belts.Count * 0.4) && after.light < before.light && Near(after.rent, before.rent), "guardada, não gasta luz nem manutenção");
             int got = G.Delivered + G.Wrong;
             yield return Pass(10);
             // As peças que já iam no tapete ainda se venderam.
@@ -76,7 +76,7 @@ namespace Factory.Dev
 
             // Vender dá o mesmo que apagar.
             int worth = line.Value;
-            Check(worth == line.belts.Sum(b => Belt.Worth((ConveyorKind)b.kind, b.resist, b.free)) + line.machines[0].paid && worth > 0, $"vale o que custou: {worth} €");
+            Check(worth == line.belts.Sum(b => Belt.Worth((ConveyorKind)b.kind, b.resist, b.free)) + line.machines[0].paid - ArmCare.Owed(line.machines[0].wear) && worth > 0, $"vale o que custou, menos {ArmCare.Owed(line.machines[0].wear)} € de desgaste: {worth} €");
             SetMoney(-50);
             G.SellLine(line);
             Check(G.Money == worth - 50 && G.lines.all.Count == 0, "vende-se mesmo em dívida, e só uma vez");

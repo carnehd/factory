@@ -25,7 +25,10 @@ namespace Factory
             public bool drop;
             /// <summary>Onde troca de lugar, a direito: 0 ao meio, 1 ou -1 junto a um dos lados, quando ao meio tocava noutro.</summary>
             public int jog;
+            /// <summary>O caminho até à boca, quando acaba numa misturadora ou num depósito.</summary>
+            public Vector3[] way;
         }
+        internal static string Way(Shape s) => s.way == null ? "" : " " + string.Join(" ", System.Array.ConvertAll(s.way, p => p.ToString("F2")));
 
         internal static int LaneOf(int at, int d) => (at >> (d & 3) * 2 & 3) switch { 1 => 1, 2 => -1, _ => 0 };
         internal static int WithLane(int at, int d, int lane) => at & ~(3 << (d & 3) * 2) | (lane == 0 ? 0 : lane > 0 ? 1 : 2) << (d & 3) * 2;
@@ -109,7 +112,7 @@ namespace Factory
         List<Tube> Hosts(Vector2Int c, ICollection<Tube> moving, Tube first)
         {
             var all = new List<Tube>();
-            if (Inlet(c) != null || !(All(c) is List<Tube> here)) return all;
+            if (Inlet(c) != null || EndsAt(c) != null || !(All(c) is List<Tube> here)) return all;
             if (first != null && here.Contains(first) && (moving == null || !moving.Contains(first))) all.Add(first);
             foreach (var t in here) if (!all.Contains(t) && (moving == null || !moving.Contains(t))) all.Add(t);
             return all;
@@ -123,7 +126,7 @@ namespace Factory
         }
 
         /// <summary>Se um tubo pode seguir por cima desta célula, ou só acabar nela.</summary>
-        public bool Passes(Vector2Int c, ICollection<Tube> moving = null) => Count(c, moving) is int n && n < PerCell && !(n > 0 && grid[c] is Pump);
+        public bool Passes(Vector2Int c, ICollection<Tube> moving = null) => Count(c, moving) is int n && n < PerCell && EndsAt(c) == null && !(n > 0 && Foot(c));
 
         sealed class Plan
         {
@@ -143,7 +146,7 @@ namespace Factory
             for (int i = 0; i <= last; i++)
             {
                 var c = path[i];
-                if (Shut(c) is string shut) return No(shut);
+                if ((Shut(c) ?? Tall(c)) is string shut) return No(shut);
                 bool end = i == 0 || i == last;
                 int here = Count(c, moving);
                 if (Inlet(c) is Machine m)
@@ -156,11 +159,17 @@ namespace Factory
                     if (!ok) return No(OverBooth);
                     if (here >= PerCell) return No(Full);
                 }
-                else if (!end && here > 0 && grid[c] is Pump) return No(OverPump);
+                else if (EndsAt(c) is Vat v)
+                {
+                    if (!end) return No($"Por cima {(v.Mixes ? "da entrada da misturadora" : "do depósito")} só ficam os tubos que acabam lá.");
+                    if (here >= v.Holds) return No(v.Mixes ? "A misturadora já tem três tubos." : "O depósito já tem dois tubos: um para entrar e outro para sair.");
+                }
+                else if (!end && here > 0 && Foot(c)) return No(OverPump);
                 else if (!end && here >= PerCell) return No(Full);
             }
             if (path.Count < 2) return new Plan();
-            if (first != null && final != null) return No("Este tubo não traz tinta. Liga a cabine a uma bomba ou a outro tubo.");
+            bool Drinks(Vector2Int c) => Inlet(c) != null || EndsAt(c) is Vat { Mixes: true };
+            if (Drinks(path[0]) && Drinks(path[last])) return No("Este tubo não traz tinta. Liga-o a uma bomba, a um depósito ou à saída de uma misturadora.");
 
             var plan = new Plan { rings = new List<Ring>() };
             foreach (var c in path) plan.rings.Add(RingAt(c, moving));
@@ -169,7 +178,7 @@ namespace Factory
             var ends = Hosts(path[last], moving, to);
             if (starts.Count == 0) starts.Add(null);
             // Uma ponta que não se pode juntar ao tubo que lá está fica ao lado dele, se couber.
-            bool beside = ends.Count > 0 && ends.Count < PerCell && !(grid[path[last]] is Pump);
+            bool beside = ends.Count > 0 && ends.Count < PerCell && !Foot(path[last]);
             if (ends.Count == 0 || beside) ends.Add(null);
             string why = null;
             int into = Dir.From(path[last - 1] - path[last]);
@@ -209,11 +218,13 @@ namespace Factory
                         net.Link(no[open[i]], no[n]);
                     }
             }
-            var pumps = new List<int>();
-            int ink = -1;
+            List<int> pumps = new List<int>(), tanks = new List<int>();
+            int ink = -1, mixers = 0;
             bool two = false;
             void See(Vector2Int c, int at)
             {
+                if (EndsAt(c) is Vat { Mixes: false }) tanks.Add(at);
+                if (grid[c] is Vat { Mixes: true } mix && mix.Out == c) { pumps.Add(at); mixers++; }
                 if (!(grid[c] is Pump p)) return;
                 pumps.Add(at);
                 two |= ink >= 0 && ink != p.Ink;
@@ -228,7 +239,10 @@ namespace Factory
                 if (before >= 0) net.Link(before, at);
                 before = at;
             }
-            if (two) return TwoColours;
+            if (two || mixers > 0 && ink >= 0) return TwoColours;
+            if (mixers > 1) return "Este tubo já traz a cor de outra misturadora.";
+            // Sem mais nada a empurrar, quem empurra é o depósito.
+            if (pumps.Count == 0) pumps = tanks;
             // Sem bomba ainda não se sabe de onde vem a força, mas um tubo maior do que isto nunca servia.
             return path.Count > Balance.TubeReach[(int)kind] || net.Strain(pumps) > 1.0001f ? TooFar(kind) : null;
         }
@@ -279,12 +293,12 @@ namespace Factory
                 {
                     int d = first + k & 3;
                     var n = c + Dir.Cell(d);
-                    if (d == side || taken.Contains(n) || Shut(n) != null) continue;
+                    if (d == side || taken.Contains(n) || Shut(n) != null || Tall(n) != null || n != to && EndsAt(n) != null) continue;
                     var under = Inlet(n);
                     // Para dentro da cabine só se vai se o tubo acabar nela, e já não se sai. Quem começa nela, sai e não volta.
                     if (over != null && over == goal && under != over || under != null && under != goal && !(under == begin && over == begin)) continue;
                     int here = Count(n, moving);
-                    if (n != to && (here >= PerCell || here > 0 && grid[n] is Pump) || under != null && here >= PerCell) continue;
+                    if (n != to && (here >= PerCell || here > 0 && Foot(n)) || under != null && here >= PerCell) continue;
                     bool own = false;
                     for (int s = i; s >= 0 && !own; s = steps[s].from) own = steps[s].cell == n;
                     if (own) continue;
@@ -292,7 +306,7 @@ namespace Factory
                     for (int g = 0; g <= r.side[d].Count; g++)
                     {
                         if (!(i == 0 ? Leaves(d, g) : r.Joined(side, gap, d, g)) || !done.Add((n, d, g))) continue;
-                        if (n == to && !(under != null ? At(n).ReachesInlet(d + 2 & 3, g) : here < PerCell && !(grid[n] is Pump && here > 0) || Hosts(n, moving, null).Exists(t => !t.Has(d + 2) && At(n).Reaches(d + 2 & 3, g, t)))) continue;
+                        if (n == to && !(under != null ? At(n).ReachesInlet(d + 2 & 3, g) : here < PerCell && !(Foot(n) && here > 0) && !(EndsAt(n) is Vat full2 && here >= full2.Holds) || Hosts(n, moving, null).Exists(t => !t.Has(d + 2) && At(n).Reaches(d + 2 & 3, g, t)))) continue;
                         steps.Add((n, d + 2 & 3, g, i));
                         if (n == to) { end = steps.Count - 1; break; }
                     }
@@ -329,6 +343,7 @@ namespace Factory
 
         float Fit(Vector2Int c, List<Shape> all)
         {
+            if (EndsAt(c) is Vat vat) vat.Ports(all);
             float sum = 0;
             bool bent = false;
             foreach (var s in all)
@@ -337,7 +352,7 @@ namespace Factory
                 bent |= s.links != 5 && s.links != 10;
             }
             if (!bent || all.Count < 2) return sum;
-            bool pump = grid[c] is Pump;
+            bool pump = Foot(c);
             int booth = Inlet(c)?.rot ?? -1;
             var lines = all.ConvertAll(s => RealTube.Legs(s, pump, booth, true));
             int Hits(int i, List<RealTube.Leg> mine)

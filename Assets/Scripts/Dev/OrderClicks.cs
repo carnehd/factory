@@ -34,14 +34,14 @@ namespace Factory
                 var foot = Root.Q("orders").Q(className: "orders-foot").worldBound;
                 var over = Root.Q("orders").Query<VisualElement>().ToList().Where(e => Seen(e) && !e.ClassListContains("orders-view") && e.GetFirstAncestorOfType<Scroller>() == null && e.GetFirstAncestorOfType<ScrollView>()?.ClassListContains("orders-row") != true && (e.worldBound.xMax > box.xMax + 1 || e.worldBound.xMin < box.xMin - 1)).Select(e => e.name + "." + string.Join(".", e.GetClasses())).ToList();
                 var cut = Root.Q("orders").Query<Label>().ToList().Where(l => Seen(l) && l.resolvedStyle.whiteSpace == WhiteSpace.NoWrap && l.resolvedStyle.textOverflow != TextOverflow.Ellipsis && l.text != "" && l.worldBound.width + 1.5f < l.MeasureTextSize(l.text, 0, VisualElement.MeasureMode.Undefined, 0, VisualElement.MeasureMode.Undefined).x).Select(l => l.text).ToList();
-                float bar = Root.Q("bar-factory").worldBound.yMin;
+                float bar = Root.Q("bar-more").worldBound.yMin;
                 Check(over.Count == 0 && cut.Count == 0 && box.yMax <= bar && box.xMax <= Root.worldBound.width && (ReferenceEquals(foot, null) || foot.yMax <= box.yMax + 1),
                     $"{when}: tudo cabe na coluna ({box.width:0} × {box.height:0}, até {box.yMax:0} de {Root.worldBound.height:0}) {string.Join(", ", over.Take(3))} {string.Join(", ", cut.Take(3))}");
             }
 
             g.simSpeed = 1;
             yield return Hit(Key.P);
-            Check(hud.OrdersOpen && hud.Opened == Hud.Window.None && !Seen(Root.Q("order-card")), "P abre a coluna, e o cartão do pedido esconde-se");
+            Check(hud.OrdersOpen && hud.Opened == Hud.Window.None && Seen(Root.Q("order-card")), "P abre a coluna, e o pedido continua à vista em cima");
             long steps = g.Steps;
             yield return Wait(0.6f);
             Check(g.Steps > steps, "o jogo não para");

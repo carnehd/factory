@@ -147,19 +147,8 @@ namespace Factory
                     if (step.faces != 1) Turntable();
                     break;
                 case ToolType.Molde:
-                {
-                    // Chamas encostadas às paredes do forno; a peça passa pelo meio.
-                    var k = new Kit();
-                    foreach (int side in new[] { -1, 1 })
-                        for (int i = 0; i < 5; i++)
-                        {
-                            float z = -0.28f + i * 0.14f, h = 0.3f + 0.1f * ((i * 3 + side + 1) % 4);
-                            k.Cyl(new Vector3(side * 0.335f, 0, z), 0.045f, 0.004f, h, 6, i % 2 == 0 ? Pal.GlowWarm : Pal.GlowRed);
-                        }
-                    spin = k.Build("Chamas", body).transform;
-                    spin.localPosition = Vector3.up * BeltPath.Top;
+                    oven = new Oven(step, root.transform);
                     return;
-                }
                 default:
                 {
                     // A pistola da cabine de pintura, com o bico 52 cm acima do meio da peça.
@@ -498,7 +487,7 @@ namespace Factory
         /// <summary>Coloca a ponta e o braço no instante <paramref name="u"/> (0 a 1) do passo.</summary>
         public void Pose(PartShape shape, float u, RobotArm arm, bool travel = true)
         {
-            if (step.type == ToolType.Molde) { Burn(Ease(0, 0.2f, u) - Ease(0.6f, 1, u)); return; }
+            if (step.type == ToolType.Molde) { oven.Pose(u, travel && shape.substance == Substance.Areia); return; }
             Vector3 c = Center(shape), pos = c, outward = Vector3.up;
             Quaternion rot = Quaternion.identity;
             bool working = u > Arrive && u < 0.85f;
@@ -728,12 +717,11 @@ namespace Factory
         static float Extent(Vector3 d, Vector3 half) => Mathf.Abs(d.x) * half.x + Mathf.Abs(d.y) * half.y + Mathf.Abs(d.z) * half.z;
 
         /// <summary>Altura das chamas do forno: 0 é só a chama-piloto.</summary>
-        void Burn(float heat) => spin.localScale = new Vector3(1, 0.3f + heat * (1 + 0.16f * Mathf.Sin(Time.time * 31)), 1);
 
         /// <summary>Recolhe o braço para o lado, com a ponta virada para baixo.</summary>
         public void Rest(RobotArm arm, float k)
         {
-            if (step.type == ToolType.Molde) { Burn(0); return; }
+            if (step.type == ToolType.Molde) return;
             if (step.type == ToolType.Tinta) extra.gameObject.SetActive(false);
             Dark();
             if (die) Lower(0);
@@ -742,6 +730,14 @@ namespace Factory
             // Agarrada pelas costas, a broca continua de pé, mais alto para a peça passar por baixo.
             var rot = backed ? Quaternion.identity : Quaternion.FromToRotation(mountDir, Vector3.up);
             Place(arm, arm.restAt + (backed ? new Vector3(-0.06f, 0.25f, 0) : Vector3.zero) - rot * mount, rot, k);
+        }
+
+        /// <summary>A ponta pendurada, com o braço parado para manutenção.</summary>
+        internal void Serve(RobotArm arm, float k)
+        {
+            Rest(arm, 1);
+            var rot = Quaternion.FromToRotation(mountDir, Vector3.up);
+            Place(arm, arm.restAt - rot * mount, rot, k);
         }
 
         void Place(RobotArm arm, Vector3 pos, Quaternion rot, float k)
@@ -775,7 +771,10 @@ namespace Factory
         float Start => step.Far ? 0.34f : MillStart;
         PartShape millFor;
         /// <summary>As medidas do passo mudaram (na Oficina): o caminho da fresa faz-se outra vez.</summary>
-        public void Changed() => millFor = null;
+        public void Changed() { millFor = null; oven?.Changed(); }
+
+        /// <summary>Só no passo Molde: o forno a trabalhar.</summary>
+        internal Oven oven;
 
         /// <summary>Passagens que a fresa já fez neste momento do passo, contando todos os lados e a parte da que vai a meio.</summary>
         public float Milled(float u)

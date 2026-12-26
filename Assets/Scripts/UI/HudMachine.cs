@@ -24,7 +24,7 @@ namespace Factory
         const int Pause = 300;
 
         /// <summary>Os detalhes estão à vista.</summary>
-        public bool AboutOpen => aboutOf != null || inspected != null;
+        public bool AboutOpen => aboutOf != null || inspected != null || checking != null;
 
         void BuildAbout()
         {
@@ -50,7 +50,7 @@ namespace Factory
             if (m == null) return;
             if (Accounts.Working(m)) workedAt = game.Steps;
             about.EnableInClassList("beside", DrawerOpen);
-            string key = $"{m.bp.id}{m.bp.color}{m.bp.Accepts}{spending}{m.Refund}";
+            string key = $"{m.Arm}{m.bp.id}{m.bp.color}{m.bp.Accepts}{spending}{m.Paid}";
             if (key != aboutKey && (aboutKey == null || !Pressing))
             {
                 aboutKey = key;
@@ -95,8 +95,74 @@ namespace Factory
             Number("feitas", () => m.Made.ToString("N0", Pt));
             Number("luz por dia", () => Ui.Euro(Whole(SpendsOf(m).light)));
             body.Add(three);
+            if (m.HasArm) { body.Add(ArmRow(m)); body.Add(WearRow(m)); }
             body.Add(Spending(m));
             about.Add(body);
+        }
+
+        /// <summary>O braço: até onde chega, e a extensão que se pode comprar.</summary>
+        VisualElement ArmRow(Machine m)
+        {
+            var row = Ui.Box("about-state");
+            row.style.backgroundColor = new Color(0.14f, 0.19f, 0.25f);
+            row.name = "about-arm";
+            row.style.marginTop = 6;
+            row.Add(new Icon("route", 18));
+            var words = Ui.Box("about-words");
+            words.Add(Ui.Text(m.Extended ? "Braço com extensão" : "Braço normal", "about-what"));
+            words.Add(Ui.Text(m.Extended ? "Chega mais 30 cm." : "A extensão chega mais 30 cm.", "about-why"));
+            row.Add(words);
+            if (m.Extended || game.Walking) return row;
+            var buy = Ui.IconButton("plus", Ui.Euro(Balance.ExtendPrice), () => { game.ExtendArm(m); aboutKey = null; RefreshRing(true); }, 16, "about-fix");
+            buy.name = "about-extend";
+            buy.tooltip = "Comprar a extensão do braço desta máquina";
+            row.Add(buy);
+            return row;
+        }
+
+        /// <summary>O desgaste do braço, e as duas maneiras de o tratar. O que está gasto só se vê ao abrir.</summary>
+        VisualElement WearRow(Machine m)
+        {
+            var box = Ui.Box("about-state");
+            box.name = "about-wear";
+            box.style.backgroundColor = new Color(0.14f, 0.19f, 0.25f);
+            (box.style.marginTop, box.style.flexDirection, box.style.alignItems) = (6, FlexDirection.Column, Align.Stretch);
+            (box.style.paddingTop, box.style.paddingBottom, box.style.paddingRight) = (7, 7, 11);
+            var top = Ui.Box("row");
+            top.style.alignItems = Align.Center;
+            top.Add(new Icon("wrench", 18));
+            var words = Ui.Box("about-words");
+            words.Add(LiveText(aboutLive, () => $"Desgaste do braço: {Mathf.RoundToInt(m.Wear * 100)}%", "about-what"));
+            words.Add(LiveText(aboutLive, () => { int s = Balance.WearState(m.Wear); return s == 0 ? "Trabalha à velocidade normal." : $"{Balance.WearNames[s]}: trabalha a {Mathf.RoundToInt(Balance.WearSpeed(s) * 100)}% da velocidade."; }, "about-why"));
+            top.Add(words);
+            box.Add(top);
+            box.Add(WearBar(aboutLive, () => m.Wear));
+            if (game.Walking) return box;
+            var row = Ui.Box("row");
+            row.style.marginTop = 4;
+            Button Do(string name, bool hand, Action act, string tip)
+            {
+                var b = Ui.Button(name, act, "about-fix");
+                b.name = hand ? "about-care-hand" : "about-care-auto";
+                b.tooltip = tip;
+                (b.style.flexGrow, b.style.flexBasis, b.style.marginLeft) = (1, 0, hand ? 8 : 0);
+                b.style.justifyContent = Justify.Center;
+                void Read()
+                {
+                    var due = ArmCare.Due(m.wear);
+                    string say = due.Count > 0 ? $"{name} {Ui.Euro(ArmCare.Price(due, hand))}" : name;
+                    if (b.text != say) b.text = say;
+                    if (!hand) b.SetEnabled(due.Count > 0);
+                }
+                Read();
+                aboutLive.Add(Read);
+                row.Add(b);
+                return b;
+            }
+            Do("Automática", false, () => { if (game.CareArm(m)) { aboutKey = null; RefreshRing(true); } }, "Troca já as peças gastas, pelo preço inteiro");
+            Do("À mão", true, () => game.StartServing(m), "Abre o braço e troca tu as peças, por metade do preço");
+            box.Add(row);
+            return box;
         }
 
         /// <summary>A faixa do estado: o que se passa, porquê e o botão que resolve.</summary>
@@ -110,7 +176,7 @@ namespace Factory
             words.Add(Ui.Text(text, "about-what"));
             if (WhyOf(m) is string why && why != "") words.Add(Ui.Text(why, "about-why"));
             band.Add(words);
-            if (kind == "no" && NoBelt(m) != null)
+            if (kind == "no" && NoBelt(m) != null && !game.Walking)
             {
                 var fix = Ui.IconButton("belt", "Pôr tapete", () => { game.build.SetMode(BuildMode.Belt); OpenStrip(Strip.Belts, false); }, 18, "about-fix");
                 fix.name = "about-belt";
@@ -131,6 +197,8 @@ namespace Factory
             var floor = Balance.Floors[game.floors[m.cells[0]]];
             if (m.off) r.light = r.water = 0;
             r.light *= floor.light;
+            // As peças do braço pagam-se quando se trocam: aqui é a média de um dia.
+            if (m.HasArm) r.upkeep = Runs(m) ? Balance.ArmDay : 0;
             r.upkeep *= floor.upkeep;
             return r;
         }
@@ -174,15 +242,15 @@ namespace Factory
             if (m.bp.IsFurnace || m.bp.IsGlass) Cost("Água", r => r.water);
             Cost("Manutenção", r => r.upkeep);
             Cost("Total", r => r.light + r.water + r.upkeep, "total");
-            void Line(string name, string value)
+            void Line(string name, Func<string> value)
             {
                 var r = Ui.Box("about-line");
                 r.Add(Ui.Text(name, "about-line-name"));
-                r.Add(Ui.Text(value, "about-line-value"));
+                r.Add(LiveText(aboutLive, value, "about-line-value"));
                 table.Add(r);
             }
-            if (m.bp.IsFurnace) Line("Cada caixa de areia dá", "1 peça");
-            if (m.Refund > 0) Line("Se a apagares, recebes", Ui.Euro(m.Refund));
+            if (m.bp.IsFurnace) Line("Cada caixa de areia dá", () => "1 peça");
+            if (m.Paid > 0) Line("Se a apagares, recebes", () => Ui.Euro(m.Refund));
             box.Add(table);
             return box;
         }
@@ -201,7 +269,12 @@ namespace Factory
         string MaterialOf(Machine m) => m.bp.IsBooth ? "Aceita todos" : m.bp.IsAssembler ? m.bp.Accepts is string pair ? Capital(pair) : "Aceita todos" : Working(m).ToString();
 
         /// <summary>Peças por minuto a trabalhar sem parar.</summary>
-        int PaceOf(Machine m) => Mathf.Max(1, Mathf.FloorToInt(60 / m.bp.CycleTime(Working(m), m.bp.IsGlass ? PairPart.Input(m.bp, game.orders, game.library) : null)));
+        int PaceOf(Machine m)
+        {
+            float t = m.bp.CycleTime(Working(m), m.bp.IsGlass ? PairPart.Input(m.bp, game.orders, game.library) : null);
+            if (m.HasArm) t = 0.7f + (t - 0.7f) / Balance.WearSpeed(Balance.WearState(m.Wear));
+            return Mathf.Max(1, Mathf.FloorToInt(60 / t));
+        }
 
         /// <summary>A saída parada por não ter tapete, ou null.</summary>
         Vector2Int? NoBelt(Machine m)
@@ -216,6 +289,7 @@ namespace Factory
         string WhyOf(Machine m) =>
             m.off ? ""
             : m.Thirst != null && m.Core.Empty ? m.Piped == 0 ? "Puxa um tubo de uma bomba até à cabine." : m.Chosen < 0 ? "Tem mais do que um tubo: escolhe em Cor." : "O tubo ainda vem vazio."
+            : (m.Core.Far ?? m.Refusing) is string far && far.StartsWith("o braço") ? Capital(far.Substring(far.IndexOf(": ") + 2)) + (far.Contains("nem com") ? ", mesmo com a extensão. Muda o desenho, ou roda a peça antes." : ". Compra a extensão, ou roda a peça antes.")
             : m.Refusing is string big ? $"Está uma peça parada à entrada: {big}."
             : m.Cooling > 0 && m.Core.Empty ? $"O vidro só se trabalha frio, abaixo de {Balance.Hot:0} graus. O que está à entrada arrefece ao ar em {Mathf.CeilToInt(m.Cooling)} s. Um túnel de arrefecer antes desta máquina é mais rápido."
             : m.Core.Problem != null ? Capital(m.Core.Problem.TrimEnd('.')) + "."

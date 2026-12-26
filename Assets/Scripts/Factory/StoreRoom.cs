@@ -37,7 +37,7 @@ namespace Factory
         {
             get
             {
-                if (game.Driving) return true;
+                if (game.Driving || game.Walking || game.Serving) return true;
                 var b = game.build;
                 if (b == null) return false;
                 return b.Mode == BuildMode.Shelf || b.Mode == BuildMode.Route || b.Mode == BuildMode.Dock || (b.Mode == BuildMode.Space && b.SpaceStore)

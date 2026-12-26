@@ -15,6 +15,7 @@ namespace Factory.Dev
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
         static void Init()
         {
+            FullCheck.Init();
             if (Array.IndexOf(Environment.GetCommandLineArgs(), "-ensaio-ritmo") < 0) return;
             // Uma pasta à parte, para não tocar nas máquinas de quem joga.
             Game.saveFolder = Path.Combine(Application.temporaryCachePath, "ensaio-ritmo");

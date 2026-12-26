@@ -102,7 +102,7 @@ namespace Factory
                 return new[] { r };
             }
             // A volta por baixo só se vê de perto.
-            Swap(go.gameObject.AddComponent<LODGroup>(), Put(back ? "Tela de volta" : "Tela", near), back ? new Renderer[0] : Put("Tela ao longe", far));
+            Apart(go.gameObject, Put(back ? "Tela de volta" : "Tela", near), back ? new Renderer[0] : Put("Tela ao longe", far));
             rows.Add(new Row { t = go, home = home, step = g.path.curve ? Vector3.zero : fwd * (back ? -step : step), turn = turn * g.path.inner * (back ? -1 : 1) });
         }
 

@@ -9,12 +9,14 @@ namespace Factory
         public MachineBlueprint bp;
         public readonly Vector2Int center;
         public readonly int rot;
-        readonly int paid;
+        int paid;
         PartItem reservedBy, reservedSecond;
         MachineCore core;
         string told;
 
-        public override int Refund => paid;
+        /// <summary>O que custou. Se for apagada, desconta-se a manutenção que lhe falta.</summary>
+        public int Paid => paid;
+        public override int Refund => Mathf.Max(0, paid - ArmCare.Owed(wear));
         public MachineCore Core => core;
         /// <summary>Peças feitas antes de a máquina ser refeita ou mudada de sítio.</summary>
         int before;
@@ -46,7 +48,43 @@ namespace Factory
             go.transform.localPosition = FactoryGrid.World(center);
             go.transform.localRotation = Dir.Yaw(rot);
             core = new MachineCore(bp, go.transform, this);
+            reach = ArmReach.Key(bp);
         }
+
+        // ---------- Alcance ----------
+
+        /// <summary>
+        /// O braço: 1 é o normal e 2 tem a extensão. 0 é o de uma máquina de antes de haver alcance: se algum trabalho lhe ficar longe, recebe
+        /// a extensão grátis nessa altura, para não parar.
+        /// </summary>
+        public int Arm { get; private set; }
+        string reach;
+        public bool HasArm => reach != null;
+        public bool Extended => Arm == 2;
+        internal void SetArm(int arm) { Arm = Mathf.Clamp(arm, 0, 2); core.Extend(Arm == 2); }
+        /// <summary>Monta a extensão que se comprou.</summary>
+        internal void Extend(int price) { paid += price; said = false; SetArm(2); }
+
+        // ---------- Desgaste do braço ----------
+
+        /// <summary>Desgaste do rolamento do ombro, do motor e da correia do punho, de 0 a 1, pela ordem de RealService.</summary>
+        internal readonly float[] wear = new float[RealService.Zones];
+        internal void SetWear(float[] w) { for (int i = 0; i < wear.Length; i++) wear[i] = w != null && i < w.Length ? Mathf.Clamp01(w[i]) : 0; }
+        public float Wear => Mathf.Max(wear[0], Mathf.Max(wear[1], wear[2]));
+        /// <summary>Está em manutenção à mão: não trabalha nem recebe peças.</summary>
+        public bool Serving { get; internal set; }
+
+        string Far(float need)
+        {
+            if (!ArmReach.Lacks(need)) return null;
+            if (Arm == 0 && !ArmReach.Beyond(need))
+            {
+                SetArm(2);
+                Game.I.hud.Toast($"«{bp.name}» recebeu uma extensão do braço, grátis: sem ela já não chegava.", false);
+            }
+            return ArmReach.Say(need, Extended);
+        }
+        public string TooFar(PartShape one, PartShape two) => Far(ArmReach.Join(bp, reach, one, two));
 
         /// <summary>A célula da peça e a do braço. A cabine de pintura ocupa mais duas, à frente dessas; as máquinas de vidro, as nove à volta da mesa.</summary>
         public static Vector2Int[] Footprint(Vector2Int c, int rot, MachineBlueprint bp = null)
@@ -130,6 +168,9 @@ namespace Factory
             core.Destroy();
             bp = updated;
             core = new MachineCore(bp, go.transform, this);
+            reach = ArmReach.Key(bp);
+            said = false;
+            core.Extend(Extended);
             if (bp.IsBooth) Dip();
         }
 
@@ -145,6 +186,8 @@ namespace Factory
             core.HandOver(fresh);
             core.Destroy();
             core = fresh;
+            reach = ArmReach.Key(bp);
+            core.Extend(Extended);
             FactoryGrid.Paint(go, FactoryGrid.Level(center));
         }
 
@@ -169,7 +212,7 @@ namespace Factory
         {
             if (bp.IsBooth) return Booth.Refuses(item.Shape);
             if (bp.IsGlass) return GlassCell.Refuses(item.Shape);
-            if (!bp.IsAssembler) return null;
+            if (!bp.IsAssembler) return HasArm ? Far(ArmReach.Need(bp, reach, item.Shape)) : null;
             if (cell != center && Claws.Refuses(item.Shape, bp.steps[0].claw) is string claw) return claw;
             // A peça com que se vai juntar pode já lá estar, ou vir a caminho.
             var other = cell == center ? core.AloneSecond ?? reservedSecond : core.AloneFirst ?? reservedBy;
@@ -192,14 +235,14 @@ namespace Factory
             if (no == null) { (cooling, coolingAt) = (item, Game.I.Steps); return; }
             (refused, refusedAt) = (no, Game.I.Steps);
             // À espera da outra peça do par é normal. Só avisa se o material não serve mesmo.
-            if (said || !bp.IsBooth && !bp.IsGlass && bp.Refuses(item.Shape.substance, null) == null && (cell == center || Claws.Refuses(item.Shape, bp.steps[0].claw) == null)) return;
+            if (said || !no.StartsWith("o braço") && !bp.IsBooth && !bp.IsGlass && bp.Refuses(item.Shape.substance, null) == null && (cell == center || Claws.Refuses(item.Shape, bp.steps[0].claw) == null)) return;
             said = true;
             Game.I.hud.Toast(bp.IsBooth ? $"Uma peça parou antes da cabine de pintura: {refused}." : $"Uma peça de {item.Shape.substance.ToString().ToLower()} parou antes de «{bp.name}»: {refused}.", true);
         }
 
         public override bool CanEnter(Vector2Int cell, int dir) => IsInput(cell, dir)
             && Thirst == null && !changing
-            && (cell == InCell ? reservedBy == null && core.HasRoom : reservedSecond == null && core.HasRoomSecond);
+            && !Serving && (cell == InCell ? reservedBy == null && core.HasRoom : reservedSecond == null && core.HasRoomSecond);
         public override void Reserve(PartItem item, Vector2Int cell) { if (cell == InCell) reservedBy = item; else reservedSecond = item; }
         public override void Unreserve(PartItem item)
         {
@@ -221,6 +264,8 @@ namespace Factory
 
         public override void Tick(float dt)
         {
+            if (Serving) return;
+            core.Pace = HasArm ? Balance.WearSpeed(Balance.WearState(Wear)) : 1;
             core.Tick(dt);
             if (changing && core.Idle) Change();
             // Diz a razão uma vez. Depois fica no texto de quem aponta para a máquina.
@@ -344,7 +389,9 @@ namespace Factory
 
         public override void Enter(PartItem item, Vector2Int c, int d, float o)
         {
+            int before = Game.I.Money;
             bool good = Game.I.Deliver(item.Shape);
+            Checker.End(item, good ? Checker.Sell : Checker.Wrong, Game.I.Money - before, "A saída dos camiões não a quis, e foi para a sucata");
             ok.SetActive(good);
             bad.SetActive(!good);
             flash = 0.6f;

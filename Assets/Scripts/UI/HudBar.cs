@@ -9,12 +9,11 @@ namespace Factory
     /// <summary>A barra de baixo e a faixa que se abre por cima dela, com o que se pode pôr ou mudar.</summary>
     public sealed partial class Hud
     {
-        enum Strip { None, Machines, Belts, Store, Space, Change, Entry, Lift, Least, Paint, Exit, Booth, Pump, Turn }
-        static bool IsGroup(Strip s) => s >= Strip.Machines && s <= Strip.Space;
+        enum Strip { None, Machines, Belts, Store, Space, Change, Entry, Lift, Least, Paint, Exit, Booth, Pump, Turn, More, Tune }
+        static bool IsGroup(Strip s) => (s >= Strip.Machines && s <= Strip.Space) || s == Strip.More;
 
         VisualElement barBox, stripBox, entryWhy;
         readonly Dictionary<Strip, Button> groupButtons = new Dictionary<Strip, Button>();
-        Button factoryButton, upgradesButton;
         Label alert;
         Strip strip, overGroup, quiet;
         bool pinned, visited;
@@ -24,38 +23,90 @@ namespace Factory
         {
             bottom.Add(entryWhy = Ui.Box("panel", "dk", "entry-why"));
             bottom.Add(stripBox = Ui.Box("panel", "dk", "strip"));
-            bottom.Add(barBox = Ui.Box("panel", "dk", "bar"));
+            bottom.Add(barBox = Ui.Box("panel", "dk", "cards"));
             entryWhy.style.display = stripBox.style.display = DisplayStyle.None;
             stripBox.name = "strip";
-            Button Add(string id, string icon, string name, string key, Action click)
+            Button Add(string id, VisualElement pic, string icon, string name, Action click)
             {
-                var b = Ui.Button("", click, "bar-button");
+                var b = Ui.Button("", click, "card");
                 b.name = id;
-                b.Add(new Icon(icon, 27));
-                b.Add(Ui.Text(name));
-                if (key != null) b.Add(Ui.Text(key, "bar-key"));
-                barBox.Add(b);
+                if (pic != null) { pic.AddToClassList("card-pic"); b.Add(pic); }
+                else b.Add(new Icon(icon, 30));
+                b.Add(Ui.Text(name, "card-name"));
+                b.Add(Ui.Text((cards.Count + 1).ToString(), "card-key"));
+                if (cards.Count < 6) b.style.marginRight = 9;
+                barBox.Add(Ui.Narrow(b));
+                cards.Add(b);
                 return b;
             }
-            groupButtons[Strip.Machines] = Add("bar-machines", "arm", "Máquinas", "1", () => PressGroup(Strip.Machines));
-            groupButtons[Strip.Belts] = Add("bar-belts", "belt", "Tapetes", "2", () => PressGroup(Strip.Belts));
-            groupButtons[Strip.Store] = Add("bar-store", "shelf", "Armazém", "3", () => PressGroup(Strip.Store));
-            groupButtons[Strip.Space] = Add("bar-space", "floor", "Espaço", "4", () => PressGroup(Strip.Space));
-            barBox.Add(Ui.Box("rule"));
-            modeButtons[BuildMode.Move] = Add("mode-move", "move", "Mover", "5", () => Toggle(BuildMode.Move));
-            modeButtons[BuildMode.Delete] = Add("mode-delete", "trash", "Apagar", "X", () => Toggle(BuildMode.Delete));
-            modeButtons[BuildMode.Delete].AddToClassList("danger");
-            barBox.Add(Ui.Box("rule"));
-            factoryButton = Add("bar-factory", "factory", "Fábrica", "F", ToggleFactory);
-            factoryButton.Add(alert = Ui.Text("", "alert"));
-            upgradesButton = Add("rail-upgrades", "up", "Melhorias", null, () => Open(opened == Window.Upgrades ? Window.None : Window.Upgrades));
+            var arm = new MachineBlueprint { name = "Cartão", id = "cartao" };
+            arm.steps.Add(new ToolStep { type = ToolType.Lamina });
+            groupButtons[Strip.Machines] = Add("bar-machines", thumbs.Machine(arm), null, "Máquinas", () => Press(1));
+            groupButtons[Strip.Belts] = Add("bar-belts", thumbs.Belt(ConveyorKind.Borracha), null, "Tapetes", () => Press(2));
+            groupButtons[Strip.Store] = Add("bar-store", null, "shelf", "Armazém", () => Press(3));
+            groupButtons[Strip.Space] = Add("bar-space", null, "floor", "Espaço", () => Press(4));
+            Add("bar-orders", null, "list", "Pedidos", () => Press(5));
+            Add("bar-material", null, "truck", "Material", () => Press(6));
+            groupButtons[Strip.More] = Add("bar-more", null, "more", "Mais", () => Press(7));
+            groupButtons[Strip.More].Add(alert = Ui.Text("", "alert"));
         }
 
-        /// <summary>As teclas 1 a 5 e X fazem o mesmo que os botões da barra.</summary>
+        readonly List<Button> cards = new List<Button>();
+
+        /// <summary>As teclas 1 a 7 fazem o mesmo que os cartões.</summary>
         public void Press(int n)
         {
-            if (n <= 4) PressGroup((Strip)n);
-            else Toggle(n == 5 ? BuildMode.Move : BuildMode.Delete);
+            if (n == 5) { CloseStrip(); ToggleOrders(); }
+            else if (n == 6) Open(opened == Window.Material ? Window.None : Window.Material);
+            else PressGroup(n == 7 ? Strip.More : (Strip)n);
+        }
+
+        /// <summary>As teclas M e X: pegar em Mover ou em Apagar, ou largá-los.</summary>
+        public void Hold(BuildMode m) => Toggle(m);
+
+        /// <summary>O que não tem cartão próprio.</summary>
+        void MoreStrip(VisualElement row)
+        {
+            Button Add(string id, string icon, string name, string key, bool on, Action click)
+            {
+                var b = Piece(id, null, icon, name, null, () => Take(click));
+                if (key != null) b.Add(Ui.Text(key, "piece-key"));
+                b.EnableInClassList("on", on);
+                row.Add(b);
+                return b;
+            }
+            Add("mode-move", "move", "Mover", "M", game.build.Mode == BuildMode.Move, () => Toggle(BuildMode.Move));
+            Add("mode-delete", "trash", "Apagar", "X", game.build.Mode == BuildMode.Delete, () => Toggle(BuildMode.Delete)).AddToClassList("danger");
+            Rule(row);
+            var all = Add("bar-factory", "factory", "Fábrica", "F", DrawerOpen, ToggleFactory);
+            if (problems.Count > 0) { all.AddToClassList("missing"); all.Add(Ui.Text(problems.Count.ToString(), "piece-tag")); }
+            Add("rail-upgrades", "up", "Melhorias", null, opened == Window.Upgrades, () => Open(opened == Window.Upgrades ? Window.None : Window.Upgrades));
+        }
+
+        Strip shiftedFor;
+
+        /// <summary>Os avisos, a faixa e as mensagens chegam-se para o lado do que está aberto.</summary>
+        void TickPlaces()
+        {
+            int by = (DrawerOpen ? 1 : 0) + (AboutOpen ? 1 : 0);
+            foreach (var e in new[] { alerts, bottomBox })
+            {
+                e.EnableInClassList("by-one", by == 1);
+                e.EnableInClassList("by-two", by == 2);
+            }
+            alerts.style.display = opened == Window.None && !MenuOpen ? DisplayStyle.Flex : DisplayStyle.None;
+            // A faixa abre por cima do cartão dela, para o rato lá chegar sem passar pelos outros.
+            if (strip != shiftedFor) { shiftedFor = strip; stripBox.style.marginLeft = StyleKeyword.Null; }
+            if (groupButtons.TryGetValue(strip, out var from) && stripBox.layout.width > 1)
+            {
+                float room = bottomBox.layout.width - (OrdersOpen ? 372 : 0) - stripBox.layout.width, least = 312 * by;
+                stripBox.style.marginLeft = Mathf.Max(least, Mathf.Min(barBox.layout.x + from.layout.x, room));
+            }
+            if (toast.resolvedStyle.display == DisplayStyle.None) return;
+            // Por baixo do pedido e dos avisos, sem os tapar.
+            bool here = opened == Window.None && !MenuOpen && !game.workshop.IsOpen && !PageOpen && (walkUi == null || walkUi.resolvedStyle.display == DisplayStyle.None);
+            toast.style.top = here ? new StyleLength(alerts.childCount > 0 && alerts.layout.height > 1 ? alerts.layout.yMax + 4 : 75) : new StyleLength(StyleKeyword.Null);
+            toast.style.left = here && by > 0 ? new StyleLength(alerts.layout.center.x) : new StyleLength(StyleKeyword.Null);
         }
 
         void PressGroup(Strip g)
@@ -106,16 +157,21 @@ namespace Factory
 
         Strip GroupInHand => game.build.Mode switch
         {
-            BuildMode.Machine or BuildMode.Tube or BuildMode.Pump or BuildMode.Bin or BuildMode.Turner or BuildMode.Inspector or BuildMode.Plant => Strip.Machines, BuildMode.Belt or BuildMode.Lift => Strip.Belts, BuildMode.Shelf or BuildMode.Dock or BuildMode.Route => Strip.Store,
-            BuildMode.Floor or BuildMode.Space or BuildMode.Mark => Strip.Space, _ => Strip.None
+            BuildMode.Machine or BuildMode.Tube or BuildMode.Pump or BuildMode.Bin or BuildMode.Turner or BuildMode.Inspector or BuildMode.Plant or BuildMode.Vat or BuildMode.Checker => Strip.Machines, BuildMode.Belt or BuildMode.Lift or BuildMode.Cross => Strip.Belts, BuildMode.Shelf or BuildMode.Dock or BuildMode.Route => Strip.Store,
+            BuildMode.Floor or BuildMode.Space or BuildMode.Mark => Strip.Space, BuildMode.Move or BuildMode.Delete => Strip.More, _ => Strip.None
         };
 
         void RefreshBar()
         {
-            foreach (var m in modeButtons) m.Value.EnableInClassList("on", game.build.Mode == m.Key);
             foreach (var g in groupButtons) g.Value.EnableInClassList("on", strip == g.Key || GroupInHand == g.Key);
-            factoryButton.EnableInClassList("on", DrawerOpen);
-            upgradesButton.EnableInClassList("on", opened == Window.Upgrades);
+            cards[4].EnableInClassList("on", OrdersOpen);
+            cards[5].EnableInClassList("on", opened == Window.Material);
+            // Fechada a faixa, o último cartão diz o que dali está a ser usado.
+            var more = cards[6];
+            bool cut = game.build.Mode == BuildMode.Delete;
+            if (DrawerOpen || opened == Window.Upgrades) more.EnableInClassList("on", true);
+            more.EnableInClassList("danger", cut);
+            more.Q<Label>(className: "card-name").text = cut ? "Apagar" : game.build.Mode == BuildMode.Move ? "Mover" : "Mais";
         }
 
         static bool Pressing => Mouse.current != null && Mouse.current.leftButton.isPressed;
@@ -187,6 +243,7 @@ namespace Factory
             if (strip == Strip.None) return;
             float at = stripBox.Q<ScrollView>()?.scrollOffset.x ?? 0;
             stripBox.Clear();
+            stripLive.Clear();
             stripKey = strip == Strip.Entry && shown is Dock k ? EntryKey(k) : strip == Strip.Booth && shown is Machine { bp: { IsBooth: true } } b ? InkKey(b) : null;
             stripBox.style.display = details ? DisplayStyle.None : DisplayStyle.Flex;
             entryWhy.style.display = DisplayStyle.None;
@@ -208,9 +265,11 @@ namespace Factory
                 case Strip.Belts: BeltsStrip(row); break;
                 case Strip.Store: StoreStrip(row); break;
                 case Strip.Space: SpaceStrip(row); break;
+                case Strip.More: MoreStrip(row); break;
                 case Strip.Change: ChangeStrip(row); break;
                 case Strip.Entry: if (shown is Dock d) EntryStrip(row, d); break;
                 case Strip.Lift: if (shown is LiftStation l) LiftStrip(row, l); break;
+                case Strip.Tune: if (shown is LiftStation tuned) TuneStrip(row, tuned); break;
                 case Strip.Least: if (shown is Shelf s) LeastStrip(row, s); break;
                 case Strip.Exit: ExitStrip(row); break;
                 case Strip.Booth: if (shown is Machine { bp: { IsBooth: true } } m) BoothStrip(row, m); break;
@@ -268,6 +327,10 @@ namespace Factory
             inspect.tooltip = "Mostra cada peça que passa e pode pará-la. Põe-se no meio de uma linha. Ocupa 1 célula.";
             inspect.EnableInClassList("on", game.build.Mode == BuildMode.Inspector);
             row.Add(inspect);
+            var check = Piece("machine-checker", thumbs.Checker(), null, "Controlo", game.CheckerPrice == 0 ? "Grátis" : Ui.Euro(game.CheckerPrice), () => Take(() => game.build.SetMode(BuildMode.Checker)));
+            check.tooltip = "Compara cada peça com as que escolheres e separa-as por três saídas: em frente, à esquerda e à direita. Para onde vai cada uma escolhe-se na página dele: vender, armazém ou lixo. Diz o que está mal. Ocupa 3 × 2 células. O primeiro é grátis.";
+            check.EnableInClassList("on", game.build.Mode == BuildMode.Checker);
+            row.Add(check);
             foreach (var (id, kind, name, say) in new[]
                      {
                          ("machine-cooler", PlantKind.Arrefecer, "Arrefecer", $"O vidro que sai do forno arrefece em 4 segundos, em vez de {Balance.AirSeconds:0}. Põe-se no meio de uma linha. Ocupa 2 células."),
@@ -368,7 +431,19 @@ namespace Factory
                     }
                 });
             Rule(row);
-            row.Add(Piece("mode-lift", thumbs.Elevator(build.Lifting), null, "Elevador", "grátis", () => Take(() => build.SetMode(BuildMode.Lift)), "thin"));
+            foreach (var (id, kind, name, say) in new[]
+                     {
+                         ("cross-bridge", CrossKind.Ponte, "Ponte", $"Um tapete passa por cima do outro, e nenhum para. Precisa de 7 células a direito, com o outro tapete no meio. Por baixo passam peças até {Crossover.Clear / PartItem.Scale * 100:0} cm de altura."),
+                         ("cross-turns", CrossKind.Vez, "Com vez", "Dois tapetes cruzam-se na mesma célula, e passa uma peça de cada vez. É o mais barato."),
+                         ("cross-plate", CrossKind.Prato, "Prato", "O mesmo, com um prato que roda para a linha que tem a vez.")
+                     })
+            {
+                var c = Piece(id, thumbs.Cross(kind), null, name, Ui.Euro(Crossover.Price(kind)), () => Take(() => build.StartCross(kind)), "thin");
+                c.tooltip = say;
+                c.EnableInClassList("on", build.Mode == BuildMode.Cross && build.CrossInHand == kind);
+                row.Add(c);
+            }
+            row.Add(Piece("mode-lift", thumbs.Elevator(build.Lifting), null, "Elevador", Ui.Euro(Balance.LiftPrice(build.Lifting, 2)), () => Take(() => build.SetMode(BuildMode.Lift)), "thin"));
         }
 
         void ChangeStrip(VisualElement row)
@@ -493,6 +568,13 @@ namespace Factory
             pump.tooltip = "Empurra uma cor pelo tubo até à cabine. Por agora tem sempre tinta. Ocupa 1 célula.";
             pump.EnableInClassList("on", build.Mode == BuildMode.Pump);
             row.Add(pump);
+            foreach (var (id, kind, name, say) in new[] { ("machine-mixer", VatKind.Misturadora, "Misturadora", "Junta 2 ou 3 cores nas partes que escolheres. Cada cor chega por um tubo, de uma bomba. Ocupa 2 células."), ("machine-tank", VatKind.Depósito, "Depósito", "Enche com a cor que lhe chega e dá-a a outro tubo. Fechado, guarda-a, e a misturadora pode fazer outra. Ocupa 1 célula.") })
+            {
+                var vat = Piece(id, thumbs.Vat(kind), null, name, Ui.Euro(Vat.Price(kind)), () => Take(() => build.StartVat(kind)));
+                vat.tooltip = say;
+                vat.EnableInClassList("on", build.Mode == BuildMode.Vat && build.VatInHand == kind);
+                row.Add(vat);
+            }
             foreach (var kind in new[] { TubeKind.Plástico, TubeKind.Aço })
             {
                 var k = kind;
@@ -565,15 +647,15 @@ namespace Factory
                 if (ink == Machine.NoTube) continue;
                 var b = Ui.Button("", () => { m.Choose(inlet); RefreshStrip(); RefreshRing(true); }, "swatch");
                 b.name = "booth-ink-" + i;
-                b.tooltip = ink < 0 ? "Este tubo vem vazio" : Paints.Name(ink) + (game.orders.Current.paint == ink ? ": a cor do pedido atual" : "");
-                b.style.backgroundColor = ink < 0 ? new Color(0.5f, 0.55f, 0.6f, 0.35f) : FaceTag.PaintColors[ink];
+                b.tooltip = ink < 0 ? "Este tubo vem vazio" : InkName(ink) + (game.orders.Current.paint == ink ? ": a cor do pedido atual" : "");
+                b.style.backgroundColor = ink < 0 ? new Color(0.5f, 0.55f, 0.6f, 0.35f) : Paints.Of(ink);
                 b.EnableInClassList("on", m.Chosen == i);
                 box.Add(b);
             }
             if (m.Piped < m.Inks.Count) Pull();
             string where = m.bp.steps[0].faces switch { 1 => ", só o topo", 2 => ", só os lados", _ => "" };
             int now = m.Chosen < 0 ? -1 : m.Inks[m.Chosen];
-            row.Add(Ui.Text(m.Thirst ?? "Pinta de " + Paints.Name(now).ToLower() + where + (game.orders.Current.paint is int p && p >= 0 && p != now ? $". O pedido atual quer {Paints.Name(p).ToLower()}." : "."), "muted", "strip-say"));
+            row.Add(Ui.Text(m.Thirst ?? "Pinta de " + InkName(now).ToLower() + where + (game.orders.Current.paint is int p && p >= 0 && p != now ? $". O pedido atual quer {Paints.Name(p).ToLower()}." : "."), "muted", "strip-say"));
         }
 
         void PaintStrip(VisualElement row, ZoneData z)

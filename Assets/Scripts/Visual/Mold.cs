@@ -15,11 +15,20 @@ namespace Factory
         readonly List<int> tr = new List<int>();
         Matrix4x4 m = Matrix4x4.identity;
 
+        /// <summary>Larga as listas depois de a malha estar feita: num tapete são uns megabytes que já não servem.</summary>
+        internal void Free()
+        {
+            (v.Capacity, n.Capacity, uv.Capacity, place.Capacity, look.Capacity, tr.Capacity) = (Drop(v), Drop(n), Drop(uv), Drop(place), Drop(look), Drop(tr));
+            static int Drop<T>(List<T> l) { l.Clear(); return 0; }
+        }
+
         /// <summary>
         /// Ao longe: o mesmo modelo sem parafusos, roscas nem arestas quebradas, e com menos lados nas curvas. Serve também
         /// para a sombra.
         /// </summary>
         internal static bool Rough;
+        /// <summary>Com Rough: a versão do meio, também sem parafusos, mas com as curvas ainda redondas.</summary>
+        internal static bool Halfway;
 
         /// <summary>Tira os pontos que quase não mudam a linha.</summary>
         static Vector2[] Thin(Vector2[] p, float off, bool closed)
@@ -294,7 +303,7 @@ namespace Factory
         /// <summary>O mesmo para um contorno com reentrâncias: mid é o ponto que o vê todo.</summary>
         public Mold Fan(Vector2[] o, Vector2 mid, float z0, float z1, float bevel = 0, float worn = 0)
         {
-            if (Rough) { o = Thin(o, 0.005f, true); bevel = 0; }
+            if (Rough) { o = Thin(o, Halfway ? 0.0015f : 0.005f, true); bevel = 0; }
             var normals = Normals(o, true);
             int c = o.Length;
             var small = new Vector2[c];
@@ -341,7 +350,7 @@ namespace Factory
         {
             var line = new Vector2[p.Length];
             for (int i = 0; i < p.Length; i++) line[i] = new Vector2(p[i].z, p[i].r);
-            if (Rough) { line = Thin(line, 0.006f, false); sides = Mathf.Max(6, sides / 4); }
+            if (Rough) { line = Thin(line, Halfway ? 0.002f : 0.006f, false); sides = Halfway ? Mathf.Max(10, sides / 2) : Mathf.Max(6, sides / 4); }
             var normals = Normals(line, false);
             float along = 0;
             for (int i = 0; i + 1 < line.Length; i++)
@@ -388,7 +397,7 @@ namespace Factory
         /// </summary>
         public Mold Cast(params (float z, float shift, Vector2[] o)[] rings)
         {
-            if (Rough && rings[0].o.Length > 14) rings = System.Array.ConvertAll(rings, r => (r.z, r.shift, System.Array.FindAll(r.o, q => System.Array.IndexOf(r.o, q) % 3 == 1)));
+            if (Rough && !Halfway && rings[0].o.Length > 14) rings = System.Array.ConvertAll(rings, r => (r.z, r.shift, System.Array.FindAll(r.o, q => System.Array.IndexOf(r.o, q) % 3 == 1)));
             int c = rings[0].o.Length;
             Vector3 P(int i, int j)
             {
@@ -472,7 +481,7 @@ namespace Factory
                     line.Add((from + inner * (bend * (1 - cs)) + u * (bend * sn), u * cs + inner * sn));
                 }
             }
-            int sides = Rough ? 7 : 22;
+            int sides = Rough ? Halfway ? 12 : 7 : 22;
             Vector3 side = Vector3.Cross(line[0].dir, Mathf.Abs(line[0].dir.y) > 0.8f ? Vector3.right : Vector3.up).normalized;
             float along = 0;
             for (int i = 0; i < line.Count; i++)

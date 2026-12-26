@@ -221,7 +221,7 @@ namespace Factory
             var of = Of(s);
             foreach (var m in of) Chip(to, Workshop.Ball(Workshop.ColourOf(m)), m + (of.Count > 1 ? $" {Mathf.Max(1, Mathf.RoundToInt(s.Share(m) * 100))}%" : ""));
             foreach (var (icon, text) in Sanding.Finish(s)) Chip(to, new Icon(icon, 13), text);
-            foreach (int i in Paint(s)) Chip(to, Workshop.Ball(FaceTag.PaintColors[i]), "Tinta: " + FaceTag.PaintNames[i].ToLower());
+            foreach (int i in Paint(s)) Chip(to, Workshop.Ball(Paints.Of(i)), "Tinta: " + Paints.Name(i).ToLower());
         }
 
         public static List<Substance> Of(PartShape s)
@@ -234,7 +234,7 @@ namespace Factory
         public static List<int> Paint(PartShape s)
         {
             var all = new List<int>();
-            for (int i = 0; i < FaceTag.PaintNames.Length; i++) if (s.TagShare(FaceTag.FirstPaint + i) > 0.02f) all.Add(i);
+            foreach (int i in Paints.On(s)) if (s.TagShare(FaceTag.FirstPaint + i) > 0.02f) all.Add(i);
             return all;
         }
     }
