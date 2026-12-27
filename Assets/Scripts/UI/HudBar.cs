@@ -9,7 +9,7 @@ namespace Factory
     /// <summary>A barra de baixo e a faixa que se abre por cima dela, com o que se pode pôr ou mudar.</summary>
     public sealed partial class Hud
     {
-        enum Strip { None, Machines, Belts, Store, Space, Change, Entry, Lift, Least, Paint, Exit, Booth, Pump, Turn, More, Tune }
+        enum Strip { None, Machines, Belts, Store, Space, Change, Entry, Lift, Least, Paint, Exit, Booth, Pump, Turn, More, Tune, Rack }
         static bool IsGroup(Strip s) => (s >= Strip.Machines && s <= Strip.Space) || s == Strip.More;
 
         VisualElement barBox, stripBox, entryWhy;
@@ -85,15 +85,21 @@ namespace Factory
 
         Strip shiftedFor;
 
+        /// <summary>A coluna dos avisos, à direita por baixo do relógio: a largura e a distância à margem. Com os Pedidos abertos, fica ao lado deles.</summary>
+        const float AlertsWide = 260;
+        float AlertsRight => OrdersOpen ? 388 : 16;
+
         /// <summary>Os avisos, a faixa e as mensagens chegam-se para o lado do que está aberto.</summary>
         void TickPlaces()
         {
             int by = (DrawerOpen ? 1 : 0) + (AboutOpen ? 1 : 0);
-            foreach (var e in new[] { alerts, bottomBox })
-            {
-                e.EnableInClassList("by-one", by == 1);
-                e.EnableInClassList("by-two", by == 2);
-            }
+            bottomBox.EnableInClassList("by-one", by == 1);
+            bottomBox.EnableInClassList("by-two", by == 2);
+            alerts.style.left = StyleKeyword.Auto;
+            alerts.style.right = AlertsRight;
+            alerts.style.width = AlertsWide;
+            alerts.style.flexDirection = FlexDirection.Column;
+            alerts.style.flexWrap = Wrap.NoWrap;
             alerts.style.display = opened == Window.None && !MenuOpen ? DisplayStyle.Flex : DisplayStyle.None;
             // A faixa abre por cima do cartão dela, para o rato lá chegar sem passar pelos outros.
             if (strip != shiftedFor) { shiftedFor = strip; stripBox.style.marginLeft = StyleKeyword.Null; }
@@ -103,10 +109,10 @@ namespace Factory
                 stripBox.style.marginLeft = Mathf.Max(least, Mathf.Min(barBox.layout.x + from.layout.x, room));
             }
             if (toast.resolvedStyle.display == DisplayStyle.None) return;
-            // Por baixo do pedido e dos avisos, sem os tapar.
+            // Por baixo do pedido, ao meio do que está livre.
             bool here = opened == Window.None && !MenuOpen && !game.workshop.IsOpen && !PageOpen && (walkUi == null || walkUi.resolvedStyle.display == DisplayStyle.None);
-            toast.style.top = here ? new StyleLength(alerts.childCount > 0 && alerts.layout.height > 1 ? alerts.layout.yMax + 4 : 75) : new StyleLength(StyleKeyword.Null);
-            toast.style.left = here && by > 0 ? new StyleLength(alerts.layout.center.x) : new StyleLength(StyleKeyword.Null);
+            toast.style.top = here ? new StyleLength(75) : new StyleLength(StyleKeyword.Null);
+            toast.style.left = here && by > 0 ? new StyleLength(((by == 1 ? 336 : 644) + factoryUi.layout.width - (OrdersOpen ? 392 : 340)) / 2) : new StyleLength(StyleKeyword.Null);
         }
 
         void PressGroup(Strip g)
@@ -157,7 +163,7 @@ namespace Factory
 
         Strip GroupInHand => game.build.Mode switch
         {
-            BuildMode.Machine or BuildMode.Tube or BuildMode.Pump or BuildMode.Bin or BuildMode.Turner or BuildMode.Inspector or BuildMode.Plant or BuildMode.Vat or BuildMode.Checker => Strip.Machines, BuildMode.Belt or BuildMode.Lift or BuildMode.Cross => Strip.Belts, BuildMode.Shelf or BuildMode.Dock or BuildMode.Route => Strip.Store,
+            BuildMode.Machine or BuildMode.Tube or BuildMode.Pump or BuildMode.Bin or BuildMode.Turner or BuildMode.Inspector or BuildMode.Plant or BuildMode.Vat or BuildMode.Checker or BuildMode.Rack => Strip.Machines, BuildMode.Belt or BuildMode.Lift or BuildMode.Cross => Strip.Belts, BuildMode.Shelf or BuildMode.Dock or BuildMode.Route => Strip.Store,
             BuildMode.Floor or BuildMode.Space or BuildMode.Mark => Strip.Space, BuildMode.Move or BuildMode.Delete => Strip.More, _ => Strip.None
         };
 
@@ -274,6 +280,7 @@ namespace Factory
                 case Strip.Exit: ExitStrip(row); break;
                 case Strip.Booth: if (shown is Machine { bp: { IsBooth: true } } m) BoothStrip(row, m); break;
                 case Strip.Pump: if (shown is Pump p) PumpStrip(row, p); break;
+                case Strip.Rack: if (shown is BufferRack k2) RackStrip(row, k2); break;
                 case Strip.Turn: if (shown is Turner u) TurnStrip(row, u); break;
                 case Strip.Paint: if (shownZone != null) PaintStrip(row, shownZone); break;
             }
@@ -331,6 +338,10 @@ namespace Factory
             check.tooltip = "Compara cada peça com as que escolheres e separa-as por três saídas: em frente, à esquerda e à direita. Para onde vai cada uma escolhe-se na página dele: vender, armazém ou lixo. Diz o que está mal. Ocupa 3 × 2 células. O primeiro é grátis.";
             check.EnableInClassList("on", game.build.Mode == BuildMode.Checker);
             row.Add(check);
+            var store = Piece("machine-rack", thumbs.Buffer(), null, "Pulmão", "desde " + Ui.Euro(BufferRack.Price(new RackSize(100, 100, 150))), () => Take(() => game.build.StartRack(game.build.RackInHand)));
+            store.tooltip = "Uma estante ao lado do tapete: guarda peças quando a linha à frente está parada e devolve-as quando há lugar. Escolhes o comprimento, a largura e a altura.";
+            store.EnableInClassList("on", game.build.Mode == BuildMode.Rack);
+            row.Add(store);
             foreach (var (id, kind, name, say) in new[]
                      {
                          ("machine-cooler", PlantKind.Arrefecer, "Arrefecer", $"O vidro que sai do forno arrefece em 4 segundos, em vez de {Balance.AirSeconds:0}. Põe-se no meio de uma linha. Ocupa 2 células."),

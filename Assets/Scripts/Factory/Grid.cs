@@ -11,7 +11,8 @@ namespace Factory
         public static Vector3 World(int d) => new Vector3(v[d & 3].x, 0, v[d & 3].y);
         public static Quaternion Yaw(int d) => Quaternion.Euler(0, (d & 3) * 90, 0);
         public static int Opposite(int d) => (d + 2) & 3;
-        public static int From(Vector2Int step) => step.y > 0 ? 0 : step.x > 0 ? 1 : step.y < 0 ? 2 : 3;
+        /// <summary>A diferença entre duas células vizinhas pode trazer também a altura, que não conta.</summary>
+        public static int From(Vector2Int step) => FactoryGrid.Ground(step) is var s && s.y > 0 ? 0 : s.x > 0 ? 1 : s.y < 0 ? 2 : 3;
     }
 
     /// <summary>Qualquer coisa que ocupa células e pode receber peças.</summary>
@@ -63,6 +64,25 @@ namespace Factory
         public static int Z(Vector2Int c) => c.y - Level(c) * Stride;
         /// <summary>A mesma célula do rés do chão, mas neste nível.</summary>
         public static Vector2Int On(int level, Vector2Int c) => new Vector2Int(c.x, c.y + level * Stride);
+
+        // ---------- Alturas dos tapetes ----------
+
+        /// <summary>
+        /// Dentro de um piso, os tapetes podem ir a várias alturas. A altura k fica deslocada k * Stride em x, por isso dois
+        /// tapetes à mesma altura são vizinhos no mapa, e o que passa por cima de outro tem uma célula só dele.
+        /// </summary>
+        public const int Decks = 3;
+        /// <summary>De uma altura à seguinte: o mesmo que a ponte sobe.</summary>
+        public const float DeckHeight = RealCross.Rise;
+        /// <summary>A altura da peça mais alta que passa por baixo de um tapete.</summary>
+        public const float DeckClear = DeckHeight - 0.3f;
+        public static int Deck(Vector2Int c) => Mathf.FloorToInt((c.x + Stride / 2) / (float)Stride);
+        /// <summary>A célula do chão por baixo desta, no mesmo piso.</summary>
+        public static Vector2Int Ground(Vector2Int c) => new Vector2Int(c.x - Deck(c) * Stride, c.y);
+        /// <summary>A mesma célula, tantas alturas acima.</summary>
+        public static Vector2Int Up(Vector2Int c, int decks) => new Vector2Int(c.x + decks * Stride, c.y);
+        /// <summary>Até que altura cabem tapetes aqui: com um andar por cima só dá uma.</summary>
+        public static int Highest(Vector2Int c) => land.Contains(Ground(c) + new Vector2Int(0, Stride)) ? 1 : Decks;
 
         /// <summary>Cada piso de cima tem a sua camada, para a câmara o poder esconder.</summary>
         public static int Layer(int level) => level == 0 ? 0 : 7 + level;
@@ -237,15 +257,40 @@ namespace Factory
         /// <summary>Os tubos de tinta, que andam no teto: não ocupam o chão. Quem os muda é Tubes.</summary>
         internal readonly Dictionary<Vector2Int, List<Tube>> tubes = new Dictionary<Vector2Int, List<Tube>>();
 
-        public static bool Inside(Vector2Int c) => land.Contains(c);
-        public static Vector3 World(Vector2Int c) => new Vector3(c.x, Level(c) * Lift.LevelHeight, Z(c));
+        public static bool Inside(Vector2Int c) => land.Contains(c.x > Stride / 2 ? Ground(c) : c);
+        public static Vector3 World(Vector2Int c) => new Vector3(c.x - Deck(c) * Stride, Level(c) * Lift.LevelHeight + Deck(c) * DeckHeight, Z(c));
         public Entity this[Vector2Int c] => map.TryGetValue(c, out var e) ? e : null;
-        public bool Free(Vector2Int c) => Inside(c) && !map.ContainsKey(c);
+        public bool Free(Vector2Int c) => Inside(c) && !map.ContainsKey(c) && (Deck(c) == 0 || HighNo(c) == null);
+        /// <summary>Porque é que um tapete não pode passar a esta altura, ou null. Só conta o que está por baixo e por cima, e não a própria célula.</summary>
+        public string HighNo(Vector2Int c)
+        {
+            var g = Ground(c);
+            int deck = Deck(c);
+            return deck > Highest(c) ? Highest(c) < Decks ? "Com um andar por cima, o tapete só sobe uma altura." : $"O tapete sobe no máximo {Decks} alturas."
+                : this[g] != null && !(this[g] is Belt) || Over(g) != null ? "Um tapete alto só passa por cima de outros tapetes."
+                : deck > 1 && tubes.ContainsKey(g) ? "Aqui passam tubos de tinta no teto. O tapete só pode subir uma altura." : null;
+        }
+        /// <summary>Passa um tapete por cima desta célula do chão?</summary>
+        public bool Covered(Vector2Int c, int from = 1)
+        {
+            if (Raised == 0) return false;
+            for (int k = from; k <= Decks; k++) if (map.ContainsKey(Up(c, k))) return true;
+            return false;
+        }
+        /// <summary>Quantos tapetes há em subidas, e quantos fora do chão, contando as subidas.</summary>
+        public int Ramps { get; private set; }
+        public int Raised { get; private set; }
+        void Count(Entity e, int by)
+        {
+            if (!(e is Belt b)) return;
+            if (b.climb != 0) Ramps += by;
+            if (b.climb != 0 || Deck(b.cell) > 0) Raised += by;
+        }
         /// <summary>As pontes, pela célula que lhes fica por baixo. Só lá cabe um tapete.</summary>
         readonly Dictionary<Vector2Int, Crossover> bridges = new Dictionary<Vector2Int, Crossover>();
         public Crossover Over(Vector2Int c) => bridges.TryGetValue(c, out var b) ? b : null;
         /// <summary>Não cabe aqui nada que não seja um tapete: a célula está ocupada, ou fica por baixo de uma ponte.</summary>
-        public bool Taken(Vector2Int c, Entity but = null) => !Inside(c) || this[c] != null && this[c] != but || Over(c) is Crossover b && b != but;
+        public bool Taken(Vector2Int c, Entity but = null) => !Inside(c) || this[c] != null && this[c] != but || Over(c) is Crossover b && b != but || Covered(c);
 
         /// <summary>O último número dado a uma coisa, uma zona ou uma marcação. Nunca se repetem.</summary>
         public int LastId { get; private set; }
@@ -270,6 +315,7 @@ namespace Factory
             Version++;
             if (e.id <= 0) e.id = NewId(); else Seen(e.id);
             entities.Add(e);
+            Count(e, 1);
             if (e is Crossover { Bridge: true } b) bridges[b.cell] = b;
             foreach (var c in e.cells) map[c] = e;
         }
@@ -278,7 +324,7 @@ namespace Factory
         {
             e.removed = true;
             Version++;
-            entities.Remove(e);
+            if (entities.Remove(e)) Count(e, -1);
             if (e is Crossover { Bridge: true } b) bridges.Remove(b.cell);
             foreach (var c in e.cells) map.Remove(c);
             e.OnRemoved();

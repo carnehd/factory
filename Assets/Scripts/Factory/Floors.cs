@@ -26,7 +26,7 @@ namespace Factory
         internal static List<Rect> Holes(FactoryGrid grid, int level)
         {
             var holes = new List<Rect>();
-            foreach (var e in grid.entities) if (e is LiftStation s && s.Levels > level) holes.Add(s.Hole);
+            foreach (var e in grid.entities) if (e is LiftStation s && s.Levels > level) holes.Add(s.Hole); else if (e is BufferRack r && r.Pierces(level)) holes.Add(r.Hole);
             return holes;
         }
 

@@ -277,7 +277,8 @@ namespace Factory
         void FromMachines(float width, int beside)
         {
             // Uma peça de vidro tal como sai do forno já está nas de vidro.
-            var all = OutOfMachines().FindAll(x => !x.bp.IsFurnace);
+            var all = Arriving(0);
+            all.AddRange(OutOfMachines().FindAll(x => !x.bp.IsFurnace));
             if (all.Count == 0) return;
             var row = Family(optMiddle, "De outra máquina");
             Pages(row, "saem", all, Mathf.Max(3, Mathf.FloorToInt((width - 350) / 75) - beside), x =>
@@ -325,7 +326,12 @@ namespace Factory
         {
             var rest = Family(optMachine, detail, null, 4);
             string id = detail.StartsWith("Resto") ? "ws-sheet-" : "ws-piece-";
-            void One(string icon, string name, Offcut o, string say) => Option(rest, icon, name, now == o, () => Do(() => to(o)), say).name = id + o;
+            void One(string icon, string name, Offcut o, string say)
+            {
+                var b = Option(rest, icon, name, now == o, () => Do(() => to(o)), say);
+                b.name = id + o;
+                Stripe(b, o);
+            }
             if (aFirst) One("out1", "Saída A", Offcut.Saida1, "As ventosas pousam-na na saída A");
             One("out2", "Saída B", Offcut.Saida2, "Segue em frente, para a saída B");
             if (!aFirst) One("out1", "Saída A", Offcut.Saida1, "As ventosas levam-no também para a saída A");
@@ -529,14 +535,36 @@ namespace Factory
             game.hud.Toast($"Com {s.pts.Count} pontos, este desenho repete-se até {s.repeat} vezes. Com {MillDrawing.Plain} ou menos, repete-se até 24.", true);
         }
 
+        /// <summary>O botão de uma saída, com um traço da cor da seta dela.</summary>
+        static void Exit(VisualElement to, int n, bool on, Action click, string say)
+        {
+            var b = Option(to, "out" + n, "Saída " + n, on, click, say);
+            b.name = "ws-out-" + n;
+            Stripe(b, (Offcut)n);
+        }
+        static void Stripe(VisualElement b, Offcut way)
+        {
+            if (way == Offcut.Lixo) return;
+            var line = Ui.Box("ws-exit-line");
+            line.pickingMode = PickingMode.Ignore;
+            line.style.position = UnityEngine.UIElements.Position.Absolute;
+            line.style.left = line.style.right = 8;
+            line.style.bottom = 2;
+            line.style.height = 4;
+            var c = Outlet.Piece(way);
+            c.a = 1;
+            line.style.backgroundColor = c;
+            b.Add(line);
+        }
+
         /// <summary>Por onde sai a sobra: a mesma família na lâmina e no recorte da fresa.</summary>
         void Leftover(ToolStep s, Action swap)
         {
             var rest = Family(optMachine, "Máquina", "Sobra", 4);
             Option(rest, "trash", "Deitar fora", s.offcut == Offcut.Lixo, () => Do(() => s.offcut = Offcut.Lixo), "A sobra vai para o lixo");
-            Option(rest, "out1", "Saída 1", s.offcut == Offcut.Saida1, () => Do(() => s.offcut = Offcut.Saida1), "A sobra sai pelo mesmo lado da peça");
-            Option(rest, "out2", "Saída 2", s.offcut == Offcut.Saida2, () => Do(() => s.offcut = Offcut.Saida2), "A sobra sai pelo outro lado da máquina");
-            Option(rest, "swap", "Trocar", false, () => Do(swap), "Troca a peça que fica com a sobra");
+            Exit(rest, 1, s.offcut == Offcut.Saida1, () => Do(() => s.offcut = Offcut.Saida1), "A sobra sai pelo mesmo lado da peça");
+            Exit(rest, 2, s.offcut == Offcut.Saida2, () => Do(() => s.offcut = Offcut.Saida2), "A sobra sai pelo outro lado da máquina");
+            Option(rest, "swap", "Trocar", false, () => Do(swap), "Troca a peça que fica com a sobra").name = "ws-swap";
         }
 
         void Way(VisualElement row, ToolStep s, string icon, string name, float tilt, float yaw)
@@ -555,8 +583,9 @@ namespace Factory
         string Farther()
         {
             float need = Draft.IsAssembler ? joint != null && joint.Ok ? ArmReach.Join(Draft, ArmReach.Key(Draft), first, second) : 0 : Selected >= 0 && Selected < Draft.steps.Count ? farBy : 0;
-            if (ArmReach.Say(need, from is { Extended: true }) is not string say) return null;
-            return char.ToUpper(say[0]) + say.Substring(1) + (ArmReach.Beyond(need) ? ". Roda a peça antes, ou muda o sítio." : $". Roda a peça antes, ou compra a extensão ({Balance.ExtendPrice} €) nos Detalhes da máquina.");
+            if (!ArmReach.Lacks(need)) return null;
+            var (why, fix) = ArmReach.Say(new ArmReach.Gap(need, Draft.steps[Draft.IsAssembler ? 0 : Selected], 0, !Draft.IsAssembler && farAbove, farTall), from is { Extended: true });
+            return why == null ? null : $"{char.ToUpper(why[0])}{why.Substring(1)}. {fix}";
         }
 
         string ShortDrill()
@@ -630,7 +659,7 @@ namespace Factory
         void Axis(string detail, ToolStep s, string y, string x, string z)
         {
             var row = Family(optLeft, "Peça", detail);
-            foreach (var (icon, name, axis) in new[] { ("axY", y, 1), ("axX", x, 0), ("axZ", z, 2) }) Option(row, icon, name, s.axis == axis, () => Do(() => s.axis = axis));
+            foreach (var (icon, name, axis) in new[] { ("axY", y, 1), ("axX", x, 0), ("axZ", z, 2) }) Option(row, icon, name, s.axis == axis, () => Do(() => { s.axis = axis; if (Still(s)) s.angle = TurnArrows.Quarter; }));
         }
 
         void Profiles(ToolStep s, params TurnProfile[] all)

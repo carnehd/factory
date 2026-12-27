@@ -106,8 +106,21 @@ namespace Factory
             Vector3 to = pos + rot * mount;
             rot = Quaternion.Slerp(Quaternion.FromToRotation(mountDir, fromDir), rot, k);
             // Passa por cima em vez de atravessar a peça.
-            Vector3 p = Vector3.Lerp(fromAt, to, k) + Vector3.up * (Mathf.Sin(k * Mathf.PI) * 0.25f);
+            Vector3 p = Vector3.Lerp(fromAt, to, k), away = rot * mountDir;
+            // Junto a uma peça alta sobe menos: só até onde o braço chega.
+            float over = Mathf.Sin(k * Mathf.PI) * 0.25f, most = (Link1 + Link2) * 0.999f + (Extended ? RealReach.Stroke : 0);
+            for (int i = 0; i < 5 && Away(p + Vector3.up * over, away) > most; i++) over -= Mathf.Sin(k * Mathf.PI) * 0.05f;
+            p += Vector3.up * over;
             pos = p - rot * mount;
+        }
+
+        /// <summary>Do ombro ao punho, com a ponta presa aqui.</summary>
+        float Away(Vector3 mount, Vector3 outward)
+        {
+            Vector3 w = mount + outward * Flange, d = w - foot;
+            var to = d.x * d.x + d.z * d.z > 0.0025f ? Quaternion.LookRotation(new Vector3(d.x, 0, d.z)) : turret.localRotation;
+            d = w - foot - to * RealSaw.Shoulder;
+            return new Vector2(Vector3.Dot(d, to * Vector3.forward), d.y).magnitude;
         }
 
         /// <summary>Onde a mangueira entra na ponta e para que lado sai. Sem isto acaba no punho.</summary>
@@ -145,7 +158,8 @@ namespace Factory
             // O braço nunca estica. Com a extensão, o tubo sai só o que faltar, quando o cotovelo já está quase direito.
             const float most = (Link1 + Link2) * 0.999f;
             float over = Mathf.Max(0, len - most), slid = Extended ? Mathf.Clamp(len - 0.97f * (Link1 + Link2), 0, RealReach.Stroke) : 0, l1 = Link1, l2 = Link2 + slid;
-            Lacked = Mathf.Max(Lacked, over);
+            // Por cima e sem ir para além do meio da mesa, só pode ser da altura.
+            if (over > Lacked) (Lacked, LackedAbove) = (over, outward.y > 0.7f && new Vector2(mount.x - foot.x, mount.z - foot.z).magnitude < new Vector2(foot.x, foot.z).magnitude + 0.1f);
             over = Mathf.Max(0, over - (Extended ? RealReach.Stroke : 0));
             Longest = Mathf.Max(Longest, 1 + over / most);
             if (over > ArmReach.Slack)
@@ -177,6 +191,8 @@ namespace Factory
         public bool Extended { get; private set; }
         /// <summary>O mais que faltou a um braço normal desde que se pôs a zero, em metros.</summary>
         internal float Lacked;
+        /// <summary>Onde mais faltou, trabalhava a peça por cima.</summary>
+        internal bool LackedAbove;
         internal GameObject Root => root.gameObject;
         readonly Part.Group group;
         readonly int paint;

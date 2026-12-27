@@ -32,7 +32,7 @@ namespace Factory
         public ZoneDay today = new ZoneDay(), last = new ZoneDay();
 
         public RectInt Rect { get => new RectInt(at, size); set => (at, size) = (value.position, value.size); }
-        public bool Has(Vector2Int cell) => FactoryGrid.Level(cell) == level && Rect.Contains(new Vector2Int(cell.x, FactoryGrid.Z(cell)));
+        public bool Has(Vector2Int cell) => FactoryGrid.Level(cell) == level && Rect.Contains(new Vector2Int(FactoryGrid.Ground(cell).x, FactoryGrid.Z(cell)));
     }
 
     /// <summary>Os números ficam no ficheiro: os novos entram no fim.</summary>
@@ -192,7 +192,7 @@ namespace Factory
                 Show(z);
             }
             // Por cima do buraco de um elevador não há tinta.
-            string now = string.Join(" ", game.grid.entities.OfType<LiftStation>().Select(l => l.id + ":" + l.Levels + ":" + l.origin + ":" + l.rot));
+            string now = string.Join(" ", game.grid.entities.OfType<LiftStation>().Select(l => l.id + ":" + l.Levels + ":" + l.origin + ":" + l.rot).Concat(game.grid.entities.OfType<BufferRack>().Select(r => r.id + ":" + r.cell + ":" + r.rot + ":" + r.cells.Count)));
             if (now == holes) return;
             holes = now;
             foreach (var z in all) if (z.level > 0) Show(z);
@@ -258,7 +258,7 @@ namespace Factory
         public void Show(ZoneData z) { Hide(z); shown[z] = Draw(z, game.world); }
         void Show(MarkData m) { Hide(m); shown[m] = Draw(m, game.world); }
 
-        bool Hole(int level, Vector2Int cell) => level > 0 && game.grid[FactoryGrid.On(level, cell)] is LiftStation;
+        bool Hole(int level, Vector2Int cell) => level > 0 && (game.grid[FactoryGrid.On(level, cell)] is LiftStation || game.grid[FactoryGrid.On(level, cell)] is BufferRack r && r.Pierces(level));
 
         static GameObject Root(string name, Transform parent, int level, int id)
         {

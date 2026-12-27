@@ -58,6 +58,8 @@ namespace Factory
         public Vector3 size = Vector3.one * 0.8f;
         /// <summary>Vidro só com paredes, aberto em cima se o topo for largo.</summary>
         public bool hollow;
+        /// <summary>Molde: o forno de passar. A areia entra por trás e a peça sai pela frente, por isso encostam-se uns aos outros. Ver RealKiln.</summary>
+        public bool through;
 
         // Montagem: o movimento que leva a peça 2 até à peça 1, sejam quais forem. As medidas são em unidades (1 = 100 cm).
         public JointFace face;
@@ -170,7 +172,7 @@ namespace Factory
             + (type == ToolType.Fresa && path == MillPath.Desenho ? (curved ? "|c" : "|r") + (shut ? "s" : "") + string.Join(";", pts.ConvertAll(p => FormattableString.Invariant($"{p.x:F4},{p.y:F4},{p.z:F0}"))) : "")
             + (type == ToolType.Dobrar ? FormattableString.Invariant($"|{depth:F4}") : "")
             + (type == ToolType.Junta ? FormattableString.Invariant($"|{(int)face}|{(int)fixing}|{shiftA:F3},{shiftB:F3},{depth:F3}|{turn:F1}") + (claw != Claw.Dedos ? "|g" + (int)claw : "") : "")
-            + (type == ToolType.Molde ? FormattableString.Invariant($"|{size.x:F3},{size.y:F3},{size.z:F3}|{hollow}") : "")
+            + (type == ToolType.Molde ? FormattableString.Invariant($"|{size.x:F3},{size.y:F3},{size.z:F3}|{hollow}") + (through ? "|passar" : "") : "")
             + ((type is ToolType.Torno or ToolType.Molde) && profile == TurnProfile.Desenho ? (straight ? "|r" : "|c") + string.Join(",", Array.ConvertAll(Radii, r => Mathf.RoundToInt(r * 1000))) : "");
     }
 
@@ -243,6 +245,10 @@ namespace Factory
         /// <summary>Muda a forma de uma peça que vem da estante, de um forno ou de outra máquina, passo a passo.</summary>
         public bool Shapes => Kind is MachineKind.Braço or MachineKind.Jato or MachineKind.Diamante;
         public bool IsFurnace => Kind == MachineKind.Forno;
+        /// <summary>O forno de passar: as duas células dele ficam em fila, a da areia atrás da do molde.</summary>
+        public bool IsThrough => IsFurnace && steps[0].through;
+        /// <summary>Ocupa as mesmas células que a outra, e com as mesmas entradas.</summary>
+        public bool SameSpace(MachineBlueprint o) => IsGlass == o.IsGlass && IsThrough == o.IsThrough;
         public bool IsAssembler => Kind == MachineKind.Montagem;
         // ---------- Os materiais que uma máquina de juntar aceita ----------
 
@@ -399,8 +405,8 @@ namespace Factory
         }
 
         /// <summary>A máquina de que esta continua o trabalho, ou null.</summary>
-        public MachineBlueprint After(MachineBlueprint b) => b == null || !b.Shapes || string.IsNullOrEmpty(b.after) || b.after == b.id ? null : items.Find(x => x.id == b.after);
-        public MachineBlueprint Find(string id) => MachineBlueprint.BoothOf(id) ?? items.Find(b => b.id == id);
+        public MachineBlueprint After(MachineBlueprint b) => b == null || !b.Shapes || string.IsNullOrEmpty(b.after) || b.after == b.id ? null : RealPiece.Find(b.after) ?? items.Find(x => x.id == b.after);
+        public MachineBlueprint Find(string id) => MachineBlueprint.BoothOf(id) ?? RealPiece.Find(id) ?? items.Find(b => b.id == id);
 
         public void Save(MachineBlueprint b)
         {

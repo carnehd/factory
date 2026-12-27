@@ -111,7 +111,7 @@ namespace Factory.Dev
             // O forno nos níveis de cima.
             var oven = new MachineBlueprint { name = "Forno do ensaio", steps = { new ToolStep { type = ToolType.Molde, profile = TurnProfile.Cilindro } } };
             Check(oven.IsFurnace && G.PlaceMachine(oven, C(5, 14), 1) != null, "no rés do chão o forno fica em qualquer chão");
-            Check(G.PlaceMachine(oven, C(5, 14, 1), 1) == null, "num nível de cima, sem chapa de aço, não fica");
+            Check(G.PlaceMachine(oven, C(5, 14, 1), 1) == null, "num nível de cima, sem chão reforçado, não fica");
             G.LayFloor(1, new RectInt(5, 14, 1, 1), FloorPlan.Steel);
             Check(G.PlaceMachine(oven, C(5, 14, 1), 1) == null, "nem com chapa só em metade");
             G.LayFloor(1, new RectInt(4, 13, 4, 4), FloorPlan.Steel);
@@ -128,7 +128,7 @@ namespace Factory.Dev
             turned.id = plain.id;
             G.workshop.Open(plain);
             G.CloseWorkshop(turned);
-            Check(!(G.grid[C(30, 10, 1)] as Machine).bp.IsFurnace && G.library.items.Last().IsFurnace && G.library.items.Last().id != plain.id, "uma máquina já montada em cima não passa a forno sem chapa");
+            Check(!(G.grid[C(30, 10, 1)] as Machine).bp.IsFurnace && G.library.items.Last().IsFurnace && G.library.items.Last().id != plain.id, "uma máquina já montada em cima não passa a forno sem chão reforçado");
             G.build.SetMode(BuildMode.Select);
 
             // Guardar e abrir.

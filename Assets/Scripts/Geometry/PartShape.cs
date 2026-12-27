@@ -299,6 +299,8 @@ namespace Factory
                 }
             }
             mesh = new Mesh { name = "Peça" };
+            // É a mesma para todas as peças iguais: apagar um modelo onde esteja uma delas não a pode levar.
+            Kit.Share(mesh);
             if (verts.Count > 65000) mesh.indexFormat = UnityEngine.Rendering.IndexFormat.UInt32;
             mesh.SetVertices(verts);
             mesh.SetNormals(normals);
@@ -396,7 +398,7 @@ namespace Factory
         /// <summary>Só para formas temporárias da Oficina; as da fábrica ficam em cache.</summary>
         public void ReleaseMesh()
         {
-            if (mesh != null) Object.Destroy(mesh);
+            if (mesh != null) { Kit.Unshare(mesh); Object.Destroy(mesh); }
             mesh = null;
         }
 

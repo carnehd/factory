@@ -4,6 +4,7 @@ using System.Linq;
 using UnityEngine;
 using Object = UnityEngine.Object;
 using Phase = Factory.RealFurnace.Phase;
+using K = Factory.RealKiln;
 
 namespace Factory
 {
@@ -60,18 +61,52 @@ namespace Factory
             return Part.From("Forno, " + name, from, f => (f ? far : near).t, names);
         }
 
+        // ---------- Forno de passar ----------
+
+        /// <summary>O modelo do forno de passar tem a frente em +X; na fábrica as peças andam para +Z.</summary>
+        internal static readonly Quaternion Ahead = Quaternion.Euler(0, -90, 0);
+
+        static Part Own(string name, Action<RealSaw.Link> make) => Part.Get("Forno de passar, " + name, make);
+
+        /// <summary>Uma das luzes da coluna: 0 verde, 1 amarela, 2 vermelha.</summary>
+        internal static GameObject Lamp(Transform root, int which)
+        {
+            var g = new Part.Group();
+            var t = Own("luz " + which, k => RealLine.Glow(k.On, which)).Show(root, g, 0, false);
+            (t.localPosition, t.localRotation) = (Ahead * K.LampAt, Ahead);
+            return t.gameObject;
+        }
+
+        static GameObject Through(MachineBlueprint bp, GameObject root)
+        {
+            var g = new Part.Group();
+            var body = Own("corpo", k => { K.Body(k.On); K.GuardPane(k.On); }).Show(root.transform, g, bp.color);
+            body.localRotation = Ahead;
+            g.Close(root);
+            if (!passing)
+            {
+                const float y = K.Roof + 0.009f;
+                Kit.Share(passing = new Kit().Arrow(new Vector3(0.1f, y, -1.06f), 0, 0.2f, Outlet.In).Arrow(new Vector3(0.1f, y, -0.68f), 0, 0.2f, Outlet.One).ToMesh("Setas", out passingMats));
+            }
+            Kit.Show("Setas", root.transform, passing, passingMats);
+            return root;
+        }
+        static Mesh passing;
+        static Material[] passingMats;
+
         /// <summary>O que não se mexe.</summary>
         public static GameObject Body(MachineBlueprint bp, Transform parent)
         {
             var root = new GameObject("Forno " + bp.name) { layer = parent.gameObject.layer };
             root.transform.SetParent(parent, false);
+            if (bp.IsThrough) return Through(bp, root);
             var g = new Part.Group();
             Take("corpo", default, "Estrutura", "Quadro", "Guia do sopro", "Mostrador", "Tira 0", "Tira 8").Show(root.transform, g, bp.color);
             g.Close(root);
             if (!arrows)
             {
                 const float y = T + 0.335f + Taller + 0.009f;
-                Kit.Share(arrows = new Kit().Arrow(new Vector3(-0.68f, y, -0.18f), 0, 0.2f, Pal.Green).Arrow(new Vector3(-0.56f, y, 0.2f), 0, 0.2f, Pal.Orange).ToMesh("Setas", out arrowMats));
+                Kit.Share(arrows = new Kit().Arrow(new Vector3(-0.68f, y, -0.18f), 0, 0.2f, Outlet.In).Arrow(new Vector3(-0.56f, y, 0.2f), 0, 0.2f, Outlet.One).ToMesh("Setas", out arrowMats));
             }
             Kit.Show("Setas", root.transform, arrows, arrowMats);
             return root;
@@ -150,6 +185,14 @@ namespace Factory
         readonly Transform dish, fork, blow, stem, nozzle, curtain, sides, buckets, column, stream, pool, poolBox;
         readonly Transform[] hooks = new Transform[2], screws = new Transform[4], rollers = new Transform[2];
         readonly GameObject[] numbers = new GameObject[2];
+        // Só no forno de passar: a porta da frente, as abas de trás, os rolinhos da entrada e os algarismos do mostrador.
+        readonly bool through;
+        readonly Transform door;
+        readonly Transform[] flaps = new Transform[2], rolls = new Transform[K.Rolls];
+        readonly GameObject[] digits = new GameObject[3];
+        float hatch, gate, rolled, shown;
+        int stock;
+        float left;
         readonly Renderer eye;
         readonly Renderer[] nets;
         readonly Light lamp;
@@ -175,10 +218,12 @@ namespace Factory
         public Oven(ToolStep step, Transform parent)
         {
             this.step = step;
+            through = step.through;
             Prepare();
             root = new GameObject("Forno a trabalhar").transform;
             root.SetParent(parent, false);
             root.gameObject.layer = parent.gameObject.layer;
+            if (through) root.localRotation = Ahead;
             root.gameObject.AddComponent<Keeper>().oven = this;
             var g = new Part.Group();
             Transform Show(string n, Vector3 from, bool both, params string[] names)
@@ -187,9 +232,32 @@ namespace Factory
                 t.localPosition = from;
                 return t;
             }
-            var net = Show("rede", default, true, "Rede");
+            Transform Make(string n, Action<RealSaw.Link> make, Vector3 from = default, bool both = true, Transform on = null)
+            {
+                var t = Own(n, make).Show(on ? on : root, g, 0, both);
+                t.localPosition = from;
+                return t;
+            }
+            var net = through ? Make("rede", k => K.Net(k.On)) : Show("rede", default, true, "Rede");
             nets = net.GetComponentsInChildren<Renderer>().Where(r => r.shadowCastingMode != UnityEngine.Rendering.ShadowCastingMode.ShadowsOnly).ToArray();
             eye = nets[0];
+            if (through)
+            {
+                for (int i = 0; i < 2; i++) rollers[i] = Make("rolo", k => K.Roller(k.On), new Vector3((i * 2 - 1) * K.RollerX, K.RollerY, 0), false);
+                for (int i = 0; i < K.Rolls; i++) rolls[i] = Make("rolinho", k => K.Roll(k.On), K.RollAt(i), false);
+                for (int i = 0; i < 4; i++) screws[i] = Make("fuso", k => K.Screw(k.On), new Vector3(i < 2 ? K.Guide : -K.Guide, 0, i % 2 == 0 ? -K.Rail : K.Rail), false);
+                for (int i = 0; i < 2; i++) { int s = i * 2 - 1; flaps[i] = Make("aba " + i, k => K.Flap(k.On, s), K.FlapAt(s)); }
+                buckets = Make("baldes", k => { for (int i = 0; i < K.Buckets; i++) { var at = K.BucketAt(i, 0); K.Bucket((m, o, x, y, z) => k.On(m, o + at, x, y, z)); } }, default, false);
+                column = Make("areia do mostrador", k => K.GaugeSand(k.On), K.SandAt, false);
+                dish = Make("prato", k => K.Dish(k.On));
+                door = Make("porta", k => { K.Door(k.On); K.DoorPane(k.On); });
+                blow = Make("braço do sopro", k => K.Arm(k.On));
+                stem = Make("haste", k => K.Stem(k.On), new Vector3(0, Blow - 0.018f, 0), false, blow);
+                nozzle = Make("bocal", k => K.Nozzle(k.On), default, false, blow);
+                for (int i = 0; i < digits.Length; i++) { int n = i; digits[i] = Make("algarismo " + i, k => K.Digit(k.On, n), K.DigitAt, false).gameObject; }
+            }
+            else
+            {
             for (int i = 0; i < 2; i++) (rollers[i] = Show("rolo", new Vector3(0, T - 0.047f, -0.45f), false, "Rolo 0")).localPosition = new Vector3(0, T - 0.047f, (i * 2 - 1) * 0.45f);
             for (int i = 0; i < 4; i++) (screws[i] = Show("fuso", new Vector3(0.393f, 0, -0.465f), false, "Fuso 0")).localPosition = new Vector3(i < 2 ? 0.393f : -0.393f, 0, i % 2 == 0 ? -0.465f : 0.465f);
             buckets = Show("baldes", default, false, "Balde 0", "Balde 1", "Balde 2", "Balde 3", "Balde 4");
@@ -207,6 +275,7 @@ namespace Factory
             nozzle = Take("bocal", default, "Braço do sopro/Bocal").Show(blow, g, 0, false);
             curtain = Show("cortina", new Vector3(-0.53f, Hinge, 0), true, "Tira 2", "Tira 3", "Tira 4", "Tira 5", "Tira 6");
             sides = Show("cortina dos lados", new Vector3(-0.53f, Hinge, 0), true, "Tira 1", "Tira 7");
+            }
 
             if (!glow) glow = RealControl.Glowing(new Color(5.2f, 1.75f, 0.28f), null);
             if (!streamMesh)
@@ -226,7 +295,7 @@ namespace Factory
             }
             (stream, pool, poolBox) = (Lit(streamMesh), Lit(poolMesh), Lit(boxMesh));
             Lit(mouthMesh);
-            for (int i = 0; i < 2; i++)
+            for (int i = 0; i < 2 && !through; i++)
             {
                 numbers[i] = Kit.Show("Algarismo", root, numberMesh[i], near.Digits[i == 0 ? 0 : 1]);
                 var r = numbers[i].GetComponent<MeshRenderer>();
@@ -309,6 +378,11 @@ namespace Factory
         public Vector3 Place(PartShape shape, float u, bool made)
         {
             float half = shape.size.y * 0.5f * S;
+            if (through)
+            {
+                var (fall, side) = Piece(u);
+                return new Vector3(-side, Mathf.Lerp(Floor, T, made ? fall : 0) + half, 0);
+            }
             if (!made) return new Vector3(-Pulled * Pull(u), T + Raised * Ease(PullFrom, PullFrom + 0.015f, u) + half, 0);
             var (drop, z) = Piece(u);
             return new Vector3(0, Mathf.Lerp(Floor, T, drop) + half, z);
@@ -322,6 +396,16 @@ namespace Factory
             if (!works) { reach = 0; Apply(); }
         }
 
+        /// <summary>Forno de passar: a caixa despejou-se, e os baldes levam a areia para cima.</summary>
+        public void Lift() => lifting = 7;
+
+        /// <summary>Forno de passar: abertura das abas e da porta de 0 a 1, o que os rolinhos já andaram, as caixas de areia que lá estão e quanta areia sobra delas.</summary>
+        public void Sync(float hatch, float gate, float rolled, int stock, float left)
+        {
+            dirty |= hatch != this.hatch || gate != this.gate || rolled != this.rolled || stock != this.stock || left != this.left || shown != left;
+            (this.hatch, this.gate, this.rolled, this.stock, this.left) = (hatch, gate, rolled, stock, left);
+        }
+
         /// <summary>A cada passo do relógio, esteja ou não a trabalhar.</summary>
         /// <param name="moved">Quanto o tapete andou.</param>
         /// <param name="comes">Quanto já entrou a caixa de areia, de 0 a 1.</param>
@@ -329,7 +413,8 @@ namespace Factory
         public void Tick(float dt, float moved, float comes, float wrong)
         {
             float before = reach, high = tall;
-            if (works && at < 1) { reach = 1; if (at > PullTo && at < 0.5f) lifting = 7; moved += Mathf.Abs(Piece(at).z - was); was = Piece(at).z; }
+            if (through) { shown = Mathf.MoveTowards(shown, left, dt * 0.9f); works &= at < 1; }
+            else if (works && at < 1) { reach = 1; if (at > PullTo && at < 0.5f) lifting = 7; moved += Mathf.Abs(Piece(at).z - was); was = Piece(at).z; }
             else { (reach, was) = (comes, 0); works = false; }
             tall = Mathf.MoveTowards(tall, wrong > 0 ? wrong + 0.03f : 0, dt * 4);
             if (lifting > 0) { lifting -= dt; clock += dt; }
@@ -342,7 +427,7 @@ namespace Factory
             props ??= new MaterialPropertyBlock();
             props.SetVector("_BaseMap_ST", new Vector4(near.NetScale.x, near.NetScale.y, 0, scroll));
             foreach (var r in nets) r.SetPropertyBlock(props);
-            foreach (var r in rollers) r.localRotation *= Quaternion.Euler(moved / 0.045f * Mathf.Rad2Deg, 0, 0);
+            foreach (var r in rollers) r.localRotation *= through ? Quaternion.Euler(0, 0, -moved / K.RollerR * Mathf.Rad2Deg) : Quaternion.Euler(moved / 0.045f * Mathf.Rad2Deg, 0, 0);
         }
 
         /// <summary>Põe tudo no sítio deste instante. O que está longe não se mexe.</summary>
@@ -376,10 +461,16 @@ namespace Factory
                 }
                 var turn = Quaternion.Euler(0, rise / 0.02f * 360, 0);
                 screws[i].localRotation = screws[i + 2].localRotation = turn;
-                hooks[i].localRotation = Quaternion.Euler(-90 * s * (1 - hook), 0, 0);
+                if (!through) hooks[i].localRotation = Quaternion.Euler(-90 * s * (1 - hook), 0, 0);
             }
-            dish.localPosition = X * (-0.88f * (1 - plate));
-            fork.localPosition = X * (-Pulled * (1 - arms));
+            dish.localPosition = X * (-(through ? K.DishBack : 0.88f) * (1 - plate));
+            if (through)
+            {
+                door.localPosition = Y * (K.DoorUp * Mathf.SmoothStep(0, 1, gate));
+                for (int i = 0; i < 2; i++) flaps[i].localRotation = K.FlapTurn(i * 2 - 1, Mathf.SmoothStep(0, 1, hatch));
+                foreach (var r in rolls) r.localRotation = Quaternion.Euler(0, 0, -rolled / K.RollR * Mathf.Rad2Deg % 360);
+            }
+            else fork.localPosition = X * (-Pulled * (1 - arms));
 
             // O sopro só existe nas peças ocas.
             bool hollow = step.hollow && Processor.CanBeHollow(step);
@@ -389,10 +480,13 @@ namespace Factory
             stem.localScale = new Vector3(1, drop, 1);
             nozzle.localPosition = new Vector3(0, Blow - 0.048f - drop, 0);
 
+            if (!through)
+            {
             // As tiras desviam-se da caixa, e as de lado também dos braços.
             float gone = pull * Pulled, lean = -82 * Mathf.Clamp01(Mathf.Min((gone - 0.2f) / 0.05f, (0.84f - gone) / 0.05f)), aside = -86 * Mathf.Clamp01((arms - 0.02f) / 0.06f);
             curtain.localRotation = Quaternion.Euler(0, 0, lean);
             sides.localRotation = Quaternion.Euler(0, 0, Mathf.Min(lean, aside));
+            }
 
             float level = Mathf.InverseLerp(0.33f, 0.49f, u) * f.h, pour = Ease(0.31f, 0.33f, u) * (1 - Ease(0.485f, 0.5f, u)), surface = Floor + level;
             bool falls = works && pour > 0.01f, full = works && u > 0.33f && u < 0.5f;
@@ -412,10 +506,18 @@ namespace Factory
                 p.localScale = f.box ? new Vector3(f.bx, 1, f.bz) : new Vector3(r, 1, r);
             }
             // A areia de uma caixa dá para uma peça: sobe quando ela entra e desce enquanto o vidro cai.
+            if (through)
+            {
+                column.localScale = new Vector3(1, Mathf.Clamp(shown / (digits.Length - 1), 0.02f, 1), 1);
+                for (int i = 0; i < digits.Length; i++) digits[i].SetActive(i == Mathf.Min(stock, digits.Length - 1));
+            }
+            else
+            {
             float sand = works ? Ease(PullTo, 0.31f, u) - Ease(0.33f, 0.49f, u) : 0;
             column.localScale = new Vector3(1, Mathf.Lerp(0.08f, 1, sand), 1);
             numbers[0].SetActive(sand < 0.5f);
             numbers[1].SetActive(sand >= 0.5f);
+            }
 
             bool made = works && u >= 0.5f && u < 1;
             lamp.enabled = (falls || made) && eye.isVisible;
@@ -430,6 +532,8 @@ namespace Factory
         internal Transform Block(int i) => blocks[i];
         internal Transform Fork => fork;
         internal Transform Dish => dish;
+        internal Transform Door => door;
+        internal Transform Flap(int i) => flaps[i];
         internal string Fitted => fitted;
         internal static (int near, int far, int moulds) Weight()
         {

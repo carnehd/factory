@@ -308,7 +308,7 @@ namespace Factory
 
         /// <summary>O que se está a mudar de sítio: o lugar conta como livre.</summary>
         Entity moving;
-        bool Taken(Vector2Int c) => grid[c] != null && grid[c] != moving || grid.Over(c) != null;
+        bool Taken(Vector2Int c) => grid[c] != null && grid[c] != moving || grid.Over(c) != null || grid.Covered(c);
 
         /// <summary>O mesmo que Refuse, para mudar de sítio uma estante que já existe.</summary>
         public string RefuseMove(Shelf s, Vector2Int origin, int rot)

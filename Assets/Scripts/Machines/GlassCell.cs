@@ -142,7 +142,7 @@ namespace Factory
             if (!arrows)
             {
                 const float y = 0.012f;
-                arrows = new Kit().Arrow(new Vector3(-0.68f, y, -1), 0, 0.3f, Pal.Green).Arrow(new Vector3(0.68f, y, -1), 0, 0.3f, Pal.Green)
+                arrows = new Kit().Arrow(new Vector3(-0.68f, y, -1), 0, 0.3f, Outlet.In).Arrow(new Vector3(0.68f, y, -1), 0, 0.3f, Outlet.In)
                     .ToMesh("Setas do vidro", out arrowMats);
                 Kit.Share(arrows);
             }

@@ -53,20 +53,45 @@ namespace Factory
 
         /// <summary>Tapete oferecido pelo jogo: apagá-lo não dá dinheiro.</summary>
         public bool free;
-        public override int Refund => Worth(kind, resist, free);
+        public override int Refund => Worth(kind, resist, free) + Balance.BeltHeight(FactoryGrid.Deck(cell), climb);
         /// <summary>O que se recebe por uma célula. Da que foi oferecida só conta o que se lhe acrescentou.</summary>
         public static int Worth(ConveyorKind kind, int resist, bool free) => Mathf.Max(0, Balance.BeltPrice(kind) + Balance.BeltResistPrice(resist) - (free ? Price : 0));
         public bool IsSplitter => (outs & (outs - 1)) != 0;
 
-        public Belt(Vector2Int c, Transform parent)
+        /// <summary>Numa subida ou descida, que célula é dela (ver Climb). Zero num tapete plano.</summary>
+        public readonly int climb;
+        public readonly Climb ramp;
+
+        public Belt(Vector2Int c, Transform parent, int climb = 0)
         {
             cell = c;
             cells.Add(c);
+            if (climb != 0)
+            {
+                this.climb = climb;
+                ramp = new Climb(climb);
+                cells.Add(FactoryGrid.Up(c, 1));
+                outs = 1 << ramp.dir;
+            }
             go = new GameObject("Tapete " + c.x + "," + c.y);
             go.transform.SetParent(parent, false);
             go.transform.localPosition = FactoryGrid.World(c);
             go.layer = FactoryGrid.Layer(FactoryGrid.Level(c));
         }
+
+        /// <summary>A célula para onde se sai daqui nesta direção: no cimo de uma subida já é a altura de cima.</summary>
+        public Vector2Int Ahead(int d) => FactoryGrid.Up(cell + Dir.Cell(d), climb != 0 && !ramp.down && ramp.Top && d == ramp.dir ? 1 : 0);
+        /// <summary>A célula de onde vem quem chega aqui a andar nesta direção.</summary>
+        public Vector2Int Behind(int d) => FactoryGrid.Up(cell - Dir.Cell(d), High(d) ? 1 : 0);
+        /// <summary>A célula por onde se entra: no princípio de uma descida é a de cima.</summary>
+        Vector2Int Door(int d) => FactoryGrid.Up(cell, High(d) ? 1 : 0);
+        bool High(int d) => climb != 0 && ramp.down && ramp.Top && d == ramp.dir;
+        /// <summary>Entrega peças a esta célula, a andar nesta direção?</summary>
+        public bool Gives(Vector2Int c, int d) => HasOut(d) && Ahead(d) == c;
+        /// <summary>O tapete que entrega a este por este lado, ou null.</summary>
+        public Belt Feeder(FactoryGrid grid, int d) => (climb == 0 || d == ramp.dir) && grid[Behind(d)] is Belt b && b.Gives(Door(d), d) ? b : null;
+        /// <summary>Uma subida não pode ser de rolos nem de rodinhas: as peças escorregavam para trás. Leva tela de borracha.</summary>
+        public static ConveyorKind Climbing(ConveyorKind k) => BeltRules.Queues(k) ? ConveyorKind.Borracha : k;
 
         /// <summary>Variante do tapete e, quando ele vira, a maneira de virar.</summary>
         public ConveyorKind kind;
@@ -104,7 +129,10 @@ namespace Factory
 
         public override bool Takes(PartItem item) => BeltRules.Takes(kind, item.Shape) && TooTall(item) == null;
         /// <summary>Porque é que esta peça não passa por baixo da ponte que está por cima desta célula, ou null.</summary>
-        internal string TooTall(PartItem i) => Game.I.grid.Over(cell) != null && i.HalfHeight * 2 > Crossover.Clear
+        internal string TooTall(PartItem i) => Low(i) ?? Under(i);
+        string Low(PartItem i) => i.HalfHeight * 2 > FactoryGrid.DeckClear && Game.I.grid.Raised > 0 && Game.I.grid[FactoryGrid.Up(cells[cells.Count - 1], 1)] != null
+            ? $"a peça tem {Measures.Cm(i.HalfHeight * 2 / PartItem.Scale)} de altura, e por baixo do tapete de cima passam {Measures.Cm(Mathf.Floor(FactoryGrid.DeckClear / PartItem.Scale * 100) / 100)}" : null;
+        string Under(PartItem i) => Game.I.grid.Over(cell) != null && i.HalfHeight * 2 > Crossover.Clear
             ? $"a peça tem {Measures.Cm(i.HalfHeight * 2 / PartItem.Scale)} de altura, e por baixo da ponte passam {Measures.Cm(Mathf.Round(Crossover.Clear / PartItem.Scale * 100) / 100)}" : null;
         long refusedAt = -1000;
         string refused;
@@ -118,7 +146,7 @@ namespace Factory
             refusedAt = Game.I.Steps;
             if (told || refused == null) return;
             told = true;
-            Game.I.hud.Toast(TooTall(item) != null ? $"Uma peça parou antes da ponte: {refused}." : $"Uma peça parou antes do tapete \"{Conveyor.Names[(int)kind]}\": {refused}.", true);
+            Game.I.hud.Toast(TooTall(item) != null ? $"Uma peça parou antes de passar por baixo: {refused}." : $"Uma peça parou antes do tapete \"{Conveyor.Names[(int)kind]}\": {refused}.", true);
         }
         internal void Forget() => (told, refused, refusedAt, rough, cause) = (false, null, -1000, 0, 0);
         /// <summary>Mecanismo do canto, ou null se a peça segue a tela.</summary>
@@ -189,7 +217,7 @@ namespace Factory
         public int SingleOut { get { for (int d = 0; d < 4; d++) if (outs == 1 << d) return d; return -1; } }
 
         // Não aceita peças que venham de frente contra uma das suas saídas.
-        public override bool IsInput(Vector2Int c, int dir) => !HasOut(Dir.Opposite(dir));
+        public override bool IsInput(Vector2Int c, int dir) => climb == 0 ? !HasOut(Dir.Opposite(dir)) : dir == ramp.dir && c == Door(dir);
         // Um tapete parado não recebe peças, e um que as junta recebe enquanto houver lugar. Num canto com mecanismo só entra outra peça depois de ele voltar à posição de receber.
         public override bool CanEnter(Vector2Int c, int dir) => occupant == null && !Halted && IsInput(c, dir) && (Device == null || inside == null && Device.Ready) && (!Queues || Game.I.belts.Room(this, null));
         public override bool HasRoom(PartItem item, Vector2Int c, int dir) => Queues ? occupant == null && !Halted && IsInput(c, dir) && Game.I.belts.Room(this, item) : CanEnter(c, dir);
@@ -203,9 +231,9 @@ namespace Factory
             int ins = 0;
             for (int d = 0; d < 4; d++)
             {
-                var from = cell - Dir.Cell(d);
-                var e = grid[from];
-                if (e is Belt near && near.HasOut(d)) ins |= 1 << d;
+                if (climb != 0 && d != ramp.dir) continue;
+                var e = grid[Behind(d)];
+                if (e is Belt near) { if (near.Gives(Door(d), d)) ins |= 1 << d; }
                 else if (e is IEmitter m && m.EmitsTo(cell, d)) ins |= 1 << d;
             }
             int key = ins | outs << 4 | (int)kind << 8 | (int)corner << 12 | level << 16 | (lanes != 0 ? 1 << 18 : 0);
@@ -229,7 +257,7 @@ namespace Factory
             if (a < 0) a = b >= 0 ? b : 1;
             if (b < 0) b = a;
             var surface = BeltSystem.Surface(kind, level);
-            if (a != b && corner != CornerKind.Curva && lanes == 0)
+            if (a != b && corner != CornerKind.Curva && lanes == 0 && FactoryGrid.Deck(cell) == 0)
             {
                 deviceIn = a;
                 Device = CornerDevice.Make(corner, a, b, go.transform, surface ? surface : BeltSystem.Surface(kind, level, true));
@@ -386,7 +414,7 @@ namespace Factory
                     r.item.offset = Vector3.zero;
                     Off(r);
                     r.item.twist = dev != null && r.next is Belt ? Leaving(r, dev) : 0;
-                    r.next.Enter(r.item, r.belt.cell + Dir.Cell(r.outDir), r.outDir, r.t - 1);
+                    r.next.Enter(r.item, r.belt.Ahead(r.outDir), r.outDir, r.t - 1);
                     continue;
                 }
                 Place(r);
@@ -443,7 +471,7 @@ namespace Factory
         /// <summary>A peça está na ponta: dali não continua no mesmo tapete.</summary>
         bool Leaves(Rider r)
         {
-            for (int d = 0; d < 4; d++) if (r.belt.HasOut(d) && grid[r.belt.cell + Dir.Cell(d)] is Belt n && n.line == r.belt.line) return false;
+            for (int d = 0; d < 4; d++) if (r.belt.HasOut(d) && grid[r.belt.Ahead(d)] is Belt n && n.line == r.belt.line) return false;
             return true;
         }
 
@@ -511,7 +539,7 @@ namespace Factory
             int d = b.SingleOut;
             if (d < 0) return null;
             away = (1 - r.t) * b.Path;
-            var n = b.after ?? grid[b.cell + Dir.Cell(d)] as Belt;
+            var n = b.after ?? grid[b.Ahead(d)] as Belt;
             for (int k = 0; k < 3 && n != null && n != b; k++, d = n.SingleOut, n = n.after)
             {
                 turns |= n.Turns;
@@ -620,7 +648,7 @@ namespace Factory
                 Off(r);
                 r.item.offset = Vector3.zero;
                 r.item.twist = 0;
-                if (r.outDir >= 0) r.next.Enter(r.item, b.cell + Dir.Cell(d), d, r.t - 1);
+                if (r.outDir >= 0) r.next.Enter(r.item, b.Ahead(d), d, r.t - 1);
                 else Ride(r.item, b.after, d, r.t - 1);
                 return false;
             }
@@ -635,7 +663,7 @@ namespace Factory
             {
                 int d = (r.belt.nextOut + k) & 3;
                 if (!r.belt.HasOut(d) || d == Dir.Opposite(r.inDir)) continue;
-                var c = r.belt.cell + Dir.Cell(d);
+                var c = r.belt.Ahead(d);
                 var e = grid[c];
                 if (e == null || e.off || !e.HasRoom(r.item, c, d)) continue;
                 // Dentro do mesmo tapete já não se recusa: a peça segue, mas gasta-o mais.
@@ -649,7 +677,7 @@ namespace Factory
         {
             int d = Exit(r);
             if (d < 0) return false;
-            var c = r.belt.cell + Dir.Cell(d);
+            var c = r.belt.Ahead(d);
             r.next = grid[c];
             r.next.Reserve(r.item, c);
             // Num tapete que junta peças o lugar guardado é o de quem vem a chegar.
@@ -697,8 +725,38 @@ namespace Factory
                 p -= FactoryGrid.World(r.belt.cell);
             }
             p += r.item.offset * (1 - Mathf.SmoothStep(0, 1, Mathf.InverseLerp(0.15f, 0.45f, r.t)));
+            var way = q;
             if (r.item.twist != 0) q *= Quaternion.Euler(0, r.item.twist * (1 - Mathf.SmoothStep(0, 1, r.t / 0.9f)), 0);
+            if (Game.I.grid.Ramps > 0 && Slopes(r, o, way, ref p, ref q)) return;
             p += FactoryGrid.World(r.belt.cell) + Vector3.up * (BeltPath.Top + r.item.HalfHeight);
+        }
+
+        /// <summary>
+        /// Numa subida, e ao entrar e ao sair dela, a peça assenta nas duas pontas e inclina-se; na dobra de cima fica pousada na aresta.
+        /// Falso se esta peça está toda numa parte plana.
+        /// </summary>
+        static bool Slopes(Rider r, int o, Quaternion way, ref Vector3 p, ref Quaternion q)
+        {
+            var b = r.belt;
+            r.item.Halves(out float half, out _);
+            float before = 0, after = 0;
+            if (b.climb != 0) half /= Climb.Stretch;
+            else
+            {
+                var grid = Game.I.grid;
+                if (r.t < half && b.Feeder(grid, r.inDir) is Belt f && f.climb != 0) before = f.ramp.Slope;
+                if (r.t > 1 - half && grid[b.Ahead(o)] is Belt n && n.climb != 0 && n.IsInput(b.Ahead(o), o)) after = n.ramp.Slope;
+                if (before == 0 && after == 0) return false;
+            }
+            float High(float x) => b.climb == 0 ? x < 0 ? before * x : x > 1 ? after * (x - 1) : 0
+                : b.ramp.At(b.ramp.First ? Mathf.Max(x, 0) : b.ramp.Last ? Mathf.Min(x, 1) : x);
+            float a = r.t - half, z = r.t + half, ya = High(a), yz = High(z), up = (ya + yz) / 2;
+            // Só a aresta de uma dobra para baixo passa acima da linha entre as duas pontas.
+            for (int k = 0; k < 2; k++) if (a < k && k < z) up = Mathf.Max(up, (ya + yz) / 2 + High(k) - Mathf.Lerp(ya, yz, (k - a) / (z - a)));
+            var lean = way * Quaternion.Euler(-Mathf.Atan2(yz - ya, z - a) * Mathf.Rad2Deg, 0, 0);
+            q = lean * Quaternion.Inverse(way) * q;
+            p += FactoryGrid.World(b.cell) + Vector3.up * (BeltPath.Top + up) + lean * Vector3.up * r.item.HalfHeight;
+            return true;
         }
     }
 

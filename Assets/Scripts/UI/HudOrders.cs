@@ -84,6 +84,7 @@ namespace Factory
         {
             if (!OrdersOpen) return;
             OrdersOpen = false;
+            CloseLarge();
             ordersBox.style.display = DisplayStyle.None;
             ordersBox.Clear();
             ordersLive.Clear();
@@ -502,6 +503,12 @@ namespace Factory
             }
             hero.Add(names);
             var buttons = Ui.Box("row", "orders-tools");
+            var large = Ui.IconButton("zoom", null, () => OpenLarge(l.name, l.shape), 17, "orders-tool");
+            large.name = "orders-zoom";
+            large.tooltip = "Ver em grande";
+            buttons.Add(large);
+            // Com três botões, o nome tem de acabar antes deles.
+            names.style.right = 184;
             var sizes = Ui.IconButton("blade", "Medidas", () => { ordersSizes = !ordersSizes; RefreshOrders(click: true); }, 18, "orders-tool");
             sizes.name = "orders-measure";
             sizes.EnableInClassList("on", ordersSizes);

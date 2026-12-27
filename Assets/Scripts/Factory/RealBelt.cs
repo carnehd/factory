@@ -34,6 +34,9 @@ namespace Factory
         readonly List<Seg> segs = new List<Seg>();
         readonly List<(Transform t, float r)> drums = new List<(Transform, float)>();
         readonly bool openStart, openEnd;
+        readonly Held held;
+        /// <summary>Quanto a ponta entra na célula do cruzamento ou, na dobra de uma subida, quanto fica para trás dela.</summary>
+        readonly float reachStart, reachEnd;
         readonly Material skin;
         /// <summary>O que se vê a qualquer distância: calhas, mesa, chumaceiras e batente.</summary>
         readonly Mold galva = new Mold(), dark = new Mold(), cast = new Mold(), red = new Mold(), motor = new Mold(), white = new Mold();
@@ -108,6 +111,7 @@ namespace Factory
             float until = g.size * QualitySettings.lodBias / (2 * Detail * Mathf.Tan(17 * Mathf.Deg2Rad));
             g.SetLODs(new[] { new LOD(Mathf.Min(until, 0.98f), near), new LOD(0, far) });
         }
+        static readonly Held plain = new Held();
         readonly SortedDictionary<int, Set> sets = new SortedDictionary<int, Set>();
         Set Near(float s)
         {
@@ -154,6 +158,22 @@ namespace Factory
         public float Length { get; private set; }
         public int Triangles { get; private set; }
 
+        /// <summary>O que muda num tapete que sobe, que encosta a uma subida ou que está fora do chão.</summary>
+        public sealed class Held
+        {
+            /// <summary>A ponta encosta a uma dobra.</summary>
+            public bool foldStart, foldEnd;
+            /// <summary>As pernas são de RealStand.</summary>
+            public bool high;
+            /// <summary>Uma subida: onde fica o princípio dela, no cimo da tela, e quanto é mais comprida do que as células.</summary>
+            public Pose? lie;
+            public float longer = 1;
+            /// <summary>As células, a contar do princípio, com outro tapete por baixo: aí não cabe o motor.</summary>
+            public int busy;
+        }
+        /// <summary>A folga de uma dobra.</summary>
+        const float Fold = -0.014f;
+
         /// <param name="cells">Células seguidas, pela ordem em que as peças andam.</param>
         /// <param name="openStart">O princípio encosta a um cruzamento: rolo fino entre as calhas, sem chumaceiras.</param>
         /// <param name="openEnd">O mesmo no fim.</param>
@@ -162,13 +182,23 @@ namespace Factory
         /// <param name="steps">Cada célula: o meio dela no chão, por onde a peça entra e por onde sai.</param>
         /// <param name="stop">Põe um batente no fim.</param>
         /// <param name="wide">Largura em células. Cada passo é então uma fila, ou um canto inteiro com o meio no meio do quadrado dele.</param>
-        public RealBelt(IReadOnlyList<(Vector3 at, int a, int b)> steps, Transform parent, bool openStart, bool openEnd, bool stop, ConveyorKind kind = ConveyorKind.Atual, int wide = 1)
+        public RealBelt(IReadOnlyList<(Vector3 at, int a, int b)> steps, Transform parent, bool openStart, bool openEnd, bool stop, ConveyorKind kind = ConveyorKind.Atual, int wide = 1, Held held = null)
         {
+            this.held = held ??= plain;
+            if (held.foldStart && kind != ConveyorKind.Rolos && kind != ConveyorKind.Roldanas) openStart = true;
+            if (held.foldEnd && kind != ConveyorKind.Rolos && kind != ConveyorKind.Roldanas) openEnd = true;
+            (reachStart, reachEnd) = (held.foldStart ? Fold : Reach, held.foldEnd ? Fold : Reach);
             (this.wide, more) = (wide, (wide - 1) / 2f);
             (this.openStart, this.openEnd, this.kind, rubber) = (openStart, openEnd, kind, kind == ConveyorKind.Borracha);
             t = new GameObject("Tapete realista").transform;
             t.SetParent(parent, false);
-            if (Crowd.Ready)
+            if (held.lie is Pose lie)
+            {
+                // O princípio dela, no cimo da tela, é que fica no sítio.
+                t.localRotation = lie.rotation;
+                t.localPosition = lie.position - lie.rotation * new Vector3(0, T, -0.5f);
+            }
+            else if (Crowd.Ready)
             {
                 // Medidos a partir da primeira célula deles, dois tapetes iguais têm malhas iguais.
                 var home = t.localPosition = steps[0].at;
@@ -284,7 +314,7 @@ namespace Factory
         void Lay(IReadOnlyList<(Vector3 at, int a, int b)> steps)
         {
             // Num canto encostado a um cruzamento, a ponta que entra nele é um troço a direito.
-            if (openStart && steps[0].a != steps[0].b) Nib(steps[0].at - Dir.World(steps[0].a) * more, steps[0].a, -1);
+            if (openStart && !held.foldStart && steps[0].a != steps[0].b) Nib(steps[0].at - Dir.World(steps[0].a) * more, steps[0].a, -1);
             for (int i = 0; i < steps.Count; i++)
             {
                 var (at, a, b) = steps[i];
@@ -298,24 +328,30 @@ namespace Factory
                 else segs.Add(new Seg { at = at, path = p, from = Length, length = p.curve ? p.Length * wide : 1, wide = wide });
                 Length += p.curve ? p.Length * wide : 1;
             }
+            if (held.longer != 1)
+            {
+                var f = segs[0];
+                Length = f.length *= held.longer;
+                segs[0] = f;
+            }
             if (openStart && steps[0].a == steps[0].b)
             {
                 var f = segs[0];
                 At(f, 0, out _, out _, out var fwd);
-                f.at -= fwd * Reach;
-                f.length += Reach;
+                f.at -= fwd * reachStart;
+                f.length += reachStart;
                 segs[0] = f;
-                for (int i = 1; i < segs.Count; i++) { var g = segs[i]; g.from += Reach; segs[i] = g; }
-                Length += Reach;
+                for (int i = 1; i < segs.Count; i++) { var g = segs[i]; g.from += reachStart; segs[i] = g; }
+                Length += reachStart;
             }
             var end = steps[steps.Count - 1];
-            if (openEnd && end.a != end.b) Nib(end.at + Dir.World(end.b) * more, end.b, 1);
+            if (openEnd && end.a != end.b) { if (!held.foldEnd) Nib(end.at + Dir.World(end.b) * more, end.b, 1); }
             else if (openEnd)
             {
                 var l = segs[segs.Count - 1];
-                l.length += Reach;
+                l.length += reachEnd;
                 segs[segs.Count - 1] = l;
-                Length += Reach;
+                Length += reachEnd;
             }
         }
 
@@ -376,7 +412,7 @@ namespace Factory
             bool first = index == 0, last = index == segs.Count - 1;
             // Nas pontas a calha acaba antes do rolo; entre troços fica a junta à vista.
             // Num cruzamento a calha vai até ao poste do canto.
-            float shut = Rolls ? 0.008f : 0.2f, from = g.from + (first ? openStart ? 0.054f : shut : 0.0012f), to = g.from + g.length - (last ? openEnd ? 0.054f : shut : 0.0012f);
+            float shut = Rolls ? 0.008f : 0.2f, from = g.from + (first ? openStart ? held.foldStart ? 0.02f : 0.054f : shut : 0.0012f), to = g.from + g.length - (last ? openEnd ? held.foldEnd ? 0.02f : 0.054f : shut : 0.0012f);
             foreach (int s in Sides) galva.Sweep(Rail(s, !Rolls && kind != ConveyorKind.Laminas), Cuts(g, from, to), g.path.curve ? 99 : 0.1f, Painted ? 1 : 0);
             float o0 = first && !openStart ? g.from + 0.03f : from, o1 = last && !openEnd ? g.from + g.length - 0.03f : to;
             if (kind == ConveyorKind.Modular) Guides(g, o0, o1);
@@ -384,7 +420,7 @@ namespace Factory
             {
                 for (int i = 1; i < 4; i++) foreach (int s in Sides) if (s != g.path.inner || i == 2) BoltAt(g, g.from + g.length * i / 4, s, T - 0.12f, Face);
                 // Entre dois troços com pés um canto não precisa deles.
-                if (!Stands(index - 1) && !Stands(index + 1)) Legs(g, g.from + g.length / 2);
+                if (!held.high && !Stands(index - 1) && !Stands(index + 1)) Legs(g, g.from + g.length / 2);
                 return;
             }
 
@@ -397,10 +433,10 @@ namespace Factory
             if (!Stands(index)) { }
             else if (b - a < 0.4f) legs.Add((a + b) / 2);
             else for (int i = 0; i <= spans; i++) legs.Add(Mathf.Lerp(a, b, i / (float)spans));
-            foreach (float s in legs) Legs(g, s);
+            if (!held.high) foreach (float s in legs) Legs(g, s);
             if (kind == ConveyorKind.Rolos && to - from > 0.7f) Guard(g, from + (first && !openStart ? 0.02f : 0.07f), to - 0.13f);
             // Nas rodinhas as peças são empurradas, e a tela simples tem o motor dentro do rolo.
-            if (kind != ConveyorKind.Atual && kind != ConveyorKind.Roldanas && !driven && legs.Count > 1 && legs[1] - legs[0] > 0.62f) { driven = true; Motor(g, (legs[0] + legs[1]) / 2 - 0.09f); legs.Add((legs[0] + legs[1]) / 2 - 0.09f); }
+            if (kind != ConveyorKind.Atual && kind != ConveyorKind.Roldanas && !driven && legs.Count > 1 && legs[1] - legs[0] > 0.62f && (held.busy >> Mathf.FloorToInt((legs[0] + legs[1]) / 2 / held.longer) & 1) == 0) { driven = true; Motor(g, (legs[0] + legs[1]) / 2 - 0.09f); legs.Add((legs[0] + legs[1]) / 2 - 0.09f); }
 
             bool Free(float s, float room)
             {
