@@ -173,7 +173,7 @@ namespace Factory
                     case Belt b:
                         int to = b.SingleOut;
                         if (to < 0) { for (int d = 0; d < 4; d++) if (b.HasOut(d)) return LineEnd.NãoSeSabe; return LineEnd.Nada; }
-                        (c, dir) = (b.cell + Dir.Cell(to), to);
+                        (c, dir) = (b.Ahead(to), to);
                         break;
                     case Turner t: c = t.OutCell; break;
                     case Inspector v: c = v.OutCell; break;

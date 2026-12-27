@@ -218,6 +218,7 @@ namespace Factory
         public VisualElement Cross(CrossKind kind) => Picture("cruzar" + kind, "", t => Crossover.Look(kind, t), kind == CrossKind.Ponte ? 62 : 30, kind == CrossKind.Ponte ? 16 : 34, 1);
         public VisualElement Vat(VatKind kind) => Picture("tinta" + kind, "", t => Factory.Vat.Look(kind, t), kind == VatKind.Misturadora ? 205 : 198, 14, 1);
         public VisualElement Checker() => Picture("controlo", "", t => Factory.Checker.Look(t), 205, 24, 1);
+        public VisualElement Buffer() => Picture("pulmao", "", t => BufferRack.Look(RackSize.First, t), 150, 24, 1);
         public VisualElement Plant(PlantKind kind) => Picture("vidro" + kind, "", t => GlassPlant.Look(kind, t), 115, 22, 1);
 
         public VisualElement Bin() => Picture("lixo", "", t => RealBin.Make(t), 205, 32, 1);

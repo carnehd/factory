@@ -99,7 +99,7 @@ namespace Factory
 
         internal RobotArm Arm => arm;
         /// <summary>As peças que estão agora na máquina.</summary>
-        internal IEnumerable<PartItem> Inside { get { foreach (var p in new[] { main, second, carried, slots[0].item, slots[1].item }) if (p != null) yield return p; } }
+        internal IEnumerable<PartItem> Inside { get { foreach (var p in new[] { main, second, carried, slots[0].item, slots[1].item, sand, stock }) if (p != null) yield return p; } }
         /// <summary>O braço não está a trabalhar nem segura nada.</summary>
         bool Parked => !entering && carried == null && (AloneFirst != null || (main == null || step >= bp.steps.Count) && resting >= RestTime);
         /// <summary>Acaba já a peça que tem nas mãos, para o braço ficar livre.</summary>
@@ -116,9 +116,88 @@ namespace Factory
         /// <summary>Monta ou tira a extensão do braço.</summary>
         public void Extend(bool on) => arm?.Extend(on);
 
+        // ---------- Forno de passar ----------
+
+        /// <summary>A areia entra por trás enquanto a peça de antes ainda se faz: uma caixa a entrar ou já despejada, além da que está no molde.</summary>
+        readonly bool through;
+        /// <summary>A caixa que vem no tapete, a que está a entrar, a que já se despejou, e a peça que saiu mas ainda está debaixo da porta.</summary>
+        PartItem nearing, sand, stock, left;
+        Vector3 sandShift;
+        float sandAt, hatch, gate, rolled, leftZ;
+        /// <summary>O molde começa logo a fechar: a areia já lá está em cima.</summary>
+        internal const float Warm = 0.15f;
+        /// <summary>A porta já tem de estar em cima quando a peça sai.</summary>
+        const float Opening = 0.78f;
+
+        /// <summary>Uma caixa de areia tem lugar marcado, ou já não vem (null).</summary>
+        internal void Expect(PartItem item) { if (through) nearing = item; }
+
+        static float Deep(PartItem p) => p.Shape.size.z * 0.5f * S;
+
+        /// <summary>As abas, a caixa de areia, a porta e a peça que sai. Devolve quanto a peça que já saiu andou no tapete.</summary>
+        float TickKiln(float dt)
+        {
+            var oven = tools[0].oven;
+            float open = 0, went = 0;
+            // As abas afastam-se à medida que a caixa chega, e fecham-se atrás dela.
+            if (nearing != null && nearing.t) hatch = Mathf.Max(hatch, open = Mathf.InverseLerp(0.3f, 0.05f, RealKiln.FlapX - root.transform.InverseTransformPoint(nearing.t.position).z - Deep(nearing)));
+            if (sand != null)
+            {
+                float was = sandAt;
+                sandAt = Mathf.Min(RealKiln.SandIn, sandAt + dt * Feed);
+                rolled += sandAt - was;
+                float far = Mathf.InverseLerp(RealKiln.SandIn, -Edge * 3, sandAt);
+                sand.t.localPosition = new Vector3(0, RealKiln.SandHigh(sandAt + Deep(sand)) + sand.HalfHeight, sandAt) + sandShift * Mathf.SmoothStep(0, 1, far);
+                sand.t.localRotation = Quaternion.identity;
+                if (sandAt < RealKiln.SandIn) open = 1;
+                else if (hatch <= 0)
+                {
+                    (stock, sand) = (sand, null);
+                    stock.t.gameObject.SetActive(false);
+                    oven.Lift();
+                }
+            }
+            hatch = Mathf.MoveTowards(hatch, open, dt / 0.2f);
+            bool still = false;
+            if (left != null)
+            {
+                if (!left.t) left = null;
+                else
+                {
+                    float z = root.transform.InverseTransformPoint(left.t.position).z;
+                    went = Mathf.Max(0, z - leftZ);
+                    still = went < 1e-5f;
+                    leftZ = z;
+                    if (z - Deep(left) > 0.48f) left = null;
+                }
+            }
+            if (main == null && stock != null && slots[0].item == null)
+            {
+                // Enquanto a peça de antes não passar a porta, nem o molde desce nem a porta fecha.
+                if (left != null) Blocked |= still;
+                else
+                {
+                    (main, stock) = (stock, null);
+                    main.t.localPosition = ToolVisual.Center(main.Shape);
+                    BeginStep(0);
+                    t = Warm;
+                }
+            }
+            bool wide = main != null && swapped && t >= Opening || main != null && step >= bp.steps.Count || slots[0].item != null || left != null;
+            gate = Mathf.MoveTowards(gate, wide ? 1 : 0, dt / 0.45f);
+            bool full = main != null && step == 0 && !swapped;
+            oven.Sync(hatch, gate, rolled, (stock != null ? 1 : 0) + (full ? 1 : 0), (stock != null ? 1 : 0) + (full ? 1 - Mathf.InverseLerp(0.33f, 0.49f, t) : 0));
+            return went;
+        }
+
+        /// <summary>Para os ensaios.</summary>
+        internal (PartItem nearing, PartItem sand, PartItem[] glass, float hatch, float gate, PartItem stock) KilnState => (nearing, sand, new[] { swapped ? main : null, slots[0].item, left }, hatch, gate, stock);
+        internal Oven Oven => tools.Count > 0 ? tools[0].oven : null;
+
         public MachineCore(MachineBlueprint bp, Transform parent, IMachineHost host)
         {
             this.bp = bp;
+            through = bp.IsThrough;
             this.host = host;
             root = MachineModel.Body(bp, parent);
             for (int i = 0; i < 3; i++) lamps[i] = MachineModel.Lamp(bp, root.transform, i);
@@ -149,7 +228,7 @@ namespace Factory
         /// <summary>As mangueiras só se fazem quando alguém as vê: para uma fotografia têm de estar já prontas.</summary>
         public void Dress() { arm?.Dress(); glass?.Dress(); }
 
-        public bool HasRoom => glass != null ? glass.HasRoom : main == null && (slots[0].item == null || slots[0].reserved);
+        public bool HasRoom => glass != null ? glass.HasRoom : through ? sand == null && stock == null : main == null && (slots[0].item == null || slots[0].reserved);
         public bool HasRoomSecond => assembly != null && second == null;
         /// <summary>A peça 1 que espera pela 2, e a 2 que espera pela 1.</summary>
         public PartItem AloneFirst => assembly != null && main != null && carried == null && step == 0 && t0 ? main : null;
@@ -157,7 +236,7 @@ namespace Factory
         /// <summary>O braço ainda não pegou em nada: a peça 1 pode ter chegado, mas falta-lhe a outra.</summary>
         bool t0 => entering || t == 0;
         /// <summary>Não há nenhum trabalho a meio, só peças à espera.</summary>
-        public bool Idle => glass != null ? glass.Empty : slots[0].item == null && slots[1].item == null && carried == null && (main == null || AloneFirst != null);
+        public bool Idle => glass != null ? glass.Empty : slots[0].item == null && slots[1].item == null && carried == null && sand == null && stock == null && (main == null || AloneFirst != null);
 
         /// <summary>Passa as peças que estão à espera para a máquina refeita, no mesmo sítio.</summary>
         public void HandOver(MachineCore to)
@@ -180,7 +259,7 @@ namespace Factory
             main = second = null;
         }
 
-        public bool Empty => glass != null ? glass.Empty : main == null && second == null && carried == null && slots[0].item == null && slots[1].item == null;
+        public bool Empty => glass != null ? glass.Empty : main == null && second == null && carried == null && slots[0].item == null && slots[1].item == null && sand == null && stock == null;
 
         int lit = -1;
         void SetLamp(int on)
@@ -211,9 +290,23 @@ namespace Factory
             tools[0].Rest(arm, 1);
         }
 
+        /// <summary>A última peça que chegou a cada entrada, e a última que saiu de cada passo: 0 é a que a máquina faz, e n a sobra do passo n.</summary>
+        internal readonly PartShape[] came = new PartShape[2];
+        internal readonly SortedDictionary<int, PartShape> made = new SortedDictionary<int, PartShape>();
+
         public void Receive(PartItem item)
         {
+            came[0] = item.Shape;
             if (glass != null) { glass.Receive(item); return; }
+            if (through)
+            {
+                (nearing, sand, sandAt, hatch) = (null, item, -Edge * 3, 1);
+                item.t.SetParent(root.transform, true);
+                item.t.localScale = Vector3.one * S;
+                sandShift = root.transform.InverseTransformVector(item.offset);
+                item.offset = Vector3.zero;
+                return;
+            }
             main = item;
             item.t.SetParent(root.transform, true);
             item.t.localScale = Vector3.one * S;
@@ -234,6 +327,7 @@ namespace Factory
             item.offset = Vector3.zero;
             // Vinda do lado, a peça anda noutra direção: no mundo fica igual.
             if (turns != 0) item.SetShape(Processor.QuarterTurn(item.Shape, turns));
+            came[1] = item.Shape;
             item.t.localRotation = Quaternion.identity;
             secondFrom = (turns == 0 ? Vector3.back : Vector3.left) * Edge;
             secondT = 0;
@@ -299,6 +393,7 @@ namespace Factory
             TickSlot(0, dt);
             TickSlot(1, dt);
             if (leaving != null) moved += Mathf.Min(slots[0].dist, slots[0].length);
+            if (through) moved = Mathf.Max(moved, TickKiln(dt));
             if (main != null)
             {
                 if (entering)
@@ -314,8 +409,8 @@ namespace Factory
             if (main == null || entering || step >= bp.steps.Count) TickRest(dt * Pace);
             if (tools.Count > 0 && tools[0].oven != null && bp.IsFurnace)
             {
-                bool sand = main != null && main.Shape.substance == Substance.Areia, wrong = main != null && !sand && main.Shape.substance != Substance.Vidro;
-                tools[0].oven.Tick(dt, Mathf.Max(moved, entering ? dt * Feed : 0), entering && sand ? Mathf.Clamp01(t / Edge) : 0, wrong ? main.Shape.size.y * S : 0);
+                bool raw = main != null && main.Shape.substance == Substance.Areia, wrong = main != null && !raw && main.Shape.substance != Substance.Vidro;
+                tools[0].oven.Tick(dt, Mathf.Max(moved, entering ? dt * Feed : 0), entering && raw ? Mathf.Clamp01(t / Edge) : 0, wrong ? main.Shape.size.y * S : 0);
             }
             SetLamp(Blocked ? 2 : main != null && !Waiting ? 1 : 0);
         }
@@ -363,6 +458,7 @@ namespace Factory
                 }
                 if (swapped && o.item == null)
                 {
+                    made[0] = main.Shape;
                     Send(0, main, main.t.localPosition);
                     main = null;
                     Processed++;
@@ -410,7 +506,8 @@ namespace Factory
         {
             if (step >= bp.steps.Count)
             {
-                if (slots[0].item != null) return;
+                if (slots[0].item != null || through && gate < 1) return;
+                made[0] = main.Shape;
                 Send(0, main, main.t.localPosition);
                 main = null;
                 Processed++;
@@ -497,6 +594,7 @@ namespace Factory
         void Swap(ToolStep s)
         {
             swapped = true;
+            if (through) main.t.gameObject.SetActive(true);
             bool cuts = !s.Marks && s.type is ToolType.Lamina or ToolType.Broca or ToolType.Torno or ToolType.Fresa;
             Vector3 c = cuts || s.type == ToolType.Dobrar && !result.missed ? main.t.localPosition : ToolVisual.Center(before);
             main.t.localRotation = Quaternion.identity;
@@ -513,7 +611,7 @@ namespace Factory
             var off = new PartItem(result.offcut, root.transform) { share = main.share * result.offcut.volume / Mathf.Max(1e-6f, result.main.volume) };
             off.t.localPosition = at;
             if (s.offcut == Offcut.Lixo) Fx.Scrap(off, root.transform.TransformVector(s.Direction + Vector3.up * 0.4f));
-            else Send(offcutSlot = s.offcut == Offcut.Saida1 ? 0 : 1, off, at);
+            else { made[step + 1] = off.Shape; Send(offcutSlot = s.offcut == Offcut.Saida1 ? 0 : 1, off, at); }
         }
 
         /// <summary>Onde a peça deixa a máquina pela frente. A cabine de pintura tem duas células de comprimento.</summary>
@@ -554,6 +652,7 @@ namespace Factory
             // Na saída lateral a peça muda de direção; a forma roda ao contrário e no mundo fica igual.
             if (slot == 1) item.SetShape(Processor.QuarterTurn(item.Shape, -1));
             host.PushOut(slot, item);
+            if (through && item.t) (left, leftZ) = (item, Edge);
         }
 
         public void Destroy()
@@ -565,6 +664,8 @@ namespace Factory
             main?.Destroy();
             second?.Destroy();
             carried?.Destroy();
+            sand?.Destroy();
+            stock?.Destroy();
             assembly?.Destroy();
             foreach (var o in slots) o.item?.Destroy();
             if (root) Kit.DestroyTree(root);
@@ -616,6 +717,7 @@ namespace Factory
         /// <summary>Uma luz da coluna: 0 verde, 1 amarela, 2 vermelha.</summary>
         public static GameObject Lamp(MachineBlueprint bp, Transform root, int which)
         {
+            if (bp.IsThrough) return Oven.Lamp(root, which);
             if (!lampMesh[which])
             {
                 int c = which == 0 ? Pal.GlowGreen : which == 1 ? Pal.GlowWarm : Pal.GlowRed;
@@ -634,7 +736,7 @@ namespace Factory
 
         static readonly Mesh[] arrowMesh = new Mesh[3];
         static readonly Material[][] arrowMats = new Material[3][];
-        /// <summary>Setas pintadas na tampa dos cabos: verde = entrada, laranja = saída.</summary>
+        /// <summary>Setas pintadas na tampa dos cabos: clara = entrada, verde = saída 1, laranja = saída 2.</summary>
         static void Arrows(MachineBlueprint bp, Transform root)
         {
             int kind = bp.IsAssembler ? 2 : bp.UsesSecondOutlet ? 1 : 0;
@@ -642,9 +744,9 @@ namespace Factory
             {
                 const float y = 0.304f;
                 var k = new Kit();
-                if (kind == 2) k.Arrow(new Vector3(-0.4f, y, -0.1f), 0, 0.15f, Pal.Green).Arrow(new Vector3(-0.6f, y, -0.1f), 0, 0.15f, Pal.Green).Arrow(new Vector3(-0.4f, y, 0.1f), 0, 0.15f, Pal.Orange);
-                else k.Arrow(new Vector3(-0.625f, y, -0.22f), 0, 0.2f, Pal.Green).Arrow(new Vector3(-0.625f, y, 0.22f), 0, 0.2f, Pal.Orange);
-                if (kind == 1) k.Arrow(new Vector3(-0.625f, y, 0), 90, 0.18f, Pal.Orange);
+                if (kind == 2) k.Arrow(new Vector3(-0.4f, y, -0.1f), 0, 0.15f, Outlet.In).Arrow(new Vector3(-0.6f, y, -0.1f), 0, 0.15f, Outlet.In).Arrow(new Vector3(-0.4f, y, 0.1f), 0, 0.15f, Outlet.One);
+                else k.Arrow(new Vector3(-0.625f, y, -0.22f), 0, 0.2f, Outlet.In).Arrow(new Vector3(-0.625f, y, 0.22f), 0, 0.2f, Outlet.One);
+                if (kind == 1) k.Arrow(new Vector3(-0.625f, y, 0), 90, 0.18f, Outlet.Two);
                 Kit.Share(arrowMesh[kind] = k.ToMesh("Setas", out arrowMats[kind]));
             }
             Kit.Show("Setas", root, arrowMesh[kind], arrowMats[kind]);

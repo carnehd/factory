@@ -181,21 +181,79 @@ namespace Factory
         }
 
         /// <summary>Uma peça que sai de uma máquina do jogador. nr é o número dela quando a máquina faz mais do que uma, ou 0.</summary>
-        sealed class Out { public MachineBlueprint bp; public PartShape made; public int which, nr; public string id, pic, say; }
+        sealed class Out { public MachineBlueprint bp; public PartShape made; public int which, nr; public string id, pic, say; public bool real; }
 
-        /// <summary>As peças que saem das outras máquinas do jogador: a que cada uma faz e, a seguir, as sobras que saem por um tapete.</summary>
+        /// <summary>As máquinas da fábrica com o desenho aberto, ou só aquela em que se clicou.</summary>
+        List<Machine> Standing => from != null && game.grid.entities.Contains(from) ? new List<Machine> { from }
+            : game.grid.entities.FindAll(e => e is Machine m && m.bp.id == Draft.id).ConvertAll(e => (Machine)e);
+
+        /// <summary>As peças que chegam mesmo a esta máquina, na fábrica. input é a entrada: 0 ou, numa de juntar, 1.</summary>
+        List<Out> Arriving(int input)
+        {
+            var all = new List<Out>();
+            foreach (var m in Standing) if (m.Core.came[input] is PartShape s) Real(all, 0, s, "chega-" + input, "Chega aqui", "Chega mesmo a esta máquina, na fábrica");
+            return all;
+        }
+
+        /// <summary>Para os ensaios: a peça que a Oficina mostra a entrar, e as que dá a escolher.</summary>
+        internal PartShape Entering(int i) => Draft.IsAssembler ? i == 0 ? first : second : TestPiece();
+        internal PartShape Leaving => ShapeAt(Draft.steps.Count - 1);
+        internal List<(string name, PartShape made)> Offered => OutOfMachines().ConvertAll(x => (x.bp.name + (x.nr > 0 ? " " + x.nr : ""), x.made));
+
+        /// <summary>Junta uma peça da fábrica à lista, se ainda não estiver lá uma igual desde este ponto.</summary>
+        static void Real(List<Out> all, int since, PartShape s, string id, string name, string say)
+        {
+            if (s.substance == Substance.Areia) return;
+            for (int i = since; i < all.Count; i++) if (RealPiece.Alike(all[i].made, s)) return;
+            var b = RealPiece.Of(s, name);
+            int more = all.FindAll(x => x.id == id || x.id.StartsWith(id + "-outra")).Count;
+            all.Add(new Out { bp = b, made = s, id = id + (more > 0 ? "-outra" + more : ""), pic = "sai" + b.id + "#0", say = say, real = true });
+        }
+
+        /// <summary>Ao abrir uma máquina que já está na fábrica, desenha-se com a peça que lá chega e não com a que se imaginou.</summary>
+        void UseArriving()
+        {
+            if (Draft.IsAssembler)
+            {
+                if (Arriving(0).Count + Arriving(1).Count > 0) pickTab = PickTab.Máquinas;
+                if (Draft.pair.Count != 2) return;
+                for (int i = 0; i < 2; i++)
+                {
+                    var real = Arriving(i);
+                    if (real.Count == 0 || real.Exists(x => RealPiece.Alike(x.made, PairPart.Turned(Flat(Draft.pair[i]) ?? x.made, Draft.pair[i].turn)) && Flat(Draft.pair[i]) != null)) continue;
+                    var first = real.Find(x => x.made.substance == Draft.pair[i].material);
+                    if (first != null) Draft.pair[i] = PairPart.From(first.bp, first.made);
+                }
+                return;
+            }
+            if (Draft.IsFurnace) return;
+            var came = Arriving(0);
+            if (came.Count == 0 || came.Exists(x => RealPiece.Alike(x.made, TestPiece()))) return;
+            (afterFrom, afterOut, material) = (came[0].bp, 0, came[0].made.substance);
+        }
+
+        /// <summary>
+        /// As peças que saem das outras máquinas do jogador: a que cada uma faz e, a seguir, as sobras que saem por um tapete. Das que já
+        /// trabalharam na fábrica mostra-se a peça que saiu mesmo; das outras, a que devia sair conforme o desenho.
+        /// </summary>
         List<Out> OutOfMachines()
         {
             var all = new List<Out>();
             foreach (var b in game.library.items)
             {
-                if (b.id == Draft.id || Uses(b, 0)) continue;
+                if (b.id == Draft.id) continue;
                 int first = all.Count;
+                bool uses = Uses(b, 0);
+                var here = game.grid.entities.FindAll(e => e is Machine m && m.bp.id == b.id);
                 foreach (int n in PairPart.Outs(b))
-                    if (PairPart.Final(b, game.orders, game.library, 0, n) is PartShape s && s.substance != Substance.Areia)
+                    if (here.Exists(e => ((Machine)e).Core.made.ContainsKey(n))) { foreach (Machine m in here) if (m.Core.made.TryGetValue(n, out var out1)) Real(all, first, out1, b.id + (n > 0 ? "-" + n : ""), b.name, b.name + ", como sai na fábrica"); }
+                    else if (!uses && PairPart.Final(b, game.orders, game.library, 0, n) is PartShape s && s.substance != Substance.Areia)
                         all.Add(new Out { bp = b, made = s, which = n, id = b.id + (n > 0 ? "-" + n : ""), pic = "sai" + PairPart.FinalKey(b, game.library) + "#" + n, say = b.name + (b.Nests ? n > 0 ? $", peça do corte {n}" : ", resto da chapa" : n > 0 ? ", sobra do corte" : "") });
                 if (all.Count - first > 1) for (int i = first; i < all.Count; i++) all[i].nr = i - first + 1;
             }
+            // As cabines não são desenhos do jogador, mas as peças pintadas também se juntam.
+            int booths = all.Count;
+            foreach (var e in game.grid.entities) if (e is Machine { bp: { IsBooth: true } } m && m.bp.id != Draft.id && m.Core.made.TryGetValue(0, out var s)) Real(all, booths, s, "pintada", "Pintada", "Sai da cabine de pintura, como na fábrica");
             return all;
         }
 
@@ -221,8 +279,9 @@ namespace Factory
             var stock = OnShelves();
             bool empty = stock.Count == 0;
             var machines = OutOfMachines();
+            var coming = Arriving(at);
             // Sem nada para mostrar passa às genéricas, mas o separador preferido não muda.
-            var tab = pickTab == PickTab.Armazém && empty || pickTab == PickTab.Máquinas && machines.Count == 0 ? PickTab.Genéricas : pickTab;
+            var tab = pickTab == PickTab.Armazém && empty || pickTab == PickTab.Máquinas && machines.Count + coming.Count == 0 ? PickTab.Genéricas : pickTab;
 
             var top = Ui.Box("ws-pick-top");
             top.Add(Ui.Text(pick.ToString(), "ws-nr"));
@@ -247,19 +306,28 @@ namespace Factory
             }
             Tab("ws-pick-store", "box", PickTab.Armazém, empty ? nothing : null);
             Tab("ws-pick-generic", "curve", PickTab.Genéricas, null);
-            Tab("ws-pick-machines", "arm", PickTab.Máquinas, machines.Count == 0 ? "Ainda não desenhaste nenhuma máquina que faça uma peça." : null);
+            Tab("ws-pick-machines", "arm", PickTab.Máquinas, machines.Count + coming.Count == 0 ? "Ainda não desenhaste nenhuma máquina que faça uma peça." : null);
             picker.Add(tabsRow);
 
             if (tab == PickTab.Máquinas)
             {
-                var row = Family(picker, "Saem das tuas máquinas", null, 4);
-                Pages(row, "maquinas", machines, 8, x =>
+                void Show(VisualElement row, Out x)
                 {
                     var mine = PairPart.From(x.bp, x.made, x.which);
                     var b = Tile(row, "ws-from-" + x.id, game.hud.Thumbs.Part(x.pic, x.made), x.bp.name, p.Same(mine),
                         $"{x.say}: {x.made.substance.ToString().ToLower()}, {Sizes(x.made)}. Podes escolhê-la mesmo sem haver nenhuma feita", () => Choose(mine));
                     if (x.nr > 0) b.Add(Ui.Text(x.nr.ToString(), "ws-tile-count"));
-                });
+                }
+                if (coming.Count > 0)
+                {
+                    var row = Family(picker, "Chegam a esta entrada", null, 4);
+                    Pages(row, "chegam", coming, 4, x => Show(row, x));
+                }
+                if (machines.Count > 0)
+                {
+                    var row = Family(picker, "Saem das tuas máquinas", null, 4);
+                    Pages(row, "maquinas", machines, 8, x => Show(row, x));
+                }
             }
             else if (tab == PickTab.Genéricas) { if (empty) picker.Add(Ui.Text(nothing, "ws-pick-say")); Generics(at, p); }
             else

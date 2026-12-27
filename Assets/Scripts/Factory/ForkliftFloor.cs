@@ -128,7 +128,7 @@ namespace Factory
                     yard.decks.Add(new ForkliftYard.Slab(new Vector2(p.x, p.z), new Vector2(1.2f, 0.55f), d.rot * 90, Table - 0.1f, Table));
                     continue;
                 }
-                foreach (var c in e.cells) if (FactoryGrid.Level(c) == 0) Box(c, e is Belt ? 0.6f : 2.2f);
+                foreach (var c in e.cells) if (FactoryGrid.Level(c) == 0) Box(FactoryGrid.Ground(c), e is Belt && FactoryGrid.Deck(c) == 0 ? 0.6f : 2.2f);
             }
             Walls(Store, yard.room, yard.walls);
         }

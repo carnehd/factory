@@ -109,7 +109,7 @@ namespace Factory
                 t.SetParent(parent, false);
                 var g = new Part.Group();
                 Part.Get("Controlo, pórtico", Gate).Show(t, g);
-                Part.Get("Controlo, cruzamento", Crossing).Show(t, g);
+                Part.Get("Controlo, cruzamento", k => Crossing(k)).Show(t, g);
                 Part.Get("Controlo, calha", Rail).Show(t, g);
                 carriage = Part.Get("Controlo, carro", Carriage).Show(t, g);
                 paddle = Part.Get("Controlo, pá", Blade).Show(t, g);
@@ -366,16 +366,17 @@ namespace Factory
         // ---------- Cruzamento ----------
 
         /// <summary>Quatro postes nos cantos, onde as calhas acabam, com esquadros, travessas, motor e as chapas que levam os rolos.</summary>
-        internal static void Crossing(Link k)
+        /// <param name="high">Fora do chão: os postes acabam por baixo das calhas, e quem segura o cruzamento é o pórtico. O motor vai dentro dos rolos.</param>
+        internal static void Crossing(Link k, bool high = false)
         {
             const float at = 0.4115f, w = 0.063f;
             foreach (int a in Sides)
                 foreach (int b in Sides)
                 {
                     Vector3 p = new Vector3(a * at, 0, b * at);
-                    k.On(Galva, p, X, Z, Y).Plate(Mold.Rect(w, w, 0.004f), 0.07f, T + 0.0075f, 0.0015f, 1);
+                    k.On(Galva, p, X, Z, Y).Plate(Mold.Rect(w, w, 0.004f), high ? T - 0.2f : 0.07f, T + 0.0075f, 0.0015f, 1);
                     k.On(Rubber, p, X, Z, Y).Plate(Mold.Rect(w * 0.8f, w * 0.8f, 0.004f), T + 0.0065f, T + 0.0095f, 0.001f);
-                    Foot(k, p, 0.07f);
+                    if (!high) Foot(k, p, 0.07f);
                     // Esquadros no canto de fora, um em cada calha.
                     foreach (bool turn in new[] { false, true })
                     {
@@ -387,7 +388,7 @@ namespace Factory
             foreach (int s in Sides)
             {
                 // Travessas de um poste ao outro: em cima, por baixo da volta das telas, e junto ao chão.
-                foreach (float y in new[] { T - 0.165f, 0.13f })
+                foreach (float y in high ? new[] { T - 0.165f } : new[] { T - 0.165f, 0.13f })
                 {
                     k.On(Galva, new Vector3(0, y, s * at), Y, Z, X).Plate(Mold.Rect(0.04f, 0.04f, 0.004f), -at + w / 2, at - w / 2, 0.0008f);
                     k.On(Galva, new Vector3(s * at, y, 0), X, Y, Z).Plate(Mold.Rect(0.04f, 0.04f, 0.004f), -at + w / 2, at - w / 2, 0.0008f);
@@ -399,6 +400,7 @@ namespace Factory
                 k.On(Dark, new Vector3(0, T - 0.034f, s * 0.373f), Y, Z * s, X).Plate(Mold.Rect(0.05f, 0.004f, 0.001f), -0.375f, 0.375f, 0.0006f);
             }
 
+            if (high) return;
             // Motor que faz andar os rolos, com redutor e proteção da corrente.
             Vector3 m = new Vector3(-0.13f, T - 0.245f, 0.06f);
             k.On(Dark, new Vector3(0, T - 0.327f, 0.06f), X, Z, Y).Plate(Mold.Rect(0.56f, 0.17f, 0.008f), -0.004f, 0.004f, 0.001f, 1);

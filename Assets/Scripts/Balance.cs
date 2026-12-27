@@ -77,6 +77,9 @@ namespace Factory
         public const double CheckerLight = 20, CheckerIdle = 2;
 
         /// <summary>As máquinas de vidro que se compram prontas: preço, luz por dia a trabalhar e parada, e manutenção.</summary>
+        /// <summary>O pulmão paga-se pelo tamanho da estante, em metros cúbicos, e a luz é a do elevador dele.</summary>
+        public static int RackPrice(float volume) => Mathf.RoundToInt((300 + 60 * volume) / 10) * 10;
+        public const double RackLight = 30, RackIdle = 3, RackUpkeep = 12;
         public const int CoolerPrice = 250, CrusherPrice = 300;
         public const double CoolerLight = 40, CrusherLight = 50, PlantIdle = 3, PlantUpkeep = 15;
         /// <summary>Quantas vezes mais depressa o vidro arrefece no túnel.</summary>
@@ -97,6 +100,9 @@ namespace Factory
         /// <summary>Preço de uma célula, pela ordem de ConveyorKind. Uma célula de largura custa o mesmo.</summary>
         static readonly int[] beltPrice = { 5, 5, 8, 4, 14, 14, 8 };
         public static int BeltPrice(ConveyorKind kind) => beltPrice[(int)kind];
+        /// <summary>O que uma célula fora do chão custa a mais, pelas pernas e travessas: conta-se por cada altura. Provisório.</summary>
+        public const int StandPrice = 10;
+        public static int BeltHeight(int deck, int climb) => StandPrice * (deck + (climb != 0 ? 1 : 0));
 
         /// <summary>Peso a partir do qual uma peça gasta mais o tapete, no nível 1, em quilos, pela mesma ordem. Um cubo de ferro pesa 63.</summary>
         static readonly int[] beltWeight = { 40, 70, 90, 20, 250, 30, 70 };
@@ -237,7 +243,7 @@ namespace Factory
             new FloorRule(8, 1, 1, 0.8, null),                       // Resina cinza
             new FloorRule(14, 1.5f, 1, 1, null),                                              // Resina verde
             new FloorRule(8, 1, 1, 1, null, "30% menos desgaste dos tapetes com peças pesadas"),                    // Blocos de madeira
-            new FloorRule(14, 1, 1, 1, "Aguenta também a prensa pesada", "Aguenta fornos nos níveis de cima") // Chapa de aço
+            new FloorRule(14, 1, 1, 1, "Aguenta também a prensa pesada", "Aguenta fornos nos níveis de cima") // Chão reforçado
         };
     }
 }

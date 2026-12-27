@@ -80,7 +80,7 @@ namespace Factory
                     if (b.Lane == 0 && b.row == null && (b.A != b.B) == corner && Make(grid, b) is Row r) rows.Add(r);
             foreach (var b in belts) if (b.row == null) b.lanes = 0;
             foreach (var r in rows)
-                if (grid[r.last.cell + Dir.Cell(r.b)] is Belt n && n.row is Row q && q != r && q.first == n && q.a == r.b && q.wide == r.wide && q.side == r.side) (r.next, q.prev) = (q, r);
+                if (grid[r.last.Ahead(r.b)] is Belt n && n.IsInput(r.last.Ahead(r.b), r.b) && n.row is Row q && q != r && q.first == n && q.a == r.b && q.wide == r.wide && q.side == r.side) (r.next, q.prev) = (q, r);
             // Primeiro as últimas filas: são elas que dizem por onde sai cada tapete largo.
             foreach (var r in rows) if (r.next == null) Outs(grid, r);
             foreach (var r in rows) if (r.next != null) Outs(grid, r);
@@ -91,7 +91,7 @@ namespace Factory
             var r = new Row { wide = lead.Wide, side = lead.Side, a = lead.A, b = lead.B };
             foreach (var (cell, lanes, _, _) in r.Corner ? Block(lead.cell, r.wide, r.side, r.a, r.b) : Across(lead.cell, r.wide, r.side, r.a))
             {
-                if (!(grid[cell] is Belt b) || b.row != null || b.lanes != lanes) return null;
+                if (!(grid[cell] is Belt b) || b.cell != cell || b.row != null || b.lanes != lanes || b.climb != lead.climb) return null;
                 r.cells.Add(b);
             }
             r.first = r.cells[0];
@@ -116,14 +116,15 @@ namespace Factory
             {
                 int keep = 0;
                 for (int d = 0; d < 4; d++)
-                    if (b.HasOut(d) && d != b.B && d != Dir.Opposite(b.A) && grid[b.cell + Dir.Cell(d)] is Entity e && !(e is Belt n && n.row == r)) keep |= 1 << d;
+                    if (b.HasOut(d) && d != b.B && d != Dir.Opposite(b.A) && grid[b.Ahead(d)] is Entity e && !(e is Belt n && n.row == r)) keep |= 1 << d;
                 return keep;
             }
             bool Ahead(Belt b)
             {
-                var c = b.cell + Dir.Cell(b.B);
+                var c = b.Ahead(b.B);
                 return b.HasOut(b.B) && grid[c] is Entity e && (e.IsInput(c, b.B) || e is LiftStation);
             }
+            if (r.first.climb != 0) { foreach (var b in r.cells) b.outs = 1 << r.a; return; }
             if (r.Corner)
             {
                 foreach (var b in r.cells) b.outs = Own(b) | (r.next != null || grid[b.cell + Dir.Cell(b.B)] is Belt n && n.row == r || Ahead(b) ? 1 << b.B : 0);
@@ -156,11 +157,11 @@ namespace Factory
         static bool Fed(FactoryGrid grid, Belt b)
         {
             for (int d = 0; d < 4; d++)
-                if (grid[b.cell - Dir.Cell(d)] is Entity e && (e is Belt n ? n.row != b.row && n.HasOut(d) : e is IEmitter m && m.EmitsTo(b.cell, d))) return true;
+                if (grid[b.Behind(d)] is Entity e && (e is Belt n ? n.row != b.row && n.Gives(b.cell, d) : e is IEmitter m && m.EmitsTo(b.cell, d))) return true;
             return false;
         }
 
-        /// <summary>Estas células com o resto das filas delas: um tapete largo mexe-se sempre inteiro.</summary>
+        /// <summary>Estas células com o resto das filas delas: um tapete largo mexe-se sempre inteiro, e uma subida também.</summary>
         public static List<Belt> Whole(IEnumerable<Belt> some)
         {
             var all = new List<Belt>();
@@ -172,9 +173,17 @@ namespace Factory
         {
             var all = new List<Entity>();
             var seen = new HashSet<Entity>();
-            foreach (var e in some)
-                if (!(e is Belt b) || b.row == null) { if (seen.Add(e)) all.Add(e); }
-                else foreach (var n in b.row.cells) if (seen.Add(n)) all.Add(n);
+            void Take(Entity e)
+            {
+                if (!seen.Add(e)) return;
+                all.Add(e);
+                if (!(e is Belt b)) return;
+                if (b.row != null) foreach (var n in b.row.cells) Take(n);
+                if (b.climb != 0 && !b.removed)
+                    for (int j = 0; j < b.ramp.count; j++)
+                        if (Game.I.grid[b.ramp.Mate(b.cell, j)] is Belt n && n.climb != 0 && n.ramp.dir == b.ramp.dir && n.ramp.index == j) Take(n);
+            }
+            foreach (var e in some) Take(e);
             return all;
         }
 
@@ -200,7 +209,7 @@ namespace Factory
                 if (b.row == null) { if (b.Way(out int f, out int t)) way[b] = (f, t); }
                 else if (b.Lane == 0) { way[b] = (b.A, b.B); plan.leads.Add(b); }
                 else plan.gone.Add(b);
-            Belt Next(Belt b) => grid[b.cell + Dir.Cell(way[b].b)] is Belt n && n != b && way.TryGetValue(n, out var w) && w.a == way[b].b && n.kind == b.kind ? n : null;
+            Belt Next(Belt b) => grid[b.Ahead(way[b].b)] is Belt n && n != b && n.IsInput(b.Ahead(way[b].b), way[b].b) && way.TryGetValue(n, out var w) && w.a == way[b].b && n.kind == b.kind ? n : null;
             var after = new HashSet<Belt>();
             foreach (var b in way.Keys) if (Next(b) is Belt n) after.Add(n);
             var seen = new HashSet<Belt>();
@@ -225,9 +234,9 @@ namespace Factory
             foreach (var p in plan.cells)
             {
                 if (grid[p.Key] is Belt b && (b == p.Value.like || plan.gone.Contains(b) || way.ContainsKey(b) && (p.Value.lanes >> 2 & 3) == 0)) continue;
-                if (!grid.Free(p.Key)) { blocked++; continue; }
+                if (!grid.Free(p.Key) || p.Value.like.climb != 0 && !grid.Free(FactoryGrid.Up(p.Key, 1))) { blocked++; continue; }
                 plan.added++;
-                plan.cost += Balance.BeltPrice(p.Value.like.kind) + Balance.BeltResistPrice(p.Value.like.resist);
+                plan.cost += Balance.BeltPrice(p.Value.like.kind) + Balance.BeltResistPrice(p.Value.like.resist) + Balance.BeltHeight(FactoryGrid.Deck(p.Key), p.Value.like.climb);
             }
             if (blocked > 0) plan.no = $"Não cabe para a {(side > 0 ? "direita" : "esquerda")}: {(blocked == 1 ? "há 1 célula ocupada ou fora da fábrica" : $"há {blocked} células ocupadas ou fora da fábrica")}.";
             plan.gone.RemoveAll(b => plan.cells.ContainsKey(b.cell));
@@ -266,7 +275,11 @@ namespace Factory
                 int eats = Eats(i);
                 if (was >= 0 && i - was - 1 < Eats(was) + eats) { plan.no = "As curvas estão demasiado perto uma da outra para esta largura."; return false; }
                 was = i;
-                for (int k = -eats; k <= eats; k++) eaten.Add(i + k);
+                for (int k = -eats; k <= eats; k++)
+                {
+                    if (l[i + k].climb != 0) { plan.no = "Com esta largura, a subida tem de ficar mais longe da curva."; return false; }
+                    eaten.Add(i + k);
+                }
                 Put(Block(l[i].cell, wide, side, way[l[i]].a, way[l[i]].b), l[i]);
             }
             for (int i = from; i <= to; i++) if (!eaten.Contains(i)) Put(Across(l[i].cell, wide, side, way[l[i]].a), l[i]);

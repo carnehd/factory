@@ -162,6 +162,51 @@ namespace Factory.Dev
                 Check(G.grid[mid] is Belt, "a não ser um tapete");
             }
 
+            // O botão «Ponte» de um cruzamento: escolhe o lado sozinho, nos quatro sentidos e com a outra linha a vir dos dois lados.
+            string knots = "";
+            for (int d = 0; d < 4; d++)
+                foreach (int e in new[] { d + 1 & 3, d + 3 & 3 })
+                {
+                    Clean();
+                    G.ResizeWarehouse(27, 27);
+                    Vector2Int f = Dir.Cell(d), s = Dir.Cell(e);
+                    // A de baixo vira logo a seguir, por isso só a outra pode levar a ponte.
+                    G.PlaceBelts(Way(mid - f * 6, mid + f * 5), true);
+                    G.PlaceBelts(Way(mid - s * 5, mid), true);
+                    G.PlaceBelts(Way(mid + s, mid + s * 2), true);
+                    G.PlaceBelts(Way(mid + s * 2, mid + s * 2 + f), true);
+                    G.PlaceBin(mid + f * 6, 0);
+                    G.PlaceBin(mid + s * 2 + f * 2, 0);
+                    G.RefreshBelts();
+                    string at = $"{d}/{e}: ";
+                    if (!(G.grid[mid] is Belt { Crossing: true })) knots += at + "não é um cruzamento; ";
+                    int way = G.BridgeWay(mid), had = G.Money;
+                    var x = G.BridgeOver(mid);
+                    if (way != d || x == null) { knots += at + $"virou-se para {way}; "; continue; }
+                    if (had - G.Money != Crossover.Price(CrossKind.Ponte)) knots += at + $"custou {had - G.Money}; ";
+                    Belt above = G.grid[mid - f * 6] as Belt, below = G.grid[mid - s * 5] as Belt;
+                    var up = new PartItem(Raw(RawForm.Barra, Substance.Madeira), G.world);
+                    var down = new PartItem(Raw(RawForm.Barra, Substance.Ferro), G.world);
+                    above.Reserve(up, above.cell); above.Enter(up, above.cell, d, 0);
+                    below.Reserve(down, below.cell); below.Enter(down, below.cell, e, 0);
+                    PartShape one = null, two = null;
+                    bool mixed = false;
+                    yield return Run(20, () => one != null && two != null, () =>
+                    {
+                        if (G.grid[mid + f * 5] is Belt o && o.on.Count > 0) { one = o.on[0].item.Shape; }
+                        if (G.grid[mid + s] is Belt t && t.on.Count > 0) { two = t.on[0].item.Shape; }
+                        mixed |= one != null && one.substance != Substance.Madeira || two != null && two.substance != Substance.Ferro;
+                    });
+                    if (one == null || two == null || mixed) knots += at + $"saiu {one?.substance} por cima e {two?.substance} por baixo; ";
+                }
+            Check(knots == "", "o botão «Ponte» vira-a para o lado certo, e cada linha segue em frente. " + knots);
+            Clean();
+            G.PlaceBelts(Way(mid - Vector2Int.right * 2, mid + Vector2Int.right * 2), true);
+            G.PlaceBelts(Way(mid - Vector2Int.up * 2, mid), true);
+            G.RefreshBelts();
+            int kept = G.Money;
+            Check(G.BridgeOver(mid) == null && G.Money == kept && G.grid[mid] is Belt { Crossing: true }, "sem espaço a direito, recusa e não mexe em nada");
+
             // Pôr por cima dos tapetes que já se cruzavam, com o dinheiro deles de volta.
             foreach (CrossKind kind in System.Enum.GetValues(typeof(CrossKind)))
             {
@@ -228,8 +273,50 @@ namespace Factory
             var x = g.grid.Over(C(7, 5));
             Check(x != null && g.grid[C(7, 5)] is Belt, "um clique põe a ponte por cima do tapete " + g.RefuseCross(CrossKind.Ponte, C(7, 5), g.build.Rotation) + g.build.Rotation);
             g.build.SetMode(BuildMode.Select);
+            if (x != null)
+            {
+                float was = x.Slid;
+                yield return Wait(0.4f);
+                Check(Mathf.Abs(x.Slid - was) > 0.01f, $"a tela da ponte anda ({was:0.000} para {x.Slid:0.000})");
+                g.rig.LookAt(new Vector3(7, 0.7f, 5), 5.5f, 35, 24);
+                yield return Wait(0.3f);
+                Shot("ponte_pes_1");
+                yield return Wait(0.2f);
+                g.rig.LookAt(new Vector3(7.4f, 0.6f, 3.4f), 2.6f, 60, 12);
+                yield return Wait(0.3f);
+                Shot("ponte_pes_2");
+                yield return Wait(0.2f);
+                Shot("ponte_pes_3");
+                g.rig.LookAt(new Vector3(7, 0.6f, 5), 12, 0, 50);
+                yield return Wait(0.3f);
+            }
             if (x != null) { g.hud.ShowCard(x); yield return Wait(0.5f); Shot("cruzar_escolhida"); yield return Wait(0.2f); g.hud.ShowCard(null); g.RemoveEntity(x); }
             foreach (var e in g.grid.entities.Where(e => e is Belt).ToArray()) g.RemoveEntity(e);
+            // Um clique num cruzamento, e o botão «Ponte».
+            g.PlaceBelts(Enumerable.Range(2, 11).Select(i => C(i, 6)).ToList(), true);
+            g.PlaceBelts(Enumerable.Range(3, 4).Select(i => C(7, i)).ToList(), true);
+            g.PlaceBelts(Enumerable.Range(7, 3).Select(i => C(7, i)).ToList(), true);
+            g.RefreshBelts();
+            g.rig.LookAt(new Vector3(7, 0.5f, 6), 9, 20, 45);
+            yield return Wait(0.6f);
+            yield return Click(ScreenOf(C(5, 6)));
+            yield return Wait(0.4f);
+            Check(Root.Q("card-kind") != null && Root.Q("card-bridge") == null, "num tapete a direito não há botão «Ponte»");
+            g.hud.ShowCard(null);
+            g.build.Select(new Entity[0]);
+            yield return Wait(0.2f);
+            yield return Click(ScreenOf(C(7, 6)));
+            yield return Wait(0.4f);
+            Shot("ponte_botao");
+            yield return Wait(0.2f);
+            Check(Seen(Root.Q("card-bridge")), "um clique no cruzamento mostra «Ponte»");
+            yield return ClickUi("card-bridge");
+            yield return Wait(0.5f);
+            Shot("ponte_posta");
+            yield return Wait(0.2f);
+            Check(g.grid.Over(C(7, 6)) is Crossover { Bridge: true, rot: 1 } && g.grid[C(7, 6)] is Belt { outs: 1 }, "e põe-na, com a outra linha a seguir por baixo");
+            g.hud.ShowCard(null);
+            foreach (var e in g.grid.entities.Where(e => e is Belt or Crossover).ToArray()) if (!e.removed) g.RemoveEntity(e);
             var all = CrossTrial.Build(g);
             g.simSpeed = 1;
             yield return Until(() => all.All(c => c.Made > 3), 120);

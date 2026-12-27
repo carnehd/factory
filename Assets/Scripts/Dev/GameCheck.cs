@@ -145,10 +145,15 @@ namespace Factory.Dev
             else if (part == "vidrofrio") yield return ColdRules();
             else if (part == "polir") yield return ShineRules();
             else if (part == "garras") yield return ClawRules();
+            else if (part == "pulmao") yield return RackRules();
+            else if (part == "saidas") yield return OutletRules();
             else if (part == "forno") yield return OvenRules();
+            else if (part == "passar") yield return KilnRules();
             else if (part == "andar") yield return StrollRules();
             else if (part == "tinta") yield return VatRules();
             else if (part == "cruzar") yield return CrossRules();
+            else if (part == "alturas") yield return DeckRules();
+            else if (part == "rodar") yield return TurnRules();
             else if (part == "alcance") yield return ReachRules();
             else if (part == "controlo") yield return CheckerRules();
             else if (part == "controlocontas") yield return CheckerMoney();
@@ -160,6 +165,7 @@ namespace Factory.Dev
             else if (part == "medidas") yield return MeasureRules();
             else if (part == "inspecao") yield return InspectorRules();
             else if (part == "remover") yield return RemovedDesign();
+            else if (part == "torre") yield return TowerRecipe();
             else if (part == "lampiao") yield return LanternRecipe();
             else if (part == "regras") yield return BeltLaws();
             else if (part == "desgaste") yield return BeltWear();

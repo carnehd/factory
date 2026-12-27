@@ -248,7 +248,9 @@ namespace Factory
             foreach (var k in kinds) if (g.warehouse.FindSpot(out var spot, out int rot) && g.PlaceShelf(k, spot, rot) != null) n0++;
             yield return Wait(0.8f);
             int cards0 = Root.Query(className: "warn-card").ToList().Count(Seen);
-            Check(cards0 > 0 && Of("alert-0").yMin >= Of("order-card").yMax, $"{cards0} avisos por baixo do pedido, com {n0} estantes vazias");
+            var column = Root.Query(className: "warn-card").ToList().Where(Seen).Select(c => c.worldBound).ToList();
+            int warned = column.Count - (Seen(Root.Q("alert-more")) ? 1 : 0);
+            Check(warned == 4 && Seen(Root.Q("alert-more")) && column.All(c => c.xMin > all.width * 0.75f && c.xMax <= all.width && c.yMin >= Of("side").yMax - 1) && column.Zip(column.Skip(1), (a, b) => b.yMin >= a.yMax).All(o => o), $"{warned} avisos em coluna à direita, por baixo do relógio, e o botão com os outros ({n0} estantes vazias)");
             Fits("com avisos");
             log.Add($"      tapado com {cards0} avisos: {Covered():0.0} %");
             Shot("ecra_avisos");
@@ -256,7 +258,7 @@ namespace Factory
             hud.Toast("Mensagem de ensaio, para ver onde cai.", false);
             yield return Wait(0.3f);
             var note = Root.Q(className: "toast").worldBound;
-            Check(note.yMin >= Root.Query(className: "warn-card").ToList().Where(Seen).Max(c => c.worldBound.yMax) - 0.5f, "a mensagem cai por baixo dos avisos");
+            Check(note.yMin >= Of("order-card").yMax - 0.5f && !Root.Query(className: "warn-card").ToList().Where(Seen).Any(c => c.worldBound.Overlaps(note)), "a mensagem cai por baixo do pedido, sem tapar os avisos");
             yield return Hit(Key.F);
             Fits("avisos e Fábrica");
             var arm = g.grid.entities.OfType<Machine>().FirstOrDefault();

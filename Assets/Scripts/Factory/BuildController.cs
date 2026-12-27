@@ -5,7 +5,7 @@ using UnityEngine.InputSystem;
 
 namespace Factory
 {
-    public enum BuildMode { Select, Belt, Machine, Delete, Lift, Shelf, Move, Floor, Space, Power, Store, Put, Mark, Dock, Route, Tube, Pump, Bin, Turner, Inspector, Plant, Vat, Cross, Checker }
+    public enum BuildMode { Select, Belt, Machine, Delete, Lift, Shelf, Move, Floor, Space, Power, Store, Put, Mark, Dock, Route, Tube, Pump, Bin, Turner, Inspector, Plant, Vat, Cross, Checker, Rack }
 
     /// <summary>O que se faz aos tubos de tinta.</summary>
     public enum TubeTool { Pôr, Mudar, Apagar }
@@ -135,7 +135,10 @@ namespace Factory
             {
                 if (all[i].row != null) foreach (var n in all[i].row.cells) if (seen.Add(n)) all.Add(n);
                 for (int d = 0; d < 4; d++)
-                    if (grid[all[i].cell + Dir.Cell(d)] is Belt n && (all[i].HasOut(d) || n.HasOut(Dir.Opposite(d))) && seen.Add(n)) all.Add(n);
+                {
+                    if (all[i].HasOut(d) && grid[all[i].Ahead(d)] is Belt n && seen.Add(n)) all.Add(n);
+                    if (all[i].Feeder(grid, d) is Belt p && seen.Add(p)) all.Add(p);
+                }
             }
             return all;
         }
@@ -182,10 +185,39 @@ namespace Factory
             return true;
         }
 
+        /// <summary>O tapete fora do chão que está debaixo do rato, ou null. Acerta-se com SeenCell.</summary>
+        Vector2Int? high;
+
+        /// <summary>O tapete alto, ou a subida, em que este raio bate primeiro.</summary>
+        bool HighCell(Ray ray, out Vector2Int cell)
+        {
+            cell = default;
+            if (grid.Raised == 0 || ray.direction.y > -1e-4f) return false;
+            // De cima para baixo: as alturas certas, e a meio delas as subidas.
+            for (int half = FactoryGrid.Decks * 2; half > 0; half--)
+            {
+                float y = game.ViewLevel * Factory.Lift.LevelHeight + BeltPath.Top + half * FactoryGrid.DeckHeight / 2, d = (y - ray.origin.y) / ray.direction.y;
+                if (d < 0) continue;
+                var p = ray.GetPoint(d);
+                cell = FactoryGrid.Up(FactoryGrid.On(game.ViewLevel, new Vector2Int(Mathf.RoundToInt(p.x), Mathf.RoundToInt(p.z))), half / 2);
+                if (grid[cell] is Belt b && b.cell == cell && b.climb != 0 == (half % 2 == 1)) return true;
+            }
+            return false;
+        }
+
         /// <summary>A célula que se vê debaixo do rato: o que lá está em cima, ou o chão se não há nada.</summary>
         bool SeenCell(Vector2 at, out Vector2Int cell)
         {
+            high = null;
             if (!AnyCell(at, out cell)) return false;
+            // Um tapete alto está à frente do que tem por trás: é ele que se vê.
+            if (HighCell(game.rig.cam.ScreenPointToRay(at), out var top))
+            {
+                high = top;
+                cell = FactoryGrid.Ground(top);
+                cell.y = FactoryGrid.Z(cell);
+                return true;
+            }
             if (grid[FactoryGrid.On(game.ViewLevel, cell)] != null) return true;
             var ray = game.rig.cam.ScreenPointToRay(at);
             var p = ray.GetPoint((game.ViewLevel * Factory.Lift.LevelHeight - ray.origin.y) / ray.direction.y);
@@ -204,7 +236,7 @@ namespace Factory
         {
             boxed.Clear();
             foreach (var e in grid.entities)
-                if (which(e) && (!(e is Shelf) || game.storeRoom.Open) && e.cells.Exists(c => FactoryGrid.Level(c) == level && r.Contains(new Vector2Int(c.x, FactoryGrid.Z(c))))) boxed.Add(e);
+                if (which(e) && (!(e is Shelf) || game.storeRoom.Open) && e.cells.Exists(c => FactoryGrid.Level(c) == level && r.Contains(new Vector2Int(FactoryGrid.Ground(c).x, FactoryGrid.Z(c))))) boxed.Add(e);
         }
 
         GameObject boxMark;
@@ -282,7 +314,12 @@ namespace Factory
             if (over) boxTo = cell;
             tiles.Clear();
             boxed.Clear();
-            if (r != null) Catch(r.Value, level, e => e.Removable);
+            if (r != null)
+            {
+                // Uma célula só: apaga-se o que se está a ver, e não o que passa por cima ou por baixo.
+                if (r.Value.size == Vector2Int.one && over) { if (grid[high ?? FactoryGrid.On(level, cell)] is Entity e && e.Removable && (!(e is Shelf) || game.storeRoom.Open)) boxed.Add(e); }
+                else Catch(r.Value, level, e => e.Removable);
+            }
             var all = BeltLanes.Whole(boxed);
             foreach (var e in all) foreach (var c in e.cells) if (FactoryGrid.Level(c) == level) tiles.Add((c, bad, -1));
             ShowTiles();
@@ -496,6 +533,7 @@ namespace Factory
             else if (e is Inspector v) Rotation = v.rot;
             else if (e is GlassPlant g) Rotation = g.rot;
             else if (e is Checker k) Rotation = k.rot;
+            else if (e is BufferRack rack) Rotation = rack.rot;
             else if (e is Vat q) Rotation = q.rot;
             else if (e is Crossover x) Rotation = x.rot;
             moveOnce = once;
@@ -514,6 +552,9 @@ namespace Factory
             if (lineGhost) Kit.DestroyTree(lineGhost);
             lineGhost = null;
             Mode = m;
+            if (m != BuildMode.Belt) Deck = 0;
+            climbs.Clear();
+            slope = null;
             (held, boxing, heldOn) = (false, false, null);
             (wiping, wipeTube) = (false, null);
             boxed.Clear();
@@ -580,6 +621,13 @@ namespace Factory
                 Checker.Look(binGhost.transform);
                 binGhost.SetActive(false);
             }
+            if (m == BuildMode.Rack || Moving is BufferRack)
+            {
+                binGhost = new GameObject("Pulmão a colocar");
+                binGhost.transform.SetParent(ghostRoot, false);
+                BufferRack.Look(Moving is BufferRack had6 ? had6.size : RackInHand, binGhost.transform);
+                binGhost.SetActive(false);
+            }
             if (m == BuildMode.Plant || Moving is GlassPlant)
             {
                 binGhost = new GameObject("Máquina de vidro a colocar");
@@ -624,20 +672,21 @@ namespace Factory
                 foreach (var p in Line.plants) GlassPlant.Look((PlantKind)p.kind, Extra());
                 foreach (var x in Line.crosses) Crossover.Look((CrossKind)x.kind, Extra());
                 foreach (var _ in Line.checkers) Checker.Look(Extra());
+                foreach (var r in Line.racks) BufferRack.Look(new RackSize(r.length, r.width, r.height), Extra());
                 lineGhost.SetActive(false);
             }
             if (body != null)
             {
                 machineGhost = MachineModel.Body(body, ghostRoot);
                 RobotArm.For(body, machineGhost.transform);
-                bool wide = body.IsGlass;
+                bool wide = body.IsGlass, pass = body.IsThrough;
                 if (wide) ghostCell = new GlassCell(body, machineGhost.transform, null);
-                footprint = Kit.Show("Base", machineGhost.transform, new Kit().Box(new Vector3(wide ? 0 : -0.5f, 0.02f, body.IsBooth ? 0.5f : 0), wide ? new Vector3(3, 0.04f, 3) : new Vector3(2, 0.04f, body.IsBooth ? 2 : 1), Pal.Cream).ToMesh("Base", out _), Mats.Ghost(good)).GetComponent<MeshRenderer>();
+                footprint = Kit.Show("Base", machineGhost.transform, new Kit().Box(new Vector3(wide || pass ? 0 : -0.5f, 0.02f, body.IsBooth ? 0.5f : pass ? -0.5f : 0), wide ? new Vector3(3, 0.04f, 3) : pass ? new Vector3(1, 0.04f, 2) : new Vector3(2, 0.04f, body.IsBooth ? 2 : 1), Pal.Cream).ToMesh("Base", out _), Mats.Ghost(good)).GetComponent<MeshRenderer>();
                 // Setas nas células vizinhas: onde o tapete chega e de onde sai.
-                var arrows = new Kit().Arrow(new Vector3(0, BeltPath.Top + 0.06f, wide ? -2 : -1), 0, 0.6f, Pal.Green).Arrow(new Vector3(wide ? 1 : 0, BeltPath.Top + 0.06f, wide || body.IsBooth ? 2 : 1), 0, 0.6f, Pal.Orange);
-                if (wide && body.UsesSecondOutlet) arrows.Arrow(new Vector3(0, BeltPath.Top + 0.06f, 2), 0, 0.6f, Pal.Orange);
-                else if (body.UsesSecondOutlet) arrows.Arrow(new Vector3(1, BeltPath.Top + 0.06f, 0), 90, 0.6f, Pal.Orange);
-                if (body.IsAssembler) arrows.Arrow(new Vector3(-1, BeltPath.Top + 0.06f, -1), 0, 0.6f, Pal.Green).Arrow(new Vector3(-2, BeltPath.Top + 0.06f, 0), 90, 0.6f, Pal.Green);
+                var arrows = new Kit().Arrow(new Vector3(0, BeltPath.Top + 0.06f, wide || pass ? -2 : -1), 0, 0.6f, Outlet.In).Arrow(new Vector3(wide ? 1 : 0, BeltPath.Top + 0.06f, wide || body.IsBooth ? 2 : 1), 0, 0.6f, Outlet.One);
+                if (wide && body.UsesSecondOutlet) arrows.Arrow(new Vector3(0, BeltPath.Top + 0.06f, 2), 0, 0.6f, Outlet.Two);
+                else if (body.UsesSecondOutlet) arrows.Arrow(new Vector3(1, BeltPath.Top + 0.06f, 0), 90, 0.6f, Outlet.Two);
+                if (body.IsAssembler) arrows.Arrow(new Vector3(-1, BeltPath.Top + 0.06f, -1), 0, 0.6f, Outlet.In).Arrow(new Vector3(-2, BeltPath.Top + 0.06f, 0), 90, 0.6f, Outlet.In);
                 arrows.Build("Setas", machineGhost.transform);
                 machineGhost.SetActive(false);
             }
@@ -651,13 +700,18 @@ namespace Factory
             var ray = game.rig.cam.ScreenPointToRay(Mouse.current.position.ReadValue());
             if (Mode == BuildMode.Select && game.storeRoom.Hides(ray)) return false;
             int level = game.ViewLevel;
-            float y = level * Factory.Lift.LevelHeight + (Mode == BuildMode.Select || Mode == BuildMode.Delete || (Mode == BuildMode.Move && Moving == null) ? BeltPath.Top : 0);
+            bool belts = Mode == BuildMode.Belt;
+            if ((belts && !dragging || Mode == BuildMode.Select || Mode == BuildMode.Delete || (Mode == BuildMode.Move && Moving == null)) && HighCell(ray, out cell)) return true;
+            // Ao tocar em E ou Q o tapete não foge do rato: até o largar, conta o sítio onde se começou. Só um tapete já feito, à mesma altura, o puxa.
+            if (belts && dragging && Deck > 0 && HighCell(ray, out var near) && FactoryGrid.Deck(near) == Deck && grid[near] is Belt { climb: 0 }) { cell = near; return true; }
+            int plane = !belts ? 0 : dragging ? FactoryGrid.Deck(stem[0].cell) : Deck;
+            float y = level * Factory.Lift.LevelHeight + (plane > 0 ? plane * FactoryGrid.DeckHeight + BeltPath.Top : 0) + (Mode == BuildMode.Select || Mode == BuildMode.Delete || (Mode == BuildMode.Move && Moving == null) ? BeltPath.Top : 0);
             if (Mathf.Abs(ray.direction.y) < 1e-4f) return false;
             float d = (y - ray.origin.y) / ray.direction.y;
             if (d < 0) return false;
             Vector3 p = ray.GetPoint(d);
             var flat = new Vector2Int(Mathf.RoundToInt(p.x), Mathf.RoundToInt(p.z));
-            cell = FactoryGrid.On(level, flat);
+            cell = FactoryGrid.Up(FactoryGrid.On(level, flat), belts ? Deck : 0);
             if (Mode == BuildMode.Route) return level == 0 && game.warehouse.Floor(flat);
             // As estantes ficam fora da zona de construção, no rés do chão.
             if (level == 0 && (Mode == BuildMode.Select || Mode == BuildMode.Delete || Mode == BuildMode.Shelf || (Mode == BuildMode.Move && (Moving == null || Moving is Shelf))) && FactoryGrid.InStore(flat)) return game.storeRoom.Open;
@@ -683,6 +737,8 @@ namespace Factory
                 }
                 if (kb.enterKey.wasPressedThisFrame && ZoneReady) ConfirmZone();
                 if (kb.rKey.wasPressedThisFrame) Turn();
+                if (Mode == BuildMode.Belt && kb.eKey.wasPressedThisFrame) Raise(1);
+                if (Mode == BuildMode.Belt && kb.qKey.wasPressedThisFrame) Raise(-1);
                 if (kb.pageUpKey.wasPressedThisFrame) game.ShowLevel(game.ViewLevel + 1);
                 if (kb.pageDownKey.wasPressedThisFrame) game.ShowLevel(game.ViewLevel - 1);
                 if (kb.digit1Key.wasPressedThisFrame) game.hud.Press(1);
@@ -726,6 +782,7 @@ namespace Factory
                 case BuildMode.Inspector: TickInspector(on, press, cell); break;
                 case BuildMode.Plant: TickPlant(on, press, cell); break;
                 case BuildMode.Checker: TickChecker(on, press, cell); break;
+                case BuildMode.Rack: TickRack(on, press, cell); break;
                 case BuildMode.Vat: TickVat(on, press, cell); break;
                 case BuildMode.Cross: TickCross(on, press, cell); break;
                 case BuildMode.Machine: TickMachine(on, press, cell); break;
@@ -793,6 +850,7 @@ namespace Factory
                 if (Mode == BuildMode.Turner) return Balance.TurnerPrice;
                 if (Mode == BuildMode.Inspector) return Balance.InspectorPrice;
                 if (Mode == BuildMode.Checker) return game.CheckerPrice;
+                if (Mode == BuildMode.Rack) return BufferRack.Price(RackInHand);
                 if (Mode == BuildMode.Plant) return GlassPlant.Price(PlantInHand);
                 if (Mode == BuildMode.Cross) return Crossover.Price(CrossInHand);
                 if (Mode == BuildMode.Vat) return Factory.Vat.Price(VatInHand);
@@ -800,10 +858,20 @@ namespace Factory
                 if (Mode == BuildMode.Lift) return liftPrice;
                 if (Mode == BuildMode.Mark) return Marking == MarkTool.Zona ? Zone != null ? Balance.ZonePrice : 0 : mark?.Price ?? 0;
                 if (Mode != BuildMode.Belt) return 0;
-                int n = 0;
-                foreach (var c in path) if (grid.Free(c)) n++;
-                if (path.Count > 1 && BeltWide > 1) n = BeltLanes.Cells(path, BeltWide, BeltSide).FindAll(grid.Free).Count;
-                return n * Balance.BeltPrice(Kind);
+                int sum = 0;
+                int Cost(Vector2Int c) => climbs.TryGetValue(c, out int climb) ? Balance.BeltPrice(Belt.Climbing(Kind)) + Balance.BeltHeight(FactoryGrid.Deck(c), climb) : Balance.BeltPrice(Kind) + Balance.BeltHeight(FactoryGrid.Deck(c), 0);
+                // A célula da faixa principal ao lado desta, se for de uma subida.
+                Vector2Int Beside(Vector2Int c)
+                {
+                    foreach (var (at, code) in climbs)
+                        for (int i = 1; i < BeltWide; i++)
+                            if (c == at + Dir.Cell(new Climb(code).dir + 1) * i || c == at - Dir.Cell(new Climb(code).dir + 1) * i) return at;
+                    return c;
+                }
+                foreach (var c in path) if (grid.Free(c)) sum += Cost(c);
+                // As outras faixas custam o mesmo que a primeira, à altura delas.
+                if (path.Count > 1 && BeltWide > 1) foreach (var c in BeltLanes.Cells(path, BeltWide, BeltSide)) if (grid.Free(c) && !path.Contains(c)) sum += Cost(Beside(c));
+                return sum;
             }
         }
 
@@ -811,41 +879,107 @@ namespace Factory
         {
             if (press)
             {
+                if (grid[cell] is Belt { climb: not 0 }) { game.hud.Toast("Começa antes ou depois da subida.", true); return; }
                 dragging = true;
-                path.Clear();
-                path.Add(cell);
+                Deck = FactoryGrid.Deck(cell);
+                stem.Clear();
+                stem.Add((cell, 0));
+                slope = null;
                 alongX = null;
+                mouseAt = cell;
+                Draw();
             }
-            else if (dragging && on) Bend(cell);
+            else if (dragging && on && FactoryGrid.Level(cell) == FactoryGrid.Level(stem[0].cell)) { mouseAt = cell; Draw(); }
             if (!dragging)
             {
                 path.Clear();
+                climbs.Clear();
                 if (on) path.Add(cell);
             }
             ShowPath();
             if (!dragging || mouse.leftButton.isPressed) return;
             dragging = false;
-            game.PlaceBelts(path);
+            game.PlaceBelts(path, false, climbs);
             path.Clear();
+            climbs.Clear();
+            slope = null;
             ShowPath();
         }
+
+        // ---------- Subir e descer ----------
+
+        /// <summary>A altura a que se está a desenhar: zero é o chão. Muda-se com E e Q, antes ou a meio de um tapete.</summary>
+        public int Deck { get; private set; }
+        /// <summary>As células do caminho que são de uma subida ou descida (ver Climb).</summary>
+        readonly Dictionary<Vector2Int, int> climbs = new Dictionary<Vector2Int, int>();
+        /// <summary>O que já não muda com o rato: o caminho até ao sítio onde se carregou na tecla.</summary>
+        readonly List<(Vector2Int cell, int climb)> stem = new List<(Vector2Int, int)>();
+        /// <summary>A última subida, logo a seguir a stem: para que lado, quantas alturas (negativo desce), e se o rato já passou dela.</summary>
+        sealed class Slope { public int dir, decks; public bool passed; }
+        Slope slope;
+        Vector2Int mouseAt;
+
+        /// <summary>
+        /// Sobe ou desce uma altura. A meio de um tapete a subida começa logo na célula onde ele vai, e cada toque a seguir, sem sair dali,
+        /// soma mais uma altura à mesma subida.
+        /// </summary>
+        public void Raise(int by)
+        {
+            if (!dragging)
+            {
+                Deck = Mathf.Clamp(Deck + by, 0, FactoryGrid.Decks);
+                return;
+            }
+            bool same = slope != null && path.Count == stem.Count + Mathf.Abs(slope.decks) * Climb.Long + Landing;
+            var from = same ? stem[stem.Count - 1].cell : path[path.Count - 1];
+            int decks = same ? slope.decks + by : by, to = FactoryGrid.Deck(from) + decks;
+            if (to < 0) { game.hud.Toast("O tapete já está no chão.", true); return; }
+            if (to > FactoryGrid.Highest(from)) { game.hud.Toast(grid.HighNo(FactoryGrid.Up(from, decks)), true); return; }
+            if (same) { slope.decks = decks; if (decks == 0) slope = null; }
+            else
+            {
+                int dir = path.Count > 1 ? Dir.From(path[path.Count - 1] - path[path.Count - 2]) : grid[from] is Belt b && b.SingleOut >= 0 ? b.SingleOut : grid[from] is Belt e && e.Way(out _, out int way) ? way : Rotation;
+                stem.Clear();
+                foreach (var c in path) stem.Add((c, climbs.TryGetValue(c, out int climb) ? climb : 0));
+                slope = new Slope { dir = dir, decks = by };
+            }
+            alongX = null;
+            Deck = to;
+            // O rato continua no mesmo sítio do ecrã: a célula acerta-se à altura nova na próxima imagem.
+            mouseAt = FactoryGrid.Up(FactoryGrid.Ground(mouseAt), to);
+            Draw();
+            ShowPath();
+        }
+
+        /// <summary>Células planas a seguir a uma subida: num tapete largo, as que um canto precisa.</summary>
+        int Landing => BeltWide;
 
         /// <summary>O primeiro lado do L vai ao longo de X. Null enquanto não se saiu da célula onde se começou.</summary>
         bool? alongX;
 
         /// <summary>
-        /// Do ponto onde se carregou até ao rato, sempre em linha reta, ou em L se mudou a linha e a coluna. O caminho que o rato fez não conta:
-        /// o L começa para o lado para onde se arrancou, e voltar à linha ou à coluna do início deixa escolher outra vez.
+        /// O caminho todo: o que já estava decidido, a última subida e, daí até ao rato, sempre uma linha reta, ou um L se mudou a linha e a
+        /// coluna. O caminho que o rato fez não conta: o L começa para o lado para onde se arrancou, e voltar à linha ou à coluna do início
+        /// deixa escolher outra vez.
         /// </summary>
-        void Bend(Vector2Int to)
+        void Draw()
         {
-            var from = path[0];
-            if (FactoryGrid.Level(to) != FactoryGrid.Level(from)) return;
-            var d = to - from;
+            path.Clear();
+            climbs.Clear();
+            foreach (var (c, climb) in stem) { path.Add(c); if (climb != 0) climbs[c] = climb; }
+            if (slope != null) Slant();
+            var from = path[path.Count - 1];
+            var d = FactoryGrid.Ground(mouseAt) - FactoryGrid.Ground(from);
+            if (slope != null)
+            {
+                // Depois de uma subida não se volta para trás por cima dela.
+                var fwd = Dir.Cell(slope.dir);
+                int along = d.x * fwd.x + d.y * fwd.y;
+                if (along < 0) d -= fwd * along;
+            }
             if (d == Vector2Int.zero) alongX = null;
             else if (d.x == 0 || d.y == 0) alongX = d.x != 0;
-            else alongX ??= Mathf.Abs(d.x) >= Mathf.Abs(d.y);
-            path.RemoveRange(1, path.Count - 1);
+            else alongX ??= slope != null ? slope.dir % 2 == 1 : Mathf.Abs(d.x) >= Mathf.Abs(d.y);
             Vector2Int sx = new Vector2Int(System.Math.Sign(d.x), 0), sy = new Vector2Int(0, System.Math.Sign(d.y)), at = from;
             bool first = alongX ?? true;
             for (int side = 0; side < 2; side++)
@@ -853,6 +987,34 @@ namespace Factory
                 bool x = side == 0 == first;
                 for (int i = Mathf.Abs(x ? d.x : d.y); i > 0; i--) path.Add(at += x ? sx : sy);
             }
+        }
+
+        /// <summary>A subida. Vai para o lado para onde o rato está, até ele passar o fim dela: daí em diante já não vira.</summary>
+        void Slant()
+        {
+            var from = path[path.Count - 1];
+            var d = FactoryGrid.Ground(mouseAt) - FactoryGrid.Ground(from);
+            int count = Mathf.Abs(slope.decks) * Climb.Long;
+            if (!slope.passed && d != Vector2Int.zero)
+            {
+                int to = Mathf.Abs(d.x) == Mathf.Abs(d.y) ? slope.dir : Dir.From(Mathf.Abs(d.x) > Mathf.Abs(d.y) ? new Vector2Int(d.x, 0) : new Vector2Int(0, d.y));
+                if (path.Count < 2 || to != Dir.Opposite(Dir.From(from - path[path.Count - 2]))) slope.dir = to;
+            }
+            Vector2Int fwd = Dir.Cell(slope.dir), at = from;
+            if (d.x * fwd.x + d.y * fwd.y > count) slope.passed = true;
+            // Num tapete largo o canto precisa de mais células antes de começar a subir.
+            bool down = slope.decks < 0;
+            if (BeltWide > 1 && path.Count > 1 && Dir.From(from - path[path.Count - 2]) != slope.dir) for (int i = 1; i < BeltWide; i++) path.Add(at += fwd);
+            int low = Mathf.Min(FactoryGrid.Deck(from), FactoryGrid.Deck(from) + slope.decks);
+            var ground = FactoryGrid.Ground(at);
+            for (int i = 0; i < count; i++)
+            {
+                int climb = Climb.Pack(slope.dir, i, count, down);
+                var c = FactoryGrid.Up(ground += fwd, low + new Climb(climb).Deck);
+                path.Add(c);
+                climbs[c] = climb;
+            }
+            for (int i = 0; i < Landing; i++) path.Add(FactoryGrid.Up(ground += fwd, FactoryGrid.Deck(from) + slope.decks));
         }
 
         /// <summary>Segue o rato célula a célula. Voltar atrás encurta o caminho.</summary>
@@ -874,10 +1036,12 @@ namespace Factory
         void ShowPath(bool deleting = false)
         {
             tiles.Clear();
+            string refused = Mode == BuildMode.Belt && !deleting ? game.PathNo(path, climbs) : null;
+            if (refused != null && dragging) HoverText = refused;
             for (int i = 0; i < path.Count; i++)
             {
                 var e = grid[path[i]];
-                bool ok = e == null || e is Belt || i == 0 || i == path.Count - 1;
+                bool ok = refused == null && (e == null || e is Belt || i == 0 || i == path.Count - 1);
                 int arrow = deleting || path.Count < 2 ? -1 : Dir.From(i + 1 < path.Count ? path[i + 1] - path[i] : path[i] - path[i - 1]);
                 tiles.Add((path[i], deleting || !ok ? bad : path1, arrow));
             }
@@ -906,15 +1070,25 @@ namespace Factory
             {
                 var go = Kit.Show("Marca", ghostRoot, cellMesh, Mats.Ghost(path1));
                 Kit.Show("Seta", go.transform, arrowMesh, Mats.Matte);
+                Kit.Show("Altura", go.transform, new Kit().Box(new Vector3(0, -0.5f, 0), new Vector3(0.06f, 1, 0.06f), Pal.Steel).ToMesh("Altura", out _), Mats.Ghost(path1));
                 marks.Add(go);
             }
             for (int i = 0; i < marks.Count; i++)
             {
-                bool on = i < tiles.Count;
+                // Uma subida ocupa duas alturas, mas só se pinta uma vez.
+                bool on = i < tiles.Count && !(grid[tiles[i].cell] is Belt own && own.cell != tiles[i].cell);
                 if (marks[i].activeSelf != on) marks[i].SetActive(on);
                 if (!on) continue;
                 var (cell, color, dir) = tiles[i];
-                marks[i].transform.position = FactoryGrid.World(cell) + Vector3.up * (grid[cell] is Belt ? BeltPath.Top + 0.02f : 0);
+                int climb = climbs.TryGetValue(cell, out int c) ? c : grid[cell] is Belt { climb: not 0 } up ? up.climb : 0, deck = FactoryGrid.Deck(cell);
+                var slant = climb == 0 ? Quaternion.identity : Dir.Yaw(new Climb(climb).dir) * Quaternion.Euler(new Climb(climb).down ? Climb.Angle : -Climb.Angle, 0, 0) * Quaternion.Inverse(Dir.Yaw(new Climb(climb).dir));
+                float lift = climb != 0 ? BeltPath.Top + 0.02f + new Climb(climb).At(0.5f) : deck > 0 || grid[cell] is Belt ? BeltPath.Top + 0.02f : 0;
+                marks[i].transform.SetPositionAndRotation(FactoryGrid.World(cell) + Vector3.up * lift, slant);
+                // Enquanto se desenha, um risco até ao chão mostra por cima de que célula se está.
+                var drop = marks[i].transform.GetChild(1);
+                bool hangs = Mode == BuildMode.Belt && (deck > 0 || climb != 0);
+                if (drop.gameObject.activeSelf != hangs) drop.gameObject.SetActive(hangs);
+                if (hangs) { drop.rotation = Quaternion.identity; drop.localScale = new Vector3(1, lift + deck * FactoryGrid.DeckHeight, 1); drop.GetComponent<MeshRenderer>().sharedMaterial = Mats.Ghost(color); }
                 marks[i].GetComponent<MeshRenderer>().sharedMaterial = Mats.Ghost(color);
                 var arrow = marks[i].transform.GetChild(0).gameObject;
                 if (arrow.activeSelf != dir >= 0) arrow.SetActive(dir >= 0);
@@ -1104,6 +1278,33 @@ namespace Factory
             }
             ShowTiles();
             if (press && Mode == BuildMode.Plant) game.PlacePlant(kind, cell, Rotation);
+        }
+
+        /// <summary>As medidas do pulmão que se tem na mão. Ficam para o próximo.</summary>
+        public RackSize RackInHand { get; private set; } = RackSize.First;
+        public void StartRack(RackSize size)
+        {
+            RackInHand = size;
+            SetMode(BuildMode.Rack);
+        }
+
+        void TickRack(bool on, bool press, Vector2Int cell)
+        {
+            tiles.Clear();
+            binGhost.SetActive(on);
+            var had = Moving as BufferRack;
+            var size = had?.size ?? RackInHand;
+            if (on)
+            {
+                string no = game.RefuseRack(size, cell, Rotation, had);
+                HoverText = no ?? "";
+                // As setas mostram por onde passa o tapete dele. O resto é a estante.
+                var all = BufferRack.Footprint(cell, Rotation, size);
+                for (int i = 0; i < all.Count; i++) tiles.Add((all[i], no == null ? good : bad, i < size.CellsLong ? Rotation : -1));
+                binGhost.transform.SetPositionAndRotation(FactoryGrid.World(cell), Dir.Yaw(Rotation));
+            }
+            ShowTiles();
+            if (press && Mode == BuildMode.Rack && game.PlaceRack(size, cell, Rotation) is BufferRack fresh) { SetMode(BuildMode.Select); game.hud.ShowCard(fresh); }
         }
 
         void TickChecker(bool on, bool press, Vector2Int cell)
@@ -1587,6 +1788,7 @@ namespace Factory
                 foreach (var p in Line.plants) Extra(p.cell, p.rot);
                 foreach (var x in Line.crosses) Extra(x.cell, x.rot);
                 foreach (var k in Line.checkers) Extra(k.cell, k.rot);
+                foreach (var r in Line.racks) Extra(r.cell, r.rot);
                 if (press && game.PutLine(Line, level, spot, Rotation))
                 {
                     string say = $"{Line.name} {(lineMoving ? "no sítio novo" : "de volta à fábrica")}.";
@@ -1721,7 +1923,7 @@ namespace Factory
                 // Ainda a escolher: pinta o que se pode pegar.
                 tiles.Clear();
                 var e = on ? grid[cell] : null;
-                if (e is Machine || e is Shelf || e is LiftStation || e is Delivery || e is Dock || e is Pump || e is Bin || e is Turner || e is Inspector || e is GlassPlant || e is Checker || e is Vat || e is Crossover)
+                if (e is Machine || e is Shelf || e is LiftStation || e is Delivery || e is Dock || e is Pump || e is Bin || e is Turner || e is Inspector || e is GlassPlant || e is Checker || e is Vat || e is Crossover || e is BufferRack)
                 {
                     foreach (var c in e.cells) if (FactoryGrid.Level(c) == game.ViewLevel) tiles.Add((c, good, -1));
                     HoverText = "Clica para pegar. Depois clica no sítio novo.";
@@ -1741,6 +1943,7 @@ namespace Factory
             else if (held is Inspector) TickInspector(on, press, cell);
             else if (held is GlassPlant) TickPlant(on, press, cell);
             else if (held is Checker) TickChecker(on, press, cell);
+            else if (held is BufferRack) TickRack(on, press, cell);
             else if (held is Vat) TickVat(on, press, cell);
             else if (held is Crossover) TickCross(on, press, cell);
             else if (held is LiftStation l) ShowLiftCells(on, cell, l.kind, game.CanMove(l, cell, Rotation), l.old);

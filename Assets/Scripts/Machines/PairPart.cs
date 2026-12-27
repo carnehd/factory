@@ -90,6 +90,7 @@ namespace Factory
         public static string FinalKey(MachineBlueprint b, BlueprintLibrary library, int deep = 0)
         {
             if (b == null || deep > Deepest) return "";
+            if (RealPiece.Is(b)) return b.id;
             string k = $"{(int)b.rawForm}{(int)b.rawOf}" + (b.rawOf == Substance.Vidro ? b.glass == MachineBlueprint.Bought ? b.glass : library?.Find(b.glass)?.steps[0].Key() : "") + "/" + string.Join("/", b.steps.ConvertAll(s => s.Key()));
             if (library?.After(b) is MachineBlueprint before) k += "<" + FinalKey(before, library, deep + 1) + (b.afterOut > 0 ? "#" + b.afterOut : "") + ">";
             if (b.IsAssembler) foreach (var p in b.pair) k += "[" + p.Key() + (p.from == PairFrom.Máquina ? FinalKey(library?.Find(p.machine), library, deep + 1) : "") + "]";
@@ -119,6 +120,7 @@ namespace Factory
         /// <param name="which">Qual das que saem, como em Outs.</param>
         public static PartShape Final(MachineBlueprint b, OrderBook orders, BlueprintLibrary library, int deep = 0, int which = 0)
         {
+            if (RealPiece.Is(b)) return RealPiece.Shape(b);
             if (b == null || b.IsBooth || b.steps.Count == 0 || deep > Deepest) return null;
             // Mudou-se o corte ou o destino da sobra: essa peça já não sai de lá.
             if (which > 0 && !System.Linq.Enumerable.Contains(Outs(b), which)) return null;

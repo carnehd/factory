@@ -102,6 +102,8 @@ namespace Factory
             ui.Add(popBox = Ui.Box("panel", "dk", "ws-pop"));
 
             var place = filmPlace = Ui.Box("ws-film-place");
+            // O nome ficou mais largo com o botão de guardar.
+            place.style.left = 508;
             filmBox = Ui.Box("panel", "dk", "ws-film");
             film = Ui.Box("ws-film-row");
             place.RegisterCallback<GeometryChangedEvent>(_ => FitFilm());
@@ -109,6 +111,8 @@ namespace Factory
             filmBox.RegisterCallback<PointerDownEvent>(GrabFrame);
             filmBox.RegisterCallback<PointerMoveEvent>(DragFrame);
             filmBox.RegisterCallback<PointerUpEvent>(DropFrame);
+            // Se o rato se perder a meio, tudo volta ao sítio.
+            filmBox.RegisterCallback<PointerCaptureOutEvent>(_ => { if (grabbed < -1) return; grabbed = -2; if (held != null) BuildFilm(); });
             filmBox.Add(film);
             place.Add(filmBox);
             ui.Add(place);
@@ -163,7 +167,7 @@ namespace Factory
                 to.Add(b);
             }
             var leave = Ui.Box("panel", "dk", "ws-box");
-            Small(leave, "ws-exit", "x", "Sair sem guardar", () => game.CloseWorkshop(null));
+            Small(leave, "ws-exit", "x", "Sair. O que ainda não guardaste perde-se", () => game.CloseWorkshop(null));
             head.Add(leave);
 
             var box = Ui.Box("panel", "dk", "ws-box");
@@ -175,14 +179,41 @@ namespace Factory
             dot.style.backgroundColor = Pal.Get(Pal.MachineColors[Draft.color]);
             colour.Add(dot);
             box.Add(colour);
-            nameField = new TextField { maxLength = 28, value = Draft.name, name = "ws-name" };
+            var (title, edition) = Edition.Split(Draft.name);
+            edition = Mathf.Max(1, edition);
+            nameField = new TextField { maxLength = 28, value = title, name = "ws-name" };
+            nameField.style.width = 152;
+            Button version = null;
+            void Number(int n)
+            {
+                edition = Mathf.Clamp(n, 1, Edition.Last);
+                Draft.name = Edition.Join(nameField.value, edition);
+                version.text = "v" + edition;
+            }
+            version = Ui.Button("v" + edition, () => Number(edition + 1), "ws-tab");
+            version.name = "ws-version";
+            version.tooltip = "Versão desta máquina: clica para subir, botão direito para descer";
+            version.style.width = StyleKeyword.Auto;
+            version.style.minWidth = 34;
+            version.style.marginRight = 6;
+            version.style.display = Draft.IsBooth ? DisplayStyle.None : DisplayStyle.Flex;
+            version.RegisterCallback<PointerDownEvent>(e => { if (e.button == 1) Number(edition - 1); });
             nameField.tooltip = "Nome da máquina: clica e escreve";
             nameField.AddToClassList("name");
-            nameField.RegisterValueChangedCallback(e => Draft.name = e.newValue);
+            // Quem escrever a versão no fim do nome também a muda.
+            nameField.RegisterValueChangedCallback(e =>
+            {
+                var (typed, n) = Edition.Split(e.newValue);
+                if (n > 0) { edition = n; Draft.name = Edition.Join(typed, n); version.text = "v" + n; }
+                else Number(edition);
+            });
+            nameField.RegisterCallback<FocusOutEvent>(e => nameField.SetValueWithoutNotify(Edition.Split(nameField.value).name));
             nameField.RegisterCallback<KeyDownEvent>(e => { if (e.keyCode is KeyCode.Return or KeyCode.KeypadEnter) nameField.Blur(); }, TrickleDown.TrickleDown);
             nameField.SetEnabled(!Draft.IsBooth);
             box.Add(nameField);
+            box.Add(version);
             bool any = Draft.steps.Count > 0;
+            Small(box, "ws-keep", "save", "Guardar e continuar aqui (Ctrl+S)", PressKeep, any && !Draft.IsBooth);
             Small(box, "ws-undo", "undo", "Voltar atrás (Ctrl+Z)", () => Back(undo, redo), undo.Count > 0);
             Small(box, "ws-redo", "redo", "Refazer (Ctrl+Y)", () => Back(redo, undo), redo.Count > 0);
             Small(box, "ws-copy", "copy", "Fazer outra máquina a partir desta, neste ou noutro material", PressCopy, any && !Draft.IsBooth);
@@ -243,10 +274,10 @@ namespace Factory
             pop = Pop.None;
             Mark();
             var d = Draft.Clone(true);
-            string name = Draft.name;
+            var (name, edition) = Edition.Split(Draft.name);
             int tail = name.LastIndexOf(" (", StringComparison.Ordinal);
             if (tail > 0 && name.EndsWith(")")) name = name.Substring(0, tail);
-            d.name = name + (m == material ? " (cópia)" : $" ({m.ToString().ToLower()})");
+            d.name = Edition.Join(name + (m == material ? " (cópia)" : $" ({m.ToString().ToLower()})"), edition);
             Draft = d;
             material = m;
             Changed(true);
@@ -289,6 +320,8 @@ namespace Factory
         void BuildFilm()
         {
             film.Clear();
+            held = null;
+            film.style.width = StyleKeyword.Auto;
             for (int i = -1; i < Draft.steps.Count; i++)
             {
                 int n = i;
@@ -297,7 +330,7 @@ namespace Factory
                 f.clickable = null;
                 f.name = "ws-frame-" + i;
                 f.userData = i;
-                f.tooltip = i < 0 ? Draft.IsAssembler ? "As duas peças: clica para escolher a 1" : "A peça que entra" : $"{i + 1}. {Describe(Draft.steps[i])}";
+                f.tooltip = i < 0 ? Draft.IsAssembler ? "As duas peças: clica para escolher a 1" : "A peça que entra" : $"{i + 1}. {Describe(Draft.steps[i])}" + (Draft.steps.Count > 1 ? ". Arrasta para mudar a ordem" : "");
                 // A imagem tira-se à peça que houver nessa altura: as de antes já foram deitadas fora.
                 var pic = game.hud.Thumbs.Picture("ws-" + (i + 1), ShapeKey(i), t =>
                 {
@@ -316,12 +349,70 @@ namespace Factory
                     off.name = "ws-off-" + i;
                     off.tooltip = "Tirar este passo (X)";
                     f.Add(off);
+                    // O forno, a montagem e a pintura têm um só passo.
+                    if (Draft.Shapes)
+                    {
+                        var twin = Ui.IconButton("copy", null, () => CopyStep(n), 12, "ws-off");
+                        twin.name = "ws-twin-" + i;
+                        twin.tooltip = "Copiar este passo (Ctrl+D)";
+                        // Está sempre à vista no passo escolhido, e a cruz só com o rato em cima.
+                        twin.style.opacity = 1;
+                        twin.style.backgroundColor = (Color)new Color32(47, 125, 209, 255);
+                        twin.AddToClassList("ws-twin");
+                        f.Add(twin);
+                    }
                     f.EnableInClassList("wrong", wrong[i] != null);
                 }
                 f.EnableInClassList("on", i == Selected);
                 film.Add(f);
             }
             FitFilm();
+        }
+
+        /// <summary>Outro passo igual, logo a seguir a este, e fica escolhido para se mudar o que for diferente.</summary>
+        void CopyStep(int i)
+        {
+            if (i < 0 || i >= Draft.steps.Count || !Draft.Shapes) return;
+            if (Draft.steps.Count >= MachineBlueprint.MaxSteps) { game.hud.Toast($"Uma máquina leva até {MachineBlueprint.MaxSteps} passos.", true); return; }
+            ToolStep again = null;
+            Do(() =>
+            {
+                Selected = i;
+                // No vidro, o mesmo corte no mesmo sítio já não apanhava chapa: a cópia vai para o lado.
+                if (Draft.IsGlass) { InsertGlass(); return; }
+                again = Again(Draft.steps[i], i < chain.Count ? chain[i].input : null, i < chain.Count ? chain[i].result.main : null);
+                Draft.steps.Insert(i + 1, again);
+                Selected = i + 1;
+            });
+            game.hud.Toast(again?.type == ToolType.Lamina ? "Passo copiado: corta mais uma fatia." : "Passo copiado. Muda agora a posição desta cópia.", false);
+        }
+
+        /// <summary>
+        /// O mesmo passo na peça que ele deixou. Uma lâmina no mesmo sítio já não apanhava nada: tira outra fatia igual ou, se não
+        /// chegar para isso, corta na mesma proporção. Um furo vai para o lado do outro.
+        /// </summary>
+        static ToolStep Again(ToolStep s, PartShape was, PartShape left)
+        {
+            var c = s.Clone();
+            if (was == null || left == null || s.type is not (ToolType.Lamina or ToolType.Broca)) return c;
+            Measures.Move(c, left);
+            var dir = s.Direction;
+            int a = Mathf.Abs(dir.x) > 0.7f ? 0 : Mathf.Abs(dir.y) > 0.7f ? 1 : 2;
+            if (s.type == ToolType.Broca)
+            {
+                a = a == 0 ? 2 : 0;
+                float by = s.diameter * 1.5f / left.size[a];
+                c.pos[a] += c.pos[a] + by > 0.95f ? -by : by;
+                return c;
+            }
+            float slice = was.size[a] - left.size[a], rest = left.size[a];
+            // Se o corte anterior não tirou nada, não há fatia para repetir.
+            if (slice < 0.005f) return c;
+            c.pos = s.pos;
+            Measures.Take(c, left);
+            if (Mathf.Abs(dir[a]) > 0.999f && slice < rest - 0.01f)
+                c.pos[a] = dir[a] < 0 ? slice / rest : 1 - slice / rest;
+            return c;
         }
 
         /// <summary>A fila nunca desliza: com muitos passos, os quadros estreitam todos por igual até caberem entre o nome e o pedido.</summary>
@@ -332,13 +423,23 @@ namespace Factory
             if (n == 0 || float.IsNaN(room) || room <= 0) return;
             const float around = 14, gap = 3;
             float w = Mathf.Min(94, Mathf.Floor((room - around - gap * (n - 1)) / n));
-            foreach (var f in film.Children()) f.style.width = w;
+            foreach (var f in film.Children())
+            {
+                f.style.width = w;
+                // Por baixo da cruz; num quadro estreito, ao lado dela.
+                if (f.Q(null, "ws-twin") is not VisualElement twin) continue;
+                twin.style.top = w < 46 ? 21 : w < 76 ? 44 : 46;
+                twin.style.right = w < 46 ? 0 : w < 76 ? StyleKeyword.Auto : 2;
+                twin.style.left = w >= 46 && w < 76 ? 0 : StyleKeyword.Auto;
+            }
             filmBox.EnableInClassList("narrow", w < 76);
             filmBox.EnableInClassList("thin", w < 46);
         }
 
-        int grabbed = -2;
-        bool shuffled;
+        int grabbed = -2, dropAt;
+        /// <summary>O quadro que se leva na mão, e por onde se pegou nele.</summary>
+        VisualElement held;
+        float grabX, holdX;
 
         int FrameAt(float x)
         {
@@ -350,7 +451,7 @@ namespace Factory
         {
             for (var t = e.target as VisualElement; t != null && t != filmBox; t = t.parent) if (t.ClassListContains("ws-off")) return;
             if (e.button != 0 || (grabbed = FrameAt(e.position.x)) < -1) return;
-            shuffled = false;
+            grabX = e.position.x;
             filmBox.CapturePointer(e.pointerId);
             e.StopPropagation();
         }
@@ -358,28 +459,75 @@ namespace Factory
         void DragFrame(PointerMoveEvent e)
         {
             if (!filmBox.HasPointerCapture(e.pointerId) || grabbed < 0) return;
-            int to = FrameAt(e.position.x);
-            if (to < 0 || to == grabbed) return;
-            if (!shuffled) Mark();
-            shuffled = true;
-            var s = Draft.steps[grabbed];
-            Draft.steps.RemoveAt(grabbed);
-            Draft.steps.Insert(to, s);
-            Selected = grabbed = to;
-            Refresh();
-            BuildFilm();
+            if (held == null)
+            {
+                // Um clique com a mão a tremer não é arrastar.
+                if (Draft.steps.Count < 2 || Mathf.Abs(e.position.x - grabX) < 6) return;
+                Lift(film[grabbed + 1]);
+            }
+            float slot = held.layout.width + 3;
+            float x = Mathf.Clamp(e.position.x - film.worldBound.xMin - holdX, 0, slot * Draft.steps.Count);
+            held.style.left = x;
+            int to = Mathf.Clamp(Mathf.RoundToInt(x / slot) - 1, 0, Draft.steps.Count - 1);
+            if (to != dropAt) MakeRoom(to, slot, true);
+        }
+
+        /// <summary>O quadro sai da fila e fica na mão. O lugar dele continua vago.</summary>
+        void Lift(VisualElement f)
+        {
+            float slot = f.layout.width + 3;
+            holdX = grabX - f.worldBound.xMin;
+            film.style.width = film.layout.width;
+            held = f;
+            f.style.position = UnityEngine.UIElements.Position.Absolute;
+            f.style.top = -5;
+            f.style.scale = new Vector2(1.08f, 1.08f);
+            f.style.borderTopColor = f.style.borderBottomColor = f.style.borderLeftColor = f.style.borderRightColor = Color.white;
+            foreach (var b in f.Query(null, "ws-off").ToList()) b.style.visibility = Visibility.Hidden;
+            f.BringToFront();
+            MakeRoom(grabbed, slot, false);
+        }
+
+        /// <summary>Os outros chegam-se para o lado, e os números já são os que vão ficar.</summary>
+        void MakeRoom(int to, float slot, bool slide)
+        {
+            dropAt = to;
+            int at = -1;
+            foreach (var f in film.Children())
+            {
+                if (f == held) continue;
+                if (slide)
+                {
+                    f.style.transitionProperty = new List<StylePropertyName> { "translate" };
+                    f.style.transitionDuration = new List<TimeValue> { new TimeValue(110, TimeUnit.Millisecond) };
+                }
+                bool after = at >= to;
+                f.style.translate = new Translate(after ? slot : 0, 0);
+                if (at >= 0) f.Q(null, "ws-frame-tag").Q<Label>().text = (at + (after ? 2 : 1)).ToString();
+                at++;
+            }
+            held.Q(null, "ws-frame-tag").Q<Label>().text = (to + 1).ToString();
         }
 
         void DropFrame(PointerUpEvent e)
         {
             if (!filmBox.HasPointerCapture(e.pointerId)) return;
-            filmBox.ReleasePointer(e.pointerId);
-            int went = grabbed;
-            if (!shuffled) Go(grabbed);
+            int went = grabbed, to = dropAt;
+            bool carried = held != null;
             grabbed = -2;
+            filmBox.ReleasePointer(e.pointerId);
+            if (carried && to != went)
+            {
+                Mark();
+                var s = Draft.steps[went];
+                Draft.steps.RemoveAt(went);
+                Draft.steps.Insert(to, s);
+                Selected = to;
+            }
+            else if (!carried) Go(went);
             Changed(true);
             // Um passo que já é um desenho abre no ecrã dele.
-            if (!shuffled && went >= 0) OpenSketch();
+            if (!carried && went >= 0) OpenSketch();
         }
 
         void RemoveStep(int i) => Do(() =>
@@ -400,6 +548,11 @@ namespace Factory
             for (int i = 0; i < Draft.steps.Count; i++) wrong.Add(Draft.IsAssembler || !chain[i].result.missed ? null : Missed(Draft.steps[i], chain[i].input));
             for (int i = 0; i < Draft.steps.Count && !Draft.IsAssembler; i++)
                 if (wrong[i] == null && Draft.steps[i].type == ToolType.Dobrar && Bending.Measure(chain[i].input, Draft.steps[i]) is var fold && Bending.Cracks(fold)) wrong[i] = "A chapa racha: " + Bending.CrackText(fold);
+            if (Turning is ToolStep turn && Still(turn))
+            {
+                drawFirst = true;
+                wrong[Selected] = "Clica numa seta à volta da peça para a rodar";
+            }
             if (Drawn is ToolStep d)
             {
                 bool none = d.pts.Count == 0, area = !d.Loose && MillDrawing.Strokes(d, Vector2.one).Count == 0;
@@ -544,14 +697,15 @@ namespace Factory
 
         // ---------- Em baixo: a barra ----------
 
-        sealed class Tool { public string icon, name, about; public ToolType type; public bool closed; public MachineKind cell; public PlantKind? plant; public bool mark; }
+        sealed class Tool { public string icon, name, about; public ToolType type; public bool closed; public MachineKind cell; public PlantKind? plant; public bool mark, through; }
         static Tool Has(ToolType t, string name = null) => new Tool { type = t, icon = Hud.ToolIcon(t), name = name ?? Tools.Name(t) };
         static Tool Later(string icon, string name, string about) => new Tool { icon = icon, name = name, about = about, closed = true };
 
         static readonly Tool
             jetTool = new Tool { type = ToolType.Fresa, icon = "jet", name = "Jato de\u00a0água", cell = MachineKind.Jato }, coreTool = new Tool { type = ToolType.Broca, icon = "corebit", name = "Broca diamante", cell = MachineKind.Diamante },
             blade = Has(ToolType.Lamina), drill = Has(ToolType.Broca), lathe = Has(ToolType.Torno), press = Has(ToolType.Prensa), turner = Has(ToolType.Rotador, "Rodar"), paint = Has(ToolType.Tinta),
-            oven = Has(ToolType.Molde), joinTool = Has(ToolType.Junta, "Juntar"),
+            oven = new Tool { type = ToolType.Molde, icon = Hud.ToolIcon(ToolType.Molde), name = Tools.Name(ToolType.Molde), about = "A areia entra de um lado e a peça sai do outro, pelo mesmo tapete" },
+            ovenThrough = new Tool { type = ToolType.Molde, icon = Hud.ToolIcon(ToolType.Molde), name = "Forno de\u00a0passar", about = "A areia entra por trás e a peça sai pela frente: encostam-se uns aos outros", through = true }, joinTool = Has(ToolType.Junta, "Juntar"),
             mill = Has(ToolType.Fresa), bend = Has(ToolType.Dobrar), bendLater = Later("bend", "Dobrar", "Dobrar levanta uma aba da chapa"),
             coil = Later("coil", "Enrolar", "Enrolar põe fio de cobre à volta da peça"), sand = Has(ToolType.Lixa, "Lixar"),
             deburr = Later("deburr", "Rebarbar", "Rebarbar tira as arestas vivas que o corte deixa no metal"), polish = Has(ToolType.Polir), polishLater = Later("polish", "Polir", "Polir deixa a peça a brilhar"),
@@ -569,7 +723,7 @@ namespace Factory
         static (Tool[] arm, Tool[] apart) ToolsFor(string stuff) => stuff switch
         {
             "Madeira" => (new[] { blade, drill, mill, lathe, sand, turner, engraveLater }, new[] { paint, joinTool, rail }),
-            "Vidro" => (new[] { turner, polish, engrave }, new[] { oven, jetTool, coreTool, paint, joinTool, coolGlass, crush }),
+            "Vidro" => (new[] { turner, polish, engrave }, new[] { oven, ovenThrough, jetTool, coreTool, paint, joinTool, coolGlass, crush }),
             "Cobre" => (new[] { blade, drill, press, turner, bendLater, coil, deburr, polishLater, engraveLater }, new[] { paint, joinTool, roll, recycle }),
             "Plástico" => (new[] { blade, drill, turner, engraveLater }, new[] { plastic, bigMould, jetTool, paint, joinTool, cold, recycle }),
             // Ferro e alumínio.
@@ -577,7 +731,7 @@ namespace Factory
         };
         (Tool[] arm, Tool[] apart) ToolsFor() => ToolsFor(material.ToString());
 
-        static string IdOf(Tool t) => t.plant != null ? "buy-" + t.name : t.closed ? "closed-" + t.name : t.mark ? "tool-Gravar" : t.cell == MachineKind.Jato ? "kind-jet" : t.cell == MachineKind.Diamante ? "kind-core" : t.type switch { ToolType.Molde => "kind-furnace", ToolType.Junta => "kind-join", _ => "tool-" + t.type };
+        static string IdOf(Tool t) => t.plant != null ? "buy-" + t.name : t.closed ? "closed-" + t.name : t.mark ? "tool-Gravar" : t.cell == MachineKind.Jato ? "kind-jet" : t.cell == MachineKind.Diamante ? "kind-core" : t.type switch { ToolType.Molde => t.through ? "kind-through" : "kind-furnace", ToolType.Junta => "kind-join", _ => "tool-" + t.type };
 
         void BuildBar()
         {
@@ -651,7 +805,7 @@ namespace Factory
             }
             else mat.Insert(0, Ball(ColourOf(material)));
             mat.EnableInClassList("ws-from", !pair && afterFrom != null);
-            mat.tooltip = pair ? "As duas peças que se juntam" : afterFrom != null && !Draft.IsFurnace ? $"{(afterOut > 0 == afterFrom.Nests ? "A peça" : "O resto")} que sai de {afterFrom.name}" : "Material e forma que entra";
+            mat.tooltip = pair ? "As duas peças que se juntam" : afterFrom != null && !Draft.IsFurnace ? RealPiece.Is(afterFrom) ? "A peça que passa mesmo na fábrica" : $"{(afterOut > 0 == afterFrom.Nests ? "A peça" : "O resto")} que sai de {afterFrom.name}" : "Material e forma que entra";
             mat.EnableInClassList("on", pair ? pick > 0 : Selected < 0);
             var now = Selected >= 0 && Selected < Draft.steps.Count ? Draft.steps[Selected].type : (ToolType?)null;
             bool marks = now != null && Draft.steps[Selected].Marks;
@@ -664,7 +818,8 @@ namespace Factory
                 {
                     var b = Big(IdOf(t), t.icon, t.name, () => PickTool(t), "ws-tool");
                     if (++key <= 10) b.Add(Ui.Text((key % 10).ToString(), "bar-key"));
-                    b.EnableInClassList("on", !t.closed && t.plant == null && now == t.type && t.mark == marks && t.cell == Draft.cell);
+                    b.EnableInClassList("on", !t.closed && t.plant == null && now == t.type && t.mark == marks && t.cell == Draft.cell && t.through == Draft.IsThrough);
+                    if (t.type == ToolType.Molde && !t.closed && t.plant == null) b.tooltip = t.about;
                     if (t.closed) { b.AddToClassList("closed"); b.tooltip = t.about + ". Ainda não abriu"; b.Add(Padlock()); }
                     else if (t.plant is PlantKind ready) { b.tooltip = "Compra-se pronta: escolhes logo o sítio na fábrica"; b.Add(Ui.Text(Ui.Euro(GlassPlant.Price(ready)), "ws-more")); }
                     else b.Add(Ui.Text(t.type == ToolType.Tinta ? Ui.Euro(Balance.BoothPrice) : t.cell == MachineKind.Jato ? Ui.Euro(Balance.JetPrice) : t.cell == MachineKind.Diamante ? Ui.Euro(Balance.CorePrice) : "+" + Ui.Euro(t.mark ? Tools.EngraveCost : Tools.Cost(t.type)), "ws-more"));
@@ -700,13 +855,21 @@ namespace Factory
             var kind = t.cell != MachineKind.Braço ? t.cell : t.type == ToolType.Molde ? MachineKind.Forno : t.type == ToolType.Junta ? MachineKind.Montagem : t.type == ToolType.Tinta ? MachineKind.Pintura : MachineKind.Braço;
             bool other = kind != Draft.Kind;
             if (other && Draft.steps.Count > 0 && !Sure("kind" + t.type, $"{(kind == MachineKind.Braço ? Draft.IsBooth ? "A cabine só pinta: não leva outras ferramentas." : "Essa ferramenta é de outra máquina." : kind == MachineKind.Pintura ? "Pintar é uma máquina à parte." : t.name + " é outra máquina.")} Clica outra vez para trocar.")) return;
+            // Os dois fornos fazem o mesmo: trocar de um para o outro não perde o molde.
+            if (!other && kind == MachineKind.Forno && t.through != Draft.IsThrough) { Do(() => Draft.steps[0].through = t.through); return; }
             if (!other && kind != MachineKind.Braço && t.cell == MachineKind.Braço) { Select(0); return; }
             if (!other && Draft.steps.Count >= MachineBlueprint.MaxSteps) { game.hud.Toast($"Uma máquina leva até {MachineBlueprint.MaxSteps} passos.", true); return; }
-            Do(() => { SetKind(kind); if (kind == MachineKind.Braço) Insert(t.type, t.mark); else if (!other) InsertGlass(); });
+            Do(() => { SetKind(kind); if (kind == MachineKind.Forno) Draft.steps[0].through = t.through; if (kind == MachineKind.Braço) Insert(t.type, t.mark); else if (!other) InsertGlass(); });
         }
 
         /// <summary>Com erros, o primeiro clique mostra o passo errado e o segundo guarda na mesma.</summary>
-        void Place()
+        void Place() { stay = false; Finish(); }
+
+        /// <summary>Guarda sem sair da Oficina.</summary>
+        internal void PressKeep() { stay = true; Finish(); }
+        bool stay;
+
+        void Finish()
         {
             if (Draft.steps.Count == 0) { game.hud.Toast("Escolhe primeiro uma ferramenta.", true); return; }
             int bad = wrong.FindIndex(w => w != null);
@@ -721,7 +884,7 @@ namespace Factory
         }
 
         /// <param name="only">Muda só esta máquina, que fica com um desenho à parte. Null muda todas as iguais.</param>
-        void Save(Machine only)
+        internal void Save(Machine only)
         {
             var b = Draft.IsBooth ? MachineBlueprint.Booth(Draft.steps[0].color, Draft.steps[0].faces) : Draft.Clone(false);
             if (string.IsNullOrWhiteSpace(b.name)) b.name = "Máquina sem nome";
@@ -729,7 +892,19 @@ namespace Factory
             if (b.IsAssembler && !TakesAll) b.pair = Own().ConvertAll(p => p.Clone());
             if (b.Shapes && (IsNew || b.IsGlass || opened != (form, material, glassFrom, afterFrom, afterOut)))
                 (b.rawForm, b.rawOf, b.glass, b.after, b.afterOut) = (material == Substance.Vidro && Sheet ? RawForm.Chapa : form, material, material == Substance.Vidro ? glassFrom?.id : null, afterFrom?.id, afterFrom != null ? afterOut : 0);
-            game.CloseWorkshop(b, only);
+            if (!stay) { game.CloseWorkshop(b, only); return; }
+            game.hud.Toast("Guardado.", false);
+            var kept = game.Keep(b, only, false);
+            // Pode ter ficado como máquina à parte: daqui em diante é essa que se desenha, também ao voltar atrás.
+            foreach (var x in undo.Concat(redo)) if (x.draft.id == Draft.id) x.draft.id = kept.id;
+            (Draft.id, Draft.name, Draft.rawForm, Draft.rawOf, Draft.glass, Draft.after, Draft.afterOut) = (kept.id, kept.name, kept.rawForm, kept.rawOf, kept.glass, kept.after, kept.afterOut);
+            Draft.pair = kept.pair.ConvertAll(p => p.Clone());
+            if (from != null && from.bp.id != kept.id) from = null;
+            opened = (form, material, glassFrom, afterFrom, afterOut);
+            pop = Pop.None;
+            asking = false;
+            once = null;
+            BuildPanels();
         }
 
         // ---------- Teclas e pegas ----------
@@ -753,7 +928,9 @@ namespace Factory
             if (Testing || asking) return;
             if (kb.ctrlKey.isPressed)
             {
-                if (Hit(Key.Z)) Back(undo, redo); else if (Hit(Key.Y)) Back(redo, undo);
+                if (Hit(Key.S)) { if (Draft.steps.Count > 0 && !Draft.IsBooth) PressKeep(); }
+                else if (Hit(Key.D)) CopyStep(Selected);
+                else if (Hit(Key.Z)) Back(undo, redo); else if (Hit(Key.Y)) Back(redo, undo);
                 return;
             }
             if ((Hit(Key.X) || Hit(Key.Delete)) && Selected >= 0) { RemoveStep(Selected); return; }

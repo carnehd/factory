@@ -181,7 +181,7 @@ namespace Factory
             /// <summary>Diz se a câmara está a ver o pormenor.</summary>
             public Renderer First => near[0];
             /// <summary>A câmara está a ver a primeira parte, de perto ou ao longe.</summary>
-            public bool Seen => near[0].isVisible || far.Count > 0 && far[0].isVisible;
+            public bool Seen => near[0].isVisible || far.Count > 0 && far[0].isVisible || middle.Count > 0 && middle[middle.Count - 1].isVisible;
             readonly List<Crowd.Form> forms = new List<Crowd.Form>();
             public void Near(Renderer r) => near.Add(r);
             public void Far(Renderer r) { far.Add(r); middle.Add(r); }

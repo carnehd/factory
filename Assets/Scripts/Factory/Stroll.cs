@@ -287,7 +287,7 @@ namespace Factory
                 {
                     var c = at + new Vector2Int(x, z);
                     var flat = new Vector2(c.x, FactoryGrid.Z(c));
-                    if ((game.grid[c] is Entity e && !e.removed || game.grid.Over(c) != null) && Touches(p, flat, 0.47f)) return true;
+                    if ((game.grid[c] is Entity e && !e.removed || game.grid.Over(c) != null || game.grid.Covered(c) && game.grid[FactoryGrid.Up(c, 1)] != null) && Touches(p, flat, 0.47f)) return true;
                     if (!Ground(new Vector3(flat.x, 0, flat.y)) && Touches(p, flat, 0.5f)) return true;
                 }
             if (Level > 0) return false;

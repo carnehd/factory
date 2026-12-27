@@ -23,16 +23,19 @@ namespace Factory
             public bool free;
             /// <summary>Daqui para a frente, zero é como era antes de isto existir.</summary>
             public int id, group, level, pace, resist, lanes;
+            /// <summary>A altura dentro do piso, e que célula é de uma subida (ver Climb).</summary>
+            public int deck, climb;
             public float wear, fault, broken;
 
+            /// <param name="cell">Sem a altura, que vai à parte.</param>
             public static BeltData Of(Belt b, Vector2Int cell) => new BeltData
             {
                 cell = cell, outs = b.outs, kind = (int)b.kind, corner = (int)b.corner, next = b.nextOut, free = b.free, id = b.id, group = b.group, level = b.level,
-                pace = b.pace, resist = b.resist, lanes = b.lanes, wear = b.wear, fault = b.fault, broken = b.broken
+                pace = b.pace, resist = b.resist, lanes = b.lanes, wear = b.wear, fault = b.fault, broken = b.broken, deck = FactoryGrid.Deck(b.cell), climb = b.climb
             };
 
             /// <param name="turn">Quartos de volta que deu desde que foi guardado.</param>
-            public Belt Make(Vector2Int at, Transform parent, int turn = 0) => new Belt(at, parent)
+            public Belt Make(Vector2Int at, Transform parent, int turn = 0) => new Belt(FactoryGrid.Up(at, deck), parent, Climb.Turn(climb, turn))
             {
                 outs = StoredLine.Turn(outs & 15, turn), kind = (ConveyorKind)kind, corner = (CornerKind)corner, nextOut = next + turn & 3, free = free, id = id, group = group,
                 level = Mathf.Clamp(level, 0, Balance.BeltLevels - 1), pace = pace == 0 ? 0 : Mathf.Clamp(pace, Balance.MinPace, 100), resist = Mathf.Clamp(resist, 0, Balance.ResistLevels - 1),
@@ -40,7 +43,7 @@ namespace Factory
             };
         }
         /// <summary>Numa cabine, test é a entrada de tinta escolhida mais 1, ou 0.</summary>
-        [Serializable] public sealed class MachineData { public Vector2Int cell; public int rot, design, paid, made, id, test, arm; public float[] wear; }
+        [Serializable] public sealed class MachineData { public Vector2Int cell; public int rot, design, paid, made, id, test, arm; public float[] wear; public int[] passed; }
         /// <summary>Uma célula de tubo de tinta e os lados para onde continua. E uma bomba, com a cor que leva.</summary>
         [Serializable] public sealed class TubeData { public Vector2Int cell; public int kind, links, at; }
         [Serializable] public sealed class VatData { public Vector2Int cell; public int kind, rot, ink, recipe, paid, id; public bool closed; }
@@ -62,6 +65,10 @@ namespace Factory
             /// <summary>Para onde vai cada saída, e o histórico: por objeto, 3 contas e o dinheiro de hoje e as mesmas do total; e 5 números por peça.</summary>
             public int[] to; public int day, next; public List<PieceData> kinds = new List<PieceData>(); public List<int> sums = new List<int>(), last = new List<int>(); public List<string> whys = new List<string>(); }
         [Serializable] public sealed class PlantData { public Vector2Int cell; public int kind, rot, paid, made, id; public float sand, kilos; public List<HotData> parts = new List<HotData>(); }
+        /// <summary>Uma peça num pulmão: a forma, a contar de 0 em shapes, e a prateleira e a fila. Com lane -1 vai no tapete dele, em z.</summary>
+        [Serializable] public sealed class RackPart { public int s, shelf, lane; public float z, heat, share, twist; }
+        /// <summary>Um pulmão: as medidas em centímetros, o que faz, a peça a que tem as prateleiras acertadas e as peças, pela ordem em que entraram.</summary>
+        [Serializable] public sealed class RackData { public Vector2Int cell; public int rot, length, width, height, mode, paid, id; public Vector3 fit; public List<string> shapes = new List<string>(); public List<RackPart> parts = new List<RackPart>(); }
         [Serializable] public sealed class LiftData
         {
             public Vector2Int cell; public int rot, kind; public bool down; public int[] routes; public int id;
@@ -97,6 +104,36 @@ namespace Factory
         /// <summary>Os desenhos que estão montados, mesmo os que já foram apagados da lista do jogador.</summary>
         public List<MachineBlueprint> designs = new List<MachineBlueprint>();
         public List<MachineData> machines = new List<MachineData>();
+        /// <summary>As peças que passaram por último nas máquinas, em texto. Em passed vêm aos pares: por onde passou (-1 e -2 são as entradas, 0 ou mais as saídas) e qual destas é.</summary>
+        public List<string> seen = new List<string>();
+
+        static int[] Passed(MachineCore c, List<string> seen, Dictionary<string, int> at)
+        {
+            var all = new List<int>();
+            void One(int where, PartShape s)
+            {
+                if (s == null) return;
+                string text = ShapeText.Of(s);
+                if (!at.TryGetValue(text, out int i)) { at[text] = i = seen.Count; seen.Add(text); }
+                all.Add(where);
+                all.Add(i);
+            }
+            for (int i = 0; i < 2; i++) One(-1 - i, c.came[i]);
+            foreach (var kv in c.made) One(kv.Key, kv.Value);
+            return all.ToArray();
+        }
+
+        /// <summary>Só servem para mostrar na Oficina: uma estragada fica por saber até passar outra.</summary>
+        void Remember(MachineCore c, int[] passed, PartShape[] read)
+        {
+            for (int i = 0; passed != null && i + 1 < passed.Length; i += 2)
+            {
+                int where = passed[i], n = passed[i + 1];
+                if (n < 0 || n >= read.Length) continue;
+                try { read[n] ??= ShapeText.Read(seen[n]); } catch (Exception) { continue; }
+                if (where >= 0) c.made[where] = read[n]; else if (where >= -2) c.came[-1 - where] = read[n];
+            }
+        }
         public List<LiftData> lifts = new List<LiftData>();
         public List<ShelfData> shelves = new List<ShelfData>();
         public List<FloorData> floors = new List<FloorData>();
@@ -150,6 +187,7 @@ namespace Factory
         public List<InspectorData> inspectors = new List<InspectorData>();
         public List<PlantData> plants = new List<PlantData>();
         public List<CheckerData> checkers = new List<CheckerData>();
+        public List<RackData> racks = new List<RackData>();
 
         static LoadData Load(RawKind k, int count, int bay = -1, int paid = 0) => new LoadData { form = (int)k.form, substance = (int)k.substance, count = count, bay = bay, paid = paid };
         static bool Real<T>(int v) where T : Enum => Enum.IsDefined(typeof(T), v);
@@ -173,13 +211,14 @@ namespace Factory
                 money = g.Money, included = g.included, freeHalves = g.freeHalves, delivered = g.Delivered, wrong = g.Wrong, accounts = g.accounts.Save(), wall = Hangar.Kind,
                 wantedForm = (int)w.Wanted.form, wantedSubstance = (int)w.Wanted.substance
             };
+            var texts = new Dictionary<string, int>();
             foreach (var e in g.grid.entities)
-                if (e is Belt b) d.belts.Add(BeltData.Of(b, b.cell));
+                if (e is Belt b) d.belts.Add(BeltData.Of(b, FactoryGrid.Ground(b.cell)));
                 else if (e is Machine m)
                 {
                     int i = d.designs.IndexOf(m.bp);
                     if (i < 0) { i = d.designs.Count; d.designs.Add(m.bp); }
-                    d.machines.Add(new MachineData { cell = m.center, rot = m.rot, design = i, paid = m.Paid, made = m.Made, id = m.id, test = m.Chosen + 1, arm = m.Arm, wear = (float[])m.wear.Clone() });
+                    d.machines.Add(new MachineData { cell = m.center, rot = m.rot, design = i, paid = m.Paid, made = m.Made, id = m.id, test = m.Chosen + 1, arm = m.Arm, wear = (float[])m.wear.Clone(), passed = Passed(m.Core, d.seen, texts) });
                 }
                 else if (e is Pump p) d.pumps.Add(new PumpData { cell = p.cell, rot = p.rot, ink = p.Ink, paid = p.Paid, id = p.id, used = p.Used });
                 else if (e is Crossover x) d.crosses.Add(new CrossData { cell = x.cell, kind = (int)x.kind, rot = x.rot, paid = x.Refund, made = x.Made, id = x.id });
@@ -189,6 +228,7 @@ namespace Factory
                 else if (e is Inspector v) d.inspectors.Add(v.Data(v.cell));
                 else if (e is GlassPlant y) d.plants.Add(y.Data(y.cell));
                 else if (e is Checker k) d.checkers.Add(k.Data(k.cell));
+                else if (e is BufferRack r) d.racks.Add(r.Data(r.cell));
                 else if (e is LiftStation l) d.lifts.Add(l.Data(l.origin));
                 else if (e is Shelf s) d.shelves.Add(new ShelfData { cell = s.origin, rot = s.rot, form = (int)s.kind.form, substance = (int)s.kind.substance, loads = Enumerable.Range(0, Shelf.Slots).Select(i => s.LoadAt(i)?.count ?? 0).ToArray(), id = s.id, least = s.least });
 
@@ -311,6 +351,7 @@ namespace Factory
             });
             // As máquinas continuam ligadas aos desenhos do jogador. Os que ele já apagou vêm do ficheiro.
             var mine = designs.ConvertAll(b => g.library.Find(b.id) ?? b);
+            var read = new PartShape[seen?.Count ?? 0];
             foreach (var m in machines) Try("máquina", () =>
             {
                 Room(Machine.Footprint(m.cell, m.rot, mine[m.design]), FactoryGrid.Inside);
@@ -318,6 +359,7 @@ namespace Factory
                 if (m.test > 0 && m.test <= RealBooth.Inlets) made.Chosen = m.test - 1;
                 made.SetArm(m.arm);
                 made.SetWear(m.wear);
+                Remember(made.Core, m.passed, read);
                 FactoryGrid.Paint(made.go, FactoryGrid.Level(m.cell));
                 g.grid.Add(made);
             });
@@ -361,6 +403,13 @@ namespace Factory
                 Room(Checker.Footprint(k.cell, k.rot), FactoryGrid.Inside);
                 g.grid.Add(new Checker(k, k.cell, k.rot, g.world) { id = Id(k.id) });
             });
+            foreach (var r in racks ?? new List<RackData>()) Try("pulmão", () =>
+            {
+                var size = new RackSize(r.length, r.width, r.height);
+                Room(BufferRack.Footprint(r.cell, r.rot, size), FactoryGrid.Inside);
+                Room(BufferRack.Above(r.cell, r.rot, size), FactoryGrid.Inside);
+                g.grid.Add(new BufferRack(r, r.cell, r.rot, g.world) { id = Id(r.id) });
+            });
             foreach (var p in plants ?? new List<PlantData>()) Try("máquina de vidro", () =>
             {
                 Need(Real<PlantKind>(p.kind), "tipo desconhecido");
@@ -371,7 +420,8 @@ namespace Factory
             foreach (var b in belts) Try("tapete", () =>
             {
                 Need(Real<ConveyorKind>(b.kind) && Real<CornerKind>(b.corner), "tipo desconhecido");
-                Room(new[] { b.cell }, FactoryGrid.Inside);
+                Need(b.deck >= 0 && b.deck <= FactoryGrid.Decks && Climb.Sound(b.climb), "altura desconhecida");
+                Room(b.climb == 0 ? new[] { FactoryGrid.Up(b.cell, b.deck) } : new[] { FactoryGrid.Up(b.cell, b.deck), FactoryGrid.Up(b.cell, b.deck + 1) }, FactoryGrid.Inside);
                 var made = b.Make(b.cell, g.world);
                 made.id = Id(b.id);
                 g.grid.Add(made);

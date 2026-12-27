@@ -144,6 +144,7 @@ namespace Factory
             Inspector v => v.Busy,
             Checker c => c.Busy,
             GlassPlant g => g.Busy,
+            BufferRack r => r.Busy,
             _ => false
         };
 
@@ -164,6 +165,7 @@ namespace Factory
                 case Checker _: return new Rates { light = working ? Balance.CheckerLight : Balance.CheckerIdle };
                 case Inspector _: return new Rates { light = working ? Balance.InspectorLight : Balance.InspectorIdle };
                 case GlassPlant g: return new Rates { light = working ? g.Cools ? Balance.CoolerLight : Balance.CrusherLight : Balance.PlantIdle, upkeep = Balance.PlantUpkeep };
+                case BufferRack _: return new Rates { light = working ? Balance.RackLight : Balance.RackIdle, upkeep = Balance.RackUpkeep };
                 case Bin _: return new Rates { light = working ? Balance.BinLight : Balance.BinIdle };
                 default: return default;
             }

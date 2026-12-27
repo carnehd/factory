@@ -43,15 +43,16 @@ namespace Factory
         /// A estrutura da ponte: calhas de chapa galvanizada, tela, rolos nas pontas e nas dobras, rodas que seguram a tela
         /// nas dobras de baixo, pés com travessas em diagonal ao lado das rampas, e o motor na ponta de saída.
         /// </summary>
-        public static void Bridge(Link k)
+        /// <param name="cloth">Falso no jogo, onde a tela é uma malha à parte, que anda. Ver Cloth.</param>
+        public static void Bridge(Link k, bool cloth = true)
         {
             var p = BridgePath;
             for (int i = 0; i + 1 < p.Length; i++)
             {
                 Vector3 a = p[i], b = p[i + 1], d = (b - a).normalized, n = Up(d), mid = (a + b) / 2;
                 float len = (b - a).magnitude + 0.02f;
-                k.On(Belt, mid - n * 0.0035f, X, d, n).Plate(Mold.Rect(0.72f, len, 0), -0.0035f, 0.0035f);
-                k.On(Belt, mid - n * 0.13f, X, d, n).Plate(Mold.Rect(0.72f, len, 0), -0.0035f, 0.0035f);
+                if (cloth) k.On(Belt, mid - n * 0.0035f, X, d, n).Plate(Mold.Rect(0.72f, len, 0), -0.0035f, 0.0035f);
+                if (cloth) k.On(Belt, mid - n * 0.13f, X, d, n).Plate(Mold.Rect(0.72f, len, 0), -0.0035f, 0.0035f);
                 foreach (int s in Sides)
                 {
                     var side = mid + X * s * 0.4f;
@@ -86,10 +87,12 @@ namespace Factory
             var legs = new[] { -BridgeEnd + 0.35f, -Flat - Run, -Flat, Flat, Flat + Run, BridgeEnd - 0.35f };
             foreach (float z in legs)
             {
-                float top = Height(z) - 0.2f;
+                // Encosta à calha por fora e vai aparafusado a ela, logo abaixo das chumaceiras.
+                float top = Height(z) - 0.087f;
                 foreach (int s in Sides)
                 {
-                    var f = new Vector3(s * 0.44f, 0, z);
+                    var f = new Vector3(s * LegX, 0, z);
+                    k.On(Bolt, new Vector3(s * (LegX + 0.025f), top - 0.028f, z), Z, Y, X * s).Bolt(0.013f, z + s);
                     k.On(Galva, f, X, Z, Y).Plate(Mold.Rect(0.05f, 0.05f, 0.006f, 4), 0.012f, top, 0.002f, 1);
                     k.On(Galva, f, X, Z, Y).Plate(Mold.Rect(0.13f, 0.13f, 0.01f), 0, 0.012f, 0.002f, 1);
                     foreach (int q in Sides) k.On(Bolt, f + new Vector3(q * 0.045f, 0.012f, q * s * 0.045f), X, Z, Y).Bolt(0.012f, z + q);
@@ -100,14 +103,68 @@ namespace Factory
                 foreach (int q in Sides)
                 {
                     float y0 = 0.15f, y1 = T + Rise - 0.32f;
-                    Vector3 a = new Vector3(s * 0.44f, y0, q * (Flat + Run)), b = new Vector3(s * 0.44f, y1, q * Flat), d = (b - a).normalized;
-                    k.On(Galva, (a + b) / 2, d, Vector3.Cross(X, d), X).Plate(Mold.Rect((b - a).magnitude, 0.04f, 0.004f), -0.01f + s * 0.02f, 0.01f + s * 0.02f, 0.002f, 1);
+                    Vector3 a = new Vector3(s * LegX, y0, q * (Flat + Run)), b = new Vector3(s * LegX, y1, q * Flat), d = (b - a).normalized;
+                    foreach (var end in new[] { a, b }) k.On(Bolt, end + X * s * 0.035f, d, Vector3.Cross(X, d), X * s).Bolt(0.011f, q);
+                    k.On(Galva, (a + b) / 2, d, Vector3.Cross(X, d), X).Plate(Mold.Rect((b - a).magnitude + 0.05f, 0.04f, 0.004f), -0.005f + s * 0.03f, 0.005f + s * 0.03f, 0.002f, 1);
                 }
             // Motor da ponta de saída: redutor e motor com alhetas, do lado de fora.
             var m = new Vector3(0.47f, T - 0.062f, BridgeEnd);
             k.On(Cast, m, X, Y, Z).Plate(Mold.Rect(0.06f, 0.16f, 0.02f), 0, 0.16f, 0.004f, 1);
             k.On(Cast, m + new Vector3(0.03f, -0.04f, 0.08f), Y, Z, X).Turn(24, (0, 0.06f), (0.03f, 0.065f), (0.2f, 0.065f), (0.22f, 0.05f), (0.22f, 0));
             for (int i = 0; i < 8; i++) k.On(Cast, m + new Vector3(0.06f + i * 0.02f, -0.04f, 0.08f), Y, Z, X).Turn(24, (0, 0.072f), (0.006f, 0.072f), (0.006f, 0));
+        }
+
+        /// <summary>O meio dos pés da ponte: a face de dentro encosta à calha.</summary>
+        const float LegX = 0.4275f;
+
+        static Mesh cloth;
+        /// <summary>Quantas vezes o desenho da tela cabe na volta toda, por metro.</summary>
+        public static float ClothPerMetre { get; private set; }
+
+        /// <summary>A tela da ponte, uma volta fechada: por cima, à volta do rolo da ponta, e por baixo. O desenho corre com a posição dela.</summary>
+        public static Mesh Cloth()
+        {
+            if (cloth) return cloth;
+            const float half = 0.36f, deep = 0.13f, thick = 0.007f;
+            var p = BridgePath;
+            var cuts = new List<(Vector3 p, Vector3 n)>();
+            Vector3 N(int i) => Up(((i + 1 < p.Length ? (p[i + 1] - p[i]).normalized : Vector3.zero) + (i > 0 ? (p[i] - p[i - 1]).normalized : Vector3.zero)).normalized);
+            float Wide(int i) => i == 0 || i == p.Length - 1 ? 1 : 1 / Vector3.Dot(N(i), Up((p[i] - p[i - 1]).normalized));
+            void Around(Vector3 middle, float way)
+            {
+                for (int i = 1; i < 16; i++)
+                {
+                    float a = Mathf.PI * i / 16;
+                    Vector3 d = Y * (Mathf.Cos(a) * way) + Z * (Mathf.Sin(a) * way);
+                    cuts.Add((middle + d * (deep / 2), d));
+                }
+            }
+            for (int i = 0; i < p.Length; i++) cuts.Add((p[i], N(i)));
+            Around(p[p.Length - 1] - Y * (deep / 2), 1);
+            for (int i = p.Length - 1; i >= 0; i--) cuts.Add((p[i] - N(i) * (deep * Wide(i)), -N(i)));
+            Around(p[0] - Y * (deep / 2), -1);
+            cuts.Add(cuts[0]);
+            float loop = 0, at = 0;
+            for (int i = 1; i < cuts.Count; i++) loop += (cuts[i].p - cuts[i - 1].p).magnitude;
+            float per = Mathf.Max(1, Mathf.Round(loop / 4)) / loop;
+            var m = new Mold();
+            for (int i = 0; i < cuts.Count; i++)
+            {
+                var (c, n) = cuts[i];
+                if (i > 0) at += (c - cuts[i - 1].p).magnitude;
+                float v = at * per;
+                Vector3 l = c - X * half, r = c + X * half, d = -n * thick;
+                int x = m.Put(l, n, new Vector2(0, v));
+                m.Put(r, n, new Vector2(1, v));
+                m.Put(l, -X, new Vector2(0, v));
+                m.Put(l + d, -X, new Vector2(0.01f, v));
+                m.Put(r, X, new Vector2(1, v));
+                m.Put(r + d, X, new Vector2(0.99f, v));
+                if (i > 0) for (int k = 0; k < 6; k += 2) m.Quad(x - 6 + k, x + k, x + k + 1, x - 5 + k);
+            }
+            ClothPerMetre = per;
+            Kit.Share(cloth = m.Mesh("Tela da ponte"));
+            return cloth;
         }
 
         /// <summary>Altura da tela da ponte num sítio da B.</summary>

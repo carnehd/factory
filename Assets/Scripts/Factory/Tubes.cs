@@ -112,7 +112,9 @@ namespace Factory
         /// <summary>Porque é que não pode passar um tubo por aqui, ou null. Os tubos que já lá estão não contam.</summary>
         string Shut(Vector2Int c) =>
             !FactoryGrid.Inside(c) ? "Os tubos só andam por dentro da fábrica."
+            : grid.Covered(c, 2) ? "Aqui passa um tapete junto ao teto: o tubo tem de dar a volta."
             : grid[c] is LiftStation ? "Está aqui um elevador: o tubo tem de dar a volta."
+            : grid[c] is BufferRack r && (FactoryGrid.Level(c) != FactoryGrid.Level(r.cell) || BufferRack.HighAt(c, r.cell, r.rot, r.size)) ? "Está aqui um pulmão alto: o tubo tem de dar a volta."
             : BoothAt(c) != null && Inlet(c) == null ? "Aqui sai o ar da cabine. As três entradas de tinta ficam nos outros cantos." : null;
 
         /// <summary>
