@@ -28,7 +28,7 @@ namespace Factory
             new FloorFinish("Resina cinza", "FloorResin", 4, true, 1, "Sem juntas e muito brilhante, com faixas amarelas a marcar o corredor e as máquinas.", "Montagem e trabalho de precisão."),
             new FloorFinish("Resina verde", "FloorResin", 4, true, 2, "Verde nas zonas de trabalho e cinza no corredor, com faixas brancas e amarelas.", "Separa pela cor as zonas da fábrica."),
             new FloorFinish("Blocos de madeira", "FloorWood", 4, false, 0, "Blocos ao alto, oleados, com os anéis da madeira à vista. As peças que caem não se estragam.", "Zona de madeira ou de peças pesadas."),
-            new FloorFinish("Chapa de aço", "FloorSteel", 4, false, 0, "Chapas aparafusadas com relevo antiderrapante, gastas e brilhantes no topo.", "Níveis de cima, rampas e cais.")
+            new FloorFinish("Chão reforçado", "FloorSteel", 4, false, 0, "Chapas aparafusadas com relevo antiderrapante, gastas e brilhantes no topo.", "Níveis de cima, rampas e cais.")
         };
 
         static readonly Color Grey = new Color(0.60f, 0.62f, 0.635f), Green = new Color(0.36f, 0.49f, 0.39f), Yellow = new Color(0.95f, 0.71f, 0.10f), White = new Color(0.93f, 0.93f, 0.90f);

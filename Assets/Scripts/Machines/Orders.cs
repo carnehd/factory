@@ -93,6 +93,8 @@ namespace Factory
         {
             rng = new System.Random(seed);
             Fill();
+            // A mais difícil dos pedidos fixos: num jogo novo é a última.
+            queue.Enqueue(ShapesTower.Make());
             foreach (var o in queue) known[o.title] = o;
             // Fora da fila: só existe a pedido, e nunca num jogo normal.
             if (Lantern.On) known[Lantern.Title] = Lantern.Make();
@@ -200,10 +202,11 @@ namespace Factory
             return all;
         }
 
-        /// <summary>O lampião passa à frente dos outros pedidos, se ainda não foi feito.</summary>
+        /// <summary>O lampião, ou a torre de formas, passa à frente dos outros pedidos, se ainda não foi feito.</summary>
         public void BringLantern()
         {
             if (known.TryGetValue(Lantern.Title, out var o) && !done.Contains(o)) Bring(Lantern.Title);
+            if (ShapesTower.On && !done.Contains(known[ShapesTower.Title])) Bring(ShapesTower.Title);
         }
 
         /// <summary>Só para os ensaios: este pedido fixo passa a ser o atual, por cumprir.</summary>
@@ -244,10 +247,10 @@ namespace Factory
             Changed?.Invoke();
         }
 
-        /// <summary>Uma peça de projeto saltada volta mais tarde: o objeto final precisa dela.</summary>
+        /// <summary>Uma peça de projeto saltada volta mais tarde: o objeto final precisa dela. A torre de formas também.</summary>
         public void Skip()
         {
-            if (Current.project != null) queue.Enqueue(Current);
+            if (Current.project != null || Current.title == ShapesTower.Title) queue.Enqueue(Current);
             Next();
         }
 
@@ -305,6 +308,8 @@ namespace Factory
             Older = d.olderDone;
             Current = now;
             if (now == null || now.delivered >= now.quantity) Next(); else Changed?.Invoke();
+            // Num jogo de antes de haver a torre, ela aparece logo, uma só vez. O pedido que estava a meio fica a seguir.
+            if (!d.known.Contains(ShapesTower.Title)) Bring(ShapesTower.Title);
         }
 
         void Fill()

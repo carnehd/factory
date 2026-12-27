@@ -289,7 +289,7 @@ namespace Factory
         string WhyOf(Machine m) =>
             m.off ? ""
             : m.Thirst != null && m.Core.Empty ? m.Piped == 0 ? "Puxa um tubo de uma bomba até à cabine." : m.Chosen < 0 ? "Tem mais do que um tubo: escolhe em Cor." : "O tubo ainda vem vazio."
-            : (m.Core.Far ?? m.Refusing) is string far && far.StartsWith("o braço") ? Capital(far.Substring(far.IndexOf(": ") + 2)) + (far.Contains("nem com") ? ", mesmo com a extensão. Muda o desenho, ou roda a peça antes." : ". Compra a extensão, ou roda a peça antes.")
+            : (m.Core.Far ?? m.Refusing) is string far && far.StartsWith("o braço") ? $"{Capital(far)}. {m.ArmFix}"
             : m.Refusing is string big ? $"Está uma peça parada à entrada: {big}."
             : m.Cooling > 0 && m.Core.Empty ? $"O vidro só se trabalha frio, abaixo de {Balance.Hot:0} graus. O que está à entrada arrefece ao ar em {Mathf.CeilToInt(m.Cooling)} s. Um túnel de arrefecer antes desta máquina é mais rápido."
             : m.Core.Problem != null ? Capital(m.Core.Problem.TrimEnd('.')) + "."

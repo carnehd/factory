@@ -120,10 +120,13 @@ namespace Factory
         PartShape shown;
         static int rooms;
         const float Far = 2.7f;
+        /// <summary>A aproximação da vista do princípio.</summary>
+        public readonly float first;
 
         /// <param name="room">O nome do estúdio, longe da fábrica, onde a peça está.</param>
-        public PieceView(string name, string room, int width, int height)
+        public PieceView(string name, string room, int width, int height, float first = 1)
         {
+            this.first = first;
             (this.room, this.width, this.height) = (room, width, height);
             view = Ui.Box("ws-look-view");
             view.name = name;
@@ -150,16 +153,22 @@ namespace Factory
                 view.ReleasePointer(e.pointerId);
             });
             view.RegisterCallback<PointerCaptureOutEvent>(_ => grab = null);
-            view.RegisterCallback<WheelEvent>(e => { zoom = Mathf.Clamp(zoom * Mathf.Pow(0.88f, Mathf.Sign(e.delta.y)), 0.7f, 4); e.StopPropagation(); });
+            view.RegisterCallback<WheelEvent>(e => { Closer(-Mathf.Sign(e.delta.y)); e.StopPropagation(); });
             view.Add(dims.box);
             Face();
         }
+
+        public float Zoom => zoom;
+        public Quaternion Turn => turn;
+
+        /// <summary>Aproxima, ou afasta com um número negativo. Um passo é um dente da roda do rato.</summary>
+        public void Closer(float steps) => zoom = Mathf.Clamp(zoom * Mathf.Pow(1 / 0.88f, steps), 0.7f, 4);
 
         /// <summary>A vista do princípio.</summary>
         public void Face()
         {
             turn = Quaternion.Euler(-24, 0, 0) * Quaternion.Euler(0, 32, 0);
-            zoom = 1;
+            zoom = first;
         }
 
         public void Hide() { if (cam) cam.enabled = false; }
@@ -189,7 +198,8 @@ namespace Factory
         {
             if (cam) return;
             var at = new GameObject(room).transform;
-            at.position = new Vector3(60 + 30 * rooms++, -300, 0);
+            // O das miniaturas (Thumbs) está em 60: com os dois no mesmo sítio, a peça em grande aparecia nas fotografias das outras.
+            at.position = new Vector3(90 + 30 * rooms++, -300, 0);
             part = new GameObject("Peça", typeof(MeshFilter), typeof(MeshRenderer)).transform;
             part.SetParent(at, false);
             image = new RenderTexture(width * 2, height * 2, 24) { antiAliasing = 4 };

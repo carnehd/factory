@@ -12,7 +12,7 @@ namespace Factory
     [Serializable]
     public sealed class StoredLine
     {
-        [Serializable] public sealed class LinkData { public Vector2Int cell; public int way; }
+        [Serializable] public sealed class LinkData { public Vector2Int cell; public int way, deck; }
 
         public string name;
         /// <summary>De onde saiu, e o tamanho.</summary>
@@ -27,6 +27,7 @@ namespace Factory
         public List<FactoryData.InspectorData> inspectors = new List<FactoryData.InspectorData>();
         public List<FactoryData.PlantData> plants = new List<FactoryData.PlantData>();
         public List<FactoryData.CheckerData> checkers = new List<FactoryData.CheckerData>();
+        public List<FactoryData.RackData> racks = new List<FactoryData.RackData>();
         public List<FactoryData.CrossData> crosses = new List<FactoryData.CrossData>();
         /// <summary>Tapetes de fora que entregavam a esta linha, e para que lado.</summary>
         public List<LinkData> links = new List<LinkData>();
@@ -35,13 +36,13 @@ namespace Factory
         public List<MarkData> marks = new List<MarkData>();
 
         /// <summary>O que se recebe se for vendida: o mesmo que apagar tudo uma coisa de cada vez.</summary>
-        public int Value => belts.Sum(b => Belt.Worth((ConveyorKind)b.kind, b.resist, b.free)) + machines.Sum(m => Mathf.Max(0, m.paid - ArmCare.Owed(m.wear))) + bins.Sum(b => b.paid) + turners.Sum(t => t.paid) + inspectors.Sum(v => v.paid) + plants.Sum(p => p.paid) + checkers.Sum(k => k.paid) + crosses.Sum(x => x.paid) + lifts.Sum(l => l.paid);
+        public int Value => belts.Sum(b => Belt.Worth((ConveyorKind)b.kind, b.resist, b.free) + Balance.BeltHeight(b.deck, b.climb)) + machines.Sum(m => Mathf.Max(0, m.paid - ArmCare.Owed(m.wear))) + bins.Sum(b => b.paid) + turners.Sum(t => t.paid) + inspectors.Sum(v => v.paid) + plants.Sum(p => p.paid) + checkers.Sum(k => k.paid) + racks.Sum(r => r.paid) + crosses.Sum(x => x.paid) + lifts.Sum(l => l.paid);
 
         static string Some(int n, string one, string many) => n == 0 ? null : n == 1 ? "1 " + one : n + " " + many;
-        public string Contents => string.Join(", ", new[] { Some(zones.Count, "zona", "zonas"), Some(machines.Count + bins.Count + turners.Count + inspectors.Count + plants.Count + crosses.Count + checkers.Count, "máquina", "máquinas"), Some(belts.Count, "tapete", "tapetes"), Some(lifts.Count, "elevador", "elevadores"), Some(marks.Count, "marcação", "marcações") }.Where(t => t != null));
+        public string Contents => string.Join(", ", new[] { Some(zones.Count, "zona", "zonas"), Some(machines.Count + bins.Count + turners.Count + inspectors.Count + plants.Count + crosses.Count + checkers.Count + racks.Count, "máquina", "máquinas"), Some(belts.Count, "tapete", "tapetes"), Some(lifts.Count, "elevador", "elevadores"), Some(marks.Count, "marcação", "marcações") }.Where(t => t != null));
 
-        public bool Sound => belts.Count + machines.Count + bins.Count + turners.Count + inspectors.Count + plants.Count + crosses.Count + checkers.Count + lifts.Count + zones.Count > 0 && zones.All(Zones.Sound) && marks.All(Zones.Sound) && machines.All(m => m.design >= 0 && m.design < designs.Count)
-            && belts.All(b => Enum.IsDefined(typeof(ConveyorKind), b.kind) && Enum.IsDefined(typeof(CornerKind), b.corner)) && lifts.All(l => Enum.IsDefined(typeof(LiftKind), l.kind) && l.routes != null);
+        public bool Sound => belts.Count + machines.Count + bins.Count + turners.Count + inspectors.Count + plants.Count + crosses.Count + checkers.Count + racks.Count + lifts.Count + zones.Count > 0 && zones.All(Zones.Sound) && marks.All(Zones.Sound) && machines.All(m => m.design >= 0 && m.design < designs.Count)
+            && belts.All(b => Enum.IsDefined(typeof(ConveyorKind), b.kind) && Enum.IsDefined(typeof(CornerKind), b.corner) && b.deck >= 0 && b.deck <= FactoryGrid.Decks && Climb.Sound(b.climb)) && lifts.All(l => Enum.IsDefined(typeof(LiftKind), l.kind) && l.routes != null);
 
         // ---------- Rodar e mudar de sítio ----------
 
@@ -83,7 +84,7 @@ namespace Factory
 
         public Lines(Game game) => this.game = game;
 
-        static Vector2Int Flat(Vector2Int c) => new Vector2Int(c.x, FactoryGrid.Z(c));
+        static Vector2Int Flat(Vector2Int c) => new Vector2Int(FactoryGrid.Ground(c).x, FactoryGrid.Z(c));
 
         string NewName()
         {
@@ -97,7 +98,7 @@ namespace Factory
         public StoredLine Store(ZoneData zone) => Store(zone.level, zone.Rect, zone);
 
         /// <summary>O que se pode guardar com uma linha. As estantes e as entradas ficam.</summary>
-        public static bool Keeps(Entity e) => e is Machine || e is Belt || e is LiftStation || e is Bin || e is Turner || e is Inspector || e is GlassPlant || e is Crossover || e is Checker;
+        public static bool Keeps(Entity e) => e is Machine || e is Belt || e is LiftStation || e is Bin || e is Turner || e is Inspector || e is GlassPlant || e is Crossover || e is Checker || e is BufferRack;
 
         /// <summary>Guarda só estas coisas, estejam onde estiverem neste nível.</summary>
         public StoredLine Store(int level, IEnumerable<Entity> things) => Store(level, default, null, new HashSet<Entity>(things.Where(Keeps)));
@@ -128,12 +129,13 @@ namespace Factory
                 else if (e is Inspector v) line.inspectors.Add(v.Data(Flat(v.cell) - min));
                 else if (e is Crossover x) line.crosses.Add(new FactoryData.CrossData { cell = Flat(x.cell) - min, kind = (int)x.kind, rot = x.rot, paid = x.Refund, made = x.Made, id = x.id });
                 else if (e is Checker k) line.checkers.Add(k.Data(Flat(k.cell) - min));
+                else if (e is BufferRack r2) line.racks.Add(r2.Data(Flat(r2.cell) - min));
                 else if (e is GlassPlant y) { line.plants.Add(y.Data(Flat(y.cell) - min)); y.TakeBox()?.Destroy(); }
                 else if (e is LiftStation l) line.lifts.Add(l.Data(l.origin - min));
             foreach (var e in game.grid.entities)
                 if (e is Belt b && !set.Contains(b) && FactoryGrid.Level(b.cell) == level)
                     for (int d = 0; d < 4; d++)
-                        if (b.HasOut(d) && game.grid[b.cell + Dir.Cell(d)] is Entity to && set.Contains(to)) line.links.Add(new StoredLine.LinkData { cell = Flat(b.cell) - min, way = d });
+                        if (b.HasOut(d) && game.grid[b.Ahead(d)] is Entity to && set.Contains(to)) line.links.Add(new StoredLine.LinkData { cell = Flat(b.cell) - min, way = d, deck = FactoryGrid.Deck(b.cell) });
             if (zone != null)
             {
                 foreach (var m in game.zones.Within(level, r))
@@ -154,7 +156,7 @@ namespace Factory
 
         void Settle(StoredLine line)
         {
-            if (line.lifts.Count > 0) { Floors.Build(game.world, game.grid); game.floors.Fit(); }
+            if (line.lifts.Count + line.racks.Count > 0) { Floors.Build(game.world, game.grid); game.floors.Fit(); }
             game.DropLooseOuts();
             game.RefreshBelts();
         }
@@ -169,10 +171,10 @@ namespace Factory
             void Cell(Vector2Int c, bool ok, int way) { all &= ok; cells?.Add((c, ok, way)); }
             foreach (var b in line.belts)
             {
-                var c = FactoryGrid.On(level, line.At(b.cell, spot, turn));
+                var c = FactoryGrid.Up(FactoryGrid.On(level, line.At(b.cell, spot, turn)), b.deck);
                 int outs = StoredLine.Turn(b.outs, turn), way = -1;
                 for (int d = 0; d < 4; d++) if (outs == 1 << d) way = d;
-                Cell(c, game.grid.Free(c), way);
+                Cell(c, game.grid.Free(c) && (b.climb == 0 || game.grid.Free(FactoryGrid.Up(c, 1))), way);
             }
             foreach (var m in line.machines)
             {
@@ -195,6 +197,12 @@ namespace Factory
                 foreach (var c in GlassPlant.Footprint(at, p.rot + turn & 3)) Cell(c, !game.grid.Taken(c) && Floored(p, level), p.rot + turn & 3);
             }
             foreach (var k in line.checkers) foreach (var c in Checker.Footprint(FactoryGrid.On(level, line.At(k.cell, spot, turn)), k.rot + turn & 3)) Cell(c, !game.grid.Taken(c), k.rot + turn & 3);
+            foreach (var r in line.racks)
+            {
+                var at = FactoryGrid.On(level, line.At(r.cell, spot, turn));
+                bool ok = game.RefuseRack(SizeOf(r), at, r.rot + turn & 3) == null;
+                foreach (var c in BufferRack.Footprint(at, r.rot + turn & 3, SizeOf(r))) Cell(c, ok, c == at ? r.rot + turn & 3 : -1);
+            }
             foreach (var x in line.crosses)
             {
                 var at = FactoryGrid.On(level, line.At(x.cell, spot, turn));
@@ -211,6 +219,8 @@ namespace Factory
             }
             return all;
         }
+
+        static RackSize SizeOf(FactoryData.RackData r) => new RackSize(r.length, r.width, r.height);
 
         /// <summary>A de reciclar precisa da empilhadora, que só anda no rés do chão.</summary>
         static bool Floored(FactoryData.PlantData p, int level) => level == 0 || p.kind != (int)PlantKind.Reciclar;
@@ -250,6 +260,7 @@ namespace Factory
             foreach (var v in line.inspectors) Add(new Inspector(v, FactoryGrid.On(level, line.At(v.cell, spot, turn)), v.rot + turn, game.world));
             foreach (var x in line.crosses) Add(new Crossover((CrossKind)x.kind, FactoryGrid.On(level, line.At(x.cell, spot, turn)), x.rot + turn & 3, game.world, x.paid, x.made) { id = x.id });
             foreach (var k in line.checkers) Add(new Checker(k, FactoryGrid.On(level, line.At(k.cell, spot, turn)), k.rot + turn & 3, game.world));
+            foreach (var r in line.racks) Add(new BufferRack(r, FactoryGrid.On(level, line.At(r.cell, spot, turn)), r.rot + turn & 3, game.world));
             foreach (var p in line.plants) Add(new GlassPlant(p, FactoryGrid.On(level, line.At(p.cell, spot, turn)), p.rot + turn & 3, game.world));
             foreach (var b in line.belts)
                 Add(b.Make(FactoryGrid.On(level, line.At(b.cell, spot, turn)), game.world, turn));
@@ -279,16 +290,16 @@ namespace Factory
                 if (e is Belt b)
                     for (int d = 0; d < 4; d++)
                     {
-                        var c = b.cell + Dir.Cell(d);
-                        if (b.HasOut(d) && !Takes(grid[c], c, d)) b.outs &= ~(1 << d);
+                        var c = b.Ahead(d);
+                        if (b.climb == 0 && b.HasOut(d) && !Takes(grid[c], c, d)) b.outs &= ~(1 << d);
                     }
             foreach (var l in line.links)
             {
                 int d = l.way + turn & 3;
-                var c = at(l.cell);
+                var c = FactoryGrid.Up(at(l.cell), l.deck);
                 // Noutro sítio, um tapete que já vai para outro lado não passa a divisor sem o jogador pedir.
                 if (!(grid[c] is Belt b) || put.Contains(b) || (!same && b.outs != 0)) continue;
-                var to = c + Dir.Cell(d);
+                var to = b.Ahead(d);
                 if (grid[to] is Entity e && put.Contains(e) && Takes(e, to, d)) b.outs |= 1 << d;
             }
             foreach (var b in grid.entities.OfType<Belt>().ToList())
@@ -296,7 +307,7 @@ namespace Factory
                 if (b.outs != 0 || FactoryGrid.Level(b.cell) != level) continue;
                 int d = Flow(b);
                 if (d < 0) continue;
-                var to = b.cell + Dir.Cell(d);
+                var to = b.Ahead(d);
                 if (grid[to] is Entity e && put.Contains(e) != put.Contains(b) && e.IsInput(to, d)) b.outs = 1 << d;
             }
         }
@@ -310,8 +321,8 @@ namespace Factory
             int found = -1;
             for (int d = 0; d < 4; d++)
             {
-                var from = game.grid[b.cell - Dir.Cell(d)];
-                if (!(from is Belt n && n.HasOut(d)) && !(from is IEmitter m && m.EmitsTo(b.cell, d))) continue;
+                var from = game.grid[b.Behind(d)];
+                if (!(from is Belt n && n.Gives(b.cell, d)) && !(from is IEmitter m && m.EmitsTo(b.cell, d))) continue;
                 if (found >= 0) return -1;
                 found = d;
             }

@@ -8,7 +8,6 @@ namespace Factory
     /// <summary>À volta da máquina: um tapete de cada lado, as medidas da peça que lá está, feitos por cima da vista.</summary>
     public sealed partial class Workshop
     {
-        static readonly Color Chosen = new Color(0.2f, 0.8f, 0.4f, 0.85f), Spare = new Color(1, 0.5f, 0.12f, 0.85f), Waste = new Color(0.6f, 0.63f, 0.68f, 0.3f);
 
         // ---------- Tapetes de entrada e de saída, uma célula cada ----------
 
@@ -32,7 +31,7 @@ namespace Factory
 
         void ShowLanes()
         {
-            string key = $"{Draft.Kind}|{Draft.UsesSecondOutlet}";
+            string key = $"{Draft.Kind}|{Draft.UsesSecondOutlet}|{Draft.IsThrough}";
             if (key == lanesKey) return;
             lanesKey = key;
             ClearRides();
@@ -50,12 +49,12 @@ namespace Factory
                 k.Arrow(at + Dir.World(dir) * (to == entries ? -1 : 1), dir * 90, 0.6f, color);
             }
             bool wide = Draft.IsGlass;
-            Lane(entries, Vector3.back * (wide ? 2 : 1), 0, Pal.Green);
+            Lane(entries, Vector3.back * (wide || Draft.IsThrough ? 2 : 1), 0, Outlet.In);
             // A peça 2 de uma montagem chega ao lado da 1. Também pode vir de fora, e aí fica só a seta.
-            if (Draft.IsAssembler) { Lane(entries, new Vector3(-1, 0, -1), 0, Pal.Green); k.Arrow(new Vector3(-2, 0, 0), 90, 0.6f, Pal.Green); }
-            Lane(exits, wide ? new Vector3(1, 0, 2) : Vector3.forward * (Draft.IsBooth ? 2 : 1), 0, Pal.Orange);
-            if (wide) Lane(exits, Vector3.forward * 2, 0, Pal.Orange);
-            else if (Draft.UsesSecondOutlet) Lane(exits, Vector3.right, 1, Pal.Orange);
+            if (Draft.IsAssembler) { Lane(entries, new Vector3(-1, 0, -1), 0, Outlet.In); k.Arrow(new Vector3(-2, 0, 0), 90, 0.6f, Outlet.In); }
+            Lane(exits, wide ? new Vector3(1, 0, 2) : Vector3.forward * (Draft.IsBooth ? 2 : 1), 0, Outlet.One);
+            if (wide) Lane(exits, Vector3.forward * 2, 0, Outlet.Two);
+            else if (Draft.UsesSecondOutlet) Lane(exits, Vector3.right, 1, Outlet.Two);
             k.Build("Setas", lanes.transform);
         }
 
@@ -81,7 +80,7 @@ namespace Factory
                 {
                     var shape = !Draft.IsAssembler ? TestPiece() : i == 0 ? first : second;
                     r = coming[i] = new Ride { item = new PartItem(shape, stage), belt = entries[i], way = Vector3.forward };
-                    r.from = ToolVisual.Center(shape) + new Vector3(-i, 0, Draft.IsGlass ? -2.5f : -1.5f);
+                    r.from = ToolVisual.Center(shape) + new Vector3(-i, 0, Draft.IsGlass || Draft.IsThrough ? -2.5f : -1.5f);
                 }
                 Carry(r, dt);
                 if (r.at < 1 || !(i == 0 ? test.HasRoom : test.HasRoomSecond)) continue;
@@ -126,16 +125,16 @@ namespace Factory
         /// <summary>Largura, altura e fundo da peça, do lado de cá dela. Da outra metade, só o que for diferente.</summary>
         void PlaceDims()
         {
-            bool on = !Testing && !Draft.IsBooth && main != null && main.t.gameObject.activeSelf && dims.box.panel != null;
+            bool on = !Testing && !Spinning && !Draft.IsBooth && main != null && main.t.gameObject.activeSelf && dims.box.panel != null;
             dims.box.style.display = on ? DisplayStyle.Flex : DisplayStyle.None;
             if (!on) return;
             Vector2 On(Vector3 w) => RuntimePanelUtils.CameraTransformWorldToPanel(dims.box.panel, w, game.rig.cam);
             dims.Begin();
             bool lit = Selected >= 0 && Selected < chain.Count && chain[Selected].result.offcut != null;
-            dims.Add(main.t, main.Shape.size, !lit ? Color.white : Draft.Nests ? new Color(1, 0.7f, 0.35f) : new Color(0.45f, 1, 0.6f), null, On, 0.13f, false);
+            dims.Add(main.t, main.Shape.size, !lit ? Color.white : Outlet.Text(Outlet.Main(Draft)), null, On, 0.13f, false);
             // Do que vai para o lixo as medidas não interessam, e no forno a outra peça é a areia.
             if (offcut != null && offcut.t.gameObject.activeSelf && (Draft.IsAssembler || lit && Draft.steps[Selected].offcut != Offcut.Lixo))
-                dims.Add(offcut.t, offcut.Shape.size, Draft.Nests ? new Color(0.45f, 1, 0.6f) : new Color(1, 0.7f, 0.35f), main.Shape, On, 0.13f, false);
+                dims.Add(offcut.t, offcut.Shape.size, lit ? Outlet.Text(Draft.steps[Selected].offcut) : Outlet.Text(Offcut.Saida2), main.Shape, On, 0.13f, false);
             dims.End();
         }
     }

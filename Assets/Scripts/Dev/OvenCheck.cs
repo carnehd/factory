@@ -26,12 +26,17 @@ namespace Factory.Dev
             }).ToArray();
             string bad = "";
             float slow = 0, first = 0, belowTop = 0;
-            foreach (var (name, s) in shapes)
+            float most = 0;
+            foreach (bool pass in new[] { false, true })
+            foreach (var (called, form) in shapes)
             {
+                var s = form.Clone();
+                s.through = pass;
+                string name = called + (pass ? " a passar" : "");
                 var clock = System.Diagnostics.Stopwatch.StartNew();
                 var tv = new ToolVisual(s, room);
                 float ms = (float)clock.Elapsed.TotalMilliseconds;
-                if (first == 0) first = ms; else slow = Mathf.Max(slow, ms);
+                if (first == 0) first = ms; else if (!pass) slow = Mathf.Max(slow, ms);
                 var o = tv.oven;
                 var f = o.Form;
                 var glass = Processor.Apply(sand, s).main;
@@ -43,6 +48,9 @@ namespace Factory.Dev
                     bool made = u >= 0.5f;
                     var part = made ? glass : sand;
                     Vector3 at = o.Place(part, u, made), half = part.size * (S / 2);
+                    // No de passar o tapete anda para a frente, e a peça afasta-se do molde de lado.
+                    if (pass) at = new Vector3(at.z, at.y, -at.x);
+                    if (pass && !made) continue;
                     for (int k = 0; k < 2; k++)
                     {
                         float low = BeltPath.Top + 0.0095f + o.Car(k).localPosition.y, open = Mathf.Abs(o.Block(k).localPosition.z);
@@ -67,12 +75,14 @@ namespace Factory.Dev
                     if (bad.Length > 600) break;
                     edge = Mathf.Max(edge, Mathf.Abs(at.z) + half.z);
                 }
+                if (pass) most = Mathf.Max(most, edge);
+                if (pass && edge > 0.465f) bad += $"{name}: a peça chega a {edge:0.000} do meio e bate na proteção; ";
                 Vector3 end = o.Place(glass, 1, true);
                 if (Mathf.Abs(end.z) > 1e-4f || Mathf.Abs(end.y - ToolVisual.Center(glass).y) > 1e-4f) bad += $"{name}: não acaba no meio do tapete ({end}); ";
                 if (!o.Car(0).localPosition.y.Equals(o.Car(1).localPosition.y) || o.Car(0).localPosition.y < glass.size.y * S) bad += $"{name}: o molde não sobe o bastante; ";
                 Kit.DestroyTree(tv.root);
             }
-            Check(bad == "", $"{shapes.Length} formas: a caixa, o prato, as metades e a peça nunca se atravessam. " + bad);
+            Check(bad == "", $"{shapes.Length} formas nos dois fornos: a caixa, o prato, as metades e a peça nunca se atravessam (no de passar, a peça chega a {most:0.000} m do meio). " + bad);
             Debug.Log($"[Jogo] certo: o primeiro forno demora {first:0} ms a montar e um molde novo {slow:0} ms; o molde sobe até {belowTop:0.00} m");
 
             var bp = OvenTrial.Make("alto", OvenTrial.Shapes[0].step, 2);

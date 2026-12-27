@@ -38,8 +38,9 @@ namespace Factory
             Game.saveFolder = folder;
             Game.start = Game.testStart;
             Game.saveInTests = Game.menuInTests = part == "inicio";
-            if (part != null && part.StartsWith("elevador")) { Game.saveInTests = Game.trialMoneyInTests = true; }
+            if (part != null && (part.StartsWith("elevador") || part == "formas")) { Game.saveInTests = Game.trialMoneyInTests = true; }
             Lantern.forced = part is "lampiao" or "desenhar";
+            ShapesTower.forced = part is "torre" or "lupa";
             // O ensaio continua mesmo que se use o computador para outra coisa.
             Application.runInBackground = true;
             InputSystem.settings.backgroundBehavior = InputSettings.BackgroundBehavior.IgnoreFocus;
@@ -2877,6 +2878,42 @@ namespace Factory
                 End();
                 yield break;
             }
+            if (part == "torre")
+            {
+                yield return TowerClicks();
+                End();
+                yield break;
+            }
+            if (part == "lupa")
+            {
+                yield return LargeClicks();
+                End();
+                yield break;
+            }
+            if (part == "ordem")
+            {
+                yield return OrderClicks();
+                End();
+                yield break;
+            }
+            if (part == "saidas")
+            {
+                yield return OutletClicks();
+                End();
+                yield break;
+            }
+            if (part == "pulmao")
+            {
+                yield return RackClicks();
+                End();
+                yield break;
+            }
+            if (part == "formas")
+            {
+                yield return ShapeClicks();
+                End();
+                yield break;
+            }
             if (part != null && part.StartsWith("elevador"))
             {
                 yield return LiftClicks();
@@ -2967,9 +3004,13 @@ namespace Factory
                 End();
                 yield break;
             }
-            if (part == "dobrar" || part == "garras" || part == "forno" || part == "andar" || part == "tinta" || part == "cruzar" || part == "alcance" || part == "controlo" || part == "desgaste")
+            if (part == "alturas") { yield return DeckClicks(); End(); yield break; }
+            if (part == "chao") { yield return FloorNames(); End(); yield break; }
+            if (part == "zoom") { yield return ZoomClicks(); End(); yield break; }
+            if (part == "rodar") { yield return TurnClicks(); End(); yield break; }
+            if (part == "dobrar" || part == "garras" || part == "versao" || part == "passar" || part == "forno" || part == "andar" || part == "tinta" || part == "cruzar" || part == "alcance" || part == "controlo" || part == "desgaste")
             {
-                yield return part == "desgaste" ? CareClicks() : part == "controlo" ? CheckerClicks() : part == "alcance" ? ReachClicks() : part == "cruzar" ? CrossClicks() : part == "tinta" ? VatClicks() : part == "andar" ? StrollLook() : part == "forno" ? OvenLook() : part == "garras" ? ClawTips() : BendTips();
+                yield return part == "desgaste" ? CareClicks() : part == "controlo" ? CheckerClicks() : part == "alcance" ? ReachClicks() : part == "cruzar" ? CrossClicks() : part == "tinta" ? VatClicks() : part == "andar" ? StrollLook() : part == "versao" ? EditionClicks() : part == "passar" ? KilnClicks() : part == "forno" ? OvenLook() : part == "garras" ? ClawTips() : BendTips();
                 End();
                 yield break;
             }

@@ -658,7 +658,7 @@ namespace Factory
                     Grip(shape);
                     // De cima, do lado do braço ou do lado da entrada.
                     float sign = step.axis == 1 ? 1 : -1;
-                    pos = c + Vector3.up * Lift(shape, u);
+                    pos = c + Carry(shape, u);
                     outward = Axis(step.axis) * sign;
                     rot = Quaternion.FromToRotation(Vector3.up, outward);
                     spin.localRotation = Quaternion.Euler(0, sign * step.angle * Turned(u), 0);
@@ -763,8 +763,54 @@ namespace Factory
         static float Turned(float u) => Ease(0.24f, 0.9f, u);
 
 
-        static float Lift(PartShape s, float u) =>
-            (s.size.magnitude - s.size.y) * 0.5f * S * Mathf.Sin(Mathf.PI * Mathf.InverseLerp(Arrive, 1, u));
+        static float Bell(float u) => Mathf.Sin(Mathf.PI * Mathf.InverseLerp(Arrive, 1, u));
+
+        /// <summary>Folga entre a peça e a mesa a meio da volta, em metros.</summary>
+        const float Hop = 0.04f;
+        PartShape tippedFor;
+        float tippedBy;
+        /// <summary>Quanto a peça desce abaixo do meio dela em cada momento da volta, e para onde esse meio vai parar no fim.</summary>
+        float[] below;
+        Vector3 aside;
+
+        /// <summary>Quanto o meio da peça sai do sítio enquanto roda. O ponto mais baixo fica sempre acima da mesa, e no fim ela
+        /// está pousada como vai ficar, mesmo que tenha outra altura.</summary>
+        Vector3 Carry(PartShape s, float u)
+        {
+            Tip(s);
+            float turn = Turned(u);
+            if (step.axis == 1) return Vector3.up * ((s.size.magnitude - s.size.y) * 0.5f * S * Bell(u)) + aside * turn;
+            float at = turn * (below.Length - 1);
+            int i = Mathf.Min((int)at, below.Length - 2);
+            return Vector3.up * ((Mathf.Lerp(below[i], below[i + 1], at - i) - s.size.y * 0.5f) * S + Hop * Bell(u)) + aside * turn;
+        }
+
+        void Tip(PartShape s)
+        {
+            if (s == tippedFor && step.angle == tippedBy) return;
+            (tippedFor, tippedBy) = (s, step.angle);
+            int n = step.axis == 1 ? 1 : Mathf.Max(1, Mathf.CeilToInt(Mathf.Abs(step.angle) / 5));
+            below = new float[n + 1];
+            var to = Quaternion.AngleAxis(step.angle, Axis(step.axis));
+            Vector3 min = Vector3.one * 1e9f, max = -min;
+            var rows = new Vector2[n + 1];
+            for (int i = 0; i <= n; i++) rows[i] = new Vector2(Mathf.Sin(step.angle * i / n * Mathf.Deg2Rad), Mathf.Cos(step.angle * i / n * Mathf.Deg2Rad));
+            foreach (var p in s.polys)
+                foreach (var v in p.v)
+                {
+                    var at = v.ToVector3();
+                    if (step.axis != 1)
+                    {
+                        // A altura do ponto a rodar à volta de X ou de Z.
+                        float side = step.axis == 0 ? -at.z : at.x;
+                        for (int i = 0; i <= n; i++) below[i] = Mathf.Max(below[i], -(side * rows[i].x + at.y * rows[i].y));
+                    }
+                    at = to * at;
+                    (min, max) = (Vector3.Min(min, at), Vector3.Max(max, at));
+                }
+            aside = (min + max) * -0.5f * S;
+            aside.y = 0;
+        }
 
         /// <summary>Entre estes momentos a fresa anda a cortar.</summary>
         const float MillStart = 0.2f, MillEnd = 0.8f;
@@ -831,7 +877,7 @@ namespace Factory
             localRot = Quaternion.identity;
             if (step.type == ToolType.Rotador)
             {
-                localPos += Vector3.up * Lift(shape, u);
+                localPos += Carry(shape, u);
                 localRot = Quaternion.AngleAxis(step.angle * Turned(u), Axis(step.axis));
             }
             else if (step.type == ToolType.Torno)

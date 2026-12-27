@@ -74,7 +74,9 @@ namespace Factory
         /// <summary>Está em manutenção à mão: não trabalha nem recebe peças.</summary>
         public bool Serving { get; internal set; }
 
-        string Far(float need)
+        /// <summary>O que fazer quando o braço não chega, ou null.</summary>
+        public string ArmFix { get; private set; }
+        string Far(float need, PartShape one, PartShape two)
         {
             if (!ArmReach.Lacks(need)) return null;
             if (Arm == 0 && !ArmReach.Beyond(need))
@@ -82,9 +84,11 @@ namespace Factory
                 SetArm(2);
                 Game.I.hud.Toast($"«{bp.name}» recebeu uma extensão do braço, grátis: sem ela já não chegava.", false);
             }
-            return ArmReach.Say(need, Extended);
+            string why;
+            (why, ArmFix) = ArmReach.Words(bp, reach, one, two, Extended);
+            return why;
         }
-        public string TooFar(PartShape one, PartShape two) => Far(ArmReach.Join(bp, reach, one, two));
+        public string TooFar(PartShape one, PartShape two) => Far(ArmReach.Join(bp, reach, one, two), one, two);
 
         /// <summary>A célula da peça e a do braço. A cabine de pintura ocupa mais duas, à frente dessas; as máquinas de vidro, as nove à volta da mesa.</summary>
         public static Vector2Int[] Footprint(Vector2Int c, int rot, MachineBlueprint bp = null)
@@ -96,6 +100,8 @@ namespace Factory
                 for (int i = -1; i <= 1; i++) for (int j = -1; j <= 1; j++) if (i != 0 || j != 0) all.Add(c + ahead * i - side * j);
                 return all.ToArray();
             }
+            // No forno de passar a areia fica atrás do molde.
+            if (bp != null && bp.IsThrough) return new[] { c, c - ahead };
             return bp != null && bp.IsBooth ? new[] { c, c + side, c + ahead, c + side + ahead } : new[] { c, c + side };
         }
 
@@ -167,7 +173,10 @@ namespace Factory
             before = Made;
             core.Destroy();
             bp = updated;
+            var had = core.came;
             core = new MachineCore(bp, go.transform, this);
+            // O que cá chega não depende do desenho; o que sai, sim.
+            had.CopyTo(core.came, 0);
             reach = ArmReach.Key(bp);
             said = false;
             core.Extend(Extended);
@@ -184,6 +193,7 @@ namespace Factory
             before = Made;
             var fresh = new MachineCore(bp, go.transform, this);
             core.HandOver(fresh);
+            core.came.CopyTo(fresh.came, 0);
             core.Destroy();
             core = fresh;
             reach = ArmReach.Key(bp);
@@ -199,7 +209,7 @@ namespace Factory
         /// <summary>Célula antes da entrada, onde o tapete deve acabar.</summary>
         public Vector2Int FeedCell => InCell - Dir.Cell(rot);
         /// <summary>A célula por onde a peça entra. Nas máquinas de vidro é a que está antes da mesa.</summary>
-        Vector2Int InCell => bp.IsGlass ? center - Dir.Cell(rot) : center;
+        Vector2Int InCell => bp.IsGlass || bp.IsThrough ? center - Dir.Cell(rot) : center;
         int OutDir(int slot) => bp.IsGlass ? rot : (rot + slot) & 3;
         /// <summary>Nas de vidro saem as duas para a frente: a 0 (A) ao lado da mesa, do lado das ventosas, e a 1 (B) a direito.</summary>
         public Vector2Int OutCell(int slot) => bp.IsGlass ? center + Dir.Cell(rot) * 2 + (slot == 0 ? Dir.Cell(rot + 1) : Vector2Int.zero) : center + Dir.Cell(OutDir(slot)) * (bp.IsBooth ? 2 : 1);
@@ -212,7 +222,8 @@ namespace Factory
         {
             if (bp.IsBooth) return Booth.Refuses(item.Shape);
             if (bp.IsGlass) return GlassCell.Refuses(item.Shape);
-            if (!bp.IsAssembler) return HasArm ? Far(ArmReach.Need(bp, reach, item.Shape)) : null;
+            if (bp.IsThrough) return item.Shape.substance == Substance.Areia ? null : "só aceita areia";
+            if (!bp.IsAssembler) return HasArm ? Far(ArmReach.Need(bp, reach, item.Shape), item.Shape, null) : null;
             if (cell != center && Claws.Refuses(item.Shape, bp.steps[0].claw) is string claw) return claw;
             // A peça com que se vai juntar pode já lá estar, ou vir a caminho.
             var other = cell == center ? core.AloneSecond ?? reservedSecond : core.AloneFirst ?? reservedBy;
@@ -235,18 +246,18 @@ namespace Factory
             if (no == null) { (cooling, coolingAt) = (item, Game.I.Steps); return; }
             (refused, refusedAt) = (no, Game.I.Steps);
             // À espera da outra peça do par é normal. Só avisa se o material não serve mesmo.
-            if (said || !no.StartsWith("o braço") && !bp.IsBooth && !bp.IsGlass && bp.Refuses(item.Shape.substance, null) == null && (cell == center || Claws.Refuses(item.Shape, bp.steps[0].claw) == null)) return;
+            if (said || !no.StartsWith("o braço") && !bp.IsBooth && !bp.IsGlass && !bp.IsThrough && bp.Refuses(item.Shape.substance, null) == null && (cell == center || Claws.Refuses(item.Shape, bp.steps[0].claw) == null)) return;
             said = true;
-            Game.I.hud.Toast(bp.IsBooth ? $"Uma peça parou antes da cabine de pintura: {refused}." : $"Uma peça de {item.Shape.substance.ToString().ToLower()} parou antes de «{bp.name}»: {refused}.", true);
+            Game.I.hud.Toast(bp.IsBooth ? $"Uma peça parou antes da cabine de pintura: {refused}." : $"Uma peça de {item.Shape.substance.ToString().ToLower()} parou antes de «{bp.name}»: {refused}.{(no.StartsWith("o braço") ? " " + ArmFix : "")}", true);
         }
 
         public override bool CanEnter(Vector2Int cell, int dir) => IsInput(cell, dir)
             && Thirst == null && !changing
             && !Serving && (cell == InCell ? reservedBy == null && core.HasRoom : reservedSecond == null && core.HasRoomSecond);
-        public override void Reserve(PartItem item, Vector2Int cell) { if (cell == InCell) reservedBy = item; else reservedSecond = item; }
+        public override void Reserve(PartItem item, Vector2Int cell) { if (cell == InCell) { reservedBy = item; core.Expect(item); } else reservedSecond = item; }
         public override void Unreserve(PartItem item)
         {
-            if (reservedBy == item) reservedBy = null;
+            if (reservedBy == item) { reservedBy = null; core.Expect(null); }
             if (reservedSecond == item) reservedSecond = null;
         }
         public override void Enter(PartItem item, Vector2Int cell, int dir, float overshoot)

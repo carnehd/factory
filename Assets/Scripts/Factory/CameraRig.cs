@@ -109,6 +109,7 @@ namespace Factory
         internal (Vector3 pivot, float dist, float yaw, float pitch) Study(bool on)
         {
             var at = now;
+            if (place == 0) at.pivot.y += Rise(at.dist);
             if (on) { kept = showroom; showroom = at; } else showroom = kept;
             Go(on ? 2 : 0);
             return (at.pivot, at.dist, at.yaw, at.pitch);
@@ -182,7 +183,10 @@ namespace Factory
             {
                 float wheel = mouse.scroll.ReadValue().y;
                 if (Mathf.Abs(wheel) > 0.01f)
-                    v.dist = Mathf.Clamp(v.dist * Mathf.Pow(0.88f, Mathf.Sign(wheel)), place == 1 ? 3 : place == 2 ? 1.6f : 7, place == 1 ? 12 : place == 2 ? 60 : maxDist);
+                {
+                    float to = Mathf.Clamp(v.dist * Mathf.Pow(0.88f, Mathf.Sign(wheel)), place == 1 ? 1.4f : place == 2 ? 1.6f : Closest, place == 1 ? 12 : place == 2 ? 60 : maxDist);
+                    if (place == 0 && to < Near) Dive(mouse.position.ReadValue(), to); else v.dist = to;
+                }
                 if (mouse.rightButton.isPressed && !mouse.rightButton.wasPressedThisFrame) Orbit(mouse.delta.ReadValue());
             }
             var kb = Keyboard.current;
@@ -199,12 +203,7 @@ namespace Factory
                     v.pivot.x = Mathf.Clamp(v.pivot.x, showCentre.x - showReach.x, showCentre.x + showReach.x);
                     v.pivot.z = Mathf.Clamp(v.pivot.z, showCentre.z - showReach.z, showCentre.z + showReach.z);
                 }
-                else
-                {
-                    var b = FactoryGrid.Bounds(0);
-                    v.pivot.x = Mathf.Clamp(v.pivot.x, Mathf.Min(0, b.xMin, FactoryGrid.StoreBounds.xMin + 14) - 16 - beyond, b.xMax + 2 + beyond);
-                    v.pivot.z = Mathf.Clamp(v.pivot.z, Mathf.Min(0, b.yMin) - 13 - beyond, Mathf.Max(b.yMax, FactoryGrid.StoreBounds.yMax - 3) + 2 + beyond);
-                }
+                else Fence();
             }
             float k = 1 - Mathf.Exp(-14 * Time.unscaledDeltaTime);
             now.pivot = Vector3.Lerp(now.pivot, v.pivot, k);
@@ -212,6 +211,36 @@ namespace Factory
             now.pitch = Mathf.Lerp(now.pitch, v.pitch, k);
             now.dist = Mathf.Lerp(now.dist, v.dist, k);
             Apply();
+        }
+
+        /// <summary>Na fábrica: a distância mais curta, e a partir de qual se aproxima do sítio onde o rato está.</summary>
+        internal const float Closest = 1.8f, Near = 7;
+
+        /// <summary>De perto olha-se para a altura das máquinas e dos tapetes, e não para o chão por baixo deles.</summary>
+        static float Rise(float dist) => 0.7f * Mathf.SmoothStep(0, 1, Mathf.InverseLerp(Near, 2.5f, dist));
+
+        void Fence()
+        {
+            var b = FactoryGrid.Bounds(0);
+            factory.pivot.x = Mathf.Clamp(factory.pivot.x, Mathf.Min(0, b.xMin, FactoryGrid.StoreBounds.xMin + 14) - 16 - beyond, b.xMax + 2 + beyond);
+            factory.pivot.z = Mathf.Clamp(factory.pivot.z, Mathf.Min(0, b.yMin) - 13 - beyond, Mathf.Max(b.yMax, FactoryGrid.StoreBounds.yMax - 3) + 2 + beyond);
+        }
+
+        /// <summary>Muda a distância na fábrica, e o que está debaixo do rato não sai do lugar.</summary>
+        void Dive(Vector2 at, float to)
+        {
+            var q = Quaternion.Euler(factory.pitch, factory.yaw, 0);
+            float tall = Mathf.Tan(cam.fieldOfView * 0.5f * Mathf.Deg2Rad), top = factory.pivot.y + BeltPath.Top;
+            Vector3 ray = q * new Vector3((at.x / Screen.width * 2 - 1) * tall * cam.aspect, (at.y / Screen.height * 2 - 1) * tall, 1);
+            Vector3 Eye(float d) => factory.pivot + Vector3.up * Rise(d) - q * Vector3.forward * d;
+            // Perto do horizonte o rato não aponta para nada: aproxima-se do meio.
+            if (ray.y < -0.1f)
+            {
+                Vector3 was = Eye(factory.dist), will = Eye(to), move = was + ray * ((top - was.y) / ray.y) - (will + ray * ((top - will.y) / ray.y));
+                factory.pivot += new Vector3(move.x, 0, move.z);
+            }
+            factory.dist = to;
+            Fence();
         }
 
         // ---------- Mostruário com o rato todo ----------
@@ -307,7 +336,7 @@ namespace Factory
         void Apply()
         {
             var q = Quaternion.Euler(now.pitch, now.yaw, 0);
-            cam.transform.SetPositionAndRotation(now.pivot - q * Vector3.forward * now.dist, q);
+            cam.transform.SetPositionAndRotation(now.pivot + Vector3.up * (place == 0 ? Rise(now.dist) : 0) - q * Vector3.forward * now.dist, q);
         }
     }
 }

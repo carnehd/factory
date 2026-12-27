@@ -121,10 +121,10 @@ namespace Factory
                 var e = open.Dequeue();
                 foreach (var c in e.cells)
                     for (int d = 0; d < 4; d++)
-                        if (grid[c - Dir.Cell(d)] is Entity from && !seen.Contains(from) && (from is Belt b ? b.HasOut(d) : from is IEmitter m && m.EmitsTo(c, d)))
+                        if (grid[e is Belt own ? own.Behind(d) : c - Dir.Cell(d)] is Entity from && !seen.Contains(from) && (from is Belt b ? e is Belt mine ? mine.Feeder(grid, d) == b : b.Gives(c, d) : from is IEmitter m && m.EmitsTo(c, d)))
                         {
                             seen.Add(from);
-                            if (from is Belt || from is LiftStation) open.Enqueue(from);
+                            if (from is Belt || from is LiftStation || from is BufferRack) open.Enqueue(from);
                             else if (from is Dock dock) found.Add((PartShape.Raw(dock.Wanted), dock));
                             else if (from is Machine x && x.LastOut(c) is PartShape s) found.Add((s, x));
                         }

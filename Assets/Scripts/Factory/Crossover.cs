@@ -356,6 +356,7 @@ namespace Factory
 
         // ---------- Para os ensaios ----------
 
+        internal float Slid => body.Slid;
         internal IEnumerable<PartItem> Riding => Bridge ? line.Select(r => r.item) : item != null ? new[] { item } : new PartItem[0];
         internal (int turn, float set, float[] open) Now => (turn, set, open);
         internal readonly int[] passed = new int[2];
@@ -371,7 +372,10 @@ namespace Factory
         readonly Transform mover;
         readonly Transform[] arms = new Transform[2];
         readonly GameObject[] greens = new GameObject[2], reds = new GameObject[2];
-        readonly Renderer eye;
+        readonly Part.Group g = new Part.Group();
+        readonly Renderer cloth;
+        readonly MaterialPropertyBlock slide;
+        static readonly int Slide = Shader.PropertyToID("_BaseMap_ST");
         bool posed;
         const float T = BeltPath.Top;
 
@@ -380,12 +384,14 @@ namespace Factory
             this.kind = kind;
             root = new GameObject("Modelo").transform;
             root.SetParent(parent, false);
-            var g = new Part.Group();
             Transform Of(string n, System.Action<Link> make, Transform to = null, bool both = true) => Part.Get("Cruzar, " + n, make).Show(to ? to : root, g, 0, both);
             if (kind == CrossKind.Ponte)
             {
-                Of("ponte", RealCross.Bridge);
-                eye = g.First;
+                Of("ponte", k => RealCross.Bridge(k, false));
+                cloth = Kit.Show("Tela", root, RealCross.Cloth(), Mats.Sample("RealBeltRubber")).GetComponent<Renderer>();
+                slide = new MaterialPropertyBlock();
+                g.Near(cloth);
+                g.Far(cloth);
                 cleats = new Transform[Mathf.CeilToInt(9f / 0.95f)];
                 for (int i = 0; i < cleats.Length; i++) cleats[i] = Of("talisca", RealCross.Cleat, null, false);
                 g.Close(root.gameObject);
@@ -394,7 +400,6 @@ namespace Factory
             if (kind == CrossKind.Vez)
             {
                 Of("rolos", RealCross.Transfer);
-                eye = g.First;
                 rollers = new Transform[RealCross.Rollers.Length];
                 for (int i = 0; i < rollers.Length; i++) (rollers[i] = Of("rolo", RealCross.Roller)).localPosition = new Vector3(RealCross.Rollers[i], T - 0.024f, 0);
                 mover = Of("tiras", RealCross.Lifter);
@@ -402,7 +407,6 @@ namespace Factory
             else
             {
                 Of("base do prato", RealCross.TurnBase);
-                eye = g.First;
                 mover = Of("prato", RealCross.TurnTop);
             }
             // Uma cancela por linha, no canto da célula, do lado de onde ela vem. O braço fica do lado de dentro.
@@ -424,8 +428,11 @@ namespace Factory
         /// <summary>As taliscas andam com a tela. Por baixo, voltam sem se verem.</summary>
         public void Cleats(float moved, float pitch)
         {
-            if (posed && !eye.isVisible) return;
+            if (posed && !cloth.isVisible) return;
             posed = true;
+            // A tela anda o mesmo que as taliscas.
+            slide.SetVector(Slide, new Vector4(1, 1, 0, -Mathf.Repeat(moved * RealCross.ClothPerMetre, 1)));
+            cloth.SetPropertyBlock(slide);
             float whole = cleats.Length * pitch, end = 0;
             for (int i = 1; i < RealCross.BridgePath.Length; i++) end += (RealCross.BridgePath[i] - RealCross.BridgePath[i - 1]).magnitude;
             for (int i = 0; i < cleats.Length; i++)
@@ -442,9 +449,12 @@ namespace Factory
 
         /// <param name="set">Quanto as tiras subiram, ou quanto o prato rodou, de 0 a 1.</param>
         /// <param name="roll">O que os rolos andaram.</param>
+        /// <summary>Para os ensaios: quanto o desenho da tela já correu.</summary>
+        internal float Slid { get { cloth.GetPropertyBlock(slide); return slide.GetVector(Slide).w; } }
+
         public void Pose(float set, float roll, float[] open)
         {
-            if (posed && !eye.isVisible) return;
+            if (posed && !g.Seen) return;
             posed = true;
             if (kind == CrossKind.Vez) mover.localPosition = Vector3.up * (T + Mathf.Lerp(RealCross.StripDown, RealCross.StripUp, set));
             else mover.localRotation = Quaternion.Euler(0, Mathf.SmoothStep(0, 90, set), 0);

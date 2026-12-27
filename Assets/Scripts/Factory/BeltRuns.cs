@@ -24,6 +24,8 @@ namespace Factory
             public RealBelt belt;
             public RealCrossing crossing;
             public bool still, used;
+            /// <summary>Quanto a tela anda por cada célula: numa subida o caminho é mais comprido.</summary>
+            public float longer = 1;
             /// <summary>As células deste tapete. Andam e gastam-se todas por igual.</summary>
             public List<Belt> cells;
             public void Destroy() { belt?.Destroy(); crossing?.Destroy(); }
@@ -57,7 +59,7 @@ namespace Factory
             foreach (var r in runs.Values)
             {
                 if (r.still || r.cells[0].Halted) continue;
-                float move = r.cells[0].Speed * time;
+                float move = r.cells[0].Speed * time * r.longer;
                 if (move <= 0) continue;
                 if (r.belt != null && r.cells[0].Queues) { if (!r.belt.Wait(ref move)) Turn(r, move); continue; }
                 r.belt?.Move(move);
@@ -84,9 +86,9 @@ namespace Factory
         Belt At(Vector2Int c) => grid[c] as Belt;
 
         /// <summary>A célula para onde este tapete continua sem interrupção, ou null.</summary>
-        Belt After(Belt b) => b.outs != 0 && At(b.cell + Dir.Cell(b.To)) is Belt n && Narrow(n) && n.From == b.To && Same(b, n) && grid.Over(n.cell) == null ? n : null;
+        Belt After(Belt b) => b.outs != 0 && At(b.Ahead(b.To)) is Belt n && Narrow(n) && n.From == b.To && n.IsInput(b.Ahead(b.To), b.To) && Same(b, n) && grid.Over(n.cell) == null ? n : null;
         static bool Same(Belt a, Belt b) => a.off == b.off && a.level == b.level && a.kind == b.kind && a.Pace == b.Pace && a.resist == b.resist;
-        Belt Before(Belt b) => At(b.cell - Dir.Cell(b.From)) is Belt p && Narrow(p) && After(p) == b ? p : null;
+        Belt Before(Belt b) => At(b.Behind(b.From)) is Belt p && Narrow(p) && After(p) == b ? p : null;
 
         /// <summary>Junta outra vez as células em tapetes. Só refaz os que mudaram.</summary>
         public void Fit()
@@ -95,6 +97,9 @@ namespace Factory
             BeltSystem.Fits++;
             Remade = 0;
             foreach (var r in runs.Values) r.used = false;
+            stood.Clear();
+            gated.Clear();
+            roads = null;
             Pieces.Clear();
             Rows();
             var seen = new HashSet<Belt>();
@@ -113,6 +118,9 @@ namespace Factory
             var gone = new List<string>();
             foreach (var r in runs) if (!r.Value.used) gone.Add(r.Key);
             foreach (var k in gone) { runs[k].Destroy(); runs.Remove(k); }
+            gone.Clear();
+            foreach (var k in stands.Keys) if (!stood.Contains(k)) gone.Add(k);
+            foreach (var k in gone) { stands[k].Destroy(); stands.Remove(k); }
             Lines.Clear();
             foreach (var p in Pieces)
             {
@@ -122,7 +130,7 @@ namespace Factory
                 foreach (var b in p)
                 {
                     int d = b.SingleOut;
-                    b.after = line.queue && d >= 0 && At(b.cell + Dir.Cell(d)) is Belt n && n.line == line && n != b && n.IsInput(n.cell, d) ? n : null;
+                    b.after = line.queue && d >= 0 && At(b.Ahead(d)) is Belt n && n.line == line && n != b && n.IsInput(b.Ahead(d), d) ? n : null;
                     // O lugar de uma célula que passou a juntar peças fica livre para quem chega; na que deixou de as juntar é da que lá espera.
                     if (line.queue) { if (b.occupant != null && b.on.Exists(o => o.item == b.occupant)) b.occupant = null; }
                     else if (b.occupant == null) b.occupant = b.on.Find(o => o.outDir < 0)?.item;
@@ -164,14 +172,7 @@ namespace Factory
             var last = rows[rows.Count - 1];
             bool start = first.prev != null && rolled.Contains(first.prev), end = last.next != null && rolled.Contains(last.next);
             bool stop = last.next == null && last.cells.TrueForAll(b => b.outs == 0) && last.first.Ins != 0;
-            float at = start ? RealBelt.Reach : 0;
-            foreach (var r in rows)
-            {
-                float length = r.Corner ? Mathf.PI / 4 * r.wide : 1;
-                foreach (var b in r.cells) (b.from, b.run) = b.bend == null ? (at, length) : (at + length * b.bend.index / b.bend.count, length / b.bend.count);
-                at += length;
-            }
-            Finish("l" + first.wide, cells, rows.ConvertAll(r => (r.mid, r.a, r.b)), start, end, stop, first.wide);
+            Finish("l" + first.wide, cells, rows.ConvertAll(r => new Step { at = r.mid, a = r.a, b = r.b, cells = r.cells }), start, end, stop, first.wide);
         }
 
         void Lay(Belt first, HashSet<Belt> seen)
@@ -179,26 +180,151 @@ namespace Factory
             var cells = new List<Belt>();
             for (var b = first; b != null && seen.Add(b); b = After(b)) cells.Add(b);
             var last = cells[cells.Count - 1];
-            bool start = At(first.cell - Dir.Cell(first.From)) is Belt p && Joint(p) && p.HasOut(first.From);
-            bool end = last.outs != 0 && At(last.cell + Dir.Cell(last.To)) is Belt n && Joint(n);
+            bool start = At(first.Behind(first.From)) is Belt p && Joint(p) && p.HasOut(first.From);
+            bool end = last.outs != 0 && At(last.Ahead(last.To)) is Belt n && Joint(n);
             bool stop = last.outs == 0 && last.Ins != 0;
-            float at = start ? RealBelt.Reach : 0;
-            foreach (var b in cells) { (b.from, b.run) = (at, b.From != b.To ? Mathf.PI / 4 : 1); at += b.run; }
-            Finish("t", cells, cells.ConvertAll(b => (FactoryGrid.World(b.cell), b.From, b.To)), start, end, stop, 1);
+            Finish("t", cells, cells.ConvertAll(b => new Step { at = FactoryGrid.World(b.cell), a = b.From, b = b.To, cells = new List<Belt> { b } }), start, end, stop, 1);
         }
 
-        void Finish(string head, List<Belt> cells, List<(Vector3, int, int)> steps, bool start, bool end, bool stop, int wide)
+        /// <summary>Uma célula do tapete, ou uma fila ou um canto inteiro de um largo.</summary>
+        struct Step { public Vector3 at; public int a, b; public List<Belt> cells; }
+
+        /// <summary>
+        /// Um tapete inteiro anda e para de uma vez, mas é feito às partes onde sobe ou desce: cada subida é uma estrutura direita,
+        /// inclinada, que encosta às partes planas com um rolo fino de cada lado da dobra.
+        /// </summary>
+        void Finish(string head, List<Belt> cells, List<Step> steps, bool start, bool end, bool stop, int wide)
         {
-            var first = cells[0];
             Pieces.Add(cells);
+            for (int i = 0; i < steps.Count;)
+            {
+                int from = i, climb = steps[i].cells[0].climb;
+                for (i++; i < steps.Count && steps[i].cells[0].climb is int c && (c == 0 ? climb == 0 : climb != 0 && !new Climb(c).First); i++) { }
+                Part(head, steps.GetRange(from, i - from), from == 0 && start, i == steps.Count && end, i == steps.Count && stop, from > 0, i < steps.Count, wide);
+            }
+        }
+
+        void Part(string head, List<Step> steps, bool start, bool end, bool stop, bool foldStart, bool foldEnd, int wide)
+        {
+            var first = steps[0].cells[0];
+            bool climbs = first.climb != 0, high = climbs || FactoryGrid.Deck(first.cell) > 0;
+            float longer = climbs ? Climb.Stretch : 1, at = start ? RealBelt.Reach : 0;
+            var cells = new List<Belt>();
+            int busy = 0;
+            for (int i = 0; i < steps.Count; i++)
+            {
+                var s = steps[i];
+                float length = s.a != s.b ? Mathf.PI / 4 * wide : longer;
+                foreach (var b in s.cells)
+                {
+                    (b.from, b.run) = b.bend == null ? (at, length) : (at + length * b.bend.index / b.bend.count, length / b.bend.count);
+                    if (high && FactoryGrid.Deck(b.cell) > 0 && grid[FactoryGrid.Up(b.cell, -1)] != null && i < 31) busy |= 1 << i;
+                }
+                cells.AddRange(s.cells);
+                at += length;
+            }
             var key = new StringBuilder(head).Append(start ? 1 : 0).Append(end ? 1 : 0).Append(stop ? 1 : 0).Append(first.off ? 1 : 0).Append(first.level).Append((int)first.kind);
+            if (foldStart || foldEnd || high) key.Append('h').Append(foldStart ? 1 : 0).Append(foldEnd ? 1 : 0).Append(climbs ? first.climb : 0).Append('.').Append(busy);
             foreach (var b in cells) key.Append(' ').Append(b.cell.x).Append(',').Append(b.cell.y).Append(',').Append(wide > 1 ? b.lanes : b.From * 4 + b.To);
             var r = Keep(key.ToString(), out bool made);
             r.cells = cells;
+            r.longer = longer;
+            if (high) Hold(steps, first, climbs, foldStart, foldEnd, wide);
             if (!made) return;
             r.still = first.off;
-            r.belt = new RealBelt(steps, first.go.transform.parent, start, end, stop, first.kind, wide);
+            var parent = first.go.transform.parent;
+            var held = new RealBelt.Held { foldStart = foldStart, foldEnd = foldEnd, high = high, busy = busy, longer = longer };
+            var way = steps.ConvertAll(s => (s.at, s.a, s.b));
+            if (climbs)
+            {
+                held.lie = new Pose(Edge(steps, 0, wide) + Vector3.up * BeltPath.Top, Dir.Yaw(first.ramp.dir) * Quaternion.Euler(first.ramp.down ? Climb.Angle : -Climb.Angle, 0, 0));
+                for (int i = 0; i < way.Count; i++) way[i] = (Vector3.forward * i, 0, 0);
+            }
+            r.belt = new RealBelt(way, parent, start, end, stop, first.kind, wide, held);
             FactoryGrid.Paint(r.belt.t.gameObject, FactoryGrid.Level(first.cell));
+        }
+
+        /// <summary>O meio da linha entre a célula i e a anterior, à altura do chão do tapete.</summary>
+        static Vector3 Edge(List<Step> steps, int i, int wide)
+        {
+            var s = steps[Mathf.Min(i, steps.Count - 1)];
+            bool end = i == steps.Count;
+            var ramp = s.cells[0].climb != 0 ? s.cells[0].ramp.At(end ? 1 : 0) : 0;
+            return s.at + Dir.World(end ? s.b : s.a) * ((s.a != s.b ? wide / 2f : 0.5f) * (end ? 1 : -1)) + Vector3.up * ramp;
+        }
+
+        // ---------- Pernas dos tapetes altos ----------
+
+        readonly Dictionary<string, RealStand> stands = new Dictionary<string, RealStand>();
+        readonly HashSet<string> stood = new HashSet<string>();
+        /// <summary>Onde já há um pórtico: duas partes que se encostam partilham o mesmo.</summary>
+        readonly HashSet<Vector3Int> gated = new HashSet<Vector3Int>();
+        /// <summary>Por onde andam as empilhadoras: aí não se põem escoras.</summary>
+        HashSet<Vector2Int> roads;
+
+        /// <summary>
+        /// Os pórticos desta parte: um em cada ponta e, pelo meio, de duas em duas células no máximo. Vê o que há por baixo e ao lado, para
+        /// saber que reforços cabem. São à parte do tapete, para que pôr uma máquina ao lado só mude as pernas.
+        /// </summary>
+        void Hold(List<Step> steps, Belt first, bool climbs, bool foldStart, bool foldEnd, int wide)
+        {
+            float slope = climbs ? first.ramp.Slope : 0;
+            int n = steps.Count, spans = Mathf.CeilToInt(n / 2f), level = FactoryGrid.Level(first.cell);
+            int At(int i) => Mathf.RoundToInt(i * n / (float)spans);
+            // Os andares sem nenhum tapete, por baixo destas células.
+            int Open(int from, int to)
+            {
+                int open = 0;
+                for (int j = 0; j < FactoryGrid.Decks; j++)
+                {
+                    bool free = true;
+                    for (int i = Mathf.Max(from, 0); i < Mathf.Min(to, n) && free; i++)
+                        foreach (var b in steps[i].cells)
+                            if (j < FactoryGrid.Deck(b.cell) && grid[FactoryGrid.Up(FactoryGrid.Ground(b.cell), j)] != null) { free = false; break; }
+                    if (free) open |= 1 << j;
+                }
+                return open;
+            }
+            bool Clear(Vector3 at, int dir, int s)
+            {
+                foreach (float f in new[] { -0.5f, 0.5f })
+                {
+                    var p = at + Dir.World(dir + 1) * (s * (wide / 2f + 0.5f)) + Dir.World(dir) * f;
+                    var c = FactoryGrid.On(level, new Vector2Int(Mathf.RoundToInt(p.x), Mathf.RoundToInt(p.z)));
+                    if (!FactoryGrid.Inside(c) || grid[c] != null || grid.Over(c) != null || grid.Covered(c)) return false;
+                    roads ??= Game.I != null && Game.I.warehouse != null ? Game.I.warehouse.Roads() : new HashSet<Vector2Int>();
+                    if (roads.Contains(c)) return false;
+                }
+                return true;
+            }
+            var gates = new List<RealStand.Gate>();
+            var folds = new List<RealStand.Fold>();
+            var key = new StringBuilder("p").Append((int)first.kind).Append(',').Append(wide);
+            for (int i = 0; i <= spans; i++)
+            {
+                int k = At(i);
+                var g = new RealStand.Gate { at = Edge(steps, k, wide), dir = k < n ? steps[k].a : steps[n - 1].b, slope = slope };
+                bool shared = !gated.Add(Vector3Int.RoundToInt(g.at * 20));
+                if (RealStand.Spread(g.at.y - level * Lift.LevelHeight) > 0) (g.left, g.right) = (Clear(g.at, g.dir, -1), Clear(g.at, g.dir, 1));
+                g.across = Open(k - 1, k + 1);
+                if (i < spans)
+                {
+                    bool straight = true;
+                    for (int j = k; j < At(i + 1); j++) straight &= steps[j].a == steps[j].b;
+                    if (straight) g.along = Open(k, At(i + 1));
+                }
+                g.shared = shared;
+                gates.Add(g);
+                key.Append(' ').Append(g.at.x).Append(',').Append(g.at.y).Append(',').Append(g.at.z).Append(',').Append(g.dir).Append(g.left ? 'e' : '-').Append(g.right ? 'd' : '-').Append(shared ? 's' : '-').Append(g.across).Append('.').Append(g.along);
+            }
+            if (climbs && foldStart) folds.Add(new RealStand.Fold { at = Edge(steps, 0, wide), dir = first.ramp.dir, before = 0, after = slope });
+            if (climbs && foldEnd) folds.Add(new RealStand.Fold { at = Edge(steps, n, wide), dir = first.ramp.dir, before = slope, after = 0 });
+            key.Append(foldStart ? 1 : 0).Append(foldEnd ? 1 : 0).Append(slope);
+            string name = key.ToString();
+            stood.Add(name);
+            if (stands.ContainsKey(name)) return;
+            var stand = stands[name] = new RealStand(first.go.transform.parent, gates, folds, first.kind, wide, level * Lift.LevelHeight);
+            FactoryGrid.Paint(stand.t.gameObject, level);
         }
 
         void Cross(Belt b)
@@ -212,18 +338,20 @@ namespace Factory
             {
                 // Entre as faixas de uma fila larga não há guardas nem setas.
                 if (b.row != null && At(b.cell + Dir.Cell(d))?.row == b.row) { plates |= 1 << ((d - way) & 3); continue; }
-                if (b.HasOut(d) && At(b.cell + Dir.Cell(d)) is Belt next && next.InRun && !Joint(next)) exits |= 1 << ((d - way) & 3);
+                if (b.HasOut(d) && At(b.cell + Dir.Cell(d)) is Belt next && next.InRun && !Joint(next) && next.IsInput(next.cell, d)) exits |= 1 << ((d - way) & 3);
                 bool used = b.HasOut(d) || (b.Ins & 1 << Dir.Opposite(d)) != 0;
                 if (!used) guards |= 1 << ((d - way) & 3);
-                else if (!(At(b.cell + Dir.Cell(d)) is Belt n && (Joint(n) || n.InRun))) plates |= 1 << ((d - way) & 3);
+                else if (!(At(b.cell + Dir.Cell(d)) is Belt n && (Joint(n) || n.InRun)) || ((Belt)grid[b.cell + Dir.Cell(d)]).climb != 0) plates |= 1 << ((d - way) & 3);
                 else if (Joint((Belt)grid[b.cell + Dir.Cell(d)])) plates |= 1 << ((d - way) & 3);
             }
             var r = Keep($"x{b.cell.x},{b.cell.y},{way},{guards},{plates},{exits},{(b.off ? 1 : 0)},{b.level},{(int)b.kind}", out bool made);
             r.cells = new List<Belt> { b };
             Pieces.Add(r.cells);
+            bool high = FactoryGrid.Deck(b.cell) > 0;
+            if (high) Hold(new List<Step> { new Step { at = FactoryGrid.World(b.cell), a = way, b = way, cells = r.cells } }, b, false, false, false, 1);
             if (!made) return;
             r.still = b.off;
-            r.crossing = new RealCrossing(b.go.transform.parent, guards, plates, exits, b.kind);
+            r.crossing = new RealCrossing(b.go.transform.parent, guards, plates, exits, b.kind, high);
             r.crossing.t.localPosition = FactoryGrid.World(b.cell);
             r.crossing.t.localRotation = Dir.Yaw(way);
             FactoryGrid.Paint(r.crossing.t.gameObject, FactoryGrid.Level(b.cell));
@@ -255,16 +383,16 @@ namespace Factory
         /// <param name="guards">Lados fechados, um bit por direção.</param>
         /// <param name="plates">Lados que encostam a outra coisa e levam uma chapa a tapar a folga.</param>
         /// <param name="exits">Saídas para outro tapete: levam uma seta em cada calha.</param>
-        public RealCrossing(Transform parent, int guards, int plates, int exits, ConveyorKind kind = ConveyorKind.Atual)
+        public RealCrossing(Transform parent, int guards, int plates, int exits, ConveyorKind kind = ConveyorKind.Atual, bool high = false)
         {
             t = new GameObject("Cruzamento de rolos").transform;
             t.SetParent(parent, false);
-            int key = guards | plates << 4 | exits << 8 | (int)kind << 12;
+            int key = guards | plates << 4 | exits << 8 | (int)kind << 12 | (high ? 1 << 16 : 0);
             bool yellow = kind == ConveyorKind.Borracha;
             if (!made.TryGetValue(key, out var parts) || !parts[0].mesh)
             {
                 var k = new RealSaw.Link("Cruzamento", t);
-                RealControl.Crossing(k);
+                RealControl.Crossing(k, high);
                 for (int d = 0; d < 4; d++)
                 {
                     Vector3 o = Dir.World(d), l = Dir.World(d + 1);

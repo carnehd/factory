@@ -116,7 +116,7 @@ namespace Factory
             foreach (var e in game.grid.entities)
             {
                 if (e.off || (e is Dock { Stopped: true }) || e is Belt || e is Delivery) continue;
-                if (!(e is Machine || e is Turner || e is Inspector || e is GlassPlant || e is Checker || e is Dock || e is LiftStation || e is Shelf)) continue;
+                if (!(e is Machine || e is Turner || e is Inspector || e is GlassPlant || e is Checker || e is BufferRack || e is Dock || e is LiftStation || e is Shelf)) continue;
                 var state = StateOf(e);
                 if (state.kind != "no") continue;
                 problems.Add(new Problem
@@ -156,10 +156,10 @@ namespace Factory
                     var k = d.Wanted;
                     show.Add(("ok", "truck", Capital(RawLoad.Name(k)), w.Outside(k) + " a caminho", () => { Pick(k); Open(Window.Material); }, null));
                 }
-            // No máximo duas filas: o resto está na Fábrica, em Problemas.
-            int fit = float.IsNaN(alerts.layout.width) || alerts.layout.width < 1 ? 6 : Mathf.Max(1, Mathf.FloorToInt(alerts.layout.width / 260)) * 2;
-            int more = show.Count > fit ? show.Count - fit + 1 : 0;
-            if (more > 0) show.RemoveRange(fit - 1, more);
+            // No máximo quatro: o resto está na Fábrica, em Problemas.
+            const int fit = 4;
+            int more = Mathf.Max(0, show.Count - fit);
+            if (more > 0) show.RemoveRange(fit, more);
             string key = more + string.Join("|", show.ConvertAll(a => a.kind + a.name + a.text + (a.order is RawKind k ? game.RefuseRaw(k, EntryOrder) : "")));
             if (key != alertsKey && !Pressing)
             {
@@ -174,7 +174,11 @@ namespace Factory
                     b.Add(new Icon(a.icon, 24));
                     var t = Ui.Box("warn-text");
                     t.Add(Ui.Text(a.name, "warn-name"));
-                    t.Add(Ui.Text(a.text, "warn-why"));
+                    // Um texto comprido faz crescer o aviso, em vez de ficar cortado.
+                    var why = Ui.Text(a.text, "warn-why");
+                    why.style.maxHeight = StyleKeyword.None;
+                    t.Add(why);
+                    b.style.flexShrink = t.style.flexShrink = why.style.flexShrink = 0;
                     b.Add(t);
                     if (a.order is RawKind k)
                     {
@@ -196,6 +200,8 @@ namespace Factory
                 {
                     var b = Ui.Button($"Mais {more}", () => OpenDrawer(0), "warn-card", "no");
                     b.name = "alert-more";
+                    b.style.minHeight = b.style.height = 30;
+                    b.style.justifyContent = Justify.Center;
                     alerts.Add(b);
                 }
             }
@@ -264,11 +270,12 @@ namespace Factory
             var turners = game.grid.entities.OfType<Turner>().ToList();
             var looks = game.grid.entities.OfType<Inspector>().ToList();
             var checkers = game.grid.entities.OfType<Checker>().ToList();
+            var racks = game.grid.entities.OfType<BufferRack>().ToList();
             var plants = game.grid.entities.OfType<GlassPlant>().ToList();
             var vats = game.grid.entities.OfType<Vat>().ToList();
             var lines = BeltLinesNow();
             var crosses = game.grid.entities.OfType<Crossover>().ToList();
-            int[] counts = { problems.Count, machines.Count + pumps.Count + bins.Count + turners.Count + looks.Count + plants.Count + vats.Count + checkers.Count, lines.Count + lifts.Count + crosses.Count + game.lines.all.Count, w.shelves.Count + w.docks.Count + w.trucks.Count, game.zones.all.Count };
+            int[] counts = { problems.Count, machines.Count + pumps.Count + bins.Count + turners.Count + looks.Count + plants.Count + vats.Count + checkers.Count + racks.Count, lines.Count + lifts.Count + crosses.Count + game.lines.all.Count, w.shelves.Count + w.docks.Count + w.trucks.Count, game.zones.all.Count };
             var nav = Ui.Box("row", "drawer-nav");
             for (int i = 0; i < drawerTabs.Length; i++)
             {
@@ -289,7 +296,7 @@ namespace Factory
             switch (drawerTab)
             {
                 case 0: foreach (var p in problems) items.Add(ProblemItem(p)); break;
-                case 1: foreach (var m in machines) items.Add(MachineItem(m)); foreach (var p in pumps) items.Add(PumpItem(p)); foreach (var v in vats) items.Add(VatItem(v)); foreach (var b in bins) items.Add(BinItem(b)); foreach (var t in turners) items.Add(TurnerItem(t)); foreach (var v in looks) items.Add(InspectorItem(v)); foreach (var k in checkers) items.Add(CheckerItem(k)); foreach (var g in plants) items.Add(PlantItem(g)); break;
+                case 1: foreach (var m in machines) items.Add(MachineItem(m)); foreach (var r in racks) items.Add(RackItem(r)); foreach (var p in pumps) items.Add(PumpItem(p)); foreach (var v in vats) items.Add(VatItem(v)); foreach (var b in bins) items.Add(BinItem(b)); foreach (var t in turners) items.Add(TurnerItem(t)); foreach (var v in looks) items.Add(InspectorItem(v)); foreach (var k in checkers) items.Add(CheckerItem(k)); foreach (var g in plants) items.Add(PlantItem(g)); break;
                 case 2:
                     foreach (var l in lines) items.Add(LineItem(l));
                     foreach (var l in lifts) items.Add(LiftItem(l));
@@ -421,7 +428,7 @@ namespace Factory
 
         Item ProblemItem(Problem p) => new Item
         {
-            id = "problem-" + problems.IndexOf(p), name = p.why, pic = p.e switch { Machine m => thumbs.Machine(m.bp), Turner t => thumbs.Turner(t.Turns), Inspector _ => thumbs.Inspector(), GlassPlant g => thumbs.Plant(g.kind), Checker _ => thumbs.Checker(), Shelf s => thumbs.Rack(s.kind), Dock _ => thumbs.Dock(), LiftStation l => thumbs.Elevator(l.kind), _ => null }, icon = "truck",
+            id = "problem-" + problems.IndexOf(p), name = p.why, pic = p.e switch { Machine m => thumbs.Machine(m.bp), Turner t => thumbs.Turner(t.Turns), Inspector _ => thumbs.Inspector(), GlassPlant g => thumbs.Plant(g.kind), Checker _ => thumbs.Checker(), BufferRack _ => thumbs.Buffer(), Shelf s => thumbs.Rack(s.kind), Dock _ => thumbs.Dock(), LiftStation l => thumbs.Elevator(l.kind), _ => null }, icon = "truck",
             state = () => ("no", "warn", p.why), click = p.go, on = p.e != null && p.e == shown
         };
 

@@ -25,6 +25,7 @@ namespace Factory.Dev
                 return;
             }
             LiftLooks.Init();
+            MeshCheck.Init();
             at = Array.IndexOf(args, "-ensaio-cheio");
             if (at < 0) return;
             Game.saveFolder = args[at + 1];

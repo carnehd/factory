@@ -210,7 +210,7 @@ namespace Factory
                 Say();
             }
             left.Add(Ui.Text("Câmara e teclas", "section"));
-            left.Add(Ui.Text("WASD move a câmara, o botão direito roda-a e a roda do rato aproxima. Page Up e Page Down mudam de nível. R roda o que tens na mão, e Esc ou um clique com o botão direito larga-o. 1 a 7 são os cartões de baixo, M move, X apaga, F abre a Fábrica, P também abre os pedidos, e V anda a pé pela fábrica.", "muted", "wrap"));
+            left.Add(Ui.Text("WASD move a câmara, o botão direito roda-a e a roda do rato aproxima. Page Up e Page Down mudam de nível. R roda o que tens na mão. Ao fazer um tapete, E sobe uma altura e Q desce. Esc ou um clique com o botão direito larga-o. 1 a 7 são os cartões de baixo, M move, X apaga, F abre a Fábrica, P também abre os pedidos, e V anda a pé pela fábrica.", "muted", "wrap"));
             right.Add(Ui.Text("Mais", "section"));
             var walk = Ui.Button("Andar a pé pela fábrica (V)", () => { ShowMenu(false); game.StartWalking(); });
             walk.name = "menu-walk";
@@ -325,7 +325,8 @@ namespace Factory
         /// <summary>Tecla Esc sem nada na mão: fecha o que está aberto ou, se não houver nada, abre o menu.</summary>
         public void Back()
         {
-            if (opened != Window.None) Open(Window.None);
+            if (LargeOpen) CloseLarge();
+            else if (opened != Window.None) Open(Window.None);
             else if (MenuOpen) ShowMenu(false);
             else if (shown != null || shownTruck != null || shownZone != null) ShowCard(null);
             else if (strip != Strip.None) CloseStrip();
@@ -496,7 +497,7 @@ namespace Factory
             routeAbout = null;
             floorCount = spaceCount = powerCount = storeCount = null;
             var build = game.build;
-            bool show = build.Mode == BuildMode.Route || (build.Mode == BuildMode.Mark && build.Marking != MarkTool.Zona) || build.Mode == BuildMode.Floor || build.Mode == BuildMode.Space || build.Mode == BuildMode.Power || build.Mode == BuildMode.Store || build.Mode == BuildMode.Lift || build.Mode == BuildMode.Shelf || (build.Mode == BuildMode.Select && build.Selected.Count > 0 && (details || Belts == null));
+            bool show = build.Mode == BuildMode.Route || (build.Mode == BuildMode.Mark && build.Marking != MarkTool.Zona) || build.Mode == BuildMode.Floor || build.Mode == BuildMode.Space || build.Mode == BuildMode.Power || build.Mode == BuildMode.Store || build.Mode == BuildMode.Lift || build.Mode == BuildMode.Rack || build.Mode == BuildMode.Shelf || (build.Mode == BuildMode.Select && build.Selected.Count > 0 && (details || Belts == null));
             options.style.display = show ? DisplayStyle.Flex : DisplayStyle.None;
             if (!show) return;
             if (build.Mode == BuildMode.Select) { SelectionOptions(); return; }
@@ -520,6 +521,7 @@ namespace Factory
                 }
                 options.Add(row);
             }
+            if (build.Mode == BuildMode.Rack) { RackOptions(Choices); return; }
             if (build.Mode == BuildMode.Shelf)
             {
                 Choices("Para", "shelf-material-", Array.ConvertAll(Warehouse.Materials, m => m.ToString()), Array.IndexOf(Warehouse.Materials, Picked.substance), i => PickMaterial(Warehouse.Materials[i]));
@@ -934,6 +936,7 @@ namespace Factory
             TickRoute();
             TickFps();
             TurnHero();
+            TickLarge();
             TurnInspect();
             if (toastLeft > 0 && (toastLeft -= Time.unscaledDeltaTime) <= 0) toast.style.display = DisplayStyle.None;
             TickCard();

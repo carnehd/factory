@@ -31,6 +31,36 @@ namespace Factory.Dev
             foreach (var b in G.library.items) if (ArmReach.Key(b) is string k && !b.IsAssembler && ArmReach.Need(b, k, PartShape.Raw(new RawKind(b.rawForm, b.rawOf))) is float n && ArmReach.Lacks(n)) lacking += $"{b.name}: {n * 100:0} cm; ";
             Debug.Log("[Jogo] certo: desenhos que vêm com o jogo e precisam de extensão: " + (lacking == "" ? "nenhum" : lacking));
 
+            // Um varão de 120 cm em pé: o braço normal chega ao cimo, seja qual for a peça que mediu antes, e fura dois seguidos sem esticar.
+            {
+                var rod = Do(Raw(RawForm.Varão, Substance.Alumínio), new ToolStep { type = ToolType.Torno, profile = TurnProfile.Cilindro, amount = 0.854f });
+                var step = new ToolStep { type = ToolType.Broca, pos = Vector3.one * 0.5f, diameter = 0.24f, cup = true, amount = 1 };
+                var drill = ReachTrial.Make("Furar em pé", 0, step);
+                PartShape At(float cm) => Do(rod, new ToolStep { type = ToolType.Lamina, pos = new Vector3(0.5f, cm / 120, 0.5f) });
+                string odd = "";
+                foreach (float cm in new[] { 119f, 5, 118, 117, 60, 116 }) if (ArmReach.Need(drill, ArmReach.Key(drill), At(cm)) is float n && ArmReach.Lacks(n)) odd += $"{cm} cm: faltam {n * 100:0.0}; ";
+                Check(odd == "" && !ArmReach.Lacks(ArmReach.Need(drill, ArmReach.Key(drill), rod)), "a medida não depende da peça de antes. " + odd);
+                var m = G.PlaceMachine(drill, C(13, 13), 1);
+                var bin = G.PlaceBin(m.OutCell(0), 0);
+                RobotArm.Longest = 1;
+                PartShape last = null;
+                for (int i = 0; i < 2; i++)
+                {
+                    var item = new PartItem(rod, G.world);
+                    if (!m.Takes(item, m.center)) { item.Destroy(); break; }
+                    Give(m, m.center, 1, item);
+                    int made = i + 1;
+                    yield return Run(20, () => m.Core.Processed == made && m.Core.Empty, () => { if (m.LastOut(m.OutCell(0)) is PartShape s) last = s; });
+                }
+                Check(m.Core.Processed == 2 && last != null && last.volume < rod.volume * 0.7f && RobotArm.Longest < 1.0001f, $"o varão de alumínio de 120 cm fura-se em pé com o braço normal, sem esticar ({m.Core.Processed} feitos, {RobotArm.Longest:0.0000})");
+                G.RemoveThings(new Entity[] { bin, m });
+                // As frases, uma de cada.
+                var (tall, cut) = ArmReach.Say(new ArmReach.Gap(0.12f, step, 0, true, 1.4f), false, 1.25f);
+                Check(tall == "o braço não chega ao cimo da peça para a furar. A peça tem 140 cm de altura e ao braço faltam 12 cm" && cut == "Corta-a antes para 125 cm ou menos, ou compra a extensão do braço (150 €), que chega mais 30 cm.", tall + ". " + cut);
+                var (never, turn) = ArmReach.Say(new ArmReach.Gap(0.5f, step, 3, false, 1), true);
+                Check(never == "o braço não chega, nem com a extensão, ao sítio que ia furar no passo 3. Ao braço faltam 50 cm" && turn == "Roda a peça antes desta máquina, ou muda o desenho.", never + ". " + turn);
+            }
+
             // Sem extensão fica à porta. Com ela, trabalha e nunca estica. Nos quatro sentidos.
             string bad = "";
             for (int rot = 0; rot < 4; rot++)
