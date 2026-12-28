@@ -133,6 +133,13 @@ namespace Factory
             Kit.Show("Peça", t, s.Mesh, Mats.ForShape(s));
         }, -32, 26, 0.86f);
 
+        /// <summary>A peça que uma máquina faz. Muda quando a máquina muda.</summary>
+        public VisualElement Made(string id, string hash, PartShape s) => Picture("f" + id, hash, t =>
+        {
+            Kit.Share(s.Mesh);
+            Kit.Show("Peça", t, s.Mesh, Mats.ForShape(s));
+        }, -32, 26, 0.86f);
+
         /// <summary>A peça de frente, de lado e de cima, com as medidas em centímetros.</summary>
         public List<VisualElement> Views(string id, string hash, PartShape s)
         {

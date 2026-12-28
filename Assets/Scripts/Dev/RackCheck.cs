@@ -222,6 +222,8 @@ namespace Factory
             yield return Wait(0.5f);
             yield return ClickUi("bar-machines");
             yield return Wait(0.3f);
+            g.hud.Reach("machine-rack");
+            yield return Wait(0.2f);
             Check(Root.Q("machine-rack") != null, "o pulmão está em Máquinas");
             Shot("pulmao_barra");
             yield return ClickUi("machine-rack");

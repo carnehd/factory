@@ -25,6 +25,9 @@ namespace Factory
         public BeltCare care;
         public FloorPlan floors;
         public BlueprintLibrary library;
+        /// <summary>As máquinas com estrela, que aparecem na fila.</summary>
+        public Favourites favourites;
+        public SavedShapes shapes;
         public OrderBook orders;
         public CameraRig rig;
         public BuildController build;
@@ -180,12 +183,13 @@ namespace Factory
 #endif
             string folder = saveFolder ?? (Trying ? TryFolder() : Application.persistentDataPath);
             Root = folder;
-            many = saveFolder == null ? !Trying || NewLook : menuInTests;
+            many = saveFolder == null ? !Trying || NewLook || Fixing : menuInTests;
             string home = folder;
             if (many)
             {
                 StartTrouble = SavedGames.Adopt(folder);
-                if (playing == null) AtMenu = true;
+                if (playing == null && trial != null) (AtMenu, playing, trial) = (false, trial, null);
+                else if (playing == null) AtMenu = true;
                 if (AtMenu) playing = (LastGame = SavedGames.Latest(folder))?.folder;
                 home = playing;
             }
@@ -199,6 +203,8 @@ namespace Factory
             var (entry, into) = (Dock.Home, 1);
             if (saved != null) { (exit, way) = saved.Shape(); (entry, into) = saved.FirstEntry(); }
             library = new BlueprintLibrary(Path.Combine(folder, "maquinas.json"));
+            favourites = new Favourites(Path.Combine(folder, "favoritas.json"));
+            shapes = new SavedShapes(Path.Combine(folder, "formas.json"));
             orders = new OrderBook(System.Environment.TickCount);
             library.ToCentimetres(orders);
 
@@ -228,6 +234,8 @@ namespace Factory
             workshop.BuildUi(root);
             showroom = new Showroom(this);
             showroom.BuildUi(root);
+            // W, A, S, D e as setas são da câmara: sem isto o Unity salta com elas para a primeira caixa de texto e escreve lá.
+            root.panel.visualTree.RegisterCallback<NavigationMoveEvent>(e => { e.StopPropagation(); root.focusController?.IgnoreEvent(e); }, TrickleDown.TrickleDown);
             Resume(saved);
             orders.BringLantern();
             // Com "-teste -dinheiro -200" começa-se com esse valor.
@@ -269,17 +277,31 @@ namespace Factory
         /// <summary>Factory.exe -correcoes: uma cópia da fábrica tal como está agora, tirada de novo de cada vez que se abre.</summary>
         static bool Fixing => System.Array.IndexOf(System.Environment.GetCommandLineArgs(), "-correcoes") >= 0;
 
+        /// <summary>Nas correções: a cópia do último jogo, que se abre logo.</summary>
+        static string trial;
+        static bool copied;
+
         static string TryFolder()
         {
             string to = Path.Combine(Application.persistentDataPath, Fixing ? "teste-correcoes" : ShapesTower.On ? "teste-formas" : LiftTrial.On ? LiftTrial.Folder : ThousandTrial.On ? "teste-mil" : CrowdTrial.On ? "teste-linha" : CareTrial.On ? "teste-desgaste" : CheckerTrial.On ? CheckerTrial.Page ? "teste-pagina" : "teste-controlo" : ReachTrial.On ? "teste-extensao" : CrossTrial.On ? "teste-cruzar-2" : VatTrial.On ? "teste-tinta" : StrollTrial.On ? "teste-andar" : OvenTrial.On ? "teste-forno-2" : ClawTrial.On ? "teste-garras" : BendTrial.On ? "teste-dobrar" : ShineTrial.On ? "teste-polir" : ColdTrial.On ? "teste-vidro-frio" : GlassTrial.On ? "teste-vidro-2" : QueueTrial.On ? "teste-fila" : SketchTrial.On ? "teste-desenho" : SandTrial.On ? "teste-lixa" : InspectorTrial.Again ? "teste-centimetros" : InspectorTrial.On ? "teste-inspecao" : Lantern.On ? "teste-lampiao" : NewLook ? "teste-layout" : "teste");
             if (Directory.Exists(to) && !Fixing) return to;
             Directory.CreateDirectory(to);
+            if (Fixing && SavedGames.All(Application.persistentDataPath).Count > 0)
+            {
+                // Uma cópia de todos os jogos, uma vez por cada arranque: as originais só se leem.
+                if (copied) return to;
+                copied = true;
+                trial = SavedGames.CopyAll(Application.persistentDataPath, to);
+                foreach (string f in new[] { "maquinas.json", "favoritas.json", "formas.json" })
+                    if (File.Exists(Path.Combine(Application.persistentDataPath, f))) File.Copy(Path.Combine(Application.persistentDataPath, f), Path.Combine(to, f), true);
+                return to;
+            }
             if (ThousandTrial.On) { ThousandTrial.Copy(to); return to; }
             // Esta começa vazia, para montar a linha de experiência.
             if (InspectorTrial.On && !InspectorTrial.Again || SandTrial.On || SketchTrial.On || QueueTrial.On || GlassTrial.On || OvenTrial.On || VatTrial.On || CrossTrial.On || ReachTrial.On || CheckerTrial.On || CareTrial.On || CrowdTrial.On || LiftTrial.On) return to;
             string origin = InspectorTrial.Again ? Path.Combine(Application.persistentDataPath, "teste-inspecao") : Application.persistentDataPath;
             InspectorTrial.copied = InspectorTrial.Again;
-            foreach (string f in new[] { "fabrica.json", "maquinas.json" })
+            foreach (string f in new[] { "fabrica.json", "maquinas.json", "favoritas.json", "formas.json" })
             {
                 // Com vários jogos, experimenta-se com o último.
                 string from = Path.Combine(f == "fabrica.json" && SavedGames.Latest(origin) is SavedGames.Entry last ? last.folder : origin, f);
@@ -312,6 +334,7 @@ namespace Factory
             if (say != null && !AtMenu) hud.Toast(say, true);
             later = AtMenu ? say : null;
             nextSave = Time.unscaledTime + SaveEvery;
+            openedAt = Time.unscaledTime;
             saves = file != null && !AtMenu;
             if (AtMenu) OpenStart();
         }
@@ -333,19 +356,31 @@ namespace Factory
             if (Time.unscaledTime >= nextSave) Save();
         }
 
-        /// <summary>O que o Menu diz sobre a fábrica guardada.</summary>
+        /// <summary>Quando foi guardada, para o menu. Só vale com SaveTrouble a null.</summary>
         public string SaveStatus
         {
             get
             {
-                if (file == null) return "Neste modo a fábrica não se guarda.";
-                if (file.Refusal != null) return file.Refusal;
-                if (file.Failed != null) return "Não consegui guardar. Volto a tentar daqui a pouco.";
-                if (file.SavedAt < 0) return "Guarda-se sozinha, e também quando sais.";
+                if (file == null) return "neste modo não se guarda";
+                if (file.SavedAt < 0) return "guarda-se sozinha";
                 int s = Mathf.Max(0, Mathf.FloorToInt(Time.unscaledTime - file.SavedAt));
-                return $"Guarda-se sozinha. Última vez: {(s < 5 ? "agora mesmo" : s < 60 ? $"há {s} s" : $"há {s / 60} min")}.";
+                return "guardada " + (s < 10 ? "agora mesmo" : s < 60 ? "há menos de 1 minuto" : s < 120 ? "há 1 minuto" : $"há {s / 60} minutos");
             }
         }
+
+        /// <summary>Porque a fábrica não está guardada, ou null se está tudo bem.</summary>
+        public string SaveTrouble => file == null ? null : file.Refusal?.TrimEnd('.') ?? (file.Failed != null ? "Não consegui guardar" : null);
+        public bool CanSave => file != null;
+        /// <summary>Segundos desde que ficou guardada ou, se ainda não ficou, desde que se abriu.</summary>
+        public float SinceSave => Time.unscaledTime - (file != null && file.SavedAt >= 0 ? file.SavedAt : openedAt);
+        float openedAt;
+
+        /// <summary>A pasta do jogo aberto, e o nome dele.</summary>
+        public string Playing => many ? playing : null;
+        public string GameName => many && playing != null ? "Fábrica " + Path.GetFileName(playing) : "Fábrica";
+
+        /// <summary>Fecha o jogo. Os ensaios trocam-na, para não acabarem a meio.</summary>
+        public static System.Action quit = Application.Quit;
 
         // ---------- Menu inicial ----------
 
@@ -381,6 +416,7 @@ namespace Factory
             hud.ShowStart(false);
             if (later != null) hud.Toast(later, true);
             nextSave = Time.unscaledTime + SaveEvery;
+            openedAt = Time.unscaledTime;
             saves = file != null;
         }
 
@@ -390,25 +426,25 @@ namespace Factory
             catch (System.Exception e) { Debug.LogWarning("Não consegui criar o jogo novo: " + e.Message); return false; }
         }
 
-        public bool LoadGame(string folder) => Change(folder);
+        public bool LoadGame(string folder, bool anyway = false) => Change(folder, anyway);
 
         /// <summary>Guarda o jogo e volta ao menu inicial.</summary>
-        public void ToStart()
+        public void ToStart(bool anyway = false)
         {
             if (!many) return;
-            if (!Change(null)) hud.Toast("Não consegui guardar a fábrica, por isso não saí dela.", true);
+            if (!Change(null, anyway)) hud.Toast("Não consegui guardar a fábrica, por isso não saí dela.", true);
         }
 
         /// <summary>Há vários jogos: não é um ensaio nem uma experiência.</summary>
         public bool ManyGames => many;
 
-        /// <summary>Guarda o que está aberto e abre outro jogo, ou o menu com null. Se não conseguir guardar, não muda nada.</summary>
-        bool Change(string to)
+        /// <summary>Guarda o que está aberto e abre outro jogo, ou o menu com null. Se não conseguir guardar, não muda nada, a não ser com anyway: quem joga já disse que sim.</summary>
+        bool Change(string to, bool anyway = false)
         {
             if (saves)
             {
                 Save(true);
-                if (file.Failed != null) return false;
+                if (file.Failed != null && !anyway) return false;
             }
             saves = false;
             file?.Dispose();
@@ -507,7 +543,8 @@ namespace Factory
             if (AtMenu) { TickStart(); return; }
             bool keysFree = !hud.Typing;
             bool pointerFree = !hud.PointerOverUi();
-            bool page = hud.PageOpen;
+            // Com o menu aberto nada mexe: nem a câmara, nem a fábrica.
+            bool held = hud.MenuOpen, page = hud.PageOpen || held;
             if (Driving || Walking || Serving || page) { }
             else rig.Tick(pointerFree, keysFree);
             if (Driving || Walking || Serving || page) { }
@@ -517,7 +554,7 @@ namespace Factory
             room.Tick();
             floors.Reflect(rig.cam, ViewLevel, Reflections && !workshop.IsOpen && !showroom.IsOpen);
             // Na Oficina o tempo para: desenhar com calma não gasta o dia.
-            if (workshop.IsOpen) Fx.Tick(Mathf.Min(Time.deltaTime, 0.05f)); else Simulate(Time.deltaTime);
+            if (workshop.IsOpen) Fx.Tick(Mathf.Min(Time.deltaTime, 0.05f)); else Simulate(held ? 0 : Time.deltaTime);
             if (Driving) Drive(Time.deltaTime, !pointerFree);
             if (Walking && !stroll.Tick(Time.unscaledDeltaTime)) StopWalking();
             if (Serving && !service.Tick(Mathf.Min(Time.unscaledDeltaTime, 0.05f), !pointerFree)) StopServing();
@@ -867,6 +904,9 @@ namespace Factory
 
         /// <summary>Tira o desenho da lista. As máquinas dele que já estão na fábrica ficam e continuam a trabalhar.</summary>
         public void RemoveDesign(MachineBlueprint bp) => library.Remove(bp);
+
+        public void RemoveDesigns(ICollection<string> ids) => library.Remove(ids);
+        public void RestoreDesigns(List<(MachineBlueprint bp, int at)> went) => library.Restore(went);
 
         /// <summary>Anula uma remoção: o desenho volta ao mesmo lugar da lista.</summary>
         public void RestoreDesign(MachineBlueprint bp, int at) => library.Restore(bp, at);

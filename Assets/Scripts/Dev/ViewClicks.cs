@@ -76,7 +76,7 @@ namespace Factory
             var title = Root.Q("ws-look").Q(className: "ws-look-head");
             yield return Drag(ScreenOf(title), new Vector2(-200 * Screen.height / 900f, 0), 10);
             Check(Root.Q("ws-look").worldBound.x < at0.x - 150, "pega-se pelo título para a tirar da frente");
-            yield return ClickUi("ws-frame--1");
+            yield return ClickUi("ws-material");
             yield return Wait(0.4f);
             Check(Seen(Root.Q("ws-want")) && Seen(Root.Q("ws-look")), "e as duas continuam à vista enquanto se trabalha");
             yield return ClickUi("ws-look-close");
@@ -93,7 +93,10 @@ namespace Factory
             yield return ClickUi("ws-material");
             yield return Wait(0.4f);
             PartShape a = PairPart.Final(half, g.orders, g.library), rest = PairPart.Final(half, g.orders, g.library, 0, 1);
-            Check(Seen(Root.Q("ws-after-" + half.id)) && Seen(Root.Q("ws-after-" + half.id + "-1")) && rest != null && Mathf.Abs(a.volume - rest.volume) > 0.05f, $"uma máquina que faz duas peças mostra as duas ({a.volume:0.00} e {rest?.volume:0.00})");
+            KeepShape(half);
+            KeepShape(half, 1);
+            yield return Unfold("ws-after-" + half.id);
+            Check(Seen(Root.Q("ws-after-" + half.id)) && Seen(Root.Q("ws-after-" + half.id + "-1")) && rest != null && Mathf.Abs(a.volume - rest.volume) > 0.05f, $"guardadas as duas peças de um corte, a lista mostra as duas ({a.volume:0.00} e {rest?.volume:0.00})");
             Shot("vista_duas_pecas");
             yield return Wait(0.3f);
             yield return ClickUi("ws-after-" + half.id + "-1");
@@ -110,9 +113,13 @@ namespace Factory
             w.Select(0);
             yield return ClickUi("ws-material");
             yield return Wait(0.3f);
-            Check(Root.Q("ws-after-" + half.id + "-1") == null, "o que vai para o lixo não aparece");
+            yield return Unfold("ws-after-" + half.id);
+            Check(Root.Q("ws-after-" + half.id + "-1") != null, "mudar a máquina não mexe nas formas guardadas");
             (half.steps[0].offcut, half.steps[0].pos) = was;
             var made = PairPart.Final(half, g.orders, g.library);
+            g.shapes.Remove(half.id);
+            KeepShape(half);
+            w.Select(-1);
             yield return ClickUi("ws-after-" + half.id);
             yield return Wait(0.6f);
             float tall = made.size.y * 100;
@@ -141,13 +148,14 @@ namespace Factory
             yield return Wait(0.6f);
             var mine = g.library.items.Find(b => b.name == "Segunda da linha");
             var end = mine != null ? PairPart.Final(mine, g.orders, g.library) : null;
-            Check(mine != null && mine.after == half.id && end != null && end.volume < made.volume, $"guardada, sabe que continua a outra ({made.volume:0.00} passa a {end?.volume:0.00})");
+            Check(mine != null && RealPiece.Find(mine.after)?.name == half.id && end != null && end.volume < made.volume, $"guardada, sabe que continua a forma guardada ({made.volume:0.00} passa a {end?.volume:0.00})");
             if (g.build.Mode != BuildMode.Select) g.build.SetMode(BuildMode.Select);
             g.OpenWorkshop(mine);
             yield return Wait(0.5f);
             Check(Root.Q("ws-after-" + half.id) == null || w.IsOpen, "abre outra vez");
             yield return ClickUi("ws-material");
             yield return Wait(0.4f);
+            yield return Unfold("ws-after-" + half.id);
             Check(Root.Q("ws-after-" + half.id).ClassListContains("on") && Dims().Contains($"{tall:0} cm"), "e abre com a peça dela: " + Dims());
             g.CloseWorkshop(null);
             // A primeira não pode passar a continuar a segunda.
@@ -155,7 +163,8 @@ namespace Factory
             yield return Wait(0.4f);
             yield return ClickUi("ws-material");
             yield return Wait(0.3f);
-            Check(Root.Q("ws-after-" + mine.id) == null, "a primeira não pode continuar a que já vem dela");
+            yield return Unfold("ws-after-" + mine.id);
+            Check(Root.Q("ws-after-" + mine.id) == null, "uma máquina que não se guardou como forma não aparece");
             g.CloseWorkshop(null);
 
             foreach (var (kind, name) in new[] { (MachineKind.Montagem, "montagem"), (MachineKind.Forno, "forno"), (MachineKind.Pintura, "pintura") })

@@ -130,7 +130,7 @@ namespace Factory.Dev
                 yield return Go(() => G.LoadGame(Path.GetDirectoryName(FileOf(2))));
                 G.Money += 9;
                 G.Save(true);
-                Check(All(Path.GetDirectoryName(FileOf(2))) == fileB && G.SaveStatus.Contains("noutra janela"), "e se mesmo assim abrir, não lhe escreve por cima");
+                Check(All(Path.GetDirectoryName(FileOf(2))) == fileB && G.SaveTrouble.Contains("noutra janela"), "e se mesmo assim abrir, não lhe escreve por cima");
                 yield return Go(() => G.ToStart());
             }
             File.Delete(FileOf(2, "fabrica.aberta"));

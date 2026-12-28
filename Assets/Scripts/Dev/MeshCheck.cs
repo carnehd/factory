@@ -54,8 +54,6 @@ namespace Factory.Dev
                     Debug.Log($"[Malhas] {(ok ? "" : "ERRO ")}{m.bp.name}, entrada {i + 1}: chega {Cm(real)}, a Oficina mostra {Cm(w.Entering(i))}");
                 }
                 var offered = w.Offered;
-                foreach (var o in all.Where(o => o.bp.id != m.bp.id)) foreach (var kv in o.Core.made)
-                    if (!offered.Exists(x => RealPiece.Alike(x.made, kv.Value))) { wrong++; Debug.Log($"[Malhas] ERRO em {m.bp.name} não se pode escolher {Cm(kv.Value)} de {o.bp.name}"); }
                 Debug.Log("[Malhas] dá a escolher: " + string.Join("; ", offered.ConvertAll(x => x.name + " " + Cm(x.made))));
                 if (m.bp.IsAssembler)
                 {
@@ -98,7 +96,9 @@ namespace Factory.Dev
             // Ainda não fez nenhuma com o desenho novo, e a forma nova já se pode escolher nas outras.
             g.simSpeed = 0;
             g.OpenWorkshop(b.bp, b);
-            Must(w.Offered.Exists(x => x.name.StartsWith("Guardada") && RealPiece.Alike(x.made, leaves)), "a forma nova já está na lista das outras: " + Cm(leaves));
+            Must(!w.Offered.Exists(x => x.name.StartsWith("Guardada")), "a forma nova não entra na lista sozinha");
+            g.shapes.Add(leaves, "Guardada");
+            Must(w.Offered.Exists(x => x.name.StartsWith("Guardada") && RealPiece.Alike(x.made, leaves)), "guardada, já se pode escolher: " + Cm(leaves));
             g.CloseWorkshop(null);
 
             g.OpenWorkshop(null);

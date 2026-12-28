@@ -171,7 +171,7 @@ namespace Factory
                     var b = Ui.Button("", a.go, "warn-card", a.kind);
                     b.name = "alert-" + i;
                     b.tooltip = a.name + ": " + a.text;
-                    b.Add(new Icon(a.icon, 24));
+                    b.Add(new Icon(a.icon, 30));
                     var t = Ui.Box("warn-text");
                     t.Add(Ui.Text(a.name, "warn-name"));
                     // Um texto comprido faz crescer o aviso, em vez de ficar cortado.
@@ -185,7 +185,7 @@ namespace Factory
                         var buy = Inner(Ui.Button("", () => { if (game.OrderRaw(k, EntryOrder)) TickProblems(); }, "warn-buy", "primary"));
                         buy.name = "alert-order-" + i;
                         var top = Ui.Box("row");
-                        top.Add(new Icon("truck", 16));
+                        top.Add(new Icon("truck", 20));
                         top.Add(Ui.Text(EntryOrder.ToString(), "warn-many"));
                         buy.Add(top);
                         buy.Add(Ui.Text(Ui.Euro(Balance.RawTotal(k, EntryOrder)), "warn-price"));
@@ -200,7 +200,7 @@ namespace Factory
                 {
                     var b = Ui.Button($"Mais {more}", () => OpenDrawer(0), "warn-card", "no");
                     b.name = "alert-more";
-                    b.style.minHeight = b.style.height = 30;
+                    b.style.minHeight = b.style.height = 38;
                     b.style.justifyContent = Justify.Center;
                     alerts.Add(b);
                 }

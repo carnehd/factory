@@ -66,7 +66,8 @@ namespace Factory
             g.simSpeed = 0;
             g.orders.Bring("Bloco furado");
             yield return NewDesign();
-            yield return Until(() => Seen(Root.Q("tool-Broca")), 5);
+            yield return Wait(0.5f);
+            yield return Unfold("tool-Broca");
             yield return ClickUi("tool-Broca");
             yield return Wait(0.4f);
             ToolStep S() => w.Draft.steps[w.Selected];

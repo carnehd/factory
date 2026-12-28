@@ -59,7 +59,31 @@ namespace Factory
             yield return ClickUi("ws-out-1");
             yield return Wait(0.4f);
             Check(Like(Of("main"), Outlet.One) && Like(Of("offcut"), Outlet.One), "as duas pela saída 1: as duas verdes");
+            float Light(string field) { Color.RGBToHSV(Of(field), out _, out _, out float v); return v; }
+            Check(Light("offcut") < Light("main") * 0.6f, $"e a sobra num verde mais escuro ({Light("main"):0.00} e {Light("offcut"):0.00})");
+            yield return ClickUi("ws-swap");
+            yield return Wait(0.4f);
+            Check(Light("offcut") < Light("main") * 0.6f, "trocadas, a clara continua a ser a peça");
+            Shot("saidas_1_trocada");
+            yield return Wait(0.3f);
+            yield return ClickUi("ws-swap");
+            yield return Wait(0.3f);
             Shot("saidas_1");
+            yield return Wait(0.3f);
+            g.CloseWorkshop(null);
+            yield return Wait(0.2f);
+            // No jato, a peça que se fez é a que o corte tira.
+            g.OpenWorkshop(null);
+            yield return Wait(0.5f);
+            yield return ClickUi("ws-material-Vidro");
+            yield return Wait(0.3f);
+            yield return ClickUi("kind-jet");
+            yield return Wait(0.7f);
+            yield return ClickUi("ws-sheet-" + Offcut.Saida1);
+            yield return ClickUi("ws-piece-" + Offcut.Saida1);
+            yield return Wait(0.4f);
+            Check(Light("main") < Light("offcut") * 0.6f, $"no jato, com as duas na A, o resto da chapa fica mais escuro ({Light("offcut"):0.00} e {Light("main"):0.00})");
+            Shot("saidas_jato");
             yield return Wait(0.3f);
             g.CloseWorkshop(null);
             yield return Wait(0.2f);

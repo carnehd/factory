@@ -22,6 +22,8 @@ namespace Factory
             while (g.build.Rotation != 1) g.build.Turn();
             yield return ClickUi("bar-machines");
             yield return Wait(0.4f);
+            g.hud.Reach("machine-turner");
+            yield return Wait(0.2f);
             Check(Seen(Root.Q("machine-turner")), "a Mesa giratória está no menu das máquinas");
             Shot("mesa_menu");
             yield return Wait(0.3f);

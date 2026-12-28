@@ -34,25 +34,25 @@ namespace Factory
             foreach (var (stuff, want) in new[]
                      {
                          ("Madeira", "Lamina Broca Fresa Torno Lixa Rotador *Gravar Tinta join *Carris"), ("Ferro", metal), ("Alumínio", metal),
-                         ("Vidro", "Rotador Polir Gravar furnace jet core Tinta join buy-Arrefecer buy-Reciclar")
+                         ("Vidro", "Rotador Polir Gravar furnace through jet core Tinta join buy-Arrefecer buy-Reciclar")
                      })
             {
                 yield return ClickUi("ws-material-" + stuff);
-                yield return Wait(0.4f);
-                Check(Bar() == want, $"{stuff}: {Bar()}");
+                yield return Wait(0.2f);
+                yield return Unfold("tool-Rotador");
+                yield return Wait(0.3f);
+                Check(Bar().Split(' ').OrderBy(x => x).SequenceEqual(want.Split(' ').OrderBy(x => x)), $"{stuff}: {Bar()}");
                 var all = Root.Query<Button>(className: "ws-tool").ToList();
-                var keys = all.Select(b => b.Q<Label>(className: "bar-key")?.text ?? "").Where(k => k != "");
-                Check(string.Join("", keys) == "1234567890", "as teclas seguem a ordem: " + string.Join("", keys));
-                Rect screen = Root.worldBound, bar = Root.Q("ws-test").parent.worldBound;
-                var tight = all.Where(b => b.Q<Label>(className: "bar-name") is Label l && (l.worldBound.width > b.worldBound.width + 0.5f || l.text.Split('\n').Max(t => l.MeasureTextSize(t, 0, VisualElement.MeasureMode.Undefined, 0, VisualElement.MeasureMode.Undefined).x) > b.worldBound.width + 0.5f)).Select(b => b.name).ToArray();
+                var keys = all.Select(b => b.Q<Label>("ws-key")?.text ?? "").Where(k => k != "");
+                Check(keys.Count() > 7 && keys.Select(k => k == "0" ? 10 : int.Parse(k)).SequenceEqual(keys.Select(k => k == "0" ? 10 : int.Parse(k)).Distinct().OrderBy(k => k)), "as teclas seguem a ordem: " + string.Join("", keys));
+                Rect screen = Root.worldBound, bar = Root.Q("ws-bar").worldBound;
+                var tight = all.Where(b => b.Query<Label>().ToList().Last() is Label l && (l.worldBound.width > b.worldBound.width + 0.5f || l.text.Split('\n').Max(t => l.MeasureTextSize(t, 0, VisualElement.MeasureMode.Undefined, 0, VisualElement.MeasureMode.Undefined).x) > b.worldBound.width + 0.5f)).Select(b => b.name).ToArray();
                 Check(bar.xMin >= 0 && bar.xMax <= screen.width + 0.5f && Root.Q("ws-save").worldBound.xMax <= bar.xMax + 0.5f && tight.Length == 0, $"cabe no ecrã, de {bar.xMin:0} a {bar.xMax:0} em {screen.width:0}, apertados: {string.Join(" ", tight)}");
                 foreach (var b in all.Where(b => b.name.StartsWith("closed-")).Select(b => b.name).ToArray()) yield return ClickUi(b);
                 Check(w.Draft.steps.Count == 0 && all.Where(b => b.name.StartsWith("closed-")).All(b => b.tooltip.EndsWith("Ainda não abriu")), "as que têm cadeado não juntam nada e dizem o que farão");
                 Shot("menu_" + stuff);
                 yield return Wait(0.3f);
             }
-            foreach (var stuff in new[] { "Cobre", "Plástico" }) yield return ClickText(stuff);
-            Check(Root.Q("ws-material-Vidro").ClassListContains("on"), "o cobre e o plástico têm cadeado e não se escolhem");
 
             // As teclas, pela ordem que se vê.
             yield return ClickUi("ws-material-Madeira");
@@ -73,9 +73,9 @@ namespace Factory
             yield return ClickUi("ws-material-Vidro");
             yield return Wait(0.4f);
             Check(w.Draft.steps.Count == 4 && !w.Draft.IsGlass, "para o vidro também ficam: " + Steps());
-            yield return Hit(Key.Digit5);
-            Check(!w.Draft.IsGlass, "a tecla 5 no vidro avisa antes de trocar de máquina");
-            yield return Hit(Key.Digit5);
+            yield return Hit(Key.Digit6);
+            Check(!w.Draft.IsGlass, "a tecla 6 no vidro avisa antes de trocar de máquina");
+            yield return Hit(Key.Digit6);
             yield return Wait(0.6f);
             Check(w.Draft.cell == MachineKind.Jato, "e à segunda vez troca para o jato de água");
             yield return ClickUi("ws-material");

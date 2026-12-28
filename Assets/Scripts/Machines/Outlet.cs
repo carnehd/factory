@@ -15,8 +15,10 @@ namespace Factory
         /// <summary>Por onde sai a peça que fica na mesa. Só nas de vidro se escolhe: nas outras segue em frente.</summary>
         public static Offcut Main(MachineBlueprint bp) => bp.IsGlass ? bp.sheet : Offcut.Saida1;
         /// <summary>Na Oficina. O que vai para o lixo é cinzento e quase não se vê.</summary>
-        public static Color Piece(Offcut way) => piece[(int)way];
-        public static Color Text(Offcut way) => text[(int)way];
+        /// <param name="other">A outra peça sai por aqui também: esta fica num tom mais escuro, para se distinguirem.</param>
+        public static Color Piece(Offcut way, bool other = false) => other ? Dark(piece[(int)way], 0.47f) : piece[(int)way];
+        public static Color Text(Offcut way, bool other = false) => other ? Dark(text[(int)way], 0.72f) : text[(int)way];
+        static Color Dark(Color c, float k) => new Color(c.r * k, c.g * k, c.b * k, c.a);
         public static int Arrow(int slot) => slot == 0 ? One : Two;
     }
 }

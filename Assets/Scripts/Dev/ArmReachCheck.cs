@@ -215,7 +215,8 @@ namespace Factory
             yield return Wait(0.6f);
             Shot("alcance_oficina");
             Check(Root.Query<Label>().ToList().Any(l => l.text.Contains("O braço não chega") && Seen(l)), "a Oficina avisa quanto falta");
-            yield return Wait(0.2f);
+            // O rato não fica parado por cima da barra do jogo.
+            yield return MoveTo(new Vector2(Screen.width * 0.5f, Screen.height * 0.6f));
             g.CloseWorkshop(null);
             yield return Wait(0.4f);
             g.simSpeed = 1;

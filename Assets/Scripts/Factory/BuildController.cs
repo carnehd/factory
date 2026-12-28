@@ -733,7 +733,7 @@ namespace Factory
                     // Primeiro larga o que se está a fazer; sem nada na mão, fecha o que estiver aberto ou abre o menu.
                     if (ZoneReady) DropZone();
                     else if (Selected.Count > 0) Drop();
-                    else if (Mode != BuildMode.Select) SetMode(BuildMode.Select); else game.hud.Back();
+                    else if (Mode != BuildMode.Select) game.hud.LetGo(); else game.hud.Back();
                 }
                 if (kb.enterKey.wasPressedThisFrame && ZoneReady) ConfirmZone();
                 if (kb.rKey.wasPressedThisFrame) Turn();

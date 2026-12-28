@@ -118,23 +118,28 @@ namespace Factory
                 {
                     // A letra é um só ficheiro com quinze formas: a 14.ª é a estreita meio-negrita.
                     string file = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Fonts), "bahnschrift.ttf");
-                    if (System.IO.File.Exists(file)) narrow = FontAsset.CreateFontAsset(file, 14 << 16, 64, 7, UnityEngine.TextCore.LowLevel.GlyphRenderMode.SDFAA, 1024, 1024);
-                    if (narrow)
-                    {
-                        // As letras desenham-se já todas: depois o Unity não volta a achar esta forma. Faltando alguma, fica a letra de sempre.
-                        var all = new System.Text.StringBuilder();
-                        for (char c = ' '; c <= 'ÿ'; c++) if (!char.IsControl(c) && c != '\u00AD') all.Append(c);
-                        all.Append("€–—…“”‘’•\u202F");
-                        narrow.TryAddCharacters(all.ToString(), out string missing);
-                        Debug.Log($"[Letra] estreita: {narrow.characterTable.Count} letras, faltam \"{missing}\"");
-                        narrow.atlasPopulationMode = AtlasPopulationMode.DynamicOS;
-                        if (narrow.characterTable.Count < 180) narrow = null;
-                    }
+                    if (System.IO.File.Exists(file)) narrow = Shape(file, 14);
+                    // A 15.ª é a mesma em negrito.
+                    if (narrow && Shape(file, 15) is FontAsset thick && thick) narrow.fontWeightTable[7].regularTypeface = thick;
                 }
                 catch (Exception x) { Debug.LogWarning("Sem a letra estreita: " + x.Message); }
             }
             if (narrow) e.style.unityFontDefinition = FontDefinition.FromSDFFont(narrow);
             return e;
+        }
+
+        static FontAsset Shape(string file, int nr)
+        {
+            var f = FontAsset.CreateFontAsset(file, nr << 16, 64, 7, UnityEngine.TextCore.LowLevel.GlyphRenderMode.SDFAA, 1024, 1024);
+            if (!f) return null;
+            // As letras desenham-se já todas: depois o Unity não volta a achar esta forma. Faltando alguma, fica a letra de sempre.
+            var all = new System.Text.StringBuilder();
+            for (char c = ' '; c <= 'ÿ'; c++) if (!char.IsControl(c) && c != '\u00AD') all.Append(c);
+            all.Append("€–—…“”‘’•×−→←↑↓≈\u202F");
+            f.TryAddCharacters(all.ToString(), out string missing);
+            Debug.Log($"[Letra] estreita {nr}: {f.characterTable.Count} letras, faltam \"{missing}\"");
+            f.atlasPopulationMode = AtlasPopulationMode.DynamicOS;
+            return f.characterTable.Count < 180 ? null : f;
         }
     }
 
@@ -160,6 +165,9 @@ namespace Factory
             ["arm"] = "f:M3 18h13v4H3zM6.2 10a2.8 2.8 0 1 0 5.6 0a2.8 2.8 0 1 0 -5.6 0zM12.2 5a2.8 2.8 0 1 0 5.6 0a2.8 2.8 0 1 0 -5.6 0z|s3.2:M9 18V10l6-5 5 6v3",
             ["bolt"] = "f:M14 1.5 4 13.5h6.5L9 22.5 20 10h-6.8z",
             ["drop"] = "f:M12 1.5C12 1.5 4.5 10 4.5 15A7.5 7.5 0 0 0 19.5 15C19.5 10 12 1.5 12 1.5z",
+            ["stroll"] = "f:M10.8 4.500a2.200 2.200 0 1 0 4.400 0a2.200 2.200 0 1 0 -4.400 0z|s2.400:M12.500 9l-4 2.500-1 4M12.500 9l-1 6 4 3 1 4.500M11.500 15l-2 4-3 3M12.500 9l2.500 4 3.500 1",
+            ["help"] = "s2.400:M2.500 12a9.500 9.500 0 1 0 19 0a9.500 9.500 0 1 0 -19 0M9 9.500a3 3 0 1 1 4.500 2.600c-1 .6-1.500 1.200-1.500 2.400|f:M10.500 17.300a1.500 1.500 0 1 0 3 0a1.500 1.500 0 1 0 -3 0z",
+            ["leave"] = "s2.600:M14 3.500H4.500v17H14M9.500 12h12M17.500 7.500L22 12l-4.500 4.500",
             ["home"] = "f:M12 2 1.5 11.5H4.5V21.5H19.5V11.5H22.5z|h:M9.5 21.5V14H14.5V21.5z",
             ["bars"] = "f:M2 13h5.5v8H2zM9.3 8h5.5v13H9.3zM16.5 3H22v18h-5.5z",
             ["plus"] = "f:M10 3h4v7h7v4h-7v7h-4v-7H3v-4h7z",
@@ -173,6 +181,7 @@ namespace Factory
             ["drill"] = "f:M8 1h8v6H8zM9 8.5h6l-1 2.5 1 2-1.5 2.5.5 2L12 23l-2-5.5.5-2L9 13l1-2z",
             ["holesaw"] = "f:M10.4 1h3.2v5h-3.2zM4 6h16v12l-2.7 4-2.6-4-2.7 4-2.7-4-2.6 4L4 18z|h:M7.2 10h2.4v5H7.2zM14.4 10h2.4v5h-2.4z",
             ["press"] = "f:M4 2h16v4H4zM10 6h4v5h4v4H6v-4h4zM3 18h18v4H3z",
+            ["stretch"] = "s2.6:M4 20L20 4M12.5 4H20v7.5M11.5 20H4v-7.5",
             ["rot"] = "s3.2:M19 13a7.2 7.2 0 1 1-2.5-6|f:M21 2v8h-8z",
             ["paint"] = "f:M12 1.5s7.5 8 7.5 13.3a7.5 7.5 0 0 1-15 0C4.5 9.5 12 1.5 12 1.5z",
             ["lathe"] = "f:M12 1l8 17a8 3.8 0 0 1-16 0z",
@@ -207,8 +216,12 @@ namespace Factory
             ["left"] = "s3:M15 5L8 12L15 19",
             ["right"] = "s3:M9 5L16 12L9 19",
             ["zoom"] = "s2.6:M3.5 10a6.5 6.5 0 1 0 13 0a6.5 6.5 0 1 0 -13 0zM15 15l6.5 6.5|s2:M10 7v6M7 10h6",
+            ["star"] = "f:M12 2.2l3 6.3 6.9 .9-5.05 4.8 1.25 6.85L12 17.7l-6.1 3.35 1.25-6.85L2.1 9.4l6.9-.9z|s2:M12 2.2l3 6.3 6.9 .9-5.05 4.8 1.25 6.85L12 17.7l-6.1 3.35 1.25-6.85L2.1 9.4l6.9-.9z",
+            ["starO"] = "s2:M12 2.2l3 6.3 6.9 .9-5.05 4.8 1.25 6.85L12 17.7l-6.1 3.35 1.25-6.85L2.1 9.4l6.9-.9z",
+            ["find"] = "s2.6:M3.5 10a6.5 6.5 0 1 0 13 0a6.5 6.5 0 1 0 -13 0zM15 15l6.5 6.5",
             ["save"] = "s2.4:M3 3h14l4 4v14H3z|f:M7 3h8v6H7zM6 13h12v8H6z",
             ["undo"] = "s3:M8 5.5h7a6 6 0 0 1 0 12H6|f:M9 0v11L1.5 5.5z",
+            ["reset"] = "s2.6:M5.2 7.5A8.6 8.6 0 1 1 3.6 13|f:M3 1.5v8.5h8.5z|f:M12 9.6a2.6 2.6 0 1 0 .01 0z",
             ["redo"] = "s3:M16 5.5H9a6 6 0 0 0 0 12h9|f:M15 0v11l7.5-5.5z",
             ["cutH"] = "s2.2:M4 4h16v16H4z|s3:M0 12h24",
             ["cutV"] = "s2.2:M4 4h16v16H4z|s3:M12 0v24",
@@ -245,6 +258,7 @@ namespace Factory
             ["pathRound"] = "s2.6:M3 12a9 9 0 1 0 18 0a9 9 0 1 0 -18 0",
             ["pathEdge"] = "s2.6:M3 4h18v16H3z|f:M8.5 9h7v6h-7z",
             ["millSlot"] = "f:M2 4h20v16H2z|h:M5 7h14v10H5z|f:M8 10h8v4H8z",
+            ["millBoss"] = "f:M1.5 14h6V5h9v9h6v6h-21z",
             ["millBox"] = "f:M2 4h20v16H2z|h:M5 7h14v10H5z",
             ["millCut"] = "s2:M1 3h22v18H1z|f:M6 7.5h12v9H6z",
             ["tipFlat"] = "f:M7 2h10v20H7z",
@@ -291,8 +305,12 @@ namespace Factory
         /// <summary>As formas de um ícone, para o pintar noutro lado.</summary>
         public static List<(char mode, float width, List<(List<Vector2> points, bool closed)> lines)> Shapes(string name) => Parts(name).ConvertAll(p => (p.mode, p.width, p.lines));
 
+        /// <summary>O nome do desenho.</summary>
+        public readonly string kind;
+
         public Icon(string name, float size)
         {
+            kind = name;
             pickingMode = PickingMode.Ignore;
             AddToClassList("icon");
             style.width = style.height = size;

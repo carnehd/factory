@@ -21,6 +21,7 @@ namespace Factory
             g.orders.Bring("Meio bloco");
             yield return NewDesign();
             yield return Wait(0.6f);
+            yield return Unfold("tool-Lixa");
             Check(Seen(Root.Q("tool-Lixa")) && Root.Q("tool-Lixa").Query<Label>().ToList().Any(l => l.text == "+50 €"), "a lixa está na barra, a 50 €");
             yield return ClickUi("tool-Lixa");
             yield return Wait(0.5f);

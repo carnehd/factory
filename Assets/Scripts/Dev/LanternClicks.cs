@@ -38,8 +38,8 @@ namespace Factory
             yield return Wait(1);
             Check(Seen(Root.Q("ws-want-12")), "o pedido abre a lista: o lampião, as 7 peças e os passos");
             var list = Root.Q("ws-want").worldBound;
-            Check(list.yMax < Root.Q("ws-material").worldBound.yMin - 60 && Root.Q("ws-want-12").worldBound.yMax <= list.yMax, $"a lista cabe toda ({list.width:0} × {list.height:0}, até {list.yMax:0} de {Root.worldBound.height:0})");
-            var cut = Root.Q("ws-want").Query<Label>().ToList().Where(l => l.MeasureTextSize(l.text, 0, VisualElement.MeasureMode.Undefined, 0, VisualElement.MeasureMode.Undefined).x > l.worldBound.width + 1).Select(l => l.text).ToList();
+            Check(list.yMax < Root.Q("ws-bar").worldBound.yMin && Root.Q("ws-want-12").worldBound.yMax <= list.yMax, $"a lista cabe toda ({list.width:0} × {list.height:0}, até {list.yMax:0} de {Root.worldBound.height:0})");
+            var cut = Root.Q("ws-want").Query<Label>().ToList().Where(l => l.resolvedStyle.whiteSpace == WhiteSpace.Normal ? l.MeasureTextSize(l.text, l.worldBound.width + 1, VisualElement.MeasureMode.Exactly, 0, VisualElement.MeasureMode.Undefined).y > l.parent.worldBound.height + 1 : l.MeasureTextSize(l.text, 0, VisualElement.MeasureMode.Undefined, 0, VisualElement.MeasureMode.Undefined).x > l.worldBound.width + 1).Select(l => l.text).ToList();
             Check(cut.Count <= 3, "os nomes leem-se na lista; cortados: " + string.Join(", ", cut));
             yield return ClickUi("ws-want-1");
             yield return Wait(0.8f);

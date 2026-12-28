@@ -209,7 +209,7 @@ namespace Factory
             float low = root.worldBound.height - 102, left = ordersBox.worldBound.xMin;
             foreach (var b in bottomBox.Children())
                 if (b.resolvedStyle.display != DisplayStyle.None && b.worldBound.height > 1 && b.worldBound.xMax > left) low = Mathf.Min(low, b.worldBound.yMin - 8);
-            ordersBox.style.maxHeight = Mathf.Max(320, low - 75);
+            ordersBox.style.maxHeight = Mathf.Max(320, low - 90);
             if (made.Count > 600) made.Clear();
             RefreshOrders();
         }

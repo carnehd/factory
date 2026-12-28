@@ -86,7 +86,7 @@ namespace Factory
         Strip shiftedFor;
 
         /// <summary>A coluna dos avisos, à direita por baixo do relógio: a largura e a distância à margem. Com os Pedidos abertos, fica ao lado deles.</summary>
-        const float AlertsWide = 260;
+        const float AlertsWide = 330;
         float AlertsRight => OrdersOpen ? 388 : 16;
 
         /// <summary>Os avisos, a faixa e as mensagens chegam-se para o lado do que está aberto.</summary>
@@ -106,13 +106,16 @@ namespace Factory
             if (groupButtons.TryGetValue(strip, out var from) && stripBox.layout.width > 1)
             {
                 float room = bottomBox.layout.width - (OrdersOpen ? 372 : 0) - stripBox.layout.width, least = 312 * by;
-                stripBox.style.marginLeft = Mathf.Max(least, Mathf.Min(barBox.layout.x + from.layout.x, room));
+                stripBox.style.marginLeft = strip == Strip.Machines ? least : Mathf.Max(least, Mathf.Min(barBox.layout.x + from.layout.x, room));
             }
             if (toast.resolvedStyle.display == DisplayStyle.None) return;
             // Por baixo do pedido, ao meio do que está livre.
-            bool here = opened == Window.None && !MenuOpen && !game.workshop.IsOpen && !PageOpen && (walkUi == null || walkUi.resolvedStyle.display == DisplayStyle.None);
-            toast.style.top = here ? new StyleLength(75) : new StyleLength(StyleKeyword.Null);
-            toast.style.left = here && by > 0 ? new StyleLength(((by == 1 ? 336 : 644) + factoryUi.layout.width - (OrdersOpen ? 392 : 340)) / 2) : new StyleLength(StyleKeyword.Null);
+            bool here = opened is Window.None or Window.Add && !MenuOpen && !game.workshop.IsOpen && !PageOpen && (walkUi == null || walkUi.resolvedStyle.display == DisplayStyle.None);
+            toast.style.top = here ? new StyleLength(90) : new StyleLength(StyleKeyword.Null);
+            float middle = by > 0 ? ((by == 1 ? 336 : 644) + factoryUi.layout.width - (OrdersOpen ? 392 : 340)) / 2 : factoryUi.layout.width / 2;
+            // Nunca por cima dos avisos.
+            if (alerts.childCount > 0 && toast.layout.width > 1) middle = Mathf.Min(middle, factoryUi.layout.width - AlertsRight - AlertsWide - 12 - toast.layout.width / 2);
+            toast.style.left = here ? new StyleLength(middle) : new StyleLength(StyleKeyword.Null);
         }
 
         void PressGroup(Strip g)
@@ -250,10 +253,12 @@ namespace Factory
             float at = stripBox.Q<ScrollView>()?.scrollOffset.x ?? 0;
             stripBox.Clear();
             stripLive.Clear();
+            DressFile(strip == Strip.Machines && !details);
             stripKey = strip == Strip.Entry && shown is Dock k ? EntryKey(k) : strip == Strip.Booth && shown is Machine { bp: { IsBooth: true } } b ? InkKey(b) : null;
             stripBox.style.display = details ? DisplayStyle.None : DisplayStyle.Flex;
             entryWhy.style.display = DisplayStyle.None;
             if (details) return;
+            if (strip == Strip.Machines) { MachinesFile(); return; }
             VisualElement row = stripBox;
             if (IsGroup(strip) || strip == Strip.Change || strip == Strip.Exit)
             {
@@ -267,7 +272,6 @@ namespace Factory
             }
             switch (strip)
             {
-                case Strip.Machines: MachinesStrip(row); break;
                 case Strip.Belts: BeltsStrip(row); break;
                 case Strip.Store: StoreStrip(row); break;
                 case Strip.Space: SpaceStrip(row); break;
@@ -315,60 +319,6 @@ namespace Factory
 
         /// <summary>Pega numa ferramenta da faixa. A faixa fecha, para se ver o chão.</summary>
         void Take(Action pick) { CloseStrip(); pick(); }
-
-        void MachinesStrip(VisualElement row)
-        {
-            row.Add(Piece("open-workshop", null, "plus", "Desenhar nova", null, () => game.OpenWorkshop(null), "create"));
-            var paint = NewBooth;
-            var cabin = Piece("machine-booth", thumbs.Machine(paint), null, "Pintura", Ui.Euro(paint.Cost), () => Take(() => game.build.SetMode(BuildMode.Machine, paint)));
-            cabin.tooltip = "Pinta qualquer peça por inteiro. A cor escolhe-se depois, ao clicar nela. Ocupa 2 por 2 células.";
-            cabin.EnableInClassList("on", game.build.Placing?.IsBooth == true);
-            row.Add(cabin);
-            TubePieces(row);
-            Rule(row);
-            var turner = Piece("machine-turner", thumbs.Turner(game.build.TurnBy), null, "Mesa giratória", Ui.Euro(Balance.TurnerPrice), () => Take(() => game.build.SetMode(BuildMode.Turner)));
-            turner.tooltip = "Roda as peças deitadas, sem braço. Quanto roda escolhe-se depois, ao clicar nela. Ocupa 1 célula.";
-            turner.EnableInClassList("on", game.build.Mode == BuildMode.Turner);
-            row.Add(turner);
-            var inspect = Piece("machine-inspector", thumbs.Inspector(), null, "Inspeção", Ui.Euro(Balance.InspectorPrice), () => Take(() => game.build.SetMode(BuildMode.Inspector)));
-            inspect.tooltip = "Mostra cada peça que passa e pode pará-la. Põe-se no meio de uma linha. Ocupa 1 célula.";
-            inspect.EnableInClassList("on", game.build.Mode == BuildMode.Inspector);
-            row.Add(inspect);
-            var check = Piece("machine-checker", thumbs.Checker(), null, "Controlo", game.CheckerPrice == 0 ? "Grátis" : Ui.Euro(game.CheckerPrice), () => Take(() => game.build.SetMode(BuildMode.Checker)));
-            check.tooltip = "Compara cada peça com as que escolheres e separa-as por três saídas: em frente, à esquerda e à direita. Para onde vai cada uma escolhe-se na página dele: vender, armazém ou lixo. Diz o que está mal. Ocupa 3 × 2 células. O primeiro é grátis.";
-            check.EnableInClassList("on", game.build.Mode == BuildMode.Checker);
-            row.Add(check);
-            var store = Piece("machine-rack", thumbs.Buffer(), null, "Pulmão", "desde " + Ui.Euro(BufferRack.Price(new RackSize(100, 100, 150))), () => Take(() => game.build.StartRack(game.build.RackInHand)));
-            store.tooltip = "Uma estante ao lado do tapete: guarda peças quando a linha à frente está parada e devolve-as quando há lugar. Escolhes o comprimento, a largura e a altura.";
-            store.EnableInClassList("on", game.build.Mode == BuildMode.Rack);
-            row.Add(store);
-            foreach (var (id, kind, name, say) in new[]
-                     {
-                         ("machine-cooler", PlantKind.Arrefecer, "Arrefecer", $"O vidro que sai do forno arrefece em 4 segundos, em vez de {Balance.AirSeconds:0}. Põe-se no meio de uma linha. Ocupa 2 células."),
-                         ("machine-crusher", PlantKind.Reciclar, "Reciclar", "Mói qualquer peça de vidro e devolve metade da areia. Uma empilhadora leva-a para a estante. Ocupa 2 células e precisa de 3 livres à frente.")
-                     })
-            {
-                var plant = Piece(id, thumbs.Plant(kind), null, name, Ui.Euro(GlassPlant.Price(kind)), () => Take(() => game.build.StartPlant(kind)));
-                plant.tooltip = say;
-                plant.EnableInClassList("on", game.build.Mode == BuildMode.Plant && game.build.PlantInHand == kind);
-                row.Add(plant);
-            }
-            var bin = Piece("machine-bin", thumbs.Bin(), null, "Lixo", Ui.Euro(Balance.BinPrice), () => Take(() => game.build.SetMode(BuildMode.Bin)));
-            bin.tooltip = "As peças que entram desaparecem. Recebe dos quatro lados e nunca enche. Ocupa 1 célula.";
-            bin.EnableInClassList("on", game.build.Mode == BuildMode.Bin);
-            row.Add(bin);
-            Rule(row);
-            for (int i = 0; i < game.library.items.Count; i++)
-            {
-                var bp = game.library.items[i];
-                var b = Piece("machine-" + i, thumbs.Machine(bp), null, bp.name, Ui.Euro(bp.Cost), () => Take(() => game.build.SetMode(BuildMode.Machine, bp)));
-                b.tooltip = bp.name + ": " + StepsOf(bp);
-                b.EnableInClassList("on", game.build.Placing == bp);
-                row.Add(b);
-            }
-            Rule(row);
-            row.Add(Piece("add-machine", null, "list", "Ver todas", null, () => Open(Window.Add)));
-        }
 
         string KindTip(int i) => $"{Conveyor.Names[i]}. {Conveyor.About[i]}\n{BeltRules.Blocked((ConveyorKind)i)}.\nBom para: {Lower(BeltRules.Good[i])}.\nAtenção: {Lower(BeltRules.Bad[i])}.";
 
@@ -571,37 +521,6 @@ namespace Factory
         MachineBlueprint NewBooth => MachineBlueprint.Booth(game.orders.Current is { paint: >= 0 } o ? o.paint : lastPaint);
 
         /// <summary>A bomba e os tubos de tinta, com o que se lhes pode fazer.</summary>
-        void TubePieces(VisualElement row)
-        {
-            var build = game.build;
-            int ink = NewBooth.steps[0].color;
-            var pump = Piece("machine-pump", thumbs.Pump(), null, "Bomba de tinta", Ui.Euro(Balance.PumpPrice), () => Take(() => build.StartPump(ink)));
-            pump.tooltip = "Empurra uma cor pelo tubo até à cabine. Por agora tem sempre tinta. Ocupa 1 célula.";
-            pump.EnableInClassList("on", build.Mode == BuildMode.Pump);
-            row.Add(pump);
-            foreach (var (id, kind, name, say) in new[] { ("machine-mixer", VatKind.Misturadora, "Misturadora", "Junta 2 ou 3 cores nas partes que escolheres. Cada cor chega por um tubo, de uma bomba. Ocupa 2 células."), ("machine-tank", VatKind.Depósito, "Depósito", "Enche com a cor que lhe chega e dá-a a outro tubo. Fechado, guarda-a, e a misturadora pode fazer outra. Ocupa 1 célula.") })
-            {
-                var vat = Piece(id, thumbs.Vat(kind), null, name, Ui.Euro(Vat.Price(kind)), () => Take(() => build.StartVat(kind)));
-                vat.tooltip = say;
-                vat.EnableInClassList("on", build.Mode == BuildMode.Vat && build.VatInHand == kind);
-                row.Add(vat);
-            }
-            foreach (var kind in new[] { TubeKind.Plástico, TubeKind.Aço })
-            {
-                var k = kind;
-                var b = Piece("tube-" + (int)k, thumbs.Tube(k), null, "Tubo " + Tubes.NameOf(k), Ui.Euro(Tubes.Price(k)), () => Take(() => build.StartTube(TubeTool.Pôr, k)), "thin");
-                b.tooltip = $"Leva a tinta pelo teto, da bomba à cabine. Chega a {Balance.TubeReach[(int)k]} células. Preço por célula.";
-                b.EnableInClassList("on", build.Mode == BuildMode.Tube && build.Tubing == TubeTool.Pôr && build.TubeKind == k);
-                row.Add(b);
-            }
-            var move = Piece("tube-move", null, "move", "Mudar tubo", "grátis", () => Take(() => build.StartTube(TubeTool.Mudar)), "thin");
-            move.tooltip = "Pega num troço de tubo e desenha-o noutro sítio. Só se pagam as células a mais.";
-            row.Add(move);
-            var cut = Piece("tube-cut", null, "trash", "Apagar tubo", null, () => Take(() => build.StartTube(TubeTool.Apagar)), "thin");
-            cut.tooltip = $"Recebes {Balance.TubeBack}% do preço.";
-            row.Add(cut);
-        }
-
         /// <summary>As cores da bomba. Mudar com o tubo cheio perde a tinta que lá está: o preço aparece antes de clicar.</summary>
         /// <summary>Quanto roda a mesa giratória.</summary>
         void TurnStrip(VisualElement row, Turner t)

@@ -257,7 +257,7 @@ namespace Factory
         float bitL;
         Transform bit;
 
-        MillTip Form => step.mill == MillMode.Recorte ? MillTip.Direita : step.form;
+        MillTip Form => step.Square ? MillTip.Direita : step.form;
 
         void Bit(float length)
         {

@@ -154,6 +154,7 @@ namespace Factory.Dev
             else if (part == "cruzar") yield return CrossRules();
             else if (part == "alturas") yield return DeckRules();
             else if (part == "rodar") yield return TurnRules();
+            else if (part == "guia") yield return PatternRules();
             else if (part == "alcance") yield return ReachRules();
             else if (part == "controlo") yield return CheckerRules();
             else if (part == "controlocontas") yield return CheckerMoney();

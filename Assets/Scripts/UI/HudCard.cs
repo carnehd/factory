@@ -685,7 +685,7 @@ namespace Factory
             var mouse = UnityEngine.InputSystem.Mouse.current;
             string button = mouse == null || root.panel == null ? null : SayOfButton();
             var now = button != null ? (null, button, false, false, null) : game.workshop.IsOpen || opened != Window.None || MenuOpen || mouse == null || root.panel == null || PointerOverUi() ? default : TipNow();
-            string key = now == default ? null : $"{now}";
+            string key = now == default ? null : $"{now}{InHand}";
             if (key != tipKey)
             {
                 tipKey = key;
@@ -695,10 +695,21 @@ namespace Factory
                 void Key(string k, string say)
                 {
                     tip.Add(Ui.Text(k, "kbd"));
-                    if (say != null) tip.Add(Ui.Text(say, "tip-text"));
+                    if (say == null) return;
+                    var l = Ui.Text(say, "tip-text");
+                    l.style.flexShrink = 0;
+                    tip.Add(l);
+                }
+                if (button == null && InHand is string hand)
+                {
+                    var l = Ui.Text(hand, "tip-text", "tip-name");
+                    l.style.unityFontStyleAndWeight = FontStyle.Bold;
+                    l.style.flexShrink = 0;
+                    tip.Add(l);
                 }
                 if (!string.IsNullOrEmpty(now.price)) tip.Add(Ui.Text(now.price, "tip-price"));
-                if (!string.IsNullOrEmpty(now.text)) tip.Add(Ui.Text(now.text, "tip-text"));
+                // O porquê de não caber conta mais do que a explicação: as duas juntas não cabem numa linha.
+                if (!string.IsNullOrEmpty(now.text) && (now.bad == null || InHand == null)) tip.Add(Ui.Text(now.text, "tip-text"));
                 if (now.bad != null) tip.Add(Ui.Text(now.bad, "tip-bad"));
                 if (now.turn) Key("R", "roda");
                 if (now.esc) Key("Esc", null);

@@ -26,7 +26,7 @@ namespace Factory
             }
             bool Warns(string says) => Root.Query<Label>().ToList().Any(l => Seen(l) && l.text != null && l.text.Contains(says));
             bool open = false;
-            string Percent() => string.Join(", ", Root.Query(className: "ws-number").ToList().Where(Seen).SelectMany(b => b.Query<Label>().ToList()).Where(l => l.text.Contains("%")).Select(l => l.text));
+            string Percent() => string.Join(", ", Root.Query<VisualElement>().ToList().Where(b => b.name != null && b.name.StartsWith("ws-number-") && Seen(b)).SelectMany(b => b.Query<Label>().ToList()).Where(l => l.text.Contains("%")).Select(l => l.text));
             IEnumerator Open(MachineBlueprint b)
             {
                 if (open) g.CloseWorkshop(null);

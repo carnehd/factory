@@ -203,6 +203,7 @@ namespace Factory
             g.orders.Bring("Copo");
             g.OpenWorkshop(null, null, 0);
             yield return Wait(0.8f);
+            yield return Unfold("kind-through");
             Check(w.Draft.IsFurnace && !w.Draft.IsThrough && Seen(Root.Q("kind-through")), "a Oficina abre no forno de sempre, com o de passar ao lado");
             w.Draft.steps[0].hollow = true;
             string shape = JsonUtility.ToJson(w.Draft.steps[0]);

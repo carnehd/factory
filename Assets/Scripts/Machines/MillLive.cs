@@ -33,7 +33,7 @@ namespace Factory
             }
             Join(legs, tip[tip.Count - 1].r, true);
             foreach (var leg in legs) paths.Add((leg.Outline, leg.Joins));
-            Sweep(list, paths, f, tip, level, s.mill != MillMode.Recorte && s.form is MillTip.Bola or MillTip.Curva);
+            Sweep(list, paths, f, tip, level, !s.Square && s.form is MillTip.Bola or MillTip.Curva);
         }
 
         /// <summary>
@@ -62,7 +62,7 @@ namespace Factory
             static long clock;
 
             /// <summary>Quando não acaba onde começa, a ponta vai e volta; num caminho fechado dá sempre a volta no mesmo sentido.</summary>
-            public static bool Returns(ToolStep s) => s.path is MillPath.Reta or MillPath.Contorno or MillPath.Desenho || s.mill == MillMode.Caixa;
+            public static bool Returns(ToolStep s) => s.path is MillPath.Reta or MillPath.Contorno or MillPath.Desenho || s.mill is MillMode.Caixa or MillMode.Saliencia;
 
             public static Live Take(PartShape shape, ToolStep s, bool fine)
             {
@@ -186,7 +186,7 @@ namespace Factory
                 float part = x - full;
                 if (full > 0)
                 {
-                    if (step.mill == MillMode.Caixa) Add(list, shape, step, k, Level(f, full - 1)); else Trail(list, routes[k], f, step, 1, false, Level(f, full - 1));
+                    if (step.mill is MillMode.Caixa or MillMode.Saliencia) Add(list, shape, step, k, Level(f, full - 1)); else Trail(list, routes[k], f, step, 1, false, Level(f, full - 1));
                 }
                 if (full < passes && part > 1e-4f) Trail(list, routes[k], f, step, part, Returns(step) && full % 2 == 1, Level(f, full));
                 return list;

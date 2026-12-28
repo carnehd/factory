@@ -26,6 +26,7 @@ namespace Factory
                 if (Seen(Root.Q("start-list")) && Root.Q("start-list").worldBound.xMin < Root.Q("start-load").worldBound.xMax) bad.Add("lista por cima dos botões");
                 Check(bad.Count == 0, $"{when}: tudo cabe {string.Join("; ", bad)}");
             }
+            IEnumerator Home() { yield return ClickUi("menu-start"); yield return Wait(0.3f); yield return Opens("menu-yes"); }
             IEnumerator Opens(string id) { var old = Game.I; yield return ClickUi(id); yield return Until(() => Game.I && Game.I != old, 20); yield return Wait(1.2f); }
 
             Check(Game.AtMenu && Seen(Root.Q("start-continue")) && !Root.Q("start-continue").enabledSelf && !Root.Q("start-load").enabledSelf, "sem jogos, Continuar e Carregar estão apagados");
@@ -49,7 +50,7 @@ namespace Factory
             yield return Wait(0.3f);
             Shot("roda_dentada");
             yield return Wait(0.2f);
-            yield return Opens("menu-start");
+            yield return Home();
             Check(Game.AtMenu && Root.Q("start-continue").enabledSelf && Game.I.grid.entities.Count == things, "a roda dentada volta ao menu, com a fábrica por trás");
             Fits("com um jogo");
             yield return MoveTo(new Vector2(Screen.width * 0.8f, Screen.height * 0.9f));
@@ -63,7 +64,7 @@ namespace Factory
             Game.I.Money = 700;
             yield return ClickUi("menu-open");
             yield return Wait(0.3f);
-            yield return Opens("menu-start");
+            yield return Home();
             yield return ClickUi("start-load");
             yield return Wait(0.3f);
             Fits("lista");
@@ -74,7 +75,7 @@ namespace Factory
             Check(!Game.AtMenu && Game.I.Money == 123456, "um clique abre o jogo escolhido");
             yield return ClickUi("menu-open");
             yield return Wait(0.3f);
-            yield return Opens("menu-start");
+            yield return Home();
             yield return ClickUi("start-continue");
             yield return Wait(1);
             Check(!Game.AtMenu && Game.I.Money == 123456 && Seen(Root.Q("bar-machines")) && Root.Q("start") == null, "Continuar abre o último em que se jogou");
@@ -90,7 +91,7 @@ namespace Factory
             yield return ClickUi("bar-machines");
             yield return ClickUi("menu-open");
             yield return Wait(0.3f);
-            yield return Opens("menu-start");
+            yield return Home();
             yield return ClickUi("start-load");
             yield return Wait(0.3f);
             Fits("catorze jogos");
