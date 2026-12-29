@@ -39,7 +39,7 @@ namespace Factory
             yield return ClickUi("ws-copy-" + Substance.Madeira);
             yield return Wait(0.4f);
             Check(Edition.Split(w.Draft.name) == ("caixa (cópia)", 7), "a cópia fica com a versão: " + w.Draft.name);
-            var box = Root.Q("ws-version").parent.worldBound;
+            var box = Root.Q("ws-head").worldBound;
             Check(Root.Q("ws-delete").worldBound.xMax <= box.xMax + 1 && Root.Q("ws-version").worldBound.xMax <= Root.Q("ws-keep").worldBound.xMin + 1, "a barra do nome cabe toda");
             g.CloseWorkshop(null);
             yield return Wait(0.2f);

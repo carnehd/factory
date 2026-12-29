@@ -4,6 +4,7 @@ using System.Threading.Tasks;
 using UnityEngine;
 using UnityEngine.InputSystem;
 using UnityEngine.UIElements;
+using H = Factory.Hud;
 
 namespace Factory
 {
@@ -19,11 +20,13 @@ namespace Factory
         const float InkSlack = 0.003f;
         /// <summary>Em pontos do ecrã: apanhar um ponto, continuar a linha anterior, fechar o traço no início dele.</summary>
         const float GrabNear = 9, JoinNear = 10, CloseNear = 14;
-        const float TitleHigh = 46, RuleWide = 30, RuleHigh = 24;
+        const float TitleHigh = 38, RuleWide = 30, RuleHigh = 24;
 
         VisualElement sketch, skOptions, skStep, skMine, skOrderBar, skFill;
         Label skName, skShare, skFoot;
-        Button skUndo, skRedo, skStraight, skAll, skRule;
+        Knob skUndo, skRedo, skStraight, skAll, skRule;
+        /// <summary>O que cada coluna de opções tem de largo por dentro.</summary>
+        const float SideWide = 204, LeftRoom = SideWide - 10;
         FaceView skOrderView, skPieceView;
         VisualElement skOrderLines, skPieceLines;
         readonly List<Label> skOrderMarks = new List<Label>(), skPieceMarks = new List<Label>();
@@ -71,77 +74,97 @@ namespace Factory
 
         void BuildSketch(VisualElement root)
         {
-            sketch = Ui.Box("workshop", "dk", "sketch");
+            sketch = Ui.Narrow(Ui.Box("workshop", "dk"));
             sketch.name = "sketch";
             sketch.pickingMode = PickingMode.Position;
-            sketch.style.display = DisplayStyle.None;
+            (sketch.style.display, sketch.style.backgroundColor, sketch.style.color) = (DisplayStyle.None, new Color(0.13f, 0.155f, 0.185f), H.Words);
 
-            var top = Ui.Box("panel", "dk", "sk-head");
-            var pen = new Icon("pen", 22);
-            pen.AddToClassList("sk-pen");
-            top.Add(pen);
-            top.Add(Ui.Text("Desenho", "sk-title"));
-            Button Small(VisualElement to, string id, string icon, string say, Action click)
+            var top = Pane("sk-head", H.Panel, D(10));
+            H.Place(top, Side, Side, null, null, SideWide, D(84));
+            (top.style.flexDirection, top.style.alignItems, top.style.paddingLeft, top.style.paddingRight) = (FlexDirection.Row, Align.Center, D(18), D(8));
+            var named = Ui.Box();
+            named.style.flexGrow = 1;
+            named.Add(skStep = Ui.Box());
+            named.Add(H.Say("Desenho", D(40)));
+            top.Add(named);
+            Knob Small(VisualElement to, string id, string icon, string say, Action click)
             {
-                var b = Ui.IconButton(icon, null, click, 21, "ws-small");
-                (b.name, b.tooltip) = (id, say);
-                to.Add(b);
+                var b = Btn(id, icon, null, click, D(62), 0, 0, D(36));
+                (b.style.width, b.back, b.tooltip) = (D(58), Color.clear, say);
+                to.Add(b.Paint());
                 return b;
             }
             skUndo = Small(top, "sk-undo", "undo", "Voltar atrás (Ctrl+Z)", SketchBack);
             skRedo = Small(top, "sk-redo", "redo", "Refazer (Ctrl+Y)", () => Back(redo, undo));
             sketch.Add(top);
-            sketch.Add(skStep = Ui.Box("panel", "dk", "sk-step"));
-            sketch.Add(skOptions = Ui.Box("panel", "dk", "ws-left"));
-            var done = Ui.IconButton("check", "Pronto", EndSketch, 26, "primary", "sk-done");
-            (done.name, done.tooltip) = ("sk-done", "Volta à Oficina, com o passo feito (Esc)");
+            sketch.Add(skOptions = new VisualElement { name = "sk-options" });
+            H.Place(skOptions, Side, D(120), null, null, SideWide);
+            var done = Btn("sk-done", "check", "Pronto", EndSketch, D(92), 0, D(43), D(44));
+            (done.back, done.over, done.ink, done.tooltip) = (H.Gold, H.GoldOver, H.Panel, "Volta à Oficina, com o passo feito (Esc)");
+            H.Place(done.Paint(), Side, null, null, Side, SideWide);
             sketch.Add(done);
 
-            var pair = Ui.Box("sk-pair");
+            var pair = Row("sk-pair");
+            H.Place(pair, Side * 2 + SideWide, Side, Side, Side);
+            (pair.style.alignItems, pair.style.justifyContent) = (Align.Stretch, Justify.SpaceBetween);
             sketch.Add(pair);
-            VisualElement Side(FaceView v, string id, string icon, out VisualElement lines, out VisualElement title, List<Label> marks)
+            VisualElement Half(FaceView v, string id, out VisualElement lines, out VisualElement title, List<Label> marks)
             {
-                var box = Ui.Box("panel", "dk", "sk-side");
-                box.name = id;
+                var box = Pane(id, H.Panel, D(10));
+                (box.style.width, box.style.overflow) = (Length.Percent(49.2f), Overflow.Hidden);
                 box.Add(v.view);
                 lines = Ui.Box("sk-lines");
                 box.Add(lines);
-                for (int i = 0; i < 56; i++) { var l = Ui.Text("", "sk-mark"); l.style.display = DisplayStyle.None; marks.Add(l); lines.Add(l); }
-                title = Ui.Box("sk-bar");
-                title.Add(new Icon(icon, 20));
+                for (int i = 0; i < 56; i++) { var l = Ui.Text("", "sk-mark"); l.style.fontSize = H.Least; l.style.display = DisplayStyle.None; marks.Add(l); lines.Add(l); }
+                title = Row();
+                H.Place(title, 0, 0, 0, null, null, TitleHigh);
+                (title.style.paddingLeft, title.style.paddingRight, title.style.backgroundColor) = (D(22), D(14), H.Glassy);
                 box.Add(title);
                 pair.Add(box);
                 return box;
             }
-            Button Word(VisualElement to, string id, string icon, string name, string say, Action click)
+            Knob Word(VisualElement to, string id, string icon, string name, string say, Action click)
             {
-                var b = Ui.IconButton(icon, name, click, 18, "sk-word");
-                (b.name, b.tooltip) = (id, say);
+                var b = Btn(id, icon, name, click, D(54), D(16), D(28), D(28));
+                (b.tooltip, b.style.marginLeft) = (say, D(10));
                 to.Add(b);
                 return b;
             }
+            static Label Named(string id, Label l) { l.name = id; return l; }
             skOrderView = new FaceView("sk-order-view", "Pedido, para desenhar");
-            Side(skOrderView, "sk-order", "list", out skOrderLines, out var left, skOrderMarks);
-            left.Add(Ui.Text("Pedido", "sk-side-name"));
-            left.Add(skName = Ui.Text("", "sk-order-name"));
+            Half(skOrderView, "sk-order", out skOrderLines, out var left, skOrderMarks);
+            left.Add(H.Say("Pedido", D(40)));
+            left.Add(skName = Named("sk-order-name", H.Cut(H.Say("", D(30), H.Faint))));
+            (skName.style.flexGrow, skName.style.flexShrink, skName.style.marginLeft) = (1, 1, D(16));
             skStraight = Word(left, "sk-straight", "holeT", "De cima", "Volta a pôr o pedido direito", () => { orbit = default; ShowBars(); });
-            skOrderBar = Ui.Box("sk-share");
+            skOrderBar = Row();
+            (skOrderBar.style.marginLeft, skOrderBar.style.marginRight) = (D(16), D(8));
             skOrderBar.pickingMode = PickingMode.Position;
             skOrderBar.tooltip = "O quanto a peça toda já é igual ao pedido, como na Oficina";
-            var track = Ui.Box("sk-track");
-            track.Add(skFill = Ui.Box("ws-fill"));
-            track.Add(Ui.Box("ws-limit"));
+            var track = Ui.Box();
+            (track.style.width, track.style.height, track.style.backgroundColor, track.style.overflow) = (D(96), D(14), H.Edge, Overflow.Hidden);
+            H.Round(track, D(4));
+            track.Add(skFill = Ui.Box());
+            H.Place(skFill, 0, 0, null, 0);
+            var limit = Ui.Box();
+            H.Place(limit, null, 0, null, 0, 2);
+            (limit.style.left, limit.style.backgroundColor) = (Length.Percent(Order.MinSimilarity * 100), Color.white);
+            track.Add(limit);
             skOrderBar.Add(track);
-            skOrderBar.Add(skShare = Ui.Text("–"));
+            skOrderBar.Add(skShare = Named("sk-share", H.Say("–", D(36))));
+            (skShare.style.minWidth, skShare.style.marginLeft, skShare.style.unityTextAlign) = (D(74), D(12), TextAnchor.MiddleRight);
             left.Add(skOrderBar);
 
             skPieceView = new FaceView("sk-piece-view", "Peça, para desenhar");
-            skMine = Side(skPieceView, "sk-piece", "pen", out skPieceLines, out var right, skPieceMarks);
-            right.Add(Ui.Text("A tua peça", "sk-side-name"));
-            right.Add(Ui.Box("grow"));
+            skMine = Half(skPieceView, "sk-piece", out skPieceLines, out var right, skPieceMarks);
+            var mine = H.Say("A tua peça", D(40));
+            mine.style.flexGrow = 1;
+            right.Add(mine);
             skAll = Word(right, "sk-all", "min", "Ver toda", "Volta a ver as duas inteiras", () => { (zoom, middle) = (1, default); ShowBars(); });
             skRule = Word(right, "sk-rule", "ruler", "Régua", "Mostra centímetros nos dois lados (R)", () => { rule = !rule; ShowBars(); });
-            skMine.Add(skFoot = Ui.Text("", "sk-foot"));
+            skMine.Add(skFoot = Named("sk-foot", H.Say("", D(29), H.Faint)));
+            H.Place(skFoot, 0, null, 0, 8);
+            skFoot.style.unityTextAlign = TextAnchor.MiddleCenter;
 
             skOrderLines.generateVisualContent += c => { if (Sketching && rule && orbit == default) Rules(c.painter2D, skOrderView.Size, orderAt); };
             skPieceLines.generateVisualContent += DrawLines;
@@ -629,8 +652,7 @@ namespace Factory
             try { MillOptions(s); } finally { (optLeft, optMiddle, optRight) = (l, m, r); }
             Arrange(skOptions, LeftRoom);
             skStep.Clear();
-            skStep.Add(Ui.Text($"Passo {Selected + 1}", "muted"));
-            skStep.Add(Ui.Text(Draft.IsGlass ? "Jato de água" : s.Marks ? "Gravar" : "Fresa, " + s.mill.ToString().ToLower()));
+            skStep.Add(H.Say($"Passo {Selected + 1}: {(Draft.IsGlass ? "jato de água" : s.Marks ? "gravar" : "fresa, " + s.mill.ToString().ToLower().Replace("saliencia", "saliência"))}", D(23), H.Faint));
             ShowBars();
         }
 
@@ -642,15 +664,16 @@ namespace Factory
             bool any = s.pts.Count > 1, serves = any && skShown >= Order.MinSimilarity;
             skShare.text = any && skShown > 0 ? Mathf.FloorToInt(skShown * 100) + "%" : "–";
             skFill.style.width = Length.Percent(any ? skShown * 100 : 0);
-            skOrderBar.EnableInClassList("serves", serves);
+            skFill.style.backgroundColor = serves ? Good : H.Gold;
+            skShare.style.color = serves ? Good : H.Words;
             skStraight.style.display = orbit == default ? DisplayStyle.None : DisplayStyle.Flex;
-            skStraight.Q<Label>().text = face.n.y > 0.7f ? "De cima" : "Endireitar";
+            skStraight.label.text = face.n.y > 0.7f ? "De cima" : "Endireitar";
             skAll.style.display = zoom > 1.01f ? DisplayStyle.Flex : DisplayStyle.None;
-            skRule.EnableInClassList("on", rule);
+            skRule.On = rule;
             bool open = !s.Loose && any && !LastClosed(s) && s.shut;
             bool misses = any && ink == null && !open && !Cutting && shownCut != null && shownCut.first.missed;
             skFoot.text = open ? "Fecha a linha para ela cortar" : misses ? "O desenho não chega a tocar na peça" : any || ink != null ? "" : "Arrasta para desenhar, ou clica para pôr pontos";
-            skFoot.EnableInClassList("bold", open || misses);
+            skFoot.style.color = open || misses ? H.Gold : H.Faint;
             Repaint();
         }
 
@@ -674,6 +697,7 @@ namespace Factory
             var g = c.painter2D;
             g.lineCap = LineCap.Round;
             g.lineJoin = LineJoin.Round;
+            SketchMarks(g);
             void Path(List<Vector2> pts, bool closed, Color color, float width, Func<Vector2, Vector2> turn = null)
             {
                 if (pts.Count < 2) return;

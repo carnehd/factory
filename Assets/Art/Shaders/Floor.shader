@@ -19,6 +19,8 @@ Shader "Factory/Floor"
         _Scuffs("Riscos", Range(0, 1)) = 0.3
         _ScuffColor("Cor dos riscos", Color) = (0.7, 0.7, 0.7, 1)
         _Mirror("Reflexo", Range(0, 6)) = 0
+        // Com alfa acima de zero, a cor da textura aproxima-se desta: chão mais claro e mais liso. A zero fica como era.
+        _Plain("Cor lisa", Color) = (0.7, 0.71, 0.72, 0)
     }
 
     HLSLINCLUDE
@@ -37,6 +39,7 @@ Shader "Factory/Floor"
         half _Stains;
         half _Scuffs;
         half _Mirror;
+        half4 _Plain;
     CBUFFER_END
     ENDHLSL
 
@@ -63,6 +66,8 @@ Shader "Factory/Floor"
             #pragma instancing_options renderinglayer
             #include_with_pragmas "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Fog.hlsl"
             #define FACTORY_FORWARD
+            // O brilho do chão tem as barras dele.
+            #define FACTORY_OWN_GLOSS
             #include "FactoryPasses.hlsl"
 
             TEXTURE2D(_BaseMap); SAMPLER(sampler_BaseMap);
@@ -71,6 +76,8 @@ Shader "Factory/Floor"
             // A fábrica vista ao espelho. Nome próprio e fora do material: é igual para todos os chãos.
             TEXTURE2D(_FloorMirrorMap); SAMPLER(sampler_FloorMirrorMap);
             float4 _FloorMirrorSize;
+            // Ligado só no mapa de testes, por LineMap, até ser aprovado para o jogo.
+            half _FloorFair;
 
             struct Attributes
             {
@@ -140,7 +147,7 @@ Shader "Factory/Floor"
 
                 half tyre = use.r * _Tyres, oil = use.g * _Stains * smoothstep(0.3, 0.62, wide.b), scuff = use.a * _Scuffs;
                 Surface s;
-                s.albedo = base.rgb * i.color.rgb * (1 + (wide.b + use.b - 1) * _Vary);
+                s.albedo = lerp(base.rgb, _Plain.rgb, _Plain.a) * i.color.rgb * (1 + (wide.b + use.b - 1) * _Vary);
                 s.albedo *= lerp(half3(1, 1, 1), _StainColor.rgb, oil);
                 s.albedo *= 1 - tyre * 0.6;
                 s.albedo = lerp(s.albedo, _ScuffColor.rgb * lerp(half3(1, 1, 1), i.color.rgb, 0.6), scuff);
@@ -175,7 +182,21 @@ Shader "Factory/Floor"
                     // Onde a câmara espelhada viu alguma coisa, troca o reflexo genérico pelo verdadeiro.
                     half3 plain = GlossyEnvironmentReflection(reflect(-view, n), rough, 1);
                     half3 share = min(fresnel * _Mirror * (1 - rough * rough), 0.5) * _FloorMirrorSize.z;
-                    c.rgb = max(0, c.rgb - plain * fresnel * seen.a) * (1 - share * seen.a) + seen.rgb * share;
+                    half3 taken = plain * fresnel;
+                    // Tira-se só o reflexo genérico que lá foi posto. Na sombra e nos cantos ele já vinha reduzido, e
+                    // tirar o valor inteiro dava menos que zero: o chão ficava preto, com manchas, por baixo das coisas.
+                    if (_FloorFair > 0)
+                    {
+                        BRDFData brdf;
+                        half alpha = 1;
+                        InitializeBRDFData(s.albedo, s.metallic, half3(0, 0, 0), saturate(s.smoothness), alpha, brdf);
+                        float3 r = reflect(-view, n);
+                        bool room = _RoomProbe.w > 0 && all(i.positionWS > _RoomMin.xyz - 1) && all(i.positionWS < _RoomMax.xyz + 1);
+                        half3 put = GlossyEnvironmentReflection(room ? half3(normalize(RoomReflection(r, i.positionWS))) : half3(r), brdf.perceptualRoughness, 1);
+                        half shade = CreateAmbientOcclusionFactor(GetNormalizedScreenSpaceUV(i.positionCS), s.occlusion).indirectAmbientOcclusion;
+                        taken = put * EnvironmentBRDFSpecular(brdf, Pow4(1 - saturate(dot(n, view)))) * shade;
+                    }
+                    c.rgb = max(0, c.rgb - taken * seen.a) * (1 - share * seen.a) + seen.rgb * share;
                 }
                 return c;
             }

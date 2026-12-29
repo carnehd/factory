@@ -196,7 +196,7 @@ namespace Factory
             far.localRotation = Quaternion.Euler(0, 180, 0);
             suck = RobotArm.WithTool(bp.color, far, suckLines, false, (a, g) => a.Tool = Mounted("Ventosas", RealGlass.Suction, a.Hand, g));
 
-            var kind = jet ? ConveyorKind.Rolos : Out;
+            var kind = jet ? ConveyorKind.Laminas : Out;
             RealBelt Cell(int x, int z, bool openStart, bool openEnd, ConveyorKind of) => new RealBelt(new[] { (new Vector3(x, 0, z), 0, 0) }, root, openStart, openEnd, false, of);
             entry = Cell(0, -1, false, jet, kind);
             // À saída vem vidro molhado, às vezes em pedaços pequenos: tapete modular, liso e sem folgas onde caiam.
@@ -654,6 +654,48 @@ namespace Factory
             if (!any) return;
             if (slot == 0) exitA.Move(dt * Feed);
             else { exitB?.Move(dt * Feed); along = Mathf.Max(along, dt * Feed); }
+        }
+
+        // ---------- Gravar ----------
+
+        /// <summary>A que está na mesa vai no fim: se já acabou o último passo, junta-se logo às que esperam pelas ventosas.</summary>
+        internal void Pack(List<Moving> to)
+        {
+            Vector3 At(PartItem i) => i.t.localPosition;
+            if (next != null) to.Add(new Moving { item = next, x = nextZ });
+            foreach (var i in toA) to.Add(new Moving { item = i, spot = 2, at = At(i) });
+            if (held != null) to.Add(new Moving { item = held, spot = 3, at = hand });
+            foreach (var i in rests) to.Add(new Moving { item = i, spot = 4, b = i == waste ? 1 : 0, at = At(i) });
+            for (int s = 0; s < 2; s++) foreach (var i in rolling[s]) to.Add(new Moving { item = i, spot = 5, a = s, b = i == reserved[s] ? 1 : 0, at = At(i) });
+            if (main != null) to.Add(new Moving { item = main, spot = 1, a = stage == 0 ? -1 : phase >= 3 ? step + 1 : step, x = mainZ, at = at });
+        }
+
+        internal void Unpack(Moving f)
+        {
+            var item = f.item;
+            Take(item, out _);
+            item.t.localPosition = f.at;
+            switch (f.spot)
+            {
+                case 0: (next, nextZ, nextShift) = (item, f.x, Vector3.zero); Place(item, nextZ, nextShift); break;
+                case 1:
+                    (main, mainZ, shift) = (item, f.x, Vector3.zero);
+                    if (f.a < 0) { stage = 0; Place(item, mainZ, shift); break; }
+                    (stage, at) = (1, f.at);
+                    Begin(f.a);
+                    break;
+                case 2: toA.Add(item); break;
+                // As ventosas voltam a levá-la para a saída a partir de onde iam.
+                case 3: (held, hand, heldAt, grab) = (item, f.at, f.at, 4); item.t.localPosition = hand - Up * item.HalfHeight; break;
+                case 4: rests.Add(item); if (f.b == 1) waste = item; break;
+                default: rolling[f.a & 1].Add(item); if (f.b == 1) reserved[f.a & 1] = item; break;
+            }
+            Aim();
+        }
+
+        internal void Rejoin(System.Func<int, PartItem, bool> hold)
+        {
+            for (int s = 0; s < 2; s++) if (reserved[s] != null && !hold(s, reserved[s])) reserved[s] = null;
         }
 
         public void Destroy()

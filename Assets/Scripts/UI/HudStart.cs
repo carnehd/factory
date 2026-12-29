@@ -19,15 +19,8 @@ namespace Factory
             toast.style.display = DisplayStyle.None;
             root.Add(startUi = Ui.Narrow(Ui.Box("layer", "start")));
             startUi.name = "start";
-            // Escuro à esquerda, a desaparecer para a direita.
-            if (!shade)
-            {
-                shade = new Texture2D(64, 1, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp, hideFlags = HideFlags.HideAndDontSave };
-                for (int x = 0; x < 64; x++) shade.SetPixel(x, 0, new Color(0.075f, 0.085f, 0.1f, 0.96f * (1 - Mathf.SmoothStep(0, 1, Mathf.InverseLerp(26, 63, x)))));
-                shade.Apply();
-            }
             var dark = Ui.Box("start-shade");
-            dark.style.backgroundImage = shade;
+            dark.style.backgroundImage = StartShade();
             startUi.Add(dark);
             var side = Ui.Box("start-side");
             startUi.Add(side);

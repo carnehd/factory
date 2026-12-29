@@ -124,6 +124,10 @@ namespace Factory
         public abstract void Enter(PartItem item, int level, int target, float overshoot);
         public abstract void Tick(float dt);
 
+        /// <summary>As peças que leva e onde vai o mecanismo, para gravar, e voltar a pôr tudo como estava.</summary>
+        internal abstract void Pack(List<Moving> to);
+        internal abstract void Unpack(Moving f);
+
         protected void Watch(PartItem item) => seen ??= item;
 
         protected void Deliver(int level, PartItem item, float past)

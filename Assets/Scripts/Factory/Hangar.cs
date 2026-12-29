@@ -124,6 +124,7 @@ namespace Factory
 
         static void Walls(Transform parent)
         {
+            int old = parent.childCount;
             float h = 4.6f + (FactoryGrid.Levels - 1) * Lift.LevelHeight;
             var k = new Kit();
             var light = new Kit();
@@ -142,6 +143,8 @@ namespace Factory
             RealWall.Reflected(light.Build("Luz de fora", parent).transform);
             if (real) RealWall.Around(parent, Kind, full, h, out h);
             k.Build("Paredes", parent);
+            // A luz cai a pique e roça nas paredes: cada pilar e cada nervura riscava-as de alto a baixo com triângulos de sombra.
+            for (int i = old; i < parent.childCount; i++) Shadeless(parent.GetChild(i));
             var b = FactoryGrid.IndoorBounds;
             FloorMirror.Roof(parent, new Rect(b.x - 0.5f, b.y - 0.5f, b.width, b.height), Roof = h + 2.6f);
         }
@@ -175,8 +178,16 @@ namespace Factory
                 RealWall.Reflected(light.Build("Luz de fora", root.transform).transform);
             }
             k.Build("Paredes", root.transform);
-            foreach (var r in root.GetComponentsInChildren<Renderer>()) r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            Shadeless(root.transform);
             return root;
+        }
+
+        /// <summary>Tira a sombra. As cópias que só servem para a fazer desligam-se: sem isso passavam a ver-se, aos triângulos, por cima das paredes.</summary>
+        static void Shadeless(Transform t)
+        {
+            foreach (var r in t.GetComponentsInChildren<Renderer>())
+                if (r.shadowCastingMode == UnityEngine.Rendering.ShadowCastingMode.ShadowsOnly) r.forceRenderingOff = true;
+                else r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
         }
 
         /// <summary>Parede da frente cortada baixinha, para se ver lá para dentro, com o portão das empilhadoras.</summary>

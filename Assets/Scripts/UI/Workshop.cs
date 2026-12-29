@@ -29,9 +29,9 @@ namespace Factory
         MachineBlueprint afterFrom;
         /// <summary>Qual das peças que saem dela, como em PairPart.Outs.</summary>
         int afterOut;
-        RawKind Raw => material != Substance.Vidro ? new RawKind(form, material) : Sheet ? new RawKind(RawForm.Chapa, material) : RawKind.Sand;
+        RawKind Raw => material != Substance.Vidro ? new RawKind(form, material) : Sheet_ ? new RawKind(RawForm.Chapa, material) : RawKind.Sand;
         /// <summary>O vidro é a chapa que se compra, e não o de um forno.</summary>
-        bool Sheet => glassFrom == bought;
+        bool Sheet_ => glassFrom == bought;
         static readonly MachineBlueprint bought = new MachineBlueprint { id = MachineBlueprint.Bought, name = "Chapa comprada" };
         /// <summary>A máquina da fábrica de onde se abriu o desenho, para se poder mudar só essa.</summary>
         Machine from;
@@ -132,15 +132,19 @@ namespace Factory
             Selected = Draft.steps.Count > 0 ? 0 : -1;
             pick = 0;
             plain = null;
+            (adding, folded, other, openArea) = (false, false, false, null);
             ui.style.display = DisplayStyle.Flex;
             Calm();
+            OpenMarks();
             Changed(true);
+            StartHere();
         }
 
         public void Close()
         {
             StopTest();
             StopTurn();
+            CloseMarks();
             HideLook();
             HideSketch();
             IsOpen = false;
@@ -202,7 +206,7 @@ namespace Factory
 
         PartShape TestPiece() => Draft.IsFurnace ? PartShape.Raw(RawKind.Sand)
             : afterFrom != null && PairPart.Final(afterFrom, game.orders, game.library, 0, afterOut) is PartShape made ? made
-            : material == Substance.Vidro && !Sheet ? Processor.ApplyCached(PartShape.Raw(RawKind.Sand), glassFrom != null ? glassFrom.steps[0] : plainMold).main
+            : material == Substance.Vidro && !Sheet_ ? Processor.ApplyCached(PartShape.Raw(RawKind.Sand), glassFrom != null ? glassFrom.steps[0] : plainMold).main
             : PartShape.Raw(Raw);
         static readonly ToolStep plainMold = NewMold();
 
@@ -297,6 +301,7 @@ namespace Factory
             // Entra logo a seguir ao passo escolhido.
             Selected++;
             Draft.steps.Insert(Selected, s);
+            markPanel = false;
         }
 
         public void Select(int i)
@@ -309,12 +314,15 @@ namespace Factory
         void Go(int i)
         {
             if (Draft.IsAssembler) pick = i < 0 ? 1 : 0;
+            if (i != Selected) openArea = null;
             Selected = Draft.IsAssembler ? 0 : i;
+            (adding, folded) = (false, false);
         }
 
         /// <summary>Chamado depois de qualquer alteração ao desenho.</summary>
         public void Changed(bool panels)
         {
+            panels |= Testing;
             StopTest();
             // No ecrã de desenho só se corta de novo este passo e os seguintes, sem parar o ecrã.
             if (Sketching && Drawn != null) { Recut(); if (panels) BuildSketchOptions(); return; }
@@ -463,6 +471,7 @@ namespace Factory
             StopTurn();
             ShowPiece();
             ShowArrows();
+            ShowMarks();
         }
 
         void ShowPiece()
@@ -511,6 +520,7 @@ namespace Factory
             tool?.Changed();
             Reach(input);
             tool?.Pose(input, 0, arm, false);
+            sawFor = step.type == ToolType.Lamina ? input : null;
             if (step.type == ToolType.Molde)
             {
                 main.SetShape(r.main);
@@ -524,8 +534,8 @@ namespace Factory
             Vector3 c = ToolVisual.Center(input);
             bool cut = step.type == ToolType.Dobrar || !step.Marks && step.type is ToolType.Lamina or ToolType.Broca or ToolType.Torno or ToolType.Fresa;
             main.SetShape(r.main);
-            // Cada uma tem a cor da seta por onde sai, e é cinzenta transparente se vai para o lixo.
-            if (!r.missed && (step.type == ToolType.Lamina || r.offcut != null)) Tint(main, Outlet.Piece(Outlet.Main(Draft)));
+            // Cada uma tem a cor da seta por onde sai, a outra mais escura se for a mesma, e é cinzenta transparente se vai para o lixo.
+            if (!r.missed && (step.type == ToolType.Lamina || r.offcut != null)) Tint(main, Outlet.Piece(Outlet.Main(Draft), Draft.Nests && SameWay(step)));
             main.t.localPosition = cut ? c + r.mainCenter * S : ToolVisual.Center(r.main);
             bool hasOff = r.offcut != null;
             if (hasOff && offcut == null) offcut = new PartItem(r.offcut, stage);
@@ -534,13 +544,19 @@ namespace Factory
             if (!hasOff) return;
             offcut.SetShape(r.offcut);
             // As duas metades aparecem afastadas, para se ver o corte.
-            Vector3 off = c + r.offcutCenter * S + step.Direction * (Draft.IsGlass ? 0.09f : 0.14f);
+            Vector3 off = c + r.offcutCenter * S + step.Direction * (Together ? 0 : Draft.IsGlass ? 0.09f : 0.14f);
             // Se a sobra é a de baixo, não entra na mesa: fica pousada e é a outra que sobe.
             var lift = Vector3.up * Mathf.Max(0, BeltPath.Top - off.y + r.offcut.size.y * 0.5f * S);
             offcut.t.localPosition = off + lift;
             main.t.localPosition += lift;
-            Tint(offcut, Outlet.Piece(step.offcut));
+            Tint(offcut, Outlet.Piece(step.offcut, !Draft.Nests && SameWay(step)));
         }
+
+        /// <summary>
+        /// As duas peças saem pelo mesmo sítio: a que se fez fica com a cor da saída e a outra mais escura.
+        /// No jato de água a que se fez é a que o corte tira, e a outra é o resto da chapa.
+        /// </summary>
+        bool SameWay(ToolStep s) => s.offcut != Offcut.Lixo && s.offcut == Outlet.Main(Draft);
 
         /// <summary>A altura da mesa, no mundo. Para os ensaios.</summary>
         internal float StageTop => stage.TransformPoint(Vector3.up * BeltPath.Top).y;
@@ -553,6 +569,40 @@ namespace Factory
 
         /// <summary>Vê se o braço chega a este passo. Se não chega, mostra-o já com a extensão que é preciso comprar.</summary>
         void Reach(PartShape input)
+        {
+            // A meio de um arrasto só se vê se o braço chega quando o rato pára um instante: é preciso experimentar o movimento todo.
+            reachAt = 0;
+            if (DraggingHandle) { reachAt = Time.unscaledTime; return; }
+            Measure(input);
+        }
+
+        /// <summary>O que o ecrã diz da peça e o que devia dizer. Para os ensaios.</summary>
+        internal (string says, string real) Compared()
+        {
+            string Now() => match.text + " " + share.text;
+            string says = Now();
+            Refresh();
+            Compare(Product(chain[chain.Count - 1].result.main));
+            return (says, Now());
+        }
+
+        /// <summary>A peça para a qual ainda faltam tamanhos de serra.</summary>
+        PartShape sawFor;
+        float sawAt;
+
+        /// <summary>Desde quando falta ver se o braço chega. Zero se está visto.</summary>
+        float reachAt;
+
+        void Settle()
+        {
+            reachAt = 0;
+            var input = chain[Selected].input;
+            Measure(input);
+            tool?.Pose(input, 0, arm, false);
+            ShowNotice();
+        }
+
+        void Measure(PartShape input)
         {
             farBy = tool != null && arm != null && !chain[Selected].result.missed ? ArmReach.Step(tool, arm, input) : 0;
             (farAbove, farTall) = (arm != null && arm.LackedAbove, input.size.y);
@@ -598,7 +648,7 @@ namespace Factory
 
         void ToggleTest()
         {
-            if (Testing) { StopTest(); Refresh(); return; }
+            if (Testing) { StopTest(); Refresh(); BuildPanels(); return; }
             StartTest();
         }
 
@@ -607,6 +657,7 @@ namespace Factory
             if (Draft.steps.Count == 0) { game.hud.Toast("Junta primeiro uma ferramenta.", true); return; }
             StopTurn();
             arrows?.Show(null);
+            if (markRoot) markRoot.gameObject.SetActive(false);
             ClearBody();
             if (tool != null) { Kit.DestroyTree(tool.root); tool = null; }
             Fixtures(null);
@@ -619,10 +670,9 @@ namespace Factory
             pop = Pop.None;
             asking = false;
             pick = 0;
-            picker.style.display = DisplayStyle.None;
-            ui.EnableInClassList("picking", false);
+            adding = false;
             ui.EnableInClassList("testing", true);
-            BuildBar();
+            BuildPanels();
         }
 
         void StopTest()
@@ -632,7 +682,6 @@ namespace Factory
             test = null;
             ClearRides();
             ui.EnableInClassList("testing", false);
-            BuildBar();
         }
 
         bool IMachineHost.TryReserveOut(int slot, PartItem item) => true;
@@ -643,6 +692,15 @@ namespace Factory
         public void Tick(bool pointerFree)
         {
             if (Sketching) { TickSketch(); return; }
+            Follow();
+            Weigh();
+            if (reachAt > 0 && Time.unscaledTime - reachAt > 0.12f && chainReady && !Draft.IsAssembler) Settle();
+            // Com o rato parado, molda os tamanhos de serra que um arrasto pode pedir: um de cada vez, para não se notar.
+            if (sawFor != null && tool != null && Time.unscaledTime > sawAt && !(Mouse.current is { } still && (still.leftButton.isPressed || still.delta.ReadValue() != Vector2.zero)))
+            {
+                sawAt = Time.unscaledTime + 0.05f;
+                if (!ToolVisual.Prepare(sawFor)) sawFor = null;
+            }
             if (Testing)
             {
                 float dt = Mathf.Min(Time.deltaTime, 0.05f) * rate;
@@ -651,22 +709,26 @@ namespace Factory
             }
             var mouse = Mouse.current;
             TickTurn(mouse, pointerFree);
-            if (mouse != null && pointerFree && !onArrow && mouse.leftButton.isPressed && !mouse.leftButton.wasPressedThisFrame)
+            bool busy = TickMarks(mouse, pointerFree);
+            if (mouse != null && pointerFree && !onArrow && !busy && mouse.leftButton.isPressed && !mouse.leftButton.wasPressedThisFrame)
                 game.rig.Orbit(mouse.delta.ReadValue());
             if (mouse != null && pointerFree && mouse.leftButton.wasPressedThisFrame && pop != Pop.None) { pop = Pop.None; BuildHead(); }
             // Um clique na vista fecha a escolha das peças; arrastar só a roda.
-            if (mouse != null && mouse.leftButton.wasPressedThisFrame) pressedAt = pointerFree && pick > 0 ? mouse.position.ReadValue() : (Vector2?)null;
-            if (mouse != null && mouse.leftButton.wasReleasedThisFrame && pressedAt is Vector2 was && (mouse.position.ReadValue() - was).magnitude < 5) Pick(0);
+            if (mouse != null && mouse.leftButton.wasPressedThisFrame) pressedAt = pointerFree && (pick > 0 || adding) ? mouse.position.ReadValue() : (Vector2?)null;
+            if (mouse != null && mouse.leftButton.wasReleasedThisFrame && pressedAt is Vector2 was && (mouse.position.ReadValue() - was).magnitude < 5) { if (adding) { adding = false; BuildPanels(); } else Pick(0); }
             TickUi(mouse);
+            FrameView();
             PlaceHandles();
+            PlaceMarkUi();
             PlaceDims();
             ShowWanted();
         }
 
         // ---------- Pegas sobre a vista 3D ----------
 
-        bool HasHandles => !Testing && Selected >= 0 && Selected < Draft.steps.Count
-                           && (Draft.steps[Selected].type == ToolType.Lamina || Draft.steps[Selected].type == ToolType.Broca || Draft.steps[Selected].type == ToolType.Junta || Draft.IsGlass && Draft.steps[Selected].path != MillPath.Desenho);
+        bool HasHandles => !Testing && !(markPanel && Marking) && Selected >= 0 && Selected < Draft.steps.Count
+                           && chainReady && !Draft.IsBooth && Draft.steps[Selected].type is not (ToolType.Rotador or ToolType.Lixa or ToolType.Polir or ToolType.Tinta);
+        bool chainReady => Draft.IsAssembler ? joint != null : Selected < chain.Count && chain[Selected].input != null;
 
         Vector3 StepPoint()
         {
@@ -675,21 +737,12 @@ namespace Factory
             return Stage + ToolVisual.Center(input) + Processor.ToolPoint(input, Draft.steps[Selected]) * S;
         }
 
-        const float AimLength = 0.85f;
-
         void PlaceHandles()
         {
             bool on = HasHandles;
             PlaceSeals();
             handles.style.display = on ? DisplayStyle.Flex : DisplayStyle.None;
-            moveHandle.style.display = on ? DisplayStyle.Flex : DisplayStyle.None;
-            if (!on) aimHandle.style.display = DisplayStyle.None;
-            if (!on) return;
-            Vector3 p = StepPoint();
-            PutAt(moveHandle, p);
-            aimHandle.style.display = Draft.IsAssembler || Draft.IsGlass ? DisplayStyle.None : DisplayStyle.Flex;
-            if (Draft.IsAssembler || Draft.IsGlass) return;
-            PutAt(aimHandle, p + Draft.steps[Selected].Direction * AimLength);
+            PlacePulls();
         }
 
         void PutAt(VisualElement e, Vector3 w)
@@ -727,28 +780,34 @@ namespace Factory
         {
             if (Draft.IsAssembler) { DragJoint(panelPos, fine); return; }
             var s = Draft.steps[Selected];
+            string was = s.Key();
             var input = chain[Selected].input;
             var ray = PanelRay(panelPos);
-            var plane = new Plane(game.rig.cam.transform.forward, StepPoint());
+            // A fresa anda na face para onde olha. De perfil, essa face não se vê, e anda de frente para quem olha.
+            Vector3 look = game.rig.cam.transform.forward;
+            bool flat = s.type is ToolType.Fresa or ToolType.Broca && Mathf.Abs(Vector3.Dot(look, s.Direction)) > 0.12f;
+            var plane = new Plane(flat ? s.Direction : look, WorkPoint());
             if (!plane.Raycast(ray, out float d)) return;
             Vector3 local = (ray.GetPoint(d) - Stage - ToolVisual.Center(input)) / S;
             for (int a = 0; a < 3; a++)
             {
+                if (Idle(s, a)) continue;
                 float size = Mathf.Max(0.01f, input.size[a]), at = Mathf.Clamp(local[a] + size * 0.5f, 0, size), step = fine ? 0.01f : 0.05f, to = Mathf.Min(Snap(at, step), size);
                 // O meio também conta, mesmo que não seja um número certo.
                 if (Mathf.Abs(at - size * 0.5f) < Mathf.Abs(at - to)) to = size * 0.5f;
-                s.pos[a] = to / size;
+                s.pos[a] = ToMark(a, at, size, to) / size;
             }
-            Changed(false);
+            if (s.Key() != was) Changed(false);
             Say(panelPos, $"{Place(s, 0):0.#} · {Place(s, 1):0.#} · {Place(s, 2):0.#} cm");
         }
 
         void DragAim(Vector2 panelPos, bool fine)
         {
             var s = Draft.steps[Selected];
+            string was = s.Key();
             var ray = PanelRay(panelPos);
-            Vector3 c = StepPoint(), o = ray.origin - c;
-            float b = Vector3.Dot(o, ray.direction), q = b * b - o.sqrMagnitude + AimLength * AimLength;
+            Vector3 c = WorkPoint(), o = ray.origin - c;
+            float b = Vector3.Dot(o, ray.direction), q = b * b - o.sqrMagnitude + aimLong * aimLong;
             // Fora da esfera usa o ponto mais próximo, para a pega nunca saltar.
             Vector3 hit = ray.origin + ray.direction * (q > 0 ? -b - Mathf.Sqrt(q) : -b);
             Vector3 dir = (hit - c).normalized;
@@ -761,7 +820,7 @@ namespace Factory
                 s.yaw = Mathf.Repeat(Snap(Mathf.Atan2(-dir.z, dir.x) * Mathf.Rad2Deg, step), 360);
                 if (!fine) s.yaw = Mathf.Repeat(Cling(s.yaw, 90, 8), 360);
             }
-            Changed(false);
+            if (s.Key() != was) Changed(false);
             Say(panelPos, $"{s.tilt:0}°");
         }
 

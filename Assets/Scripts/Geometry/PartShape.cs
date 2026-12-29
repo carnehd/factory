@@ -129,7 +129,6 @@ namespace Factory
 
         Mesh mesh;
         int[] submeshTags;
-        readonly Dictionary<int, byte[]> occupancy = new Dictionary<int, byte[]>();
 
         public PartShape(List<Poly> source, out Vector3 center, Substance substance = Substance.Madeira)
             : this(new List<SolidPart> { new SolidPart(source, substance) }, out center) { }
@@ -404,10 +403,6 @@ namespace Factory
 
         // ---------- Comparação ----------
 
-        const int N = 24;
-
-        float LongestSide => Mathf.Max(size.x, Mathf.Max(size.y, size.z));
-
         List<Solid.Bsp> bsps;
         /// <summary>Uma peça com a mesma forma e no mesmo sítio, de que esta só muda o aspeto: compara-se por ela.</summary>
         internal PartShape like;
@@ -427,49 +422,11 @@ namespace Factory
             return r;
         }
 
-        /// <summary>Amostra a peça numa grelha que vai de -alcance a +alcance, em meios milésimos.</summary>
-        byte[] Occupancy(int key)
-        {
-            if (occupancy.TryGetValue(key, out var grid)) return grid;
-            if (occupancy.Count > 16) occupancy.Clear();
-            occupancy[key] = grid = new byte[N * N * N];
-            if (polys.Count == 0) return grid;
-            float range = key / 2000f, h = 2 * range / N;
-            Vector3 e = size * 0.5f;
-            for (int x = 0, i = 0; x < N; x++)
-                for (int y = 0; y < N; y++)
-                    for (int z = 0; z < N; z++, i++)
-                    {
-                        var p = new Vector3((x + 0.5f) * h - range, (y + 0.5f) * h - range, (z + 0.5f) * h - range);
-                        if (Mathf.Abs(p.x) <= e.x && Mathf.Abs(p.y) <= e.y && Mathf.Abs(p.z) <= e.z)
-                            grid[i] = Locate(new V3d(p));
-                    }
-            return grid;
-        }
-
         /// <summary>Semelhança de 0 a 1, na melhor das 24 orientações possíveis da peça.</summary>
-        public float Similarity(PartShape other)
-        {
-            if (ReferenceEquals(this, other)) return 1;
-            // A grelha ajusta-se à maior das duas, para as peças pequenas também serem bem comparadas.
-            int key = Mathf.CeilToInt(Mathf.Max(LongestSide, other.LongestSide) * 0.51f * 2000);
-            byte[] a = Occupancy(key), b = other.Occupancy(key);
-            float best = 0;
-            foreach (var r in Rotations)
-            {
-                int inter = 0, union = 0;
-                for (int i = 0; i < a.Length; i++)
-                {
-                    // Um ponto em cima da superfície tanto podia ser dentro como fora: não conta.
-                    int both = a[i] | b[r[i]];
-                    if (both == 0 || (both & Solid.Bsp.Surface) != 0) continue;
-                    union++;
-                    if (a[i] == b[r[i]]) inter++;
-                }
-                if (union > 0) best = Mathf.Max(best, inter / (float)union);
-            }
-            return best;
-        }
+        /// <param name="over">Só interessa se passar disto.</param>
+        public float Similarity(PartShape other, float over = 0) => Likeness.Of(like ?? this, other.like ?? other, over);
+        /// <summary>O mais que podia ser, sem medir a forma.</summary>
+        internal float MostLike(PartShape other) => Likeness.Most(like ?? this, other.like ?? other);
 
         /// <summary>Fração da superfície com esta etiqueta.</summary>
         public float TagShare(int tag)
@@ -482,38 +439,6 @@ namespace Factory
                 if (p.tag == tag) t += a;
             }
             return all > 0 ? (float)(t / all) : 0;
-        }
-
-        static int[][] rotations;
-        static int[][] Rotations
-        {
-            get
-            {
-                if (rotations != null) return rotations;
-                var list = new List<int[]>();
-                int[][] perms = { new[] { 0, 1, 2 }, new[] { 1, 2, 0 }, new[] { 2, 0, 1 }, new[] { 0, 2, 1 }, new[] { 2, 1, 0 }, new[] { 1, 0, 2 } };
-                for (int pi = 0; pi < 6; pi++)
-                    for (int s = 0; s < 8; s++)
-                    {
-                        // Só rotações próprias: uma peça espelhada não é a mesma peça.
-                        int det = (pi < 3 ? 1 : -1) * ((s & 1) != 0 ? -1 : 1) * ((s & 2) != 0 ? -1 : 1) * ((s & 4) != 0 ? -1 : 1);
-                        if (det < 0) continue;
-                        var map = new int[N * N * N];
-                        var c = new int[3];
-                        for (c[0] = 0; c[0] < N; c[0]++)
-                            for (c[1] = 0; c[1] < N; c[1]++)
-                                for (c[2] = 0; c[2] < N; c[2]++)
-                                {
-                                    int x = c[perms[pi][0]], y = c[perms[pi][1]], z = c[perms[pi][2]];
-                                    if ((s & 1) != 0) x = N - 1 - x;
-                                    if ((s & 2) != 0) y = N - 1 - y;
-                                    if ((s & 4) != 0) z = N - 1 - z;
-                                    map[(c[0] * N + c[1]) * N + c[2]] = (x * N + y) * N + z;
-                                }
-                        list.Add(map);
-                    }
-                return rotations = list.ToArray();
-            }
         }
     }
 }

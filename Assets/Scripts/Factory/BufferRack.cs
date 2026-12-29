@@ -1,61 +1,78 @@
 using System.Collections.Generic;
 using UnityEngine;
 using Object = UnityEngine.Object;
-using Plan = Factory.RealBuffer.Plan;
+using Plan = Factory.RealVault.Plan;
 
 namespace Factory
 {
     /// <summary>O que o pulmão faz às peças. Vai em número para o ficheiro: os novos entram no fim.</summary>
     public enum RackMode { Automatico, Guardar, Devolver }
 
-    /// <summary>As medidas de fora da estante, em centímetros do chão da fábrica: uma célula são 100.</summary>
+    /// <summary>As medidas do pulmão, em centímetros do chão da fábrica: uma célula são 100. A caixa tem mais 100 de comprido do que length.</summary>
     public readonly struct RackSize
     {
         public readonly int length, width, height;
         public RackSize(int length, int width, int height) =>
-            (this.length, this.width, this.height) = (Mathf.Clamp(length, 100, 300), Mathf.Clamp(width, 100, 300), Mathf.Clamp(height, 150, 500));
-        public static readonly int[] Sides = { 100, 150, 200, 250, 300 }, Heights = { 150, 200, 230, 300, 350, 400, 450, 500 };
+            (this.length, this.width, this.height) = (Mathf.Clamp(length, 100, 300), Mathf.Clamp(width, 100, 300), Mathf.Clamp(height, 210, 500));
+        public static readonly int[] Lengths = { 100, 200, 300 }, Widths = { 100, 150, 200, 250, 300 }, Heights = { 210, 230, 300, 350, 400, 450, 500 };
         public static readonly RackSize First = new RackSize(200, 200, 230);
-        /// <summary>Células que ocupa, com o tapete ao lado e o elevador à entrada: ao comprido e de lado.</summary>
+        /// <summary>Células que ocupa, com o tapete à frente da caixa: ao comprido e de lado.</summary>
         public int CellsLong => 1 + Mathf.CeilToInt(length / 100f - 0.001f);
         public int CellsWide => 1 + Mathf.CeilToInt(width / 100f - 0.001f);
         /// <summary>Andares por onde passa: o de cima só conta quando chega à laje dele.</summary>
         public int Floors { get { float up = height / 100f - (Lift.LevelHeight - 0.14f); return up <= 0.001f ? 1 : 1 + Mathf.CeilToInt(up / Lift.LevelHeight); } }
-        internal Plan For(Vector3 piece) => new Plan(length / 100f, width / 100f, height / 100f, piece);
+        internal Plan Case => new Plan(CellsLong, width / 100f, height / 100f);
+
+        /// <summary>Quantas peças deste tamanho leva, em metros: x largura, y altura, z comprimento. Dá o mesmo se vierem atravessadas.</summary>
+        internal int Count(Vector3 p) => Mathf.Clamp(Mathf.Max(Rows(p.x, p.y, p.z), Rows(p.z, p.y, p.x)), 1, BufferRack.Most);
+        /// <summary>As contas de uma estante com estas medidas: filas, prateleiras de 5 em 5 cm, e peças em cada fila.</summary>
+        int Rows(float x, float y, float z)
+        {
+            int lanes = Mathf.FloorToInt((width / 100f - 0.0795f) / (Mathf.Max(x, 0.2f) + 0.05f));
+            float pitch = Mathf.Max(0.25f, Mathf.Ceil((y + 0.09f) / 0.05f - 0.001f) * 0.05f), left = height / 100f - BeltPath.Top - y - 0.12f;
+            int shelves = left < -0.0005f ? 0 : Mathf.FloorToInt((left + 0.0005f) / pitch) + 1;
+            return lanes * shelves * Mathf.Max(0, Mathf.FloorToInt((length / 100f - 0.0845f) / (z + 0.03f)));
+        }
     }
 
     /// <summary>
-    /// O pulmão: uma estante de rolos à medida, ao lado de um tapete. Guarda peças quando a linha à frente está parada e devolve-as
-    /// quando volta a haver lugar. O elevador leva uma peça por fila em cada viagem, todas para a mesma prateleira; em cada fila sai primeiro
-    /// a última que entrou. Enquanto sobe, a peça seguinte já entra na mesa.
-    /// As prateleiras acertam-se sozinhas, com ele vazio, à maior das últimas peças que chegaram. O desenho é o RealBuffer.
+    /// O pulmão: uma caixa fechada com um tapete à frente. Guarda peças quando a linha está parada e devolve-as quando volta a haver
+    /// lugar, a primeira que entrou primeiro. Um empurrador mete-as pela portinhola da entrada e umas tiras tiram-nas pela da saída.
+    /// Lá dentro não há peças, só a conta do que cada uma era. Aceita um só tipo: o da primeira que entra, até ficar vazio. As outras,
+    /// e todas quando está cheio, seguem em frente. O desenho é o RealVault.
     /// </summary>
     public sealed class BufferRack : Entity, IEmitter
     {
         /// <summary>O máximo de peças, por mais pequenas que sejam.</summary>
         public const int Most = 300;
-        const float Speed = 1, Apart = 0.06f, Mid = RealBuffer.LiftZ, Lane = RealBuffer.Lane, Clear = 0.02f;
+        /// <summary>Ao longo do tapete, z = 0 é onde acaba a primeira célula. In é o meio da portinhola da entrada.</summary>
+        const float Speed = 1, Apart = 0.06f, In = -0.5f, Clear = 0.02f;
         /// <summary>Segundos com o tapete dele parado até começar a guardar.</summary>
         const float Patience = 0.7f;
-        /// <summary>Velocidades em m/s e arranques em m/s2: rolos e tiras, elevador, e as tiras a subir. E quanto espera por mais uma peça antes de subir.</summary>
-        const float Quick = 2, Push = 6, LiftTop = 2.2f, LiftPush = 3, Pop = 0.3f, Linger = 0.8f;
+        /// <summary>O empurrador: chegar-se à peça, metê-la e voltar. E quanto demora uma a sair, e a velocidade das tiras a subir.</summary>
+        const float Close = 0.2f, Shove = 0.55f, Return = 0.35f, Coming = 1.1f, Pop = 0.11f;
+        /// <summary>A peça maior que passa nas portinholas: meio comprimento e altura.</summary>
+        const float DoorHalf = RealVault.DoorHalf - 0.005f, DoorHigh = RealVault.DoorTop - BeltPath.Top - 0.01f;
         public static readonly string[] Modes = { "Automático", "Só guardar", "Devolver tudo" };
 
-        /// <summary>Uma peça: o meio dela em baixo, nas medidas do modelo, com a altura a contar dos rolos.</summary>
-        sealed class Go
+        /// <summary>Uma peça à vista: o meio dela em baixo, nas medidas do modelo, com a altura a contar dos rolos.</summary>
+        internal sealed class Go
         {
             public PartItem item;
             public Vector3 at;
-            public float half, wide;
-            public int shelf, lane = -1;
-            public float to, v;
-            public St st;
-            public bool moving;
+            public float half, wide, u;
         }
-        /// <summary>Por onde anda: na linha ou guardada, a entrar na mesa, à espera nela, a ir para a fila dela, a assentar, na plataforma, a entrar na prateleira, a sair dela, a voltar para a mesa e a pousar nela.</summary>
-        enum St { Quieta, Entra, Pronta, Vai, Assenta, Leva, Mete, Tira, Volta, Pousa }
-        /// <summary>O elevador: a carregar (ou a descer para isso, ou sem nada), a subir, a meter, a ir buscar, a tirar, a trazer e a descarregar.</summary>
-        enum Do { Carrega, Sobe, Mete, Busca, Tira, Traz, Descarrega }
+        /// <summary>O que se sabe de uma peça guardada: é só isto que existe dentro da caixa.</summary>
+        sealed class Record
+        {
+            public PartShape shape;
+            public float heat, share, twist;
+            public long since;
+            public CheckerLog.Ticket ticket;
+            public (Mesh mesh, Material[] mats, Quaternion turn)? marks;
+            /// <summary>Lá dentro também arrefece.</summary>
+            public float Heat => heat <= 21 ? 20 : 20 + (heat - 20) * Mathf.Exp(-(Game.I.Steps - since) * Game.SimStep / Balance.Cooling);
+        }
 
         public readonly Vector2Int cell;
         public readonly int rot;
@@ -63,61 +80,59 @@ namespace Factory
         readonly int paid;
         public RackMode Mode { get; private set; }
 
-        /// <summary>A peça maior para que as prateleiras estão acertadas, em metros.</summary>
-        Vector3 fit;
-        Plan plan;
-        RackBody body;
-        /// <summary>As guardadas, pela ordem em que entraram, e cada fila com as suas.</summary>
-        readonly List<Go> kept = new List<Go>();
-        List<Go>[,] rows;
+        readonly RackBody body;
+        /// <summary>As guardadas, pela ordem em que saem.</summary>
+        readonly List<Record> kept = new List<Record>();
+        /// <summary>O tipo que aceita, ou null se está vazio; e o tamanho para que está feita a conta.</summary>
+        PartShape kind;
+        Vector3 fit = Cube;
+        readonly Dictionary<PartShape, bool> alike = new Dictionary<PartShape, bool>();
         /// <summary>As que vão no tapete dele, com a da frente primeiro.</summary>
         readonly List<Go> line = new List<Go>();
+        /// <summary>A que o empurrador leva, as que já passaram a portinhola, e a que está a sair.</summary>
+        Go pushed, leaving;
+        readonly List<Go> inside = new List<Go>();
+        float push, lift = -RealVault.Sunk;
         PartItem reserved;
         /// <summary>A que acabou de sair: a seguinte não lhe toca enquanto ela estiver perto.</summary>
         PartItem gone;
-        /// <summary>O tamanho das últimas peças que chegaram.</summary>
-        readonly List<Vector3> sizes = new List<Vector3>();
-        bool keeping;
-        /// <summary>As que estão na mesa, no elevador ou a entrar e a sair das prateleiras.</summary>
-        readonly List<Go> work = new List<Go>();
-        Do act;
-        /// <summary>A viagem: a prateleira, e a última fila já ocupada na plataforma (enchem-se da mais longe para a mais perto).</summary>
-        int trip = -1, taken;
-        /// <summary>A viagem já não leva mais; e as tiras da mesa estão em cima.</summary>
-        bool leave, raised;
         Entity next;
-        float still, speed, idle;
+        float still;
         long asked = -1000;
+
+        float Last => size.CellsLong - 1;
+        /// <summary>O meio da portinhola da saída.</summary>
+        float Out => size.CellsLong - 1.5f;
 
         public Vector2Int OutCell => cell + Dir.Cell(rot) * size.CellsLong;
         public Vector2Int FeedCell => cell - Dir.Cell(rot);
         public override int Refund => paid;
         public override bool Leaving => next != null;
-        /// <summary>Quantas tem, quantas cabem iguais à de medida, e o que leva no tapete.</summary>
+        /// <summary>Quantas tem, quantas cabem, e o que se vê no tapete dele.</summary>
         public int Kept => kept.Count;
-        public int Room => Mathf.Max(kept.Count, Mathf.Min(Most, plan.Count));
-        public int Riding => line.Count + work.FindAll(g => g.st != St.Tira).Count;
-        public bool Busy => act != Do.Carrega || work.Count > 0 || line.Count > 0 && still <= 0;
+        public int Room { get; private set; }
+        public int Riding => line.Count + inside.Count + (pushed != null ? 1 : 0) + (leaving != null ? 1 : 0);
+        public bool Busy => push > 0 || inside.Count > 0 || leaving != null || line.Count > 0 && still <= 0;
         /// <summary>O tapete dele está parado por não haver lugar à saída.</summary>
         public bool Blocked => still > Patience;
-        /// <summary>Parado e já sem lugar para mais nenhuma.</summary>
-        public bool Full => Blocked && work.Count == 0 && (Mode == RackMode.Devolver || kept.Count >= Most || line.Count > 0 && Slot(Box(line[line.Count - 1].item)) == null);
-        public bool Storing => work.Count > 0 && !Giving;
-        public bool Giving => act >= Do.Busca || Any(St.Volta, St.Pousa);
-        bool Any(St a, St b) => work.Exists(g => g.st == a || g.st == b);
-        /// <summary>Tamanho da peça maior que agora cabe nas prateleiras, nas medidas das peças.</summary>
-        public Vector3 Fit => fit / PartItem.Scale;
+        public bool Full => kept.Count >= Room;
+        /// <summary>A última que chegou não é do tipo que ele aceita, e está parada.</summary>
+        public bool Stranger => Blocked && line.Count > 0 && !Serves(line[line.Count - 1]);
+        /// <summary>Quanto está ocupado, de 0 a 1.</summary>
+        public float Filled => kept.Count / (float)Mathf.Max(1, Room);
+        public bool Storing => pushed != null || inside.Count > 0;
+        public bool Giving => leaving != null;
 
         // ---------- Sítio ----------
 
-        /// <summary>As células no andar dele. A primeira é por onde as peças entram; o tapete segue a direito e a estante fica à esquerda.</summary>
+        /// <summary>As células no andar dele. A primeira é por onde as peças entram; o tapete segue a direito e a caixa fica à esquerda.</summary>
         public static List<Vector2Int> Footprint(Vector2Int cell, int rot, RackSize s)
         {
             var l = new List<Vector2Int>();
             for (int j = 0; j < s.CellsWide; j++) for (int i = 0; i < s.CellsLong; i++) l.Add(cell + Dir.Cell(rot) * i + Dir.Cell(rot + 3) * j);
             return l;
         }
-        /// <summary>As dos andares de cima por onde passa: só a estante. Onde não há piso não conta.</summary>
+        /// <summary>As dos andares de cima por onde passa: só a caixa. Onde não há piso não conta.</summary>
         public static List<Vector2Int> Above(Vector2Int cell, int rot, RackSize s)
         {
             var l = new List<Vector2Int>();
@@ -138,7 +153,7 @@ namespace Factory
         }
         /// <summary>Passa por este andar, que não é o dele.</summary>
         public bool Pierces(int level) => cells.Exists(c => FactoryGrid.Level(c) == level) && FactoryGrid.Level(cell) != level;
-        /// <summary>A estante toca nos tubos do teto?</summary>
+        /// <summary>A caixa toca nos tubos do teto?</summary>
         public static bool HighAt(Vector2Int at, Vector2Int cell, int rot, RackSize s) => s.height > 210 && Footprint(cell, rot, s).IndexOf(at) >= s.CellsLong;
 
         /// <summary>Buraco que precisa nos pisos de cima, em x e z do mundo.</summary>
@@ -146,19 +161,19 @@ namespace Factory
         {
             get
             {
-                Vector3 a = World(new Vector3(0.02f, 0, -1.02f)), b = World(new Vector3(-size.width / 100f - 0.02f, 0, size.length / 100f + 0.02f));
+                Vector3 a = World(new Vector3(-0.48f, 0, -1.02f)), b = World(new Vector3(-0.52f - size.width / 100f, 0, Last + 0.02f));
                 return Rect.MinMaxRect(Mathf.Min(a.x, b.x), Mathf.Min(a.z, b.z), Mathf.Max(a.x, b.x), Mathf.Max(a.z, b.z));
             }
         }
 
-        /// <summary>Das medidas do modelo para o mundo.</summary>
-        Vector3 World(Vector3 p) => FactoryGrid.World(cell) + Dir.World(rot) * (p.z + 0.5f) + Dir.World(rot + 1) * (p.x - 0.5f) + Vector3.up * p.y;
+        /// <summary>Das medidas dele para o mundo: x a contar do meio do tapete.</summary>
+        Vector3 World(Vector3 p) => FactoryGrid.World(cell) + Dir.World(rot) * (p.z + 0.5f) + Dir.World(rot + 1) * p.x + Vector3.up * p.y;
 
         // ---------- Montar ----------
 
         static readonly Vector3 Cube = Vector3.one * PartItem.Scale;
 
-        public BufferRack(Vector2Int cell, int rot, RackSize size, Transform parent, int? cost = null, Vector3? made = null)
+        public BufferRack(Vector2Int cell, int rot, RackSize size, Transform parent, int? cost = null)
         {
             (this.cell, this.rot, this.size, paid) = (cell, rot & 3, size, cost ?? Price(size));
             Sit();
@@ -166,38 +181,31 @@ namespace Factory
             go.transform.SetParent(parent, false);
             go.transform.localPosition = FactoryGrid.World(cell);
             go.transform.localRotation = Dir.Yaw(rot);
-            Shelve(made ?? Cube);
+            body = new RackBody(go.transform, size);
+            FactoryGrid.Paint(go, FactoryGrid.Level(cell));
+            Room = size.Count(fit);
+            Tell();
         }
 
         public static int Price(RackSize s) => Balance.RackPrice(s.length / 100f * s.width / 100f * s.height / 100f);
 
-        /// <summary>Acerta as prateleiras a peças deste tamanho. Só com a estante vazia.</summary>
-        void Shelve(Vector3 piece)
+        /// <summary>Só o aspeto, para as fotografias e para o que se tem na mão.</summary>
+        public static void Look(RackSize s, Transform root)
         {
-            string had = body == null ? null : plan.Key;
-            (fit, plan) = (piece, size.For(piece));
-            rows = new List<Go>[plan.Shelves, plan.Lanes];
-            for (int i = 0; i < plan.Shelves; i++) for (int j = 0; j < plan.Lanes; j++) rows[i, j] = new List<Go>();
-            if (had == plan.Key) return;
-            taken = plan.Lanes;
-            var old = body;
-            body = new RackBody(go.transform, plan, size.Floors > 1);
-            if (old != null) { body.From(old); old.Dispose(); }
-            FactoryGrid.Paint(go, FactoryGrid.Level(cell));
+            var b = new RackBody(root, s, false);
+            b.Tell(0, s.Count(Cube), 0);
+            b.Look(true);
         }
 
-        /// <summary>Só o aspeto, para as fotografias e para o que se tem na mão.</summary>
-        public static void Look(RackSize s, Transform root) => new RackBody(root, s.For(Cube), false).Look(true);
-
-        /// <summary>Quantas destas peças cabem numa estante com estas medidas.</summary>
-        public static int CountOf(RackSize s, PartShape p) => Mathf.Min(Most, s.For(p.size * PartItem.Scale).Count);
+        /// <summary>Quantas destas peças leva um pulmão com estas medidas.</summary>
+        public static int CountOf(RackSize s, PartShape p) => s.Count(p.size * PartItem.Scale);
 
         public void Set(RackMode m) => Mode = m;
 
         // ---------- Gravar ----------
 
         internal BufferRack(FactoryData.RackData d, Vector2Int cell, int rot, Transform parent)
-            : this(cell, rot, new RackSize(d.length, d.width, d.height), parent, Mathf.Max(0, d.paid), Sound(d.fit) ? d.fit : Cube)
+            : this(cell, rot, new RackSize(d.length, d.width, d.height), parent, Mathf.Max(0, d.paid))
         {
             id = d.id;
             Mode = (RackMode)Mathf.Clamp(d.mode, 0, Modes.Length - 1);
@@ -205,43 +213,68 @@ namespace Factory
             foreach (var p in d.parts ?? new List<FactoryData.RackPart>())
             {
                 if (p.s < 0 || p.s >= read.Length) continue;
-                var g = Make(new PartItem(read[p.s] ??= ShapeText.Read(d.shapes[p.s]), parent) { twist = p.twist });
+                var shape = read[p.s] ??= ShapeText.Read(d.shapes[p.s]);
+                if (p.lane >= 0) { kept.Add(new Record { shape = shape, heat = p.heat, share = p.share, twist = p.twist, since = Game.I.Steps }); continue; }
+                var g = Make(new PartItem(shape, parent) { twist = p.twist });
                 (g.item.Heat, g.item.share) = (p.heat, p.share);
-                if (p.lane >= 0 && p.lane < plan.Lanes && p.shelf >= 0 && p.shelf < plan.Shelves && kept.Count < Most && Behind(rows[p.shelf, p.lane], g) is float to) { (g.shelf, g.lane, g.to) = (p.shelf, p.lane, to); Keep(g); }
-                else if (p.lane < 0) { g.at = new Vector3(Lane, 0, p.z); line.Add(g); Put(g); }
-                else g.item.Destroy();
+                g.at.z = Mathf.Min(p.z, Last - Clear - g.half);
+                line.Add(g);
+                Put(g);
             }
-            Uncover();
+            line.Sort((a, b) => b.at.z.CompareTo(a.at.z));
+            Settle();
+            Tell();
         }
-        static bool Sound(Vector3 v) => v.x > 0.001f && v.y > 0.001f && v.z > 0.001f && v.x < 3 && v.y < 3 && v.z < 3;
 
-        /// <summary>O que se guarda dele. A que o elevador leva conta como já arrumada, e a que ia a sair volta um pouco atrás.</summary>
+        /// <summary>
+        /// Os pulmões de antes podiam ter peças de vários tipos: passa a aceitar o que tem mais, e as outras são as primeiras a sair.
+        /// </summary>
+        void Settle()
+        {
+            if (kept.Count == 0) return;
+            PartShape best = null;
+            int most = 0;
+            var seen = new List<PartShape>();
+            foreach (var k in kept)
+            {
+                if (seen.Exists(s => Same(s, k.shape))) continue;
+                seen.Add(k.shape);
+                int n = kept.FindAll(o => Same(k.shape, o.shape)).Count;
+                if (n > most) (most, best) = (n, k.shape);
+            }
+            Accept(best);
+            if (seen.Count == 1) return;
+            var others = kept.FindAll(k => !Alike(k.shape));
+            kept.RemoveAll(k => !Alike(k.shape));
+            kept.InsertRange(0, others);
+        }
+
+        /// <summary>O que se guarda dele. A que está a entrar conta como já lá dentro, e a que está a sair também.</summary>
         internal FactoryData.RackData Data(Vector2Int at)
         {
             var d = new FactoryData.RackData { cell = at, rot = rot, length = size.length, width = size.width, height = size.height, mode = (int)Mode, paid = paid, id = id, fit = fit };
             var seen = new Dictionary<PartShape, int>();
             var texts = new Dictionary<string, int>();
-            void Add(Go g, int shelf, int lane, float z)
+            void Add(PartShape shape, float heat, float share, float twist, int lane, float z)
             {
-                if (!seen.TryGetValue(g.item.Shape, out int s))
+                if (!seen.TryGetValue(shape, out int s))
                 {
-                    string t = ShapeText.Of(g.item.Shape);
+                    string t = ShapeText.Of(shape);
                     if (!texts.TryGetValue(t, out s)) { texts[t] = s = d.shapes.Count; d.shapes.Add(t); }
-                    seen[g.item.Shape] = s;
+                    seen[shape] = s;
                 }
-                d.parts.Add(new FactoryData.RackPart { s = s, shelf = shelf, lane = lane, z = z, heat = g.item.Heat, share = g.item.share, twist = g.item.twist });
+                d.parts.Add(new FactoryData.RackPart { s = s, lane = lane, z = z, heat = heat, share = share, twist = twist });
             }
-            foreach (var g in kept) Add(g, g.shelf, g.lane, 0);
-            foreach (var g in work)
-                if (g.st == St.Tira) continue;
-                else if (g.lane >= 0) Add(g, g.shelf, g.lane, 0);
-                else if (Open(Box(g.item)) is var (shelf, lane, _)) Add(g, shelf, lane, 0);
-            float front = Last + 9;
-            foreach (var g in line) Add(g, 0, -1, Mathf.Min(g.at.z, Rest(g.half, ref front)));
+            void Seen(Go g, int lane, float z) => Add(g.item.Shape, g.item.Heat, g.item.share, g.item.twist, lane, z);
+            if (leaving != null) Seen(leaving, 0, 0);
+            foreach (var k in kept) Add(k.shape, k.Heat, k.share, k.twist, 0, 0);
+            foreach (var g in inside) Seen(g, 0, 0);
+            if (pushed != null) Seen(pushed, 0, 0);
+            foreach (var g in line) Seen(g, -1, g.at.z);
             return d;
         }
 
-        // ---------- Onde cabe ----------
+        // ---------- O tipo ----------
 
         static Go Make(PartItem i)
         {
@@ -249,44 +282,38 @@ namespace Factory
             i.Halves(out float along, out float across);
             return new Go { item = i, half = along, wide = across };
         }
-        static Vector3 Box(PartItem i) { i.Halves(out float along, out float across); return new Vector3(across, i.HalfHeight, along) * 2; }
+        static Vector3 Box(PartShape s) => s.size * PartItem.Scale;
 
-        /// <summary>Até onde vai o meio de uma peça que entre agora nesta fila, ou null se já não cabe.</summary>
-        float? Behind(List<Go> row, Go g) => Behind(row, g.half);
-        float? Behind(List<Go> row, float half)
+        /// <summary>A mesma peça, venha virada como vier. Uma com mais um furo, ou de outra cor, já é outra.</summary>
+        static bool Same(PartShape a, PartShape b)
         {
-            float back = row.Count == 0 ? plan.Back : row[row.Count - 1].to - row[row.Count - 1].half - Plan.Gap;
-            return back - half * 2 < Plan.First - 0.0005f ? null : back - half;
+            if (ReferenceEquals(a, b)) return true;
+            if (Mathf.Abs(a.volume - b.volume) > 0.001f * Mathf.Max(a.volume, b.volume)) return false;
+            if (ShapeText.Of(a) == ShapeText.Of(b)) return true;
+            return Bending.Cracked(a) == Bending.Cracked(b) && Order.SameMaterials(a, b) && Order.SameColours(a, b) && a.Similarity(b) >= 0.985f;
         }
-        bool Holds(Vector3 box) => box.x <= fit.x + 0.001f && box.y <= fit.y + 0.001f;
-
-        /// <summary>O lugar para esta peça: na prateleira mais baixa, na fila mais perto. Null se não há.</summary>
-        (int shelf, int lane, float to)? Slot(Vector3 box)
+        bool Alike(PartShape s)
         {
-            return kept.Count + work.Count >= Most || !Holds(box) ? null : Open(box);
+            if (kind == null) return true;
+            if (alike.TryGetValue(s, out bool yes)) return yes;
+            if (alike.Count > 200) alike.Clear();
+            return alike[s] = Same(kind, s);
         }
-        (int shelf, int lane, float to)? Open(Vector3 box)
+        void Accept(PartShape s)
         {
-            for (int i = 0; i < plan.Shelves; i++) for (int j = 0; j < plan.Lanes; j++) if (Behind(rows[i, j], box.z / 2) is float to) return (i, j, to);
-            return null;
+            if (kind == s) return;
+            kind = s;
+            alike.Clear();
+            if (s != null) fit = Box(s);
+            body.Sample(s);
         }
-        /// <summary>Com a estante vazia, as prateleiras mudam para o tamanho desta peça se assim couber, ou se couberem bem mais.</summary>
-        bool Better(Vector3 box) => Better(box, out _);
-        bool Better(Vector3 box, out Vector3 to)
-        {
-            to = box;
-            if (kept.Count > 0 || work.Count > 0) return false;
-            // Numa linha com tamanhos misturados, contam todos.
-            foreach (var s in sizes) to = Vector3.Max(to, s);
-            var p = size.For(to);
-            if (p.Count == 0) p = size.For(to = box);
-            return p.Count > 0 && (!Holds(box) || !Holds(to) || p.Count > plan.Count * 1.2f && plan.Count < Most);
-        }
-        bool Storable(Vector3 box) => Better(box) || Slot(box) != null;
+        /// <summary>É do tipo dele e passa na portinhola?</summary>
+        bool Serves(Go g) => g.half <= DoorHalf && g.item.HalfHeight * 2 <= DoorHigh && Alike(g.item.Shape);
+        /// <summary>Esta é para guardar, se lá chegar?</summary>
+        bool Wants(Go g) => Mode != RackMode.Devolver && Serves(g) && (kind == null ? pushed == null && inside.Count == 0 : kept.Count + inside.Count + (pushed != null ? 1 : 0) < Room);
 
         // ---------- Entrar e sair ----------
 
-        float Last => size.CellsLong - 1;
         /// <summary>Onde para uma peça com a fila toda parada à frente dela.</summary>
         float Rest(float half, ref float front) { float z = Mathf.Min(Last - Clear - half, front - half); front = z - half - Apart; return z; }
         /// <summary>Até onde pode ir a frente da primeira peça: a que acabou de sair pode ter ficado parada à porta.</summary>
@@ -294,67 +321,66 @@ namespace Factory
         {
             if (gone == null) return Last + 9;
             Vector3 far = gone.t ? gone.t.position - World(Vector3.zero) : Vector3.one * 99;
-            float on = Vector3.Dot(far, Dir.World(rot)), side = Mathf.Abs(Vector3.Dot(far, Dir.World(rot + 1)) - Lane);
+            float on = Vector3.Dot(far, Dir.World(rot)), side = Mathf.Abs(Vector3.Dot(far, Dir.World(rot + 1)));
             gone.Halves(out float along, out float across);
             if (on > Last + 2 || on < Last - 0.5f || side > across + 0.35f || Mathf.Abs(far.y) > 1.2f) { gone = null; return Last + 9; }
             return on - along - Apart;
         }
-        /// <summary>No tapete dele ainda cabe mais uma, sem ficar em cima da mesa do elevador?</summary>
-        bool Fits(float half)
+        float Behind(Go door, float at, float least) => at - Mathf.Max(door.half, least) - Apart;
+        /// <summary>As n primeiras deixam lugar para mais uma à frente da portinhola da entrada?</summary>
+        bool Fits(float half, int n)
         {
             float front = Outside();
             // A que já tem lugar lá fora pode parar logo à saída: um tapete com a fila cheia não anda.
-            if (next != null && line.Count > 0) front = Last - line[0].half - Apart;
-            for (int i = next != null ? 1 : 0; i < line.Count; i++) Rest(line[i].half, ref front);
+            if (next != null && n > 0) front = Last - line[0].half - Apart;
+            for (int i = next != null ? 1 : 0; i < n; i++) Rest(line[i].half, ref front);
+            if (leaving != null) front = Mathf.Min(front, Behind(leaving, Out, 0.22f));
             return Rest(half, ref front) - half >= Clear;
         }
-        /// <summary>A mesa está livre: nem peças em cima, nem o elevador a usá-la.</summary>
-        bool Free => reserved == null && (line.Count == 0 || line[line.Count - 1].at.z - line[line.Count - 1].half >= Clear);
-        bool Table => raised || act == Do.Descarrega || work.Exists(g => g.st is St.Entra or St.Pronta or St.Volta or St.Pousa || g.st == St.Vai && g.at.x + g.wide > 0.05f);
+        /// <summary>Fica à frente da portinhola: para ser guardada já, ou porque adiante não tem lugar.</summary>
+        bool Holds(Go g, int i) => g.at.z <= In + 1e-4f && Wants(g) && (Mode == RackMode.Guardar || !Fits(g.half, i));
 
-        enum Way { Espera, Passa, Guarda }
-        Way Decide(float half, Vector3 box)
+        /// <summary>Pode entrar uma peça deste comprimento, sem ficar com um pé no tapete de trás?</summary>
+        bool Enters(float half)
         {
-            if (off || reserved != null || Table) return Way.Espera;
-            bool store = Mode == RackMode.Guardar && Storable(box);
-            if (!store && Fits(half))
-                return line.Count == 0 || line[line.Count - 1].at.z - line[line.Count - 1].half - Apart > -1 + half ? Way.Passa : Way.Espera;
-            if (!store) store = Mode == RackMode.Automatico && Blocked && Storable(box);
-            return store && act < Do.Busca && Free ? Way.Guarda : Way.Espera;
+            if (off || reserved != null || push > 0) return false;
+            float front = Outside();
+            for (int i = 0; i < line.Count; i++)
+            {
+                var g = line[i];
+                if (i == 0 && next != null) { front = Last - g.half - Apart; continue; }
+                if (leaving != null && g.at.z < Out) front = Mathf.Min(front, Behind(leaving, Out, 0.22f));
+                float z = Mathf.Min(Last - Clear - g.half, front - g.half);
+                if (Holds(g, i)) z = Mathf.Min(z, In);
+                front = Mathf.Max(z, g.at.z) - g.half - Apart;
+            }
+            if (leaving != null) front = Mathf.Min(front, Behind(leaving, Out, 0.22f));
+            float most = -1 + half;
+            return front - half >= most + Clear && (line.Count == 0 || line[line.Count - 1].at.z - line[line.Count - 1].half - Apart > most);
         }
 
         public bool EmitsTo(Vector2Int c, int dir) => dir == rot && c == OutCell;
         public override bool IsInput(Vector2Int c, int dir) => c == cell && dir == rot;
-        public override bool CanEnter(Vector2Int c, int dir) => IsInput(c, dir) && Decide(fit.z / 2, fit) != Way.Espera;
+        public override bool CanEnter(Vector2Int c, int dir) => IsInput(c, dir) && Enters(Mathf.Min(fit.z / 2, DoorHalf));
         public override bool HasRoom(PartItem i, Vector2Int c, int dir)
         {
             if (!IsInput(c, dir)) return false;
             asked = Game.I.Steps;
-            var box = Box(i);
-            return Decide(box.z / 2, box) != Way.Espera;
+            i.Halves(out float along, out _);
+            return Enters(along);
         }
         /// <summary>Há uma peça à porta.</summary>
         bool Waiting => Game.I.Steps - asked < 25;
 
-        public override void Reserve(PartItem i, Vector2Int c)
-        {
-            var box = Box(i);
-            keeping = Decide(box.z / 2, box) == Way.Guarda;
-            if (keeping && Better(box, out var to)) Shelve(to);
-            reserved = i;
-        }
+        public override void Reserve(PartItem i, Vector2Int c) => reserved = i;
         public override void Unreserve(PartItem i) { if (reserved == i) reserved = null; }
 
         public override void Enter(PartItem i, Vector2Int c, int dir, float overshoot)
         {
             reserved = null;
             var g = Make(i);
-            sizes.Add(Box(i));
-            if (sizes.Count > 12) sizes.RemoveAt(0);
-            g.at = new Vector3(Lane, 0, -1 + overshoot);
-            if (keeping && Slot(Box(i)) != null) { (g.st, g.v) = (St.Entra, Speed); work.Add(g); }
-            else line.Add(g);
-            keeping = false;
+            g.at.z = -1 + overshoot;
+            line.Add(g);
             Put(g);
         }
 
@@ -362,113 +388,68 @@ namespace Factory
         {
             if (next != null && !next.removed && line.Count > 0) next.Unreserve(line[0].item);
             next = null;
-            foreach (var g in line) g.item.Destroy();
-            foreach (var g in kept) g.item.Destroy();
-            foreach (var g in work) if (g.st != St.Tira) g.item.Destroy();
+            foreach (var g in Seen()) g.item.Destroy();
             line.Clear();
+            inside.Clear();
             kept.Clear();
-            work.Clear();
+            (pushed, leaving) = (null, null);
             body.Dispose();
+        }
+        IEnumerable<Go> Seen()
+        {
+            foreach (var g in line) yield return g;
+            foreach (var g in inside) yield return g;
+            if (pushed != null) yield return pushed;
+            if (leaving != null) yield return leaving;
         }
 
         // ---------- Andamento ----------
 
-        void Keep(Go g)
-        {
-            g.at = new Vector3(plan.LaneX(g.lane), plan.Level(g.shelf), g.to);
-            g.st = St.Quieta;
-            kept.Add(g);
-            // As que vieram no elevador já tinham o lugar marcado.
-            if (!rows[g.shelf, g.lane].Contains(g)) rows[g.shelf, g.lane].Add(g);
-            Put(g);
-            FactoryGrid.Paint(g.item.t.gameObject, Storey.Of(g.item.t.position.y));
-        }
-        void Take(Go g) { kept.Remove(g); rows[g.shelf, g.lane].Remove(g); }
-
-        /// <summary>Com muitas peças, as que ficam tapadas pelas outras não se desenham.</summary>
-        void Uncover()
-        {
-            int top = 0;
-            foreach (var g in kept) top = Mathf.Max(top, g.shelf);
-            float ground = FactoryGrid.World(cell).y;
-            for (int i = 0; i < plan.Shelves; i++)
-            {
-                // À vista de um andar, a estante aparece cortada pelo teto dele: a prateleira que fica logo abaixo também se vê de cima.
-                bool open = i >= top - 1 || Storey.Of(ground + BeltPath.Top + plan.Level(i)) != Storey.Of(ground + BeltPath.Top + plan.Level(i + 1));
-                for (int j = 0; j < plan.Lanes; j++)
-                {
-                    var row = rows[i, j];
-                    for (int n = 0; n < row.Count; n++)
-                    {
-                        bool see = kept.Count <= 60 || open || n >= row.Count - 2;
-                        if (row[n].item.t.gameObject.activeSelf != see) row[n].item.t.gameObject.SetActive(see);
-                    }
-                }
-            }
-        }
-
         void Put(Go g) => g.item.t.SetPositionAndRotation(World(new Vector3(g.at.x, BeltPath.Top + g.at.y + g.item.HalfHeight, g.at.z)), Dir.Yaw(rot) * Quaternion.Euler(0, g.item.twist, 0));
-
-        /// <summary>O elevador arranca e trava devagar.</summary>
-        bool Rise(float to, float dt)
-        {
-            float far = Mathf.Abs(to - body.height);
-            speed = Mathf.Min(Mathf.MoveTowards(speed, LiftTop, dt * LiftPush), Mathf.Sqrt(2 * LiftPush * far) + 0.01f);
-            body.height = Mathf.MoveTowards(body.height, to, speed * dt);
-            if (Mathf.Abs(to - body.height) > 1e-4f) return false;
-            (body.height, speed) = (to, 0);
-            return true;
-        }
-        /// <summary>Leva a peça até lá, a arrancar e a travar. Devolve o que andou.</summary>
-        static float Run(Go g, ref float at, float to, float dt)
-        {
-            float far = Mathf.Abs(to - at), was = at;
-            g.v = Mathf.Min(Mathf.MoveTowards(g.v, Quick, dt * Push), Mathf.Sqrt(2 * Push * far) + 0.02f);
-            at = Mathf.MoveTowards(at, to, g.v * dt);
-            if (Mathf.Abs(to - at) < 1e-4f) (at, g.v) = (to, 0);
-            return at - was;
-        }
 
         public override void Tick(float dt)
         {
             if (!off || next != null) Ride(dt);
             else still = 0;
-            if (!off) Lifting(dt);
-            body.Lamp(off ? -1 : Full ? 2 : Blocked ? 1 : 0);
+            if (off) { Tell(); return; }
+            Store(dt);
+            Give(dt);
+            if (push > 0 || inside.Count > 0 || leaving != null || lift > -RealVault.Sunk) body.Stir();
+            body.Pose(PadX(), lift);
+            body.Swing(dt, pushed, inside, leaving);
+            Tell();
         }
+        void Tell() => body.Tell(kept.Count, Room = Mathf.Max(kept.Count, size.Count(fit)), off ? 2 : Full ? 1 : 0);
 
-        /// <summary>O tapete ao lado da estante: as peças seguem, encostam e saem.</summary>
+        /// <summary>O tapete à frente da caixa: as peças seguem, encostam e saem.</summary>
         void Ride(float dt)
         {
-            float move = Speed * dt, front = Last + 9;
+            float move = Speed * dt, front = Outside();
             if (next != null && next.removed) next = null;
-            bool any = false, table = false;
-            front = Outside();
+            if (line.Count == 0) still = 0;
             for (int i = 0; i < line.Count; i++)
             {
                 var g = line[i];
-                float z = Mathf.Max(g.at.z, Mathf.Min(g.at.z + move, front - g.half)), rest = Last - Clear - g.half;
+                if (leaving != null && g.at.z < Out) front = Mathf.Min(front, Behind(leaving, Out, 0.22f));
+                if (g.at.z <= In + 1e-4f)
+                {
+                    if (pushed != null) front = Mathf.Min(front, Behind(pushed, In, RealVault.PadHalf));
+                    // Com a pá de fora ninguém passa por baixo da viga.
+                    else if (push > 0) front = Mathf.Min(front, In - RealVault.PadHalf - Apart);
+                }
+                float most = front - g.half, rest = Last - Clear - g.half;
+                if (Holds(g, i)) most = Mathf.Min(most, In);
+                float z = Mathf.Max(g.at.z, Mathf.Min(g.at.z + move, most));
                 if (i == 0)
                 {
                     if (next == null && z > rest && !Ahead(g.item)) z = Mathf.Max(g.at.z, rest);
-                    still = z - g.at.z < 1e-5f ? still + dt : 0;
+                    still = z - g.at.z < 1e-5f && z > 0 && leaving == null ? still + dt : 0;
                 }
-                float went = z - g.at.z;
                 front = z - g.half - Apart;
-                if (went > 0)
-                {
-                    any = true;
-                    table |= g.at.z - g.half < 0;
-                    int seg = Mathf.FloorToInt(g.at.z);
-                    if (seg >= 0 && seg < body.belt.Length) body.Belt(seg, went);
-                    if (g.at.z + g.half > seg + 1 && seg + 1 >= 0 && seg + 1 < body.belt.Length) body.Belt(seg + 1, went);
-                }
+                if (z == g.at.z) continue;
                 g.at.z = z;
                 Put(g);
             }
-            if (line.Count == 0) still = 0;
-            if (table) body.roll += move;
-            if (any) body.Stir();
             if (line.Count == 0 || line[0].at.z < Last || next == null) return;
             var first = line[0];
             line.RemoveAt(0);
@@ -490,334 +471,293 @@ namespace Factory
             return true;
         }
 
-        /// <summary>Dá-lhe lugar nesta viagem. A primeira escolhe a prateleira com mais filas livres; as outras vão para a mesma, cada uma numa fila mais perto.</summary>
-        bool Seat(Go g)
+        /// <summary>Onde está a face da pá: chega-se à peça, mete-a na portinhola e volta.</summary>
+        float PadX()
         {
-            if (trip < 0)
+            if (push <= 0) return RealVault.Home;
+            if (push < Close) return Mathf.SmoothStep(RealVault.Home, touch, push / Close);
+            if (push < Close + Shove) return Mathf.SmoothStep(touch, RealVault.Full, (push - Close) / Shove);
+            return Mathf.SmoothStep(RealVault.Full, RealVault.Home, (push - Close - Shove) / Return);
+        }
+        float touch;
+
+        /// <summary>O empurrador, e as que já passaram a portinhola: o tapete de dentro leva-as até deixarem de se ver, e aí contam-se.</summary>
+        void Store(float dt)
+        {
+            if (push > 0)
             {
-                int most = 0;
-                for (int i = 0; i < plan.Shelves; i++)
+                push += dt;
+                if (pushed != null)
                 {
-                    int n = 0;
-                    for (int j = 0; j < plan.Lanes; j++) if (Behind(rows[i, j], g) != null) n++;
-                    if (n > most) (most, trip) = (n, i);
+                    pushed.at.x = Mathf.Min(pushed.at.x, PadX() - pushed.wide);
+                    Put(pushed);
+                    if (push >= Close + Shove) { inside.Add(pushed); pushed = null; }
                 }
-                if (trip < 0) return false;
+                if (push >= Close + Shove + Return) push = 0;
             }
-            for (int j = taken - 1; j >= 0; j--)
+            else
             {
-                if (Behind(rows[trip, j], g) is not float to) continue;
-                (g.shelf, g.lane, g.to, taken) = (trip, j, to, j);
-                rows[trip, j].Add(g);
-                return true;
-            }
-            return false;
-        }
-        /// <summary>Nesta viagem ainda cabe outra?</summary>
-        bool More() { for (int j = taken - 1; j >= 0; j--) if (Behind(rows[trip, j], fit.z / 2) != null) return true; return false; }
-        void Fresh() => (trip, taken, leave, idle) = (-1, plan.Lanes, false, 0);
-
-        /// <summary>É altura de ir buscar peças à estante?</summary>
-        bool Wanted => kept.Count > 0 && reserved == null && Mode != RackMode.Guardar && Fits(kept[kept.Count - 1].half) && (Mode == RackMode.Devolver || !Waiting && still <= 0);
-        /// <summary>Vai buscar a da frente de cada fila, na prateleira da última que entrou.</summary>
-        void Fetch()
-        {
-            (act, speed, trip) = (Do.Busca, 0, kept[kept.Count - 1].shelf);
-            for (int j = 0; j < plan.Lanes; j++)
-            {
-                var row = rows[trip, j];
-                if (row.Count == 0) continue;
-                var g = row[row.Count - 1];
-                (g.st, g.moving, g.v) = (St.Tira, false, 0);
-                g.item.t.gameObject.SetActive(true);
-                work.Add(g);
-            }
-        }
-
-        void Lifting(float dt)
-        {
-            const float up = RealSorter.Up - 1e-4f, down = RealSorter.Down + 1e-4f;
-            int n = plan.Bays;
-            var lifts = body.lifts;
-            // As tiras de uma fila, a contar do tapete. A fila j é o troço n - 1 - j.
-            bool Raised(int to) { if (body.lift < up) return false; for (int j = 0; j <= to; j++) if (lifts[n - 1 - j] < up) return false; return true; }
-            bool Flat() { foreach (float a in lifts) if (a > down) return false; return true; }
-            if (act != Do.Carrega || work.Count > 0 || body.height > 0 || body.lift > RealSorter.Down || !Flat()) body.Stir();
-
-            switch (act)
-            {
-                case Do.Carrega:
-                    Rise(0, dt);
-                    bool some = false, coming = false, table = false;
-                    foreach (var g in work)
-                    {
-                        some |= g.st == St.Leva;
-                        coming |= g.st is St.Vai or St.Assenta || g.st == St.Pronta && g.lane >= 0;
-                        table |= g.st is St.Entra or St.Pronta;
-                    }
-                    idle = some && !coming && !table && reserved == null ? idle + dt : 0;
-                    if (some && !coming && Flat() && (leave || idle > Linger || !More())) (act, speed) = (Do.Sobe, 0);
-                    else if (!work.Exists(g => g.st < St.Volta) && Wanted) Fetch();
-                    break;
-                case Do.Sobe:
-                    if (!Rise(plan.Level(trip), dt)) break;
-                    foreach (var g in work) if (g.st == St.Leva) (g.st, g.v) = (St.Mete, 0);
-                    act = Do.Mete;
-                    break;
-                case Do.Mete:
-                    // Desce assim que as peças largam a plataforma: os rolos da estante levam-nas até ao fundo.
-                    if (work.Exists(g => g.st == St.Mete && g.at.z - g.half < 0.01f)) break;
-                    (act, speed) = (Do.Carrega, 0);
-                    Fresh();
-                    break;
-                case Do.Busca:
-                    if (!Rise(plan.Level(trip), dt)) break;
-                    foreach (var g in work) if (g.st == St.Tira) g.moving = true;
-                    act = Do.Tira;
-                    break;
-                case Do.Tira:
-                    if (work.Exists(g => g.st == St.Tira)) break;
-                    Uncover();
-                    (act, speed) = (Do.Traz, 0);
-                    break;
-                case Do.Traz: if (Rise(0, dt)) act = Do.Descarrega; break;
-                case Do.Descarrega:
-                    Go near = null;
-                    foreach (var g in work) if (g.st == St.Leva && (near == null || g.lane < near.lane)) near = g;
-                    if (near == null)
-                    {
-                        if (work.Exists(g => g.st == St.Volta && g.at.x - g.wide < 0.03f) || !Flat()) break;
-                        act = Do.Carrega;
-                        Fresh();
-                    }
-                    else if (Any(St.Volta, St.Pousa)) break;
-                    // Já não fazem falta à frente: voltam para o lugar delas, para o elevador ficar livre.
-                    else if (Mode == RackMode.Guardar || Mode == RackMode.Automatico && Waiting && still > Patience * 2)
-                    {
-                        if (!Flat()) break;
-                        foreach (var g in work) if (g.st == St.Leva) rows[g.shelf, g.lane].Add(g);
-                        (act, speed) = (Do.Sobe, 0);
-                    }
-                    else if (Free && Fits(near.half)) (near.st, near.moving, near.v) = (St.Volta, false, 0);
-                    break;
-            }
-
-            bool lifted = false;
-            var need = body.need;
-            System.Array.Clear(need, 0, n);
-            for (int i = work.Count - 1; i >= 0; i--)
-            {
-                var g = work[i];
-                int bay = n - 1 - g.lane;
-                switch (g.st)
+                int i = line.FindIndex(g => Mathf.Abs(g.at.z - In) < 1e-4f);
+                if (i >= 0 && Holds(line[i], i) && (Mode == RackMode.Guardar || Blocked))
                 {
-                    case St.Entra:
-                        body.roll += Run(g, ref g.at.z, Mid, dt);
-                        if (g.at.z == Mid) g.st = St.Pronta;
-                        break;
-                    case St.Pronta:
-                        if (g.lane < 0 && act == Do.Carrega && body.height == 0 && !leave && !Seat(g)) leave = true;
-                        if (g.lane < 0) break;
-                        lifted = true;
-                        for (int j = 0; j <= g.lane; j++) need[n - 1 - j] = true;
-                        if (Raised(g.lane)) (g.st, g.v) = (St.Vai, 0);
-                        break;
-                    case St.Vai:
-                    case St.Volta:
-                        bool into = g.st == St.Vai;
-                        if (!into && !g.moving && Raised(g.lane)) g.moving = true;
-                        float end = into ? plan.LaneX(g.lane) : Lane, went = into || g.moving ? Run(g, ref g.at.x, end, dt) : 0;
-                        if (!into || g.at.x + g.wide > 0.05f) { lifted = true; body.slide += went; }
-                        for (int j = 0; j <= g.lane; j++)
-                        {
-                            float edge = plan.LaneX(j) + plan.LaneWide / 2;
-                            if (into ? g.at.x + g.wide < edge - plan.LaneWide : g.at.x - g.wide > edge) continue;
-                            need[n - 1 - j] = true;
-                            body.slides[n - 1 - j] += went;
-                        }
-                        if (g.at.x == end) g.st = into ? St.Assenta : St.Pousa;
-                        break;
-                    case St.Assenta: if (lifts[bay] < down) g.st = St.Leva; break;
-                    case St.Pousa:
-                        if (body.lift >= down) break;
-                        work.RemoveAt(i);
-                        (g.st, g.lane, g.at.y) = (St.Quieta, -1, 0);
-                        line.Add(g);
-                        Put(g);
-                        continue;
-                    case St.Mete:
-                        float on = Run(g, ref g.at.z, g.to, dt);
-                        if (act == Do.Mete) body.carry[bay] += on;
-                        if (g.at.z != g.to) break;
-                        work.RemoveAt(i);
-                        Keep(g);
-                        Uncover();
-                        continue;
-                    case St.Tira:
-                        if (!g.moving) break;
-                        body.carry[bay] += Run(g, ref g.at.z, Mid, dt);
-                        if (g.at.z != Mid) break;
-                        Take(g);
-                        g.st = St.Leva;
-                        break;
+                    pushed = line[i];
+                    line.RemoveAt(i);
+                    (push, touch) = (1e-4f, pushed.wide);
+                    if (kind == null) Accept(pushed.item.Shape);
                 }
             }
-            raised = lifted;
-            body.lift = Mathf.MoveTowards(body.lift, lifted ? RealSorter.Up : RealSorter.Down, dt * Pop);
-            for (int i = 0; i < n; i++) lifts[i] = Mathf.MoveTowards(lifts[i], need[i] ? RealSorter.Up : RealSorter.Down, dt * Pop);
-            foreach (var g in work)
+            for (int i = inside.Count - 1; i >= 0; i--)
             {
-                g.at.y = g.st switch
-                {
-                    St.Mete or St.Tira => plan.Level(g.shelf),
-                    St.Leva => body.height,
-                    St.Vai => RealSorter.Up,
-                    St.Volta when g.moving => RealSorter.Up,
-                    St.Assenta or St.Volta => Mathf.Max(0, lifts[n - 1 - g.lane]),
-                    _ => Mathf.Max(0, body.lift),
-                };
+                var g = inside[i];
+                g.u = Mathf.Min(1, g.u + dt * 6);
+                g.at.x -= Speed * 1.3f * g.u * dt;
                 Put(g);
-                int layer = Storey.Of(g.item.t.position.y);
-                if (g.item.t.gameObject.layer != FactoryGrid.Layer(layer)) FactoryGrid.Paint(g.item.t.gameObject, layer);
+                if (g.at.x - g.wide > RealVault.Deep + 0.02f) continue;
+                inside.RemoveAt(i);
+                Keep(g.item);
             }
         }
+
+        void Keep(PartItem i)
+        {
+            var k = new Record { shape = i.Shape, heat = i.Heat, share = i.share, twist = i.twist, since = Game.I.Steps, ticket = i.ticket, marks = i.Marks };
+            // Chegou atravessada: sai virada como as outras.
+            Vector3 a = Box(kind), b = Box(k.shape);
+            bool Near(float x, float y) => Mathf.Abs(x - y) < 0.004f;
+            if (Mathf.Abs(k.twist) < 1 && Near(a.x, b.z) && Near(a.z, b.x) && !Near(a.x, a.z))
+            {
+                k.shape = Processor.QuarterTurn(k.shape, 1);
+                if (k.marks is var (mesh, mats, turn)) k.marks = (mesh, mats, Quaternion.Euler(0, 90, 0) * turn);
+            }
+            kept.Add(k);
+            i.Destroy();
+        }
+
+        /// <summary>É altura de devolver uma?</summary>
+        bool Ready()
+        {
+            if (kept.Count == 0 || Mode == RackMode.Guardar || lift > -RealVault.Sunk + 1e-4f) return false;
+            if (Mode == RackMode.Automatico && (Waiting || still > 0 || reserved != null || push > 0 || line.Exists(g => g.at.z < Out))) return false;
+            var k = kept[0];
+            bool side = Mathf.Abs(Mathf.Abs(k.twist) - 90) < 45;
+            float half = (side ? k.shape.size.x : k.shape.size.z) * 0.5f * PartItem.Scale, room = Mathf.Max(half, 0.22f) + Apart;
+            return Outside() >= Out + half && !line.Exists(g => g.at.z + g.half > Out - room && g.at.z - g.half < Out + half + Apart);
+        }
+
+        /// <summary>À saída as tiras sobem entre os rolos, trazem a peça até ao meio do tapete e descem.</summary>
+        void Give(float dt)
+        {
+            if (leaving == null && Ready())
+            {
+                var k = kept[0];
+                kept.RemoveAt(0);
+                var i = new PartItem(k.shape, go.transform.parent) { twist = k.twist, ticket = k.ticket };
+                (i.Heat, i.share) = (k.Heat, k.share);
+                if (k.marks is var (mesh, mats, turn)) { i.Mark(mesh, mats); i.TurnMarks(turn); }
+                leaving = Make(i);
+                leaving.at = new Vector3(RealVault.Deep + leaving.wide + 0.03f, 0, Out);
+                FactoryGrid.Paint(i.t.gameObject, FactoryGrid.Level(cell));
+                if (kept.Count == 0 && inside.Count == 0 && pushed == null) Accept(null);
+            }
+            const float up = RealVault.Rise - RealVault.Sunk, down = -RealVault.Sunk;
+            lift = Mathf.MoveTowards(lift, leaving != null && leaving.u < 1 ? up : down, Pop * dt);
+            if (leaving == null) return;
+            var g = leaving;
+            if (lift >= up - 1e-4f || g.u >= 1) g.u = Mathf.Min(1, g.u + dt / Coming);
+            g.at.x = Mathf.Lerp(RealVault.Deep + g.wide + 0.03f, 0, Glide(g.u));
+            g.at.y = Mathf.Max(0, lift);
+            if (g.u >= 1 && lift <= 0)
+            {
+                g.at.y = 0;
+                leaving = null;
+                int i = line.FindIndex(o => o.at.z < g.at.z);
+                line.Insert(i < 0 ? line.Count : i, g);
+            }
+            Put(g);
+        }
+        /// <summary>Arranca e trava devagar, a direito no meio.</summary>
+        static float Glide(float u) => u < 0.25f ? u * u / 0.375f : u > 0.75f ? 1 - (1 - u) * (1 - u) / 0.375f : (u - 0.125f) / 0.75f;
 
         // ---------- Para os ensaios ----------
 
-        internal IEnumerable<(PartItem item, Bounds box)> Everything()
-        {
-            Bounds Of(Go g) { var b = Box(g.item); return new Bounds(g.at + Vector3.up * b.y / 2, b); }
-            foreach (var g in kept) yield return (g.item, Of(g));
-            foreach (var g in line) yield return (g.item, Of(g));
-            foreach (var g in work) if (g.st != St.Tira) yield return (g.item, Of(g));
-        }
-        internal string Doing => act.ToString();
-        internal string State => $"{act} [{string.Join(" ", work.ConvertAll(g => g.st + ":" + g.lane))}] parado {still:0.0} a sair {next != null} reservada {reserved != null} fora {Outside():0.00} fila {string.Join(" ", line.ConvertAll(g => g.at.z.ToString("0.00")))} livre {Free} cabe {Fits(fit.z / 2)}";
-        internal Plan Now => plan;
+        /// <summary>As que se veem. As que já estão guardadas só se contam: ver Stock.</summary>
+        internal override IEnumerable<PartItem> Pieces => Everything();
+        internal IEnumerable<PartItem> Everything() { foreach (var g in Seen()) yield return g.item; }
+        /// <summary>As formas guardadas, pela ordem em que saem, e quantos graus têm agora.</summary>
+        internal IEnumerable<(PartShape shape, float heat)> Stock() { foreach (var k in kept) yield return (k.shape, k.Heat); }
+        internal PartShape Kind => kind;
+        internal string State => $"empurra {push:0.00} a sair {leaving != null} parado {still:0.0} seguinte {next != null} reservada {reserved != null} fora {Outside():0.00} fila {string.Join(" ", line.ConvertAll(g => g.at.z.ToString("0.00")))}";
+        internal (int percent, int light) Reads => body.Reads;
+        internal float Lifted => lift;
     }
 
     /// <summary>O desenho de um pulmão e o que nele se mexe. Só se acerta quando alguém o vê.</summary>
     sealed class RackBody
     {
-        readonly Transform t;
+        sealed class Flap { public Transform t; public float a, v; }
+
+        readonly Transform t, pad, pull, niche;
         readonly Part.Group g = new Part.Group();
         readonly Plan plan;
-        readonly Transform car, stripA, spliceA;
-        readonly Transform[] rolls = new Transform[RealSorter.Rolls], load, stripB, spliceB, joints, lamps = new Transform[3];
-        readonly RealRun chain;
+        readonly Transform[] still = new Transform[2], glow = new Transform[3];
+        readonly Flap[][] flaps = { new Flap[RealVault.Strips], new Flap[RealVault.Strips] };
+        readonly bool[] stirred = new bool[2];
+        readonly VaultPanel panel;
         readonly Vector3 middle;
         readonly float round;
-        int lamp = -2;
+        int lamp = -1, has, fits;
+        float padX = RealVault.Home, lift = -RealVault.Sunk;
         bool stale = true;
 
-        internal readonly float[] belt;
-        /// <summary>Os rolos e as tiras de cada troço da plataforma, e quais têm de estar em cima.</summary>
-        internal readonly float[] carry, slides, lifts;
-        internal readonly bool[] need;
-        internal float roll, slide, lift = RealSorter.Down, height;
-
-        /// <param name="tall">Passa para o andar de cima: cada andar só mostra a parte dele.</param>
-        internal RackBody(Transform root, Plan p, bool tall)
+        internal RackBody(Transform root, RackSize size, bool? cut = null)
         {
-            plan = p;
-            string key = " " + p.Key;
+            var p = plan = size.Case;
             t = new GameObject("Modelo").transform;
             t.SetParent(root, false);
-            // A origem do modelo é o canto entre o tapete, a mesa e a estante; a do pulmão é o meio da mesa.
-            t.localPosition = new Vector3(-RealBuffer.Lane, 0, -RealBuffer.LiftZ);
+            // A origem do modelo é o meio do tapete e da caixa; a do pulmão é o meio da primeira célula.
+            t.localPosition = new Vector3(0, 0, (size.CellsLong - 1) / 2f);
             t.gameObject.layer = root.gameObject.layer;
-            Show("corpo" + key, k => RealBuffer.Body(k.On, p));
-            car = Show("plataforma" + key, k => RealBuffer.Carriage(k.On, p));
-            for (int i = 0; i < rolls.Length; i++) rolls[i] = Show("rolo", k => RealSorter.Roller(k.On));
-            load = new Transform[RealBuffer.Rolls * p.Bays];
-            for (int i = 0; i < load.Length; i++)
+            Show("corpo " + p.Key, k => RealVault.Body(k.On, p));
+            pad = Show("empurrador", k => RealVault.Pusher(k.On));
+            pull = Show("tiras", k => RealVault.Pull(k.On));
+            for (int d = 0; d < 2; d++)
             {
-                load[i] = Show($"rolo {p.RollHalf:0.000}", k => RealSorter.Roller(k.On, p.RollHalf), car);
-                load[i].localPosition = new Vector3(p.BayX(i / RealBuffer.Rolls), -RealSorter.RollR, (i % RealBuffer.Rolls - (RealBuffer.Rolls - 1) / 2) * RealSorter.RollPitch);
+                float mid = d == 0 ? p.In : p.Out;
+                still[d] = Show("cortina", k => RealVault.Closed(k.On));
+                still[d].localPosition = new Vector3(0, 0, mid);
+                for (int i = 0; i < RealVault.Strips; i++)
+                {
+                    var f = flaps[d][i] = new Flap { t = Show("tira", k => RealVault.Strip(k.On)) };
+                    f.t.localPosition = new Vector3(RealVault.Curtain, RealVault.Hinge, mid + RealVault.StripZ(i));
+                    f.t.gameObject.SetActive(false);
+                }
             }
-            for (int i = 0; i < rolls.Length; i++) rolls[i].localPosition = new Vector3(RealBuffer.Lane, BeltPath.Top - RealSorter.RollR, RealBuffer.LiftZ + (i - (rolls.Length - 1) / 2) * RealSorter.RollPitch);
-            stripA = Show("tiras", k => RealSorter.Strips(k.On));
-            spliceA = Show("emendas", k => RealSorter.Splice(k.On), stripA);
-            (carry, slides, lifts, need) = (new float[p.Bays], new float[p.Bays], new float[p.Bays], new bool[p.Bays]);
-            for (int i = 0; i < p.Bays; i++) lifts[i] = RealSorter.Down;
-            (stripB, spliceB) = (new Transform[p.Bays], new Transform[p.Bays]);
-            for (int i = 0; i < p.Bays; i++)
-            {
-                stripB[i] = Show($"tiras {p.Reach:0.000}", k => RealSorter.Strips(k.On, p.Reach), car);
-                spliceB[i] = Show("emendas", k => RealSorter.Splice(k.On), stripB[i]);
-            }
-            belt = new float[p.CellsZ - 1];
-            joints = new Transform[belt.Length];
-            for (int i = 0; i < joints.Length; i++) joints[i] = Show("grampos", k => RealLine.Joint(k.On));
-            var (links, pitch) = RealBuffer.Links(p);
-            chain = new RealRun("Corrente", t, "RealSteel", pitch, links, Vector3.right, new System.Action<Mold>[] { m => RealLift.ChainLink(m, pitch, 0.02f, true), m => RealLift.ChainLink(m, pitch, 0.02f, false) }, p.Chains);
-            foreach (var r in chain.go.GetComponentsInChildren<Renderer>()) { g.Near(r); Crowd.Alone(r); }
-            for (int i = 0; i < 3; i++) { int w = i; lamps[i] = Show("luz " + i, k => RealLine.Glow(k.On, w)); lamps[i].localPosition = RealBuffer.Lamp; }
-            Pose(true);
-            if (tall) g.Dress(Storey.Of, new HashSet<Transform>(lamps));
+            for (int i = 0; i < 3; i++) { int w = i; glow[i] = Show("luz " + i, k => RealVault.Glow(k.On, w)); glow[i].localPosition = p.Beacon; glow[i].gameObject.SetActive(false); }
+            niche = Kit.Show("Montra", t, null).transform;
+            var r = niche.GetComponent<MeshRenderer>();
+            r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            r.SetShaderUserValue(1);
+            g.Near(r);
+            Crowd.Alone(r);
+            var wall = new GameObject("Ecrã").transform;
+            wall.SetParent(t, false);
+            wall.gameObject.layer = t.gameObject.layer;
+            (wall.localPosition, wall.localRotation) = (VaultPanel.At, VaultPanel.Turn);
+            panel = new VaultPanel(wall);
+            Crowd.Alone(panel.Screen);
+            Move();
+            // Se passa para o andar de cima, cada andar só mostra a parte dele.
+            if (cut ?? size.Floors > 1) g.Dress(Storey.Of, new HashSet<Transform>(glow));
             g.Close(t.gameObject);
-            var all = new Bounds(t.position, Vector3.zero);
-            foreach (var r in t.GetComponentsInChildren<Renderer>(true)) all.Encapsulate(r.bounds);
-            (middle, round) = (t.InverseTransformPoint(all.center), all.extents.magnitude + 0.5f);
-            Lamp(-1);
+            middle = new Vector3(-p.Wide / 2, p.High / 2, 0);
+            round = new Vector3(p.Wide + 1, p.High, p.Long).magnitude / 2 + 0.5f;
+            Sample(null);
             t.gameObject.AddComponent<RackLook>().body = this;
         }
 
-        Transform Show(string n, System.Action<RealSaw.Link> make, Transform under = null) => Part.Get("Pulmão, " + n, make).Show(under ? under : t, g);
-
-        /// <summary>As prateleiras mudaram, mas o que mexe continua onde estava.</summary>
-        internal void From(RackBody o)
-        {
-            o.belt.CopyTo(belt, 0);
-            (roll, slide, lift, height) = (o.roll, o.slide, o.lift, o.height);
-        }
+        Transform Show(string n, System.Action<RealSaw.Link> make) => Part.Get("Pulmão, " + n, make).Show(t, g);
 
         internal void Dispose()
         {
-            Object.Destroy(chain.Mesh);
+            panel.Dispose();
             Object.Destroy(t.gameObject);
         }
 
-        internal void Stir() => stale = true;
-        internal void Belt(int cell, float went) => belt[cell] += went;
-
-        /// <summary>0 verde: anda. 1 amarelo: a saída parou e ele está a guardar. 2 vermelho: já não cabe mais nada. -1 apagada.</summary>
-        internal void Lamp(int which)
+        /// <summary>A peça da montra: a que ele aceita, em pequeno. Vazio, não tem nenhuma.</summary>
+        internal void Sample(PartShape s)
         {
+            niche.gameObject.SetActive(s != null);
+            if (s == null) return;
+            niche.GetComponent<MeshFilter>().sharedMesh = s.Mesh;
+            niche.GetComponent<MeshRenderer>().sharedMaterials = Mats.ForShape(s);
+            float k = 0.19f / Mathf.Max(s.size.x, s.size.y, s.size.z);
+            niche.localScale = Vector3.one * k;
+            niche.localPosition = plan.Niche + Vector3.up * (s.size.y * k / 2);
+            niche.localRotation = Quaternion.Euler(0, -24, 0);
+        }
+
+        /// <summary>O ecrã e a luz de cima: 0 verde, 1 vermelha, 2 apagada.</summary>
+        internal void Tell(int has, int fits, int which)
+        {
+            if (has != this.has || fits != this.fits) panel.Set(this.has = has, this.fits = fits);
             if (which == lamp) return;
             lamp = which;
-            for (int i = 0; i < 3; i++) lamps[i].gameObject.SetActive(i == which);
+            for (int i = 0; i < 3; i++) glow[i].gameObject.SetActive(i == which);
+        }
+        /// <summary>Para os ensaios: o que se lê no ecrã e a cor da luz de cima.</summary>
+        internal (int percent, int light) Reads => (VaultPanel.Percent((int)panel.Reading(0), (int)panel.Reading(1)), lamp);
+
+        internal void Stir() => stale = true;
+        internal void Pose(float pad, float up) => (padX, lift) = (pad, up);
+
+        /// <summary>
+        /// As cortinas: cada tira é um pêndulo que não pode entrar na peça. Pousa na aresta de cima e arrasta por cima dela, para o
+        /// lado para onde a peça vai. Positivo é para dentro da caixa.
+        /// </summary>
+        internal void Swing(float dt, BufferRack.Go pushed, List<BufferRack.Go> inside, BufferRack.Go leaving)
+        {
+            for (int d = 0; d < 2; d++)
+            {
+                bool any = d == 0 ? pushed != null || inside.Count > 0 : leaving != null;
+                if (!any && !stirred[d]) continue;
+                bool move = false;
+                int side = d == 0 ? 1 : -1;
+                for (int i = 0; i < RealVault.Strips; i++)
+                {
+                    var f = flaps[d][i];
+                    float z = RealVault.StripZ(i), need = 0;
+                    if (d == 1) { if (leaving != null) need = Lean(leaving, z, side); }
+                    else
+                    {
+                        if (pushed != null) need = Lean(pushed, z, side);
+                        foreach (var o in inside) need = Mathf.Max(need, Lean(o, z, side));
+                    }
+                    f.v += (-22 * Mathf.Sin(f.a) - 5.5f * f.v) * dt;
+                    f.a += f.v * dt;
+                    if (need > 0 && f.a * side < need) (f.a, f.v) = (need * side, 0);
+                    // Do lado de onde vem, a peça que ainda lá está não a deixa voltar para trás.
+                    if (need <= 0 && f.a * side < 0) { f.a = 0; f.v *= -0.2f; }
+                    if (need <= 0 && Mathf.Abs(f.a) < 0.004f && Mathf.Abs(f.v) < 0.03f) (f.a, f.v) = (0, 0);
+                    move |= f.a != 0;
+                }
+                stale = true;
+                stirred[d] = move;
+            }
+        }
+        /// <summary>Quanto uma tira tem de abrir para não entrar nesta peça.</summary>
+        static float Lean(BufferRack.Go g, float z, int side)
+        {
+            if (Mathf.Abs(z) > g.half + RealVault.StripWide / 2) return 0;
+            // Quanto a frente da peça já passou o plano da cortina, e quanto falta à traseira para lá chegar.
+            float p = side > 0 ? RealVault.Curtain - (g.at.x - g.wide) : g.at.x + g.wide - RealVault.Curtain, down = RealVault.Hinge - (BeltPath.Top + g.at.y + g.item.HalfHeight * 2) - 0.004f;
+            if (p <= 0) return 0;
+            float drag = Mathf.Acos(Mathf.Clamp(down / RealVault.StripLong, -1, 1));
+            return p - 2 * g.wide >= Mathf.Sin(drag) * RealVault.StripLong ? 0 : Mathf.Min(Mathf.Atan2(p + 0.003f, Mathf.Max(0.01f, down)), drag);
         }
 
         internal void Look(bool now = false)
         {
+            panel.Tick(Time.deltaTime, now);
             if (!stale && !now) return;
-            float away = now ? 0 : Crowd.Sight(t.TransformPoint(middle), round);
-            if (away == float.PositiveInfinity) return;
+            if (!now && Crowd.Sight(t.TransformPoint(middle), round) == float.PositiveInfinity) return;
             stale = false;
-            Pose(away < Crowd.Near + 1);
+            Move();
         }
 
-        void Pose(bool near)
+        void Move()
         {
-            Quaternion a = Quaternion.Euler(roll / RealSorter.RollR * Mathf.Rad2Deg, 0, 0);
-            if (near)
+            pad.localPosition = new Vector3(padX, 0, plan.In);
+            pull.localPosition = new Vector3(0, BeltPath.Top + lift, plan.Out);
+            for (int d = 0; d < 2; d++)
             {
-                foreach (var r in rolls) r.localRotation = a;
-                for (int i = 0; i < load.Length; i++) load[i].localRotation = Quaternion.Euler(carry[i / RealBuffer.Rolls] / RealSorter.RollR * Mathf.Rad2Deg, 0, 0);
-                spliceA.localPosition = RealSorter.SpliceAt(slide, out var q);
-                spliceA.localRotation = q;
-                for (int i = 0; i < spliceB.Length; i++) { spliceB[i].localPosition = RealSorter.SpliceAt(slides[i], out q, plan.Reach); spliceB[i].localRotation = q; }
-                for (int i = 0; i < joints.Length; i++)
+                bool stir = stirred[d];
+                if (still[d].gameObject.activeSelf == stir) still[d].gameObject.SetActive(!stir);
+                foreach (var f in flaps[d])
                 {
-                    joints[i].localPosition = RealLine.JointAt(belt[i], i + 0.002f, i + 1, out q) + Vector3.right * RealBuffer.Lane;
-                    joints[i].localRotation = q;
+                    if (f.t.gameObject.activeSelf != stir) f.t.gameObject.SetActive(stir);
+                    if (stir) f.t.localRotation = Quaternion.Euler(0, 0, -f.a * Mathf.Rad2Deg);
                 }
-                chain.Set(height, height, s => RealBuffer.ChainAt(s, plan));
             }
-            car.localPosition = new Vector3(plan.Mid, BeltPath.Top + height, RealBuffer.CarZ);
-            stripA.localPosition = new Vector3(RealBuffer.Lane, BeltPath.Top + lift, RealBuffer.LiftZ);
-            for (int i = 0; i < stripB.Length; i++) stripB[i].localPosition = new Vector3(plan.BayX(i), lifts[i], 0);
         }
     }
 

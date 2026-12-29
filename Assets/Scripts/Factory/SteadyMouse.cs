@@ -8,7 +8,8 @@ namespace Factory
     /// <summary>
     /// A meio de um arrasto, um rato pode dizer que se largou o botão e voltar a dizer que está carregado uns milésimos depois. O mesmo
     /// acontece se outra janela ficar à frente por um instante. O jogo acabava ali o tapete ou a área e começava outra. Aqui, depois de o
-    /// rato já ter andado, só conta como largado se continuar largado durante Grace. Os cliques sem arrastar não esperam nada.
+    /// rato já ter andado, só conta como largado se continuar largado durante Grace. Os cliques sem arrastar não esperam nada, mas um segundo clique que
+    /// venha antes de Twice é o mesmo clique a tremer: sem isto uma estrela ligava-se e desligava-se logo.
     /// Vale para tudo, porque se corrige o que o rato diz antes de alguém o ler.
     /// </summary>
     public static class SteadyMouse
@@ -16,14 +17,17 @@ namespace Factory
         /// <summary>Quanto tem de ficar largado para contar, em segundos.</summary>
         public const float Grace = 0.12f;
 
+        /// <summary>Ninguém clica duas vezes em menos tempo do que isto, em segundos.</summary>
+        public const float Twice = 0.06f;
+
         /// <summary>O rato dos ensaios não treme: só o ensaio disto o liga.</summary>
         public static bool withFake;
         /// <summary>Quantas vezes já se ignorou uma largada falsa.</summary>
         public static int Ignored { get; private set; }
 
         static Mouse mouse;
-        static bool down, moved, loose;
-        static double upAt = -1;
+        static bool down, moved, loose, echo;
+        static double upAt = -1, clicked = -1, echoAt;
         static Vector2 from, still, real;
         static InputSettings.BackgroundBehavior usual;
 
@@ -34,6 +38,7 @@ namespace Factory
             InputSystem.onAfterUpdate -= After;
             Application.focusChanged -= Focus;
             (mouse, down, moved, loose, upAt) = (null, false, false, false, -1);
+            (echo, clicked) = (false, -1);
             InputSystem.onEvent += Heard;
             InputSystem.onAfterUpdate += After;
             Application.focusChanged += Focus;
@@ -49,6 +54,15 @@ namespace Factory
             if (down && m != mouse) return;
             if (left > 0.5f)
             {
+                if (!down && !echo && clicked >= 0 && Now - clicked < Twice)
+                {
+                    (echo, echoAt) = (true, Now);
+                    Ignored++;
+                    if (Ignored <= 50) Debug.Log($"[Rato] clique repetido ignorado, veio ao fim de {(Now - clicked) * 1000:0} ms");
+                }
+                // Se afinal ficou carregado, é um clique a sério que começou a tremer.
+                if (echo && Now - echoAt < Grace) { m.leftButton.WriteValueIntoEvent(0f, e); return; }
+                echo = false;
                 if (!down) { (mouse, down, moved, from) = (m, true, false, at); }
                 else if (upAt >= 0)
                 {
@@ -59,8 +73,9 @@ namespace Factory
                 if (!moved && (at - from).magnitude > Screen.height * 0.008f) { moved = true; Hold(true); }
                 return;
             }
+            if (echo) { (echo, clicked) = (false, Now); return; }
             if (!down) return;
-            if (!moved) { down = false; return; }
+            if (!moved) { (down, clicked) = (false, Now); return; }
             // Continua carregado e parado onde se largou, até se saber se foi a sério.
             if (upAt < 0) (upAt, still) = (Now, at);
             real = at;

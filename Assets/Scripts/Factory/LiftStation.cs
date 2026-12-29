@@ -23,6 +23,8 @@ namespace Factory
             public int entering = -1;
             /// <summary>À saída, quem vai receber a primeira peça, ou null se ela ainda espera.</summary>
             public Entity next;
+            /// <summary>À saída, só ao abrir o jogo: a primeira já tinha lugar no que vem a seguir.</summary>
+            public bool held;
         }
 
         public readonly LiftKind kind;
@@ -55,7 +57,7 @@ namespace Factory
         public float FullRate => RateAt(level) * Pace / Balance.NewPace;
         public float Rate => broken > 0 ? 0 : FullRate * Balance.WearSpeed(Balance.WearState(wear));
 
-        Lift lift;
+        internal Lift lift;
         float edge;
         Transform parent;
 
@@ -253,6 +255,7 @@ namespace Factory
             return p.reserved == null && (p.items.Count == 0 || (p.items.Count == 1 && p.entering >= 0));
         }
 
+        internal override IEnumerable<PartItem> Pieces { get { foreach (var i in lift.Items) yield return i; foreach (var p in ins) if (p != null) foreach (var i in p.items) yield return i; } }
         public override void Reserve(PartItem item, Vector2Int cell) => ins[FactoryGrid.Level(cell)].reserved = item;
         public override void Unreserve(PartItem item) { foreach (var p in ins) if (p != null && p.reserved == item) p.reserved = null; }
 
@@ -322,7 +325,7 @@ namespace Factory
             int n = Mathf.CeilToInt(dt / 0.0125f - 1e-3f);
             for (int i = 0; i < n; i++) Run(dt / n);
             // Uma peça a meio do caminho vê-se com o andar por onde vai a passar.
-            foreach (var p in lift.Items) if (p.t.gameObject.layer != FactoryGrid.Layer(Storey.Of(p.t.position.y))) FactoryGrid.Paint(p.t.gameObject, Storey.Of(p.t.position.y));
+            Storeys();
         }
 
         void Run(float dt)
@@ -405,6 +408,44 @@ namespace Factory
             p.next = null;
             if (!to.IsInput(cell, rot)) { to.Unreserve(item); item.Destroy(); return; }
             to.Enter(item, cell, rot, past);
+        }
+
+        /// <summary>Cada peça que vai no mecanismo vê-se no andar por onde passa.</summary>
+        void Storeys()
+        {
+            foreach (var p in lift.Items) if (p.t.gameObject.layer != FactoryGrid.Layer(Storey.Of(p.t.position.y))) FactoryGrid.Paint(p.t.gameObject, Storey.Of(p.t.position.y));
+        }
+
+        internal override void Pack(List<Moving> to)
+        {
+            lift.Pack(to);
+            for (int l = 0; l < ins.Length; l++)
+            {
+                for (int i = 0; ins[l] != null && i < ins[l].items.Count; i++) to.Add(new Moving { item = ins[l].items[i], spot = 0, a = l, x = ins[l].at[i] });
+                for (int i = 0; outs[l] != null && i < outs[l].items.Count; i++) to.Add(new Moving { item = outs[l].items[i], spot = 1, a = l, b = i == 0 && outs[l].next != null ? 1 : 0, x = outs[l].at[i] });
+            }
+        }
+
+        internal override void Unpack(Moving f)
+        {
+            if (f.spot >= 10) { lift.Unpack(f); return; }
+            var p = (f.spot == 0 ? ins : outs)[f.a];
+            p.items.Add(f.item);
+            p.at.Add(f.x);
+            p.held |= f.b == 1;
+            FactoryGrid.Paint(f.item.t.gameObject, f.a);
+            Place(f.item, f.a, f.x);
+        }
+
+        internal override void Rejoin()
+        {
+            Storeys();
+            for (int l = 0; l < ins.Length; l++)
+            {
+                // A que já ia a entrar volta a encostar ao batente e pede outra vez.
+                if (ins[l] is Port i && i.items.Count > 0) Place(i.items[0], l, i.at[0] = Mathf.Min(i.at[0], lift.StopAt(l, i.items[0])));
+                if (outs[l] is Port o && o.held) (o.next, o.held) = (Hold(o.items[0], OutCell(l), rot), false);
+            }
         }
 
         void Place(PartItem p, int l, float s) =>

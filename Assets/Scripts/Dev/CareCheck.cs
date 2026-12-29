@@ -266,6 +266,7 @@ namespace Factory
             yield return Wait(4);
             g.rig.LookAt(new Vector3(6, 0.9f, 11.5f), 7, -30, 28);
             g.hud.ShowCard(all[1]);
+            g.hud.Details = true;
             yield return Wait(0.8f);
             Shot("desgaste_detalhes");
             yield return Wait(0.2f);

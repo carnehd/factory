@@ -1,6 +1,8 @@
+using System;
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.UIElements;
+using H = Factory.Hud;
 
 namespace Factory
 {
@@ -31,23 +33,20 @@ namespace Factory
                 ShowWanted();
             });
 
-            wantBox = Ui.Box("panel", "dk", "ws-want-box");
-            wantBox.name = "ws-want";
-            var head = Ui.Box("row", "ws-want-head");
-            head.Add(Ui.Text("Componentes", "ws-want-title"));
-            var off = Ui.IconButton("x", null, () => { wantOpen = false; ShowWanted(); }, 14, "ws-small");
-            off.name = "ws-want-close";
-            off.tooltip = "Esconder a lista";
-            head.Add(off);
-            wantBox.Add(head);
+            wantBox = Pane("ws-want", H.Panel, D(10));
+            H.Place(wantBox, null, Side, ByResult, null, 166);
+            Pad(wantBox, 4);
+            wantBox.Add(Titled("O pedido", "ws-want-close", "Esconder a lista", () => { wantOpen = false; ShowWanted(); }));
             wantBox.Add(wantList = new ScrollView(ScrollViewMode.Vertical) { horizontalScrollerVisibility = ScrollerVisibility.Hidden });
             wantList.AddToClassList("ws-want-list");
             wantBox.style.display = DisplayStyle.None;
             ui.Add(wantBox);
 
-            lookBox = Ui.Box("panel", "dk", "ws-look");
-            lookBox.name = "ws-look";
-            var top = Ui.Box("row", "ws-look-head");
+            lookBox = Pane("ws-look", H.Panel, D(10));
+            H.Place(lookBox, null, Side, ByResult, null, 280);
+            Pad(lookBox, 5);
+            var top = Row();
+            top.AddToClassList("ws-look-head");
             // Pega-se pelo título para a tirar da frente da máquina.
             top.pickingMode = PickingMode.Position;
             top.RegisterCallback<PointerDownEvent>(e => { if (e.target != top) return; lookMove = (Vector2)e.position - lookBox.layout.position; top.CapturePointer(e.pointerId); });
@@ -61,23 +60,55 @@ namespace Factory
             });
             top.RegisterCallback<PointerUpEvent>(e => { lookMove = null; top.ReleasePointer(e.pointerId); });
             top.RegisterCallback<PointerCaptureOutEvent>(_ => lookMove = null);
-            top.Add(lookName = Ui.Text("", "ws-tech-name"));
-            var tools = Ui.Box("row");
-            var back = Ui.IconButton("undo", null, () => look.Face(), 15, "ws-small");
-            back.name = "ws-look-reset";
-            back.tooltip = "Voltar à vista do princípio";
-            tools.Add(back);
-            var close = Ui.IconButton("x", null, () => { LookAt(-1); ShowWanted(); }, 15, "ws-small");
-            close.name = "ws-look-close";
-            close.tooltip = "Fechar";
-            tools.Add(close);
-            top.Add(tools);
+            top.style.height = 20;
+            top.Add(lookName = H.Cut(H.Say("", D(32))));
+            (lookName.style.flexGrow, lookName.style.flexShrink, lookName.style.marginLeft) = (1, 1, 5);
+            top.Add(Little("ws-look-reset", "undo", "Voltar à vista do princípio", () => look.Face()));
+            top.Add(Little("ws-look-close", "x", "Fechar", () => { LookAt(-1); ShowWanted(); }));
             lookBox.Add(top);
-            look = new PieceView("ws-look-view", "Peça em grande", 364, 300);
+            look = new PieceView("ws-look-view", "Peça em grande", 270, 210);
             lookBox.Add(look.view);
             lookBox.Add(lookOf = Ui.Box("ws-look-of"));
             lookBox.style.display = DisplayStyle.None;
             ui.Add(lookBox);
+        }
+
+        /// <summary>À esquerda do cartão do resultado.</summary>
+        static readonly float ByResult = Side + D(336) + 6;
+
+        static void Pad(VisualElement e, float by) => e.style.paddingLeft = e.style.paddingRight = e.style.paddingTop = e.style.paddingBottom = by;
+
+        static Knob Little(string id, string icon, string say, Action click)
+        {
+            var b = Btn(id, icon, null, click, 19, 0, 0, 11);
+            (b.style.width, b.back, b.tooltip) = (19, Color.clear, say);
+            return b.Paint();
+        }
+
+        static VisualElement Titled(string title, string id, string say, Action close)
+        {
+            var head = Row();
+            (head.style.height, head.style.marginBottom) = (20, 3);
+            var l = H.Cut(H.Say(title, D(28)));
+            (l.style.flexGrow, l.style.flexShrink, l.style.marginLeft) = (1, 1, 5);
+            head.Add(l);
+            head.Add(Little(id, "x", say, close));
+            return head;
+        }
+
+        /// <summary>Uma linha de uma lista de peças: a imagem e o nome.</summary>
+        static Knob Listed(string id, VisualElement pic, string name, Action click)
+        {
+            var b = new Knob(click, D(8)) { name = id, tooltip = name, lit = Chosen, litInk = H.Gold };
+            (b.style.height, b.style.marginBottom, b.style.justifyContent) = (27, 2, Justify.FlexStart);
+            var room = Ui.Box();
+            (room.style.width, room.style.height, room.style.flexShrink, room.style.marginRight, room.style.marginLeft) = (30, 23, 0, 4, 2);
+            room.Add(Pictured(pic, 0, 0, 0, 0));
+            b.Add(room);
+            b.Add(b.label = H.Cut(H.Say(name, D(25))));
+            b.label.style.unityTextAlign = TextAnchor.MiddleLeft;
+            (b.label.style.flexGrow, b.label.style.flexShrink) = (1, 1);
+            return b;
         }
 
         /// <summary>O objeto do pedido e, a seguir, as peças e os passos da montagem dele. Num projeto, as peças que o fazem.</summary>
@@ -115,9 +146,11 @@ namespace Factory
             var all = wantOpen || looking >= 0 ? Wanted(o) : null;
             bool list = wantOpen && all.Count > 1;
             wantBox.style.display = list ? DisplayStyle.Flex : DisplayStyle.None;
+            // Ao lado da lista, a não ser que já a tenham arrastado.
+            if (lookBox.style.left.keyword is StyleKeyword.Null or StyleKeyword.Auto) lookBox.style.right = ByResult + (list ? 171 : 0);
             if (list)
             {
-                wantBox.style.maxHeight = Mathf.Max(200, ui.layout.height - 300);
+                wantBox.style.maxHeight = Mathf.Max(200, Mathf.Min(ui.layout.height - 300, RightEnd - Side));
                 if (wantKey != o.title)
                 {
                     wantKey = o.title;
@@ -125,18 +158,11 @@ namespace Factory
                     for (int i = 0; i < all.Count; i++)
                     {
                         int n = i;
-                        var b = Ui.Button("", () => { LookAt(looking == n ? -1 : n); ShowWanted(); }, "ws-want-row");
-                        b.name = "ws-want-" + i;
-                        b.tooltip = all[i].name;
-                        var pic = game.hud.Thumbs.Part(all[i].id, all[i].shape);
-                        pic.AddToClassList("ws-want-pic");
-                        b.Add(pic);
-                        b.Add(Ui.Text(all[i].name));
-                        wantList.Add(b);
+                        wantList.Add(Listed("ws-want-" + i, game.hud.Thumbs.Part(all[i].id, all[i].shape), all[i].name, () => { LookAt(looking == n ? -1 : n); ShowWanted(); }));
                     }
                 }
                 int row = 0;
-                foreach (var b in wantList.Children()) b.EnableInClassList("on", row++ == looking);
+                foreach (var b in wantList.Children()) ((Knob)b).On = row++ == looking;
             }
             bool big = looking >= 0;
             lookBox.style.display = big ? DisplayStyle.Flex : DisplayStyle.None;

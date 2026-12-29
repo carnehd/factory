@@ -209,7 +209,7 @@ namespace Factory
             float low = root.worldBound.height - 102, left = ordersBox.worldBound.xMin;
             foreach (var b in bottomBox.Children())
                 if (b.resolvedStyle.display != DisplayStyle.None && b.worldBound.height > 1 && b.worldBound.xMax > left) low = Mathf.Min(low, b.worldBound.yMin - 8);
-            ordersBox.style.maxHeight = Mathf.Max(320, low - 75);
+            ordersBox.style.maxHeight = Mathf.Max(320, low - 90);
             if (made.Count > 600) made.Clear();
             RefreshOrders();
         }
@@ -568,7 +568,7 @@ namespace Factory
             foreach (var kind in l.raws)
             {
                 var k = kind;
-                int Missing() => free ? 0 : Mathf.Max(0, o.Uses(k) * (o.quantity - o.delivered) - w.Have(k));
+                int Missing() => free ? 0 : w.Unlimited(k) ? 0 : Mathf.Max(0, o.Uses(k) * (o.quantity - o.delivered) - w.Have(k));
                 box.Add(LiveBox(ordersLive, () => $"{w.HasShelf(k)}{w.Stored(k)} {w.Outside(k)} {Missing()} {game.InDebt}{game.RefuseRaw(k, TruckOf(k))}", () =>
                 {
                     int missing = Missing(), coming = w.Outside(k), n = TruckOf(k);
@@ -581,7 +581,7 @@ namespace Factory
                     var t = Ui.Box("grow");
                     t.Add(Ui.Text(k.ToString(), "orders-raw-name"));
                     var line = Ui.Box("row", "orders-raw-line");
-                    line.Add(Ui.Text((shelf ? w.Stored(k) + " na estante" : "Sem estante") + (coming > 0 ? $", {coming} a caminho" : "") + ",", "orders-say"));
+                    line.Add(Ui.Text((w.Unlimited(k) ? "Estante sem fim" : shelf ? w.Stored(k) + " na estante" : "Sem estante") + (coming > 0 ? $", {coming} a caminho" : "") + ",", "orders-say"));
                     line.Add(Ui.Text(free ? "vem incluído" : missing > 0 ? "faltam " + missing : "chega", "orders-say", "orders-enough", missing > 0 ? "few" : "above"));
                     t.Add(line);
                     r.Add(t);

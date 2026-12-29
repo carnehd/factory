@@ -34,7 +34,7 @@ namespace Factory
                 var bad = new List<string>();
                 var r = About().worldBound;
                 float left = g.hud.DrawerOpen ? 332 : 20;
-                if (Mathf.Abs(r.xMin - left) > 1 || Mathf.Abs(r.yMin - 75) > 1 || Mathf.Abs(r.width - 304) > 1 || r.height > 712) bad.Add($"está em {r}");
+                if (Mathf.Abs(r.xMin - left) > 1 || Mathf.Abs(r.yMin - 90) > 1 || Mathf.Abs(r.width - 304) > 1 || r.height > 697) bad.Add($"está em {r}");
                 if (About().Q<ScrollView>() != null) bad.Add("desliza");
                 foreach (var l in About().Query<Label>().ToList())
                 {
@@ -43,7 +43,7 @@ namespace Factory
                     var need = l.MeasureTextSize(l.text, wraps ? l.contentRect.width + 1 : 0, wraps ? VisualElement.MeasureMode.Exactly : VisualElement.MeasureMode.Undefined, 0, VisualElement.MeasureMode.Undefined);
                     if (!wraps && need.x > l.contentRect.width + 1.5f || need.y > l.contentRect.height + 2 || l.worldBound.xMax > r.xMax || l.worldBound.yMax > r.yMax) bad.Add($"«{l.text}» não cabe");
                 }
-                foreach (var b in Root.Q("ring").Query(className: "round").ToList()) if (b.worldBound.Overlaps(r)) bad.Add(b.name + " por cima");
+                foreach (var b in Root.Q("ring").Query<Gem>().ToList()) if (b.worldBound.Overlaps(r)) bad.Add(b.name + " por cima");
                 if (Root.Q(className: "who") is VisualElement who && who.worldBound.Overlaps(r)) bad.Add("a etiqueta por cima");
                 if (g.hud.DrawerOpen && Root.Q("drawer").worldBound.Overlaps(r)) bad.Add("a gaveta por baixo");
                 if (Root.Q(className: "bar") is VisualElement bar && bar.worldBound.Overlaps(r)) bad.Add("a barra por baixo");
@@ -60,7 +60,31 @@ namespace Factory
             var m = g.PlaceMachine(cut, C(12, 7), 1);
             yield return Click(ScreenOf(C(12, 7), BeltPath.Top));
             yield return Wait(0.5f);
-            Check(g.hud.Shown == m && Seen(About()) && Seen(Root.Q("card-edit")), "clicar numa máquina abre os detalhes, com os botões à volta");
+            string Gems() => string.Join(" ", Root.Q("ring").Query<Gem>().ToList().ConvertAll(b => b.Q<Label>().text));
+            Check(g.hud.Shown == m && !Seen(About()) && Gems() == "Editar Duplicar Vender Reparar Melhorar Parar Mover Detalhes", "clicar numa máquina mostra só os oito losangos: " + Gems());
+            yield return MoveTo(ScreenOf(Root.Q("card-improve")));
+            yield return Wait(0.2f);
+            Shot("losangos");
+            yield return Wait(0.3f);
+            yield return ClickUi("card-improve");
+            yield return Wait(0.2f);
+            Check(Seen(Root.Q("about-extend")) && Root.Q("about-wear") == null, "Melhorar mostra a extensão do braço");
+            Shot("losangos_melhorar");
+            yield return Wait(0.3f);
+            yield return ClickUi("card-repair");
+            yield return Wait(0.2f);
+            Check(Seen(Root.Q("about-care-hand")) && Root.Q("about-extend") == null, "Reparar mostra o desgaste e as duas manutenções");
+            yield return ClickUi("card-power");
+            yield return Wait(0.3f);
+            Check(m.off && Gems().Contains("Arrancar"), "Parar pára a máquina, e passa a Arrancar: " + Gems());
+            yield return ClickUi("card-power");
+            yield return Wait(0.3f);
+            Check(!m.off && Gems().Contains("Parar"), "e arranca outra vez");
+            yield return ClickUi("card-details");
+            yield return Wait(0.5f);
+            Check(g.hud.Shown == m && Seen(About()) && Seen(Root.Q("card-edit")), "Detalhes abre a página dela, com os losangos à volta");
+            var gems = Root.Q("ring").Query<Gem>().ToList();
+            Check(gems.TrueForAll(b => b.worldBound.xMin >= About().worldBound.xMax && b.worldBound.yMin > 60 && b.worldBound.yMax < Root.Q("ring").Q(className: "who").worldBound.yMin + 1), "nenhum losango fica por baixo da página, nem o nome por baixo deles");
             Check(First("about-name") == "Corte ao meio" && First("about-material") == g.warehouse.Wanted.substance.ToString() && About().Q<TextField>() == null, $"em cima, o nome e o material: {First("about-name")}, {First("about-material")}");
             Check(Kind() == "hm" && First("about-what") == "À espera de peças" && Root.Q("about-belt") == null, "sem peças, a faixa é amarela: " + First("about-what"));
             Check(string.Join(" ", All("about-value")) == $"{Mathf.FloorToInt(60 / cut.CycleTime(g.warehouse.Wanted.substance))} 0 3 €", "três números: " + string.Join(" / ", All("about-value")));
@@ -112,8 +136,9 @@ namespace Factory
             // Fechar.
             yield return ClickUi("about-close");
             yield return Wait(0.2f);
-            Check(g.hud.Shown == null && !Seen(About()), "o X fecha e larga a máquina");
+            Check(g.hud.Shown == m && !Seen(About()) && Seen(Root.Q("card-edit")), "o X fecha a página, e a máquina continua escolhida");
             g.hud.ShowCard(m);
+            g.hud.Details = true;
             yield return Wait(0.3f);
             g.hud.Back();
             yield return Wait(0.2f);

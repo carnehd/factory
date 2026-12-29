@@ -34,7 +34,7 @@ namespace Factory.Dev
             // Pôr na linha, no lugar da máquina do exemplo.
             G.RemoveEntity(G.grid[C(9, 7)]);
             var red = MachineBlueprint.Booth(0);
-            Check(!G.CanPlace(C(9, 7), 1, red) && G.CanPlace(C(9, 7), 1), "precisa de 2 por 2 células: com um tapete numa delas não cabe");
+            Check(G.CanPlace(C(9, 7), 1, red) && G.Under(Machine.Footprint(C(9, 7), 1, red)).Count > 0, "com um tapete numa das 2 por 2 células também cabe: fica no lugar dele");
             G.RemoveEntity(G.grid[C(10, 7)]);
             int money = G.Money;
             var m = G.PlaceMachine(red, C(9, 7), 1);

@@ -18,6 +18,7 @@ namespace Factory
         public int Paid => paid;
         public override int Refund => Mathf.Max(0, paid - ArmCare.Owed(wear));
         public MachineCore Core => core;
+        internal override IEnumerable<PartItem> Pieces => core.Inside;
         /// <summary>Peças feitas antes de a máquina ser refeita ou mudada de sítio.</summary>
         int before;
         public int Made => before + core.Processed;
@@ -301,6 +302,14 @@ namespace Factory
             }
             reservedBy = null;
             core.Receive(item);
+        }
+
+        internal override void Pack(List<Moving> to) => core.Pack(to);
+        internal override void Unpack(Moving f) => core.Unpack(f);
+        internal override void Rejoin()
+        {
+            core.Rejoin((slot, item) => Hold(item, OutCell(slot), OutDir(slot)) != null);
+            if (bp.IsThrough && Game.I.grid[OutCell(0)] is Belt b) foreach (var p in b.Pieces) core.Adopt(p);
         }
 
         public override void Tick(float dt)

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using UnityEngine;
 using UnityEngine.InputSystem;
 using UnityEngine.UIElements;
@@ -17,8 +18,9 @@ namespace Factory
         int tab;
         string structure;
         /// <summary>O desenho que se está a perguntar se é para remover, e o último removido, que ainda se pode trazer de volta.</summary>
-        MachineBlueprint leaving, gone;
-        int goneAt;
+        MachineBlueprint leaving;
+        /// <summary>As últimas que se apagaram, com o lugar de cada uma.</summary>
+        List<(MachineBlueprint bp, int at)> gone;
 
         public void Open(Window w) => Open(w, 0);
 
@@ -26,8 +28,10 @@ namespace Factory
         {
             opened = w;
             tab = onTab;
-            leaving = gone = null;
-            toast.EnableInClassList("in-window", w != Window.None);
+            (leaving, gone, picked, sure) = (null, null, null, null);
+            origin = Origin.None;
+            DressPage(w == Window.Add);
+            toast.EnableInClassList("in-window", w is not (Window.None or Window.Add));
             window.style.display = w != Window.None ? DisplayStyle.Flex : DisplayStyle.None;
             if (w == Window.None) { window.Clear(); windowLive.Clear(); RefreshBar(); return; }
             CloseStrip();
@@ -310,17 +314,19 @@ namespace Factory
             {
                 var box = Ui.Box();
                 var kinds = new List<RawKind>();
-                foreach (var s in w.shelves) if (!kinds.Contains(s.kind)) kinds.Add(s.kind);
-                if (kinds.Count == 0) box.Add(Ui.Text("Ainda não há estantes.", "muted"));
+                foreach (var s in w.shelves) if (!s.endless && !kinds.Contains(s.kind)) kinds.Add(s.kind);
+                foreach (var s in w.shelves) if (s.endless) box.Add(Ui.Text(s.kind.substance + ": sem fim", "muted"));
+                if (w.shelves.Count == 0) box.Add(Ui.Text("Ainda não há estantes.", "muted"));
                 foreach (var k in kinds)
                 {
-                    int room = w.shelves.FindAll(s => s.kind == k).Count * Shelf.Capacity;
+                    int room = w.shelves.FindAll(s => s.kind == k && !s.endless).Count * Shelf.Capacity;
                     var r = Ui.Box("shelf-line");
                     var names = Ui.Box("row", "between");
                     names.Add(Ui.Text(Capital(RawLoad.Name(k)), "muted"));
-                    names.Add(Ui.Text($"{w.Stored(k)} de {room}", "value"));
+                    int has = w.shelves.FindAll(s => s.kind == k && !s.endless).Sum(s => s.Count);
+                    names.Add(Ui.Text($"{has} de {room}", "value"));
                     r.Add(names);
-                    r.Add(Ui.Bar(w.Stored(k) / (float)room));
+                    r.Add(Ui.Bar(has / (float)room));
                     box.Add(r);
                 }
                 return box;
@@ -418,7 +424,7 @@ namespace Factory
             Step("amount-more", "plus", at + 1);
             var stock = Ui.Box("grow", "stock");
             stock.Add(Ui.Text(Capital(RawLoad.Name(Picked)), "value"));
-            stock.Add(LiveText(windowLive, () => $"{w.Stored(Picked)} nas estantes, {w.Outside(Picked)} a chegar", "muted"));
+            stock.Add(LiveText(windowLive, () => $"{(w.Unlimited(Picked) ? "Sem fim" : w.Stored(Picked).ToString())} nas estantes, {w.Outside(Picked)} a chegar", "muted"));
             line.Add(stock);
             int price = Balance.RawTotal(Picked, amount);
             var order = Ui.IconButton("truck", "Encomendar: " + Ui.Euro(price), OrderRaw, 28, "primary", "order-button");
@@ -609,7 +615,7 @@ namespace Factory
             side.Add(StateChip(windowLive, () => StateOf(d)));
             side.Add(LiveFact(windowLive, "Recebe", () => RawLoad.Name(d.Wanted)));
             side.Add(LiveFact(windowLive, "Na mesa", () => d.Count == 1 ? "1 peça" : d.Count + " peças"));
-            side.Add(LiveFact(windowLive, "Nas estantes", () => w.Stored(d.Wanted).ToString()));
+            side.Add(LiveFact(windowLive, "Nas estantes", () => w.Unlimited(d.Wanted) ? "Sem fim" : w.Stored(d.Wanted).ToString()));
             side.Add(LiveFact(windowLive, "Já mandou para a linha", () => d.Sent.ToString()));
             side.Add(Ui.Box("grow"));
             var box = Ui.Box("action-grid");
@@ -663,108 +669,6 @@ namespace Factory
                 foreach (var m in l.machines) foreach (var p in Machine.Footprint(m.cell, m.rot, l.designs[m.design])) Square(p, new Color(0.12f, 0.64f, 0.54f));
             };
             return v;
-        }
-
-        // ---------- Adicionar máquina ----------
-
-        static bool Fits(MachineBlueprint bp, int group) => group == 0 || bp.steps.Exists(s => group == (s.type switch
-        {
-            ToolType.Lamina or ToolType.Broca or ToolType.Fresa => 1, ToolType.Junta => 3, ToolType.Tinta => 4, _ => 2
-        }));
-
-        /// <summary>As empilhadoras que se podem juntar à fábrica, todas grátis.</summary>
-        void TruckCards(VisualElement list)
-        {
-            var cells = new List<VisualElement>();
-            for (int i = 0; i < Forklift.Types; i++)
-            {
-                int type = (i + Forklift.Small) % Forklift.Types;
-                var c = Ui.Box("inner", "design");
-                var top = Ui.Box("row");
-                top.Add(Pic(thumbs.Truck(type), null, "design-pic"));
-                var facts = Ui.Box("design-facts");
-                facts.Add(Ui.Text(Forklift.Price == 0 ? "Grátis" : Ui.Euro(Forklift.Price), "big-title"));
-                int there = game.warehouse.trucks.FindAll(f => f.type == type).Count;
-                if (there > 0) facts.Add(Ui.Text(there + " na fábrica", "muted"));
-                top.Add(facts);
-                c.Add(top);
-                c.Add(Ui.Text(Forklift.NameOf(type), "design-name"));
-                c.Add(Ui.Text(Forklift.TextOf(type), "muted", "wrap"));
-                var row = Ui.Box("row", "design-buttons");
-                var add = Ui.Button("Adicionar", () => { if (game.AddForklift(type) != null) Rebuild(); }, "yellow", "grow");
-                add.name = "forklift-add-" + type;
-                row.Add(add);
-                c.Add(row);
-                cells.Add(c);
-            }
-            Grid(list, 4, cells, "design-row");
-        }
-
-        static void AddNamed(VisualElement to, string name, VisualElement b)
-        {
-            b.name = name;
-            to.Add(b);
-        }
-
-        void BuildAdd()
-        {
-            var body = Frame("Adicionar máquina", "Todas  " + (game.library.items.Count + 1), "Cortar", "Dar forma", "Juntar", "Pintar", "Empilhadoras");
-            var list = Scroll("grow");
-            body.Add(list);
-            if (tab == 5) { TruckCards(list); return; }
-            var draw = Ui.IconButton("pen", "Desenhar\nmáquina nova", () => game.OpenWorkshop(null), 48, "big", "primary", "draw-new");
-            draw.name = "open-workshop";
-            var cells = new List<VisualElement> { draw };
-            var all = new List<MachineBlueprint> { NewBooth };
-            all.AddRange(game.library.items);
-            if (gone != null) all.Insert(Mathf.Min(goneAt + 1, all.Count), gone);
-            foreach (var bp in all)
-            {
-                if (!Fits(bp, tab)) continue;
-                var b = bp;
-                var c = Ui.Box("inner", "design");
-                var top = Ui.Box("row");
-                top.Add(Pic(thumbs.Machine(bp), IconOf(bp), "design-pic"));
-                var facts = Ui.Box("design-facts");
-                facts.Add(Ui.Text(Ui.Euro(bp.Cost), "big-title"));
-                facts.Add(Ui.Text(bp.IsBooth ? "2 por 2 células" : bp.IsGlass ? "3 por 3 células" : bp.steps.Count == 1 ? "1 passo" : bp.steps.Count + " passos", "muted"));
-                int there = game.grid.entities.FindAll(e => e is Machine m && (m.bp.id == b.id || m.bp.IsBooth && b.IsBooth)).Count;
-                if (there > 0) facts.Add(Ui.Text(there + " na fábrica", "muted"));
-                top.Add(facts);
-                c.Add(top);
-                var row = Ui.Box("row", "design-buttons");
-                if (b == gone)
-                {
-                    c.Add(Ui.Text(bp.name, "design-name"));
-                    c.Add(Ui.Text("Removida da lista.", "muted", "one-line"));
-                    AddNamed(row, "design-undo", Ui.Button("Anular", () => { gone = null; game.RestoreDesign(b, goneAt); }, "blue", "grow"));
-                }
-                else if (b == leaving)
-                {
-                    c.Add(Ui.Text($"Remover {bp.name}?", "design-name"));
-                    c.Add(Ui.Text(there == 0 ? "Não há nenhuma na fábrica." : there == 1 ? "Há 1 na fábrica. Fica lá." : $"Há {there} na fábrica. Ficam lá.", "muted", "one-line"));
-                    AddNamed(row, "design-sure", Ui.Button("Remover", () =>
-                    {
-                        (leaving, gone, goneAt) = (null, b, game.library.items.IndexOf(b));
-                        game.RemoveDesign(b);
-                    }, "red", "grow"));
-                    AddNamed(row, "design-keep", Ui.Button("Cancelar", () => { leaving = null; Rebuild(); }, "white", "grow", "design-keep"));
-                }
-                else
-                {
-                    c.Add(Ui.Text(bp.name, "design-name"));
-                    c.Add(Ui.Text(StepsOf(bp), "muted", "one-line"));
-                    row.Add(Ui.Button("Colocar", () => game.build.SetMode(BuildMode.Machine, b), "yellow", "grow"));
-                    if (!b.IsBooth)
-                    {
-                        row.Add(Ui.IconButton("pen", null, () => game.OpenWorkshop(b), 20, "blue", "design-edit"));
-                        AddNamed(row, "design-remove-" + b.id, Ui.IconButton("trash", null, () => { leaving = b; Rebuild(); }, 20, "red", "design-edit"));
-                    }
-                }
-                c.Add(row);
-                cells.Add(c);
-            }
-            Grid(list, 4, cells, "design-row");
         }
     }
 }

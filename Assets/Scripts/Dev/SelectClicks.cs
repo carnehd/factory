@@ -1,6 +1,7 @@
 using System.Collections;
 using System.Linq;
 using UnityEngine;
+using UnityEngine.UIElements;
 
 namespace Factory
 {
@@ -84,6 +85,23 @@ namespace Factory
             yield return Click(ScreenOf(C(9, 5)));
             Check(Count() == 2, "e dois cliques seguidos são dois");
             Wipe();
+
+            // Um clique que treme é um só: a estrela de uma máquina não se liga e desliga logo a seguir.
+            g.build.SetMode(BuildMode.Select);
+            yield return ClickUi("bar-machines");
+            yield return Wait(0.3f);
+            yield return ClickUi("add-machine");
+            yield return Wait(0.6f);
+            foreach (bool on in new[] { !g.favourites.Has(g.library.items[0].id), g.favourites.Has(g.library.items[0].id) })
+            {
+                yield return MoveTo(ScreenOf(Root.Q("page-star-machine-0")));
+                int had = SteadyMouse.Ignored;
+                foreach (bool press in new[] { true, false, true, false }) { down = press; Send(at); }
+                yield return Wait(0.5f);
+                Check(g.favourites.Has(g.library.items[0].id) == on && SteadyMouse.Ignored == had + 1, "um clique que treme na estrela conta uma vez: " + (on ? "liga" : "desliga"));
+            }
+            yield return ClickUi("window-close");
+            yield return Wait(0.3f);
 
             // Comprar espaço: uma só área, do princípio ao fim.
             g.rig.LookAt(FactoryGrid.World(C(22, 8)), 34);

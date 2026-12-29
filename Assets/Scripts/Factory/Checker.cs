@@ -262,6 +262,7 @@ namespace Factory
         }
 
         public override void Reserve(PartItem i, Vector2Int c) => reserved = i;
+        internal override IEnumerable<PartItem> Pieces { get { foreach (var r in line) yield return r.item; } }
         public override void Unreserve(PartItem i) { if (reserved == i) reserved = null; }
         public override void Enter(PartItem i, Vector2Int c, int dir, float overshoot)
         {
@@ -280,6 +281,32 @@ namespace Factory
             foreach (var r in line) r.item.Destroy();
             line.Clear();
             Array.Clear(going, 0, 3);
+        }
+
+        /// <summary>O bilhete leva o que já se decidiu dela, para não se contar outra vez.</summary>
+        internal override void Pack(List<Moving> to)
+        {
+            foreach (var r in line)
+                to.Add(new Moving { item = r.item, a = r.way, b = (r.aside ? 1 : 0) | (r.way >= 0 && going[r.way] == r ? 2 : 0), x = r.s, y = r.d,
+                    ticket = r.way >= 0 ? new CheckerLog.Ticket { to = r.to, name = r.name, why = r.why } : null });
+        }
+
+        internal override void Unpack(Moving f)
+        {
+            var r = new Ride { item = f.item, way = Mathf.Clamp(f.a, -1, 2), s = f.x, d = f.y, aside = (f.b & 1) != 0 };
+            if (r.way >= 0) (r.to, r.name, r.why) = (f.ticket.to, f.ticket.name, f.ticket.why);
+            f.item.Halves(out r.half, out r.wide);
+            line.Add(r);
+            if ((f.b & 2) != 0) going[r.way] = r;
+            // A pá volta a dar-lhe o empurrão desde o princípio, e apanha-a onde ela ficou.
+            if (r.aside && r.d < Aside - 1e-3f) (push, pushed) = (0, r);
+            raise = Mathf.Max(raise, f.item.HalfHeight * 2 + 0.02f);
+            Put(r);
+        }
+
+        internal override void Rejoin()
+        {
+            for (int k = 0; k < 3; k++) if (going[k] != null && (next[k] = Hold(going[k].item, OutCell(k), Way(k))) == null) going[k] = null;
         }
 
         /// <summary>A saída que está tapada, ou -1.</summary>

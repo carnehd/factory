@@ -36,6 +36,8 @@ namespace Factory
             /// <summary>Onde a peça foi posta da última vez.</summary>
             public Vector3? held;
             public bool reserved;
+            /// <summary>Só ao abrir o jogo: já tinha lugar no que vem a seguir.</summary>
+            public bool due;
         }
 
         public MachineBlueprint bp { get; private set; }
@@ -200,6 +202,7 @@ namespace Factory
             through = bp.IsThrough;
             this.host = host;
             root = MachineModel.Body(bp, parent);
+            treads = RealTread.Of(root.transform);
             for (int i = 0; i < 3; i++) lamps[i] = MachineModel.Lamp(bp, root.transform, i);
             arm = RobotArm.For(bp, root.transform);
             if (bp.IsBooth) booth = new Booth(bp, root.transform, arm);
@@ -372,7 +375,31 @@ namespace Factory
             BeginStep(1);
         }
 
+        /// <summary>As telas de lâminas: a da mesa e, numa montagem, a da peça 2. Andam com a peça que têm em cima.</summary>
+        readonly RealTread[] treads;
+        struct Ride { public PartItem item; public Vector3 at; }
+        Ride onMain, onOut, onSecond;
+
+        /// <summary>Quanto esta peça deslizou para a frente desde a última vez, sem o braço a levantar.</summary>
+        static float Slid(ref Ride r, PartItem item)
+        {
+            if (item == null || !item.t) { r.item = null; return 0; }
+            var p = item.t.localPosition;
+            var d = p - r.at;
+            bool same = r.item == item;
+            (r.item, r.at) = (item, p);
+            return same && Mathf.Abs(d.y) < 1e-4f && Mathf.Abs(d.x) < 1e-4f && d.z > 0 && d.z < 0.3f ? d.z : 0;
+        }
+
         public void Tick(float dt)
+        {
+            Work(dt);
+            if (treads.Length == 0) return;
+            treads[0].Advance(Mathf.Max(Slid(ref onMain, main), Slid(ref onOut, slots[0].item)));
+            if (treads.Length > 1) treads[1].Advance(Slid(ref onSecond, second));
+        }
+
+        void Work(float dt)
         {
             Blocked = Waiting = Dry = false;
             if (booth != null) { TickBooth(dt); return; }
@@ -419,6 +446,9 @@ namespace Factory
         /// Cabine de pintura: o transportador leva a peça para debaixo da pistola, espera que o braço a pinte e leva-a para a
         /// saída. O braço recolhe enquanto ela sai, e a seguinte já pode entrar.
         /// </summary>
+        /// <summary>A tinta desta peça já saiu da bomba. Vai no ficheiro, para uma pintura a meio não se pagar outra vez ao abrir.</summary>
+        bool inked;
+
         void TickBooth(float dt)
         {
             var o = slots[0];
@@ -439,11 +469,12 @@ namespace Factory
                     result = Processor.ApplyCached(main.Shape, bp.steps[0]);
                     // Uma caixa de areia não se pinta: passa e segue.
                     swapped = result.missed;
-                    Dry = !swapped && !host.HasPaint;
+                    Dry = !swapped && !inked && !host.HasPaint;
                     entering = Dry;
                     if (!swapped && !Dry)
                     {
-                        host.UsePaint(Balance.PaintFor(Processor.PaintedArea(main.Shape, bp.steps[0])));
+                        if (!inked) host.UsePaint(Balance.PaintFor(Processor.PaintedArea(main.Shape, bp.steps[0])));
+                        inked = true;
                         booth.Begin(main);
                     }
                 }
@@ -453,6 +484,7 @@ namespace Factory
                 if (!swapped && booth.Done)
                 {
                     swapped = true;
+                    inked = false;
                     booth.Finish();
                     main.SetShape(result.main);
                 }
@@ -655,6 +687,92 @@ namespace Factory
             if (through && item.t) (left, leftZ) = (item, Edge);
         }
 
+        // ---------- Gravar ----------
+
+        /// <summary>
+        /// As peças que lá estão. A que está a ser trabalhada volta ao princípio do passo em que ia: os que já acabaram não se repetem.
+        /// </summary>
+        internal void Pack(List<Moving> to)
+        {
+            if (glass != null) { glass.Pack(to); return; }
+            // O braço já leva a peça 2 e chegou outra: para nenhuma se perder, as primeiras gravam-se já juntas.
+            bool rush = carried != null && second != null, joins = rush && !assembly.Refusing && joint.main != null;
+            if (main != null)
+                to.Add(entering ? new Moving { item = main, a = -1, x = t }
+                    : booth != null ? new Moving { item = main, a = swapped ? 1 : 0, b = inked ? 1 : 0, at = main.t.localPosition }
+                    : joins ? new Moving { item = main, shape = joint.main, a = 1 }
+                    : new Moving { item = main, a = swapped ? step + 1 : step });
+            if (second != null) to.Add(new Moving { item = second, spot = 1, x = secondT, at = secondFrom });
+            else if (carried != null) to.Add(new Moving { item = carried, spot = 1, x = 1 });
+            for (int i = 0; i < 2; i++) if (slots[i].item != null) to.Add(new Moving { item = slots[i].item, spot = 2 + i, b = slots[i].reserved ? 1 : 0, x = slots[i].dist, at = slots[i].from });
+            if (sand != null) to.Add(new Moving { item = sand, spot = 4, x = sandAt });
+            if (stock != null) to.Add(new Moving { item = stock, spot = 5 });
+        }
+
+        internal void Unpack(Moving f)
+        {
+            if (glass != null) { glass.Unpack(f); return; }
+            var item = f.item;
+            item.t.SetParent(root.transform, true);
+            item.t.localScale = Vector3.one * S;
+            item.t.localRotation = Quaternion.identity;
+            var middle = ToolVisual.Center(item.Shape);
+            switch (f.spot)
+            {
+                case 0:
+                    main = item;
+                    entryShift = Vector3.zero;
+                    if (f.a < 0 || booth != null && f.a == 0)
+                    {
+                        // Na cabine, a que estava a ser pintada volta a ficar debaixo da pistola, por pintar.
+                        inked = f.a == 0 && f.b == 1;
+                        (entering, step, t) = (true, 0, f.a < 0 ? f.x : Booth.Spot + Edge);
+                        item.t.localPosition = middle + Vector3.forward * (booth != null ? t - Edge : Mathf.Min(0, t - Edge));
+                        return;
+                    }
+                    entering = false;
+                    if (booth != null) { swapped = true; item.t.localPosition = f.at; return; }
+                    item.t.localPosition = middle;
+                    BeginStep(Mathf.Clamp(f.a, 0, bp.steps.Count));
+                    if (bp.IsFurnace && step > 0) item.Tint(hot);
+                    if (through && step == 0) { t = Warm; item.t.gameObject.SetActive(false); }
+                    return;
+                case 1:
+                    (second, secondFrom, secondT, secondShift) = (item, f.at, Mathf.Clamp01(f.x), Vector3.zero);
+                    PlaceSecond();
+                    return;
+                case 2:
+                case 3:
+                    var o = slots[f.spot - 2];
+                    Send(f.spot - 2, item, f.at);
+                    (o.dist, o.due) = (f.x, f.b == 1);
+                    item.t.localPosition = f.at + (f.spot == 2 ? Vector3.forward : Vector3.right) * Mathf.Min(o.dist, o.length);
+                    return;
+                case 4:
+                    (sand, sandAt, sandShift) = (item, f.x, Vector3.zero);
+                    item.t.localPosition = new Vector3(0, RealKiln.SandHigh(sandAt + Deep(item)) + item.HalfHeight, sandAt);
+                    return;
+                default:
+                    stock = item;
+                    item.t.gameObject.SetActive(false);
+                    return;
+            }
+        }
+
+        /// <param name="hold">Volta a marcar lugar para a peça desta saída. Falso se já não há onde.</param>
+        internal void Rejoin(System.Func<int, PartItem, bool> hold)
+        {
+            if (glass != null) { glass.Rejoin(hold); return; }
+            for (int i = 0; i < 2; i++) if (slots[i].due) (slots[i].reserved, slots[i].due) = (hold(i, slots[i].item), false);
+        }
+
+        /// <summary>Forno de passar: a peça que já está no tapete da saída ainda pode estar debaixo da porta.</summary>
+        internal void Adopt(PartItem item)
+        {
+            float z = root.transform.InverseTransformPoint(item.t.position).z;
+            if (z - Deep(item) <= 0.48f) (left, leftZ, gate) = (item, z, 1);
+        }
+
         public void Destroy()
         {
             live?.Leave();
@@ -679,7 +797,7 @@ namespace Factory
     {
         static readonly int[] sides = { -1, 1 };
 
-        /// <summary>Pedestal, mesa de rolos e quadro elétrico. O braço robô é montado à parte.</summary>
+        /// <summary>Pedestal, mesa com tela de lâminas e quadro elétrico. O braço robô é montado à parte.</summary>
         public static GameObject Body(MachineBlueprint bp, Transform parent)
         {
             if (bp.IsBooth) return Booth.Body(bp, parent);
@@ -701,6 +819,8 @@ namespace Factory
             var g = new Part.Group();
             if (bp.IsAssembler) Part.Get("Mesas da montagem", RealTips.TwoTables).Show(root.transform, g, bp.color);
             else Part.Get(bp.UsesSecondOutlet ? "Corpo com duas saídas" : "Corpo", k => RealTips.Body(k, bp.UsesSecondOutlet)).Show(root.transform, g, bp.color);
+            RealTread.Show(root.transform, g, bp.IsAssembler ? 0.258f : 0.424f);
+            if (bp.IsAssembler) RealTread.Show(root.transform, g, 0.258f, -1);
             var box = Part.Get("Quadro", k => RealSaw.Cabinet(k, default)).Show(root.transform, g, bp.color);
             (box.localPosition, box.localRotation) = Panel(bp);
             g.Close(root);

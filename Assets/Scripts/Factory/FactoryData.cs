@@ -7,7 +7,7 @@ namespace Factory
 {
     /// <summary>
     /// Tudo o que se guarda da fábrica. Os enums vão em número, por isso os valores novos entram sempre no fim.
-    /// Ficam de fora as peças que vão a meio: nos tapetes, nas máquinas e nos elevadores.
+    /// As peças que vão a meio, nos tapetes, nas máquinas e nos elevadores, vão em flow (ver FlowSheet).
     /// </summary>
     [Serializable]
     public sealed class FactoryData
@@ -47,7 +47,7 @@ namespace Factory
         /// <summary>Uma célula de tubo de tinta e os lados para onde continua. E uma bomba, com a cor que leva.</summary>
         [Serializable] public sealed class TubeData { public Vector2Int cell; public int kind, links, at; }
         [Serializable] public sealed class VatData { public Vector2Int cell; public int kind, rot, ink, recipe, paid, id; public bool closed; }
-        [Serializable] public sealed class CrossData { public Vector2Int cell; public int kind, rot, paid, made, id; }
+        [Serializable] public sealed class CrossData { public Vector2Int cell; public int kind, rot, paid, made, id, decks; }
         /// <summary>used são os litros que já faltam no tambor: uma fábrica guardada antes de a tinta se gastar abre com as bombas cheias.</summary>
         [Serializable] public sealed class PumpData { public Vector2Int cell; public int rot, ink, paid, id; public float used; }
         [Serializable] public sealed class BinData { public Vector2Int cell; public int rot, paid, gone, id; }
@@ -77,7 +77,7 @@ namespace Factory
             public int level, pace, paid;
             public float wear, fault, broken;
         }
-        [Serializable] public sealed class ShelfData { public Vector2Int cell; public int rot, form, substance; public int[] loads; public int id, least; }
+        [Serializable] public sealed class ShelfData { public Vector2Int cell; public int rot, form, substance; public int[] loads; public int id, least; public bool endless; }
         /// <summary>Uma fila de células seguidas com o mesmo chão.</summary>
         [Serializable] public sealed class FloorData { public Vector2Int cell; public int length, finish; }
         [Serializable] public sealed class LoadData { public int form, substance, count, bay, paid; }
@@ -89,6 +89,10 @@ namespace Factory
         [Serializable] public sealed class OrderData { public string title; public int delivered, special, form, substance, quantity, price; public List<ToolStep> steps; }
 
         public int version;
+        /// <summary>Os materiais que já receberam a estante sem fim, um bit cada. Quem a apagar não a recebe outra vez.</summary>
+        public int gifts;
+        /// <summary>As peças que iam a meio. Vazio nos ficheiros de antes disto: essas perderam-se.</summary>
+        public FlowSheet flow = new FlowSheet();
         /// <summary>Só na versão 1, em que a fábrica era sempre um retângulo.</summary>
         public int width, height, levels;
         public int level;
@@ -207,7 +211,7 @@ namespace Factory
             var w = g.warehouse;
             var d = new FactoryData
             {
-                version = Current, level = g.ViewLevel, storeNorth = FactoryGrid.StoreNorth, exit = Delivery.In, exitWay = Delivery.Way,
+                version = Current, gifts = g.gifts, level = g.ViewLevel, storeNorth = FactoryGrid.StoreNorth, exit = Delivery.In, exitWay = Delivery.Way,
                 money = g.Money, included = g.included, freeHalves = g.freeHalves, delivered = g.Delivered, wrong = g.Wrong, accounts = g.accounts.Save(), wall = Hangar.Kind,
                 wantedForm = (int)w.Wanted.form, wantedSubstance = (int)w.Wanted.substance
             };
@@ -221,7 +225,7 @@ namespace Factory
                     d.machines.Add(new MachineData { cell = m.center, rot = m.rot, design = i, paid = m.Paid, made = m.Made, id = m.id, test = m.Chosen + 1, arm = m.Arm, wear = (float[])m.wear.Clone(), passed = Passed(m.Core, d.seen, texts) });
                 }
                 else if (e is Pump p) d.pumps.Add(new PumpData { cell = p.cell, rot = p.rot, ink = p.Ink, paid = p.Paid, id = p.id, used = p.Used });
-                else if (e is Crossover x) d.crosses.Add(new CrossData { cell = x.cell, kind = (int)x.kind, rot = x.rot, paid = x.Refund, made = x.Made, id = x.id });
+                else if (e is Crossover x) d.crosses.Add(new CrossData { cell = x.cell, kind = (int)x.kind, rot = x.rot, paid = x.Refund, made = x.Made, id = x.id, decks = x.Hops ? x.decks : 0 });
                 else if (e is Vat q) d.vats.Add(new VatData { cell = q.cell, kind = (int)q.kind, rot = q.rot, ink = q.Ink + 1, recipe = q.Recipe + 1, closed = q.Closed, paid = q.Refund, id = q.id });
                 else if (e is Bin t) d.bins.Add(new BinData { cell = t.cell, rot = t.rot, paid = t.Refund, gone = t.Gone, id = t.id });
                 else if (e is Turner u) d.turners.Add(new TurnerData { cell = u.cell, rot = u.rot, turns = u.Turns, paid = u.Refund, made = u.Made, id = u.id });
@@ -230,8 +234,9 @@ namespace Factory
                 else if (e is Checker k) d.checkers.Add(k.Data(k.cell));
                 else if (e is BufferRack r) d.racks.Add(r.Data(r.cell));
                 else if (e is LiftStation l) d.lifts.Add(l.Data(l.origin));
-                else if (e is Shelf s) d.shelves.Add(new ShelfData { cell = s.origin, rot = s.rot, form = (int)s.kind.form, substance = (int)s.kind.substance, loads = Enumerable.Range(0, Shelf.Slots).Select(i => s.LoadAt(i)?.count ?? 0).ToArray(), id = s.id, least = s.least });
+                else if (e is Shelf s) d.shelves.Add(new ShelfData { cell = s.origin, rot = s.rot, form = (int)s.kind.form, substance = (int)s.kind.substance, loads = Enumerable.Range(0, Shelf.Slots).Select(i => s.LoadAt(i)?.count ?? 0).ToArray(), id = s.id, least = s.least, endless = s.endless });
 
+            d.flow = FlowSheet.From(g);
             d.tubes = g.tubes.Save();
             d.recipes = new List<PaintBook.Entry>(g.recipes.Recipes);
             d.restock = g.Restock;
@@ -372,7 +377,7 @@ namespace Factory
             {
                 Need(Real<CrossKind>(x.kind), "tipo desconhecido");
                 Room(Crossover.Footprint((CrossKind)x.kind, x.cell, x.rot), FactoryGrid.Inside);
-                g.grid.Add(new Crossover((CrossKind)x.kind, x.cell, x.rot, g.world, Mathf.Max(0, x.paid), Mathf.Max(0, x.made)) { id = Id(x.id) });
+                g.grid.Add(new Crossover((CrossKind)x.kind, x.cell, x.rot, g.world, Mathf.Max(0, x.paid), Mathf.Max(0, x.made), x.decks) { id = Id(x.id) });
             });
             Try("receitas de tinta", () => g.recipes.Restore(recipes));
             foreach (var q in vats ?? new List<VatData>()) Try("misturadora ou depósito de tinta", () =>
@@ -430,7 +435,8 @@ namespace Factory
             {
                 var kind = Kind(s.form, s.substance);
                 Room(Shelf.Footprint(s.cell, s.rot), FactoryGrid.InStore);
-                var t = g.warehouse.Add(kind, s.cell, s.rot, g.world, Id(s.id));
+                var t = g.warehouse.Add(kind, s.cell, s.rot, g.world, Id(s.id), s.endless);
+                if (s.endless) return;
                 t.Fill(s.loads);
                 t.least = Mathf.Clamp(s.least, 0, Shelf.Capacity) / Warehouse.LoadSize * Warehouse.LoadSize;
             });

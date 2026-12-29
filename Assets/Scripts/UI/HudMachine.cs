@@ -11,6 +11,12 @@ namespace Factory
     /// </summary>
     public sealed partial class Hud
     {
+        /// <summary>O que se abriu à esquerda, com os botões da máquina. Fica aberto ao passar para outra, até se fechar.</summary>
+        enum Sheet { None, Details, Repair, Improve }
+        Sheet sheet;
+        /// <summary>Os Detalhes abertos. Para os ensaios.</summary>
+        internal bool Details { get => sheet == Sheet.Details; set { sheet = value ? Sheet.Details : Sheet.None; RefreshRing(true); } }
+
         VisualElement about;
         Machine aboutOf;
         string aboutKey;
@@ -39,6 +45,9 @@ namespace Factory
         {
             RefreshInspect();
             var m = ringKey != null ? shown as Machine : null;
+            // Com a lista da Fábrica aberta, ou a andar a pé, os Detalhes abrem sozinhos.
+            var page = sheet == Sheet.None && (DrawerOpen || game.Walking) ? Sheet.Details : sheet;
+            if (page == Sheet.None || m != null && !m.HasArm && page != Sheet.Details) m = null;
             if (m != aboutOf)
             {
                 aboutOf = m;
@@ -50,18 +59,18 @@ namespace Factory
             if (m == null) return;
             if (Accounts.Working(m)) workedAt = game.Steps;
             about.EnableInClassList("beside", DrawerOpen);
-            string key = $"{m.Arm}{m.bp.id}{m.bp.color}{m.bp.Accepts}{spending}{m.Paid}";
+            string key = $"{page}{m.Arm}{m.bp.id}{m.bp.color}{m.bp.Accepts}{spending}{m.Paid}";
             if (key != aboutKey && (aboutKey == null || !Pressing))
             {
                 aboutKey = key;
-                FillAbout(m);
+                FillAbout(m, page);
             }
             else if (Time.unscaledTime - aboutAt > 0.2f) foreach (var a in aboutLive) a();
             else return;
             aboutAt = Time.unscaledTime;
         }
 
-        void FillAbout(Machine m)
+        void FillAbout(Machine m, Sheet page)
         {
             about.Clear();
             aboutLive.Clear();
@@ -72,15 +81,27 @@ namespace Factory
             top.Add(pic);
             var names = Ui.Box("about-names");
             names.Add(LiveText(aboutLive, () => NameOf(m), "about-name"));
-            names.Add(LiveText(aboutLive, () => MaterialOf(m), "about-material"));
+            names.Add(page == Sheet.Details ? LiveText(aboutLive, () => MaterialOf(m), "about-material") : Ui.Text(page == Sheet.Repair ? "Reparar" : "Melhorar", "about-material"));
             top.Add(names);
-            var close = Ui.IconButton("x", null, () => ShowCard(null), 14, "about-close");
+            var close = Ui.IconButton("x", null, () =>
+            {
+                // Fecha só esta página. A máquina continua escolhida, com os botões à volta.
+                if (sheet == Sheet.None || game.Walking) ShowCard(null); else { sheet = Sheet.None; RefreshRing(true); }
+            }, 14, "about-close");
             close.name = "about-close";
-            close.tooltip = "Fechar (Esc)";
+            close.tooltip = "Fechar";
             top.Add(close);
             about.Add(top);
 
             var body = Ui.Box("about-body");
+            if (page != Sheet.Details)
+            {
+                var row = page == Sheet.Repair ? WearRow(m) : ArmRow(m);
+                row.style.marginTop = 0;
+                body.Add(row);
+                about.Add(body);
+                return;
+            }
             body.Add(LiveBox(aboutLive, () => { var s = StateOf(m); return s.text + WhyOf(m) + (NoBelt(m) != null); }, () => Band(m)));
 
             var three = Ui.Box("about-three");
@@ -250,7 +271,7 @@ namespace Factory
                 table.Add(r);
             }
             if (m.bp.IsFurnace) Line("Cada caixa de areia dá", () => "1 peça");
-            if (m.Paid > 0) Line("Se a apagares, recebes", () => Ui.Euro(m.Refund));
+            if (m.Paid > 0) Line("Se a venderes, recebes", () => Ui.Euro(m.Refund));
             box.Add(table);
             return box;
         }

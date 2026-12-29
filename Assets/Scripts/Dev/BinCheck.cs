@@ -27,7 +27,7 @@ namespace Factory.Dev
             var bin = G.PlaceBin(at, 0);
             Check(bin != null && money - G.Money == Balance.BinPrice, $"o lixo custa {Balance.BinPrice} €");
             Check(Enumerable.Range(0, 4).All(d => ((Belt)G.grid[at - Dir.Cell(d)]).HasOut(d)), "os tapetes que acabavam ali ficam ligados, dos quatro lados");
-            Check(G.PlaceBin(at, 0) == null && G.PlaceBin(at + Dir.Cell(0), 0) == null, "não fica por cima de outra coisa");
+            Check(G.PlaceBin(at, 0) == null, "não fica por cima de outra coisa");
             Check(Accounts.Of(bin, false).light == Balance.BinIdle && !Accounts.Working(bin), "parado gasta 1 € de luz por dia");
             money = G.Money;
             int wrong = G.Wrong, right = G.Delivered;

@@ -38,6 +38,13 @@ namespace Factory
         /// <summary>O que se recebe se for vendida: o mesmo que apagar tudo uma coisa de cada vez.</summary>
         public int Value => belts.Sum(b => Belt.Worth((ConveyorKind)b.kind, b.resist, b.free) + Balance.BeltHeight(b.deck, b.climb)) + machines.Sum(m => Mathf.Max(0, m.paid - ArmCare.Owed(m.wear))) + bins.Sum(b => b.paid) + turners.Sum(t => t.paid) + inspectors.Sum(v => v.paid) + plants.Sum(p => p.paid) + checkers.Sum(k => k.paid) + racks.Sum(r => r.paid) + crosses.Sum(x => x.paid) + lifts.Sum(l => l.paid);
 
+        /// <summary>Uma cópia para comprar: não está guardada, e o que se paga é o que vale. Com group, a cópia fica num grupo com este nome.</summary>
+        [NonSerialized] internal bool copy;
+        [NonSerialized] internal string group;
+        /// <summary>Os números das coisas que cá estão, sem os tapetes.</summary>
+        internal IEnumerable<int> Ids => machines.Select(m => m.id).Concat(lifts.Select(l => l.id)).Concat(bins.Select(b => b.id)).Concat(turners.Select(t => t.id)).Concat(inspectors.Select(v => v.id))
+            .Concat(plants.Select(p => p.id)).Concat(checkers.Select(k => k.id)).Concat(racks.Select(r => r.id)).Concat(crosses.Select(x => x.id));
+
         static string Some(int n, string one, string many) => n == 0 ? null : n == 1 ? "1 " + one : n + " " + many;
         public string Contents => string.Join(", ", new[] { Some(zones.Count, "zona", "zonas"), Some(machines.Count + bins.Count + turners.Count + inspectors.Count + plants.Count + crosses.Count + checkers.Count + racks.Count, "máquina", "máquinas"), Some(belts.Count, "tapete", "tapetes"), Some(lifts.Count, "elevador", "elevadores"), Some(marks.Count, "marcação", "marcações") }.Where(t => t != null));
 
@@ -101,7 +108,50 @@ namespace Factory
         public static bool Keeps(Entity e) => e is Machine || e is Belt || e is LiftStation || e is Bin || e is Turner || e is Inspector || e is GlassPlant || e is Crossover || e is Checker || e is BufferRack;
 
         /// <summary>Guarda só estas coisas, estejam onde estiverem neste nível.</summary>
-        public StoredLine Store(int level, IEnumerable<Entity> things) => Store(level, default, null, new HashSet<Entity>(things.Where(Keeps)));
+        public StoredLine Store(int level, IEnumerable<Entity> things) => Store(level, default, null, Here(level, things));
+        /// <summary>De um grupo que passa por vários níveis, só vai o que está neste.</summary>
+        static HashSet<Entity> Here(int level, IEnumerable<Entity> things) => new HashSet<Entity>(things.Where(e => Keeps(e) && e.cells.Exists(c => FactoryGrid.Level(c) == level)));
+
+        /// <summary>
+        /// Uma cópia nova destas coisas, por comprar: sem peças, sem desgaste e sem histórico, com as mesmas definições. A fábrica fica como está.
+        /// Null se não há nada que se possa copiar.
+        /// </summary>
+        public StoredLine Copy(int level, IEnumerable<Entity> things)
+        {
+            var set = Here(level, things);
+            if (set.Count == 0) return null;
+            var line = Pack(level, default, null, new HashSet<Entity>(BeltLanes.Whole(set)), true);
+            (line.name, line.copy) = ("Cópia", true);
+            foreach (var b in line.belts) (b.id, b.group, b.free, b.wear, b.fault, b.broken) = (0, 0, false, 0, 0, 0);
+            foreach (var m in line.machines) (m.id, m.made, m.wear, m.passed, m.paid) = (0, 0, null, null, line.designs[m.design].Cost + (m.arm == 2 ? Balance.ExtendPrice : 0));
+            foreach (var b in line.bins) (b.id, b.gone, b.paid) = (0, 0, Balance.BinPrice);
+            foreach (var t in line.turners) (t.id, t.made, t.paid) = (0, 0, Balance.TurnerPrice);
+            foreach (var v in line.inspectors)
+            {
+                (v.id, v.at, v.held, v.let, v.log, v.paid) = (0, 0, false, false, "", Balance.InspectorPrice);
+                v.pieces.Clear();
+            }
+            foreach (var p in line.plants)
+            {
+                (p.id, p.made, p.sand, p.kilos, p.paid) = (0, 0, 0, 0, GlassPlant.Price((PlantKind)p.kind));
+                p.parts.Clear();
+            }
+            foreach (var x in line.crosses) (x.id, x.made, x.paid) = (0, 0, Crossover.Price((CrossKind)x.kind, Mathf.Clamp(x.decks, 1, FactoryGrid.Decks)));
+            for (int i = 0; i < line.checkers.Count; i++)
+            {
+                var k = line.checkers[i];
+                line.checkers[i] = new FactoryData.CheckerData { cell = k.cell, rot = k.rot, current = k.current, to = k.to, paid = Balance.CheckerPrice, wants = k.wants.ConvertAll(w => new FactoryData.WantData { name = w.name, stock = w.stock }) };
+            }
+            foreach (var r in line.racks)
+            {
+                (r.id, r.fit, r.paid) = (0, default, BufferRack.Price(SizeOf(r)));
+                r.shapes.Clear();
+                r.parts.Clear();
+            }
+            foreach (var l in line.lifts)
+                (l.id, l.era, l.wear, l.fault, l.broken, l.paid) = (0, 1, 0, 0, 0, Balance.LiftPrice((LiftKind)l.kind, l.routes.Length) + Balance.LiftUpgrade((LiftKind)l.kind, 0, l.level));
+            return line;
+        }
 
         StoredLine Store(int level, RectInt r, ZoneData zone) => Store(level, r, zone, game.power.Touched(level, r));
 
@@ -110,6 +160,29 @@ namespace Factory
             if (set.Count == 0 && zone == null) return null;
             set = new HashSet<Entity>(BeltLanes.Whole(set));
             game.zones.CountMade();
+            var line = Pack(level, r, zone, set, false);
+            var min = line.home;
+            if (zone != null)
+            {
+                foreach (var m in game.zones.Within(level, r))
+                {
+                    game.zones.Remove(m);
+                    (m.at, m.to) = (m.at - min, m.to - min);
+                    line.marks.Add(m);
+                }
+                game.zones.Remove(zone);
+                zone.at -= min;
+                line.zones.Add(zone);
+            }
+            foreach (var e in game.grid.entities.Where(set.Contains).ToList()) game.grid.Remove(e);
+            all.Add(line);
+            Settle(line);
+            return line;
+        }
+
+        /// <summary>Escreve estas coisas numa linha. Não tira nada da fábrica.</summary>
+        StoredLine Pack(int level, RectInt r, ZoneData zone, HashSet<Entity> set, bool copy)
+        {
             // Pela ordem em que estão na fábrica, para o ficheiro sair sempre igual.
             var things = game.grid.entities.Where(set.Contains).ToList();
             var cells = things.SelectMany(e => e.cells).Select(Flat).ToList();
@@ -127,30 +200,16 @@ namespace Factory
                 else if (e is Bin n) line.bins.Add(new FactoryData.BinData { cell = Flat(n.cell) - min, rot = n.rot, paid = n.Refund, gone = n.Gone, id = n.id });
                 else if (e is Turner u) line.turners.Add(new FactoryData.TurnerData { cell = Flat(u.cell) - min, rot = u.rot, turns = u.Turns, paid = u.Refund, made = u.Made, id = u.id });
                 else if (e is Inspector v) line.inspectors.Add(v.Data(Flat(v.cell) - min));
-                else if (e is Crossover x) line.crosses.Add(new FactoryData.CrossData { cell = Flat(x.cell) - min, kind = (int)x.kind, rot = x.rot, paid = x.Refund, made = x.Made, id = x.id });
+                else if (e is Crossover x) line.crosses.Add(new FactoryData.CrossData { cell = Flat(x.cell) - min, kind = (int)x.kind, rot = x.rot, paid = x.Refund, made = x.Made, id = x.id, decks = x.Hops ? x.decks : 0 });
                 else if (e is Checker k) line.checkers.Add(k.Data(Flat(k.cell) - min));
                 else if (e is BufferRack r2) line.racks.Add(r2.Data(Flat(r2.cell) - min));
-                else if (e is GlassPlant y) { line.plants.Add(y.Data(Flat(y.cell) - min)); y.TakeBox()?.Destroy(); }
+                else if (e is GlassPlant y) { line.plants.Add(y.Data(Flat(y.cell) - min)); if (!copy) y.TakeBox()?.Destroy(); }
                 else if (e is LiftStation l) line.lifts.Add(l.Data(l.origin - min));
+            if (copy) return line;
             foreach (var e in game.grid.entities)
                 if (e is Belt b && !set.Contains(b) && FactoryGrid.Level(b.cell) == level)
                     for (int d = 0; d < 4; d++)
                         if (b.HasOut(d) && game.grid[b.Ahead(d)] is Entity to && set.Contains(to)) line.links.Add(new StoredLine.LinkData { cell = Flat(b.cell) - min, way = d, deck = FactoryGrid.Deck(b.cell) });
-            if (zone != null)
-            {
-                foreach (var m in game.zones.Within(level, r))
-                {
-                    game.zones.Remove(m);
-                    (m.at, m.to) = (m.at - min, m.to - min);
-                    line.marks.Add(m);
-                }
-                game.zones.Remove(zone);
-                zone.at -= min;
-                line.zones.Add(zone);
-            }
-            foreach (var e in things) game.grid.Remove(e);
-            all.Add(line);
-            Settle(line);
             return line;
         }
 
@@ -206,7 +265,7 @@ namespace Factory
             foreach (var x in line.crosses)
             {
                 var at = FactoryGrid.On(level, line.At(x.cell, spot, turn));
-                bool under = x.kind != (int)CrossKind.Ponte || !game.grid.Taken(at);
+                bool under = !Crossover.Over((CrossKind)x.kind) || !game.grid.Taken(at) && (x.decks < 2 || game.HopRoof(at, x.rot + turn & 3, x.decks) == null);
                 foreach (var c in Crossover.Footprint((CrossKind)x.kind, at, x.rot + turn & 3)) Cell(c, under && !game.grid.Taken(c), x.rot + turn & 3);
             }
             foreach (var z in line.zones) all &= game.zones.Refuse(level, line.ZoneAt(z, spot, turn)) == null;
@@ -238,7 +297,7 @@ namespace Factory
         /// <summary>Volta a montar a linha neste sítio, sem custos. Falso, sem mexer em nada, se não couber.</summary>
         public bool Put(StoredLine line, int level, Vector2Int spot, int turn)
         {
-            if (!all.Contains(line) || !Fits(line, level, spot, turn)) return false;
+            if (!line.copy && !all.Contains(line) || !Fits(line, level, spot, turn)) return false;
             turn &= 3;
             var put = new HashSet<Entity>();
             void Add(Entity e) { game.grid.Add(e); put.Add(e); }
@@ -258,7 +317,7 @@ namespace Factory
             foreach (var b in line.bins) Add(new Bin(FactoryGrid.On(level, line.At(b.cell, spot, turn)), b.rot + turn, game.world, b.paid, b.gone) { id = b.id });
             foreach (var t in line.turners) Add(new Turner(t.turns, FactoryGrid.On(level, line.At(t.cell, spot, turn)), t.rot + turn, game.world, t.paid, t.made) { id = t.id });
             foreach (var v in line.inspectors) Add(new Inspector(v, FactoryGrid.On(level, line.At(v.cell, spot, turn)), v.rot + turn, game.world));
-            foreach (var x in line.crosses) Add(new Crossover((CrossKind)x.kind, FactoryGrid.On(level, line.At(x.cell, spot, turn)), x.rot + turn & 3, game.world, x.paid, x.made) { id = x.id });
+            foreach (var x in line.crosses) Add(new Crossover((CrossKind)x.kind, FactoryGrid.On(level, line.At(x.cell, spot, turn)), x.rot + turn & 3, game.world, x.paid, x.made, x.decks) { id = x.id });
             foreach (var k in line.checkers) Add(new Checker(k, FactoryGrid.On(level, line.At(k.cell, spot, turn)), k.rot + turn & 3, game.world));
             foreach (var r in line.racks) Add(new BufferRack(r, FactoryGrid.On(level, line.At(r.cell, spot, turn)), r.rot + turn & 3, game.world));
             foreach (var p in line.plants) Add(new GlassPlant(p, FactoryGrid.On(level, line.At(p.cell, spot, turn)), p.rot + turn & 3, game.world));
@@ -277,6 +336,7 @@ namespace Factory
                 game.zones.Add(m);
             }
             all.Remove(line);
+            if (line.group != null) game.groups.Make(line.group, put, true);
             Join(line, level, put, level == line.level && turn == 0 && spot == line.HomeSpot, l => FactoryGrid.On(level, line.At(l, spot, turn)), turn);
             Settle(line);
             return true;

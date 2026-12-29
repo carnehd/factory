@@ -29,7 +29,7 @@ namespace Factory.Dev
             at = Array.IndexOf(args, "-ensaio-cheio");
             if (at < 0) return;
             Game.saveFolder = args[at + 1];
-            Game.saveInTests = Game.menuInTests = Game.trialMoneyInTests = true;
+            Game.saveInTests = Game.menuInTests = Game.trialMoneyInTests = Game.endlessInTests = true;
             Application.runInBackground = true;
             DontDestroyOnLoad(new GameObject("Ensaio da fábrica cheia").AddComponent<FullCheck>().gameObject);
         }

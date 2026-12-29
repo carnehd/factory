@@ -24,7 +24,7 @@ namespace Factory
             yield return Wait(0.2f);
             yield return ClickUi("tool-Dobrar");
             yield return Wait(0.6f);
-            Check(w.Draft.steps.Count == 1 && w.Draft.steps[0].type == ToolType.Dobrar && Seen(Root.Q("ws-bend-0")) && Root.Q("tool-Dobrar").ClassListContains("on"), "Dobrar abre, com o lado, a curva e as medidas");
+            Check(w.Draft.steps.Count == 1 && w.Draft.steps[0].type == ToolType.Dobrar && Seen(Root.Q("ws-bend-0")), "Dobrar abre, com o lado, a curva e as medidas");
             Shot("dobrar_opcoes");
             yield return Wait(0.3f);
             yield return ClickUi("ws-bend-tight");

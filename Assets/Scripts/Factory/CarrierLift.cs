@@ -184,6 +184,38 @@ namespace Factory
             Show(dt);
         }
 
+        internal override void Pack(List<Moving> to)
+        {
+            to.Add(new Moving { spot = 10, x = moved });
+            for (int i = 0; i < carriers.Count; i++)
+                if (carriers[i] is Carrier c && (c.item != null || c.promised >= 0)) to.Add(new Moving { item = c.item, spot = 11, a = i, b = c.item != null ? c.target : c.promised });
+            for (int i = 0; i < combs.Count; i++)
+                if (combs[i] is Comb b && (b.item != null || b.next != null || b.ext > 0 || b.clear > 0))
+                    to.Add(new Moving { item = b.item, spot = 12, a = i, b = b.target, x = b.z, y = b.ext, at = new Vector3(carriers.IndexOf(b.next), carriers.IndexOf(b.from), b.clear) });
+        }
+
+        internal override void Unpack(Moving f)
+        {
+            if (f.spot == 10)
+            {
+                moved = f.x;
+                foreach (var c in carriers) { c.s = Mathf.Repeat(c.s + moved, length); c.p = RealForks.Place(c.s, levels); }
+            }
+            else if (f.spot == 11)
+            {
+                var c = carriers[f.a];
+                int l = Mathf.Clamp(f.b, 0, levels - 1);
+                if (f.item != null) (c.item, c.target) = (f.item, l); else c.promised = l;
+            }
+            else
+            {
+                Carrier At(float i) => i < 0 ? null : carriers[(int)i];
+                var b = combs[f.a];
+                (b.item, b.target, b.z, b.ext, b.next, b.from, b.clear) = (f.item, Mathf.Clamp(f.b, 0, levels - 1), f.x, f.y, At(f.at.x), At(f.at.y), f.at.z);
+            }
+            Show(0);
+        }
+
         /// <summary>Dá cada garfo vazio ao nível que está há mais tempo à espera, para os de baixo não os gastarem todos.</summary>
         void Promise()
         {

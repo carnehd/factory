@@ -38,7 +38,7 @@ namespace Factory
             yield return Press(false);
             yield return Wait(0.5f);
             Check(Order() == "L0 B10 L270 B20" && w.Selected == 0, $"o último passou para primeiro e fica escolhido: {Order()}");
-            Check(Root.Q("ws-frame-0").ClassListContains("on") && Mathf.Abs(Root.Q("ws-frame-3").worldBound.xMax - Root.Q("ws-frame-0").worldBound.xMin - 4 * 97 + 3) < 3, "a fila volta a ficar direita");
+            Check(Root.Q("ws-frame-0").ClassListContains("on") && Mathf.Abs(Root.Q("ws-frame-3").worldBound.xMax - Root.Q("ws-frame-0").worldBound.xMin - 3 * (Root.Q("ws-frame-1").worldBound.xMin - Root.Q("ws-frame-0").worldBound.xMin) - Root.Q("ws-frame-0").worldBound.width) < 3, $"a fila volta a ficar direita ({string.Join(" ", Enumerable.Range(0, 4).Select(i => Root.Q("ws-frame-" + i).worldBound.x.ToString("0.0")))})");
             Shot("largado");
             yield return Wait(0.3f);
 
