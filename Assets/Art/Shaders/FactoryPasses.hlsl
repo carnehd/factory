@@ -27,6 +27,12 @@ struct Surface
 // Sala fechada, fotografada por RoomLight no jogo e por RealBeltBench na zona de testes. Com _RoomProbe.w a zero não conta.
 float4 _RoomProbe, _RoomMin, _RoomMax;
 
+// Afinações do mapa de testes (LightBench); a zero, que é como o jogo as tem, nada muda.
+// _SunMatte: parte do clarão direto da luz principal que se tira. Uma luz a pique faz de cada face de cima um espelho
+// dela para quem olha de cima; lâmpadas compridas não fazem isso, e o reflexo delas já vem da fotografia da sala.
+// _GlossMetal e _GlossPaint: quanto mais (ou menos) brilho levam os metais e o resto.
+half _SunMatte, _GlossMetal, _GlossPaint;
+
 /// O reflexo do URP trata a sala como se estivesse infinitamente longe, e cada face plana ficava de uma só cor. Aqui
 /// procura-se o sítio da parede para onde o reflexo aponta.
 float3 RoomReflection(float3 r, float3 positionWS)
@@ -41,7 +47,11 @@ half4 Shade(Surface s, float3 n, float3 positionWS, float4 positionCS, half4 fog
     SurfaceData d = (SurfaceData)0;
     d.albedo = s.albedo;
     d.metallic = s.metallic;
+#ifdef FACTORY_OWN_GLOSS
     d.smoothness = saturate(s.smoothness);
+#else
+    d.smoothness = saturate(s.smoothness * (1 + lerp(_GlossPaint, _GlossMetal, saturate(s.metallic))));
+#endif
     d.occlusion = s.occlusion;
     d.alpha = 1;
 
@@ -63,6 +73,15 @@ half4 Shade(Surface s, float3 n, float3 positionWS, float4 positionCS, half4 fog
     if (room) d.occlusion *= 1 - 0.45 * saturate(1 - (positionWS.y - _RoomMin.y) * 0.9) * saturate(1 - n.y);
 
     half4 c = UniversalFragmentPBR(i, d);
+    if (_SunMatte > 0)
+    {
+        BRDFData lit;
+        half whole = 1;
+        InitializeBRDFData(d.albedo, d.metallic, half3(0, 0, 0), d.smoothness, whole, lit);
+        Light sun = GetMainLight(i, i.shadowMask, CreateAmbientOcclusionFactor(i, d));
+        half3 radiance = sun.color * (sun.distanceAttenuation * sun.shadowAttenuation * saturate(dot(n, sun.direction)));
+        c.rgb = max(0, c.rgb - _SunMatte * lit.specular * DirectBRDFSpecular(lit, n, sun.direction, i.viewDirectionWS) * radiance);
+    }
     if (room)
     {
         BRDFData brdf;

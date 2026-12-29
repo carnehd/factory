@@ -77,13 +77,16 @@ namespace Factory
             });
             layer.RegisterCallback<PointerMoveEvent>(e =>
             {
-                if (layer.HasPointerCapture(e.pointerId)) PullTo(e.position, e.shiftKey);
+                Vector2 at = e.position;
+                bool fine = e.shiftKey;
+                if (layer.HasPointerCapture(e.pointerId)) follow = () => PullTo(at, fine);
                 else hotKey = Over(e.localPosition)?.key;
             });
             layer.RegisterCallback<PointerLeaveEvent>(_ => hotKey = null);
             layer.RegisterCallback<PointerUpEvent>(e =>
             {
                 if (!layer.HasPointerCapture(e.pointerId)) return;
+                Follow();
                 layer.ReleasePointer(e.pointerId);
                 heldKey = null;
                 says.style.display = DisplayStyle.None;

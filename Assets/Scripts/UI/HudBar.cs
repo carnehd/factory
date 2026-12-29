@@ -92,7 +92,7 @@ namespace Factory
         /// <summary>Os avisos, a faixa e as mensagens chegam-se para o lado do que está aberto.</summary>
         void TickPlaces()
         {
-            int by = (DrawerOpen ? 1 : 0) + (AboutOpen ? 1 : 0);
+            int by = (DrawerOpen ? 1 : 0) + (AboutOpen || BulkOpen ? 1 : 0);
             bottomBox.EnableInClassList("by-one", by == 1);
             bottomBox.EnableInClassList("by-two", by == 2);
             alerts.style.left = StyleKeyword.Auto;
@@ -394,6 +394,7 @@ namespace Factory
             Rule(row);
             foreach (var (id, kind, name, say) in new[]
                      {
+                         ("cross-hop", CrossKind.Elevador, "Mini elevador", "Uma mesa sobe a peça, um tapete curto passa-a por cima, e outra mesa desce-a. Só ocupa 3 células, com o outro tapete no meio, e serve para peças pequenas. Passam menos peças por minuto do que na ponte. E e Q mudam a altura."),
                          ("cross-bridge", CrossKind.Ponte, "Ponte", $"Um tapete passa por cima do outro, e nenhum para. Precisa de 7 células a direito, com o outro tapete no meio. Por baixo passam peças até {Crossover.Clear / PartItem.Scale * 100:0} cm de altura."),
                          ("cross-turns", CrossKind.Vez, "Com vez", "Dois tapetes cruzam-se na mesma célula, e passa uma peça de cada vez. É o mais barato."),
                          ("cross-plate", CrossKind.Prato, "Prato", "O mesmo, com um prato que roda para a linha que tem a vez.")
@@ -656,13 +657,14 @@ namespace Factory
             for (int i = 0; i < all.Count; i++)
             {
                 var k = all[i];
-                int room = w.shelves.FindAll(s => s.kind == k).Count * Shelf.Capacity, has = w.Stored(k);
-                var b = Piece("entry-kind-" + i, thumbs.Raw(k), null, k.substance == Substance.Areia ? "Areia" : RawLoad.FormName(k.form, k.substance), room == 0 ? "–" : has.ToString(), () => ChangeEntry(d, k), "small-piece");
+                int room = w.shelves.FindAll(s => s.Gives(k)).Count * Shelf.Capacity, has = w.Stored(k);
+                bool never = w.Unlimited(k);
+                var b = Piece("entry-kind-" + i, thumbs.Raw(k), null, k.substance == Substance.Areia ? "Areia" : RawLoad.FormName(k.form, k.substance), room == 0 ? "–" : never ? "Sem fim" : has.ToString(), () => ChangeEntry(d, k), "small-piece");
                 b.tooltip = Capital(RawLoad.Name(k));
                 b.EnableInClassList("on", d.Wanted == k);
                 b.EnableInClassList("low", room > 0 && has == 0);
                 b.EnableInClassList("missing", room == 0);
-                if (room > 0)
+                if (room > 0 && !never)
                 {
                     var bar = Ui.Box("piece-bar");
                     var fill = Ui.Box("piece-fill");

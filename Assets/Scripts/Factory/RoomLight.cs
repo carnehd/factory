@@ -1,10 +1,14 @@
+using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.Rendering;
+using UnityEngine.Rendering.Universal;
 
 namespace Factory
 {
     /// <summary>
-    /// Luz de dia dentro da fábrica e os reflexos dos metais: fotografa a própria fábrica, uma vez só, e os metais refletem
+    /// Luz da fábrica e os reflexos dos metais. A luz é a do mapa de testes (LineMap), com os números que lá ficaram escolhidos:
+    /// lâmpadas compridas no teto, sombras a pique e cantos escuros. A Oficina, o mostruário e as imagens dos menus ficam com a luz
+    /// de antes, porque lá não há teto nem lâmpadas. Os reflexos: fotografa a própria fábrica, uma vez só, e os metais refletem
     /// essa fotografia. Tira-se outra quando a fábrica cresce ou as paredes mudam.
     /// </summary>
     public sealed class RoomLight
@@ -19,24 +23,174 @@ namespace Factory
         /// <summary>Os metais já refletem a fábrica como ela está.</summary>
         public bool Ready { get; private set; }
 
+        /// <summary>As duas afinações do mapa de testes, com os números que tinham em 2026-12-29: a de "Repor" e a de "Como a fotografia".</summary>
+        static readonly LightBench.Look Plain = new LightBench.Look { ambient = 42, sun = 95, lamps = 55, shadow = 95, corner = 130, reach = 70, floor = 22, exposure = 64, contrast = 16, colour = 111, warm = 2 },
+            Photo = new LightBench.Look { ambient = 65, sun = 45, lamps = 75, shadow = 80, corner = 125, reach = 45, floor = 60, exposure = 55, contrast = 8, colour = 105, warm = -5, pale = 70 };
+        static readonly LightBench.Look Hall = System.Array.IndexOf(System.Environment.GetCommandLineArgs(), "-luz-repor") >= 0 ? Plain : Photo;
+
+        /// <summary>Altura dos focos a contar do chão que se vê, e a área que cada um ilumina no mapa de testes.</summary>
+        const float High = 6.3f, Each = 20 * 16;
+        readonly Transform fixtures;
+        readonly List<Light> spots = new List<Light>();
+        readonly ColorAdjustments tone;
+        static RoomLight now;
+        static bool listening;
+        static Quaternion slant;
+        bool? hall;
+        float lampHigh;
+        Rect inside;
+
+        /// <summary>Quem vê a fábrica: a câmara do jogo fora da Oficina, o espelho do chão e a fotografia dos reflexos.</summary>
+        static bool Sees(Camera c)
+        {
+            var g = Game.I;
+            if (!g) return false;
+            if (c.cameraType == CameraType.Reflection || c.name == FloorMirror.Name) return true;
+            return g.rig != null && c == g.rig.cam && !(g.workshop != null && g.workshop.IsOpen) && !(g.showroom != null && g.showroom.IsOpen);
+        }
+
+        /// <summary>A luz da fábrica, ou a de antes.</summary>
+        void Use(bool on)
+        {
+            if (hall == on) return;
+            hall = on;
+            var l = on ? Hall : LightBench.Now;
+            float a = l.ambient / 100, w = l.warm / 100;
+            var tint = new Color(1 + w * 0.3f, 1, 1 - w * 0.6f);
+            RenderSettings.ambientSkyColor = new Color(1, 1.02f, 1.05f) * a;
+            RenderSettings.ambientEquatorColor = new Color(0.58f, 0.59f, 0.6f) * a;
+            RenderSettings.ambientGroundColor = new Color(0.26f, 0.25f, 0.24f) * a;
+            var sun = RenderSettings.sun;
+            if (sun)
+            {
+                (sun.color, sun.intensity, sun.shadowStrength) = (new Color(1, 0.975f, 0.94f) * tint, 1.3f * l.sun / 100, l.shadow / 100);
+                // Quase a pique, como a luz de um teto cheio de lâmpadas.
+                sun.transform.rotation = on ? Quaternion.Euler(86, 20, 0) : slant;
+                sun.GetUniversalAdditionalLightData().softShadowQuality = on ? SoftShadowQuality.High : SoftShadowQuality.UsePipelineSettings;
+            }
+            // Uma luz a pique branqueava cada face de cima a quem olha de cima. O reflexo das lâmpadas continua, que vem da fotografia da sala.
+            Shader.SetGlobalFloat("_SunMatte", on ? LightBench.Matte : 0);
+            // Sempre com o ruído parado, também na luz de antes: a imagem do pedido é desenhada a toda a hora com ela, e o ruído
+            // que muda a cada imagem passava para a fábrica. As sombras dos cantos piscavam.
+            LightBench.Corners(l.corner / 100, l.reach / 100, true);
+            tone.postExposure.value = (l.exposure - 50) / 50 + 0.05f;
+            tone.contrast.value = l.contrast;
+            tone.saturation.value = l.colour - 100;
+        }
+
+        /// <summary>Põe os focos e as lâmpadas à medida da fábrica. Os focos não fazem sombra: só dão luz à volta.</summary>
+        void Fit()
+        {
+            var b = FactoryGrid.IndoorBounds;
+            inside = new Rect(b.x - 0.5f, b.y - 0.5f, b.width, b.height);
+            int nx = Mathf.Max(1, Mathf.RoundToInt(inside.width / 18)), nz = Mathf.Max(1, Mathf.RoundToInt(inside.height / 15));
+            var tint = new Color(1 + Hall.warm * 0.003f, 1, 1 - Hall.warm * 0.006f);
+            while (spots.Count < nx * nz)
+            {
+                var l = new GameObject("Foco do teto").AddComponent<Light>();
+                l.transform.SetParent(fixtures, false);
+                l.transform.localRotation = Quaternion.Euler(90, 0, 0);
+                (l.type, l.range, l.spotAngle, l.innerSpotAngle, l.shadows) = (LightType.Spot, 12, 116, 58, LightShadows.None);
+                l.color = new Color(1, 0.96f, 0.9f) * tint;
+                spots.Add(l);
+            }
+            for (int i = 0; i < spots.Count; i++)
+            {
+                spots[i].enabled = i < nx * nz;
+                if (i >= nx * nz) continue;
+                spots[i].transform.localPosition = new Vector3(inside.xMin + inside.width * (i % nx + 0.5f) / nx, High, inside.yMin + inside.height * (i / nx + 0.5f) / nz);
+                spots[i].intensity = 60 * Hall.lamps / 100 * Mathf.Min(1, inside.width / nx * inside.height / nz / Each);
+            }
+
+            // As armaduras: veem-se no espelho do chão e por quem estiver debaixo delas.
+            for (int i = fixtures.childCount - 1; i >= 0; i--) if (!fixtures.GetChild(i).GetComponent<Light>()) Kit.DestroyTree(fixtures.GetChild(i).gameObject);
+            const float length = 2.4f, drop = 1.1f;
+            lampHigh = Hangar.Roof - drop;
+            Kit body = new Kit(), glow = new Kit();
+            int mx = Mathf.Max(1, Mathf.FloorToInt(inside.width / 4)), mz = Mathf.Max(1, Mathf.FloorToInt(inside.height / 3.6f));
+            for (int i = 0; i < mx; i++)
+                for (int j = 0; j < mz; j++)
+                {
+                    var c = new Vector3(inside.xMin + inside.width * (i + 0.5f) / mx, lampHigh, inside.yMin + inside.height * (j + 0.5f) / mz);
+                    if (!FactoryGrid.Indoor(new Vector2Int(Mathf.RoundToInt(c.x), Mathf.RoundToInt(c.z)))) continue;
+                    body.Box(c + Vector3.up * 0.04f, new Vector3(0.3f, 0.07f, length), Pal.SteelLight);
+                    glow.Box(c - Vector3.up * 0.002f, new Vector3(0.24f, 0.014f, length - 0.08f), Pal.GlowWarm);
+                    foreach (int s in new[] { -1, 1 }) body.Box(c + new Vector3(0, drop / 2 + 0.07f, s * length * 0.35f), new Vector3(0.008f, drop, 0.008f), Pal.Steel);
+                }
+            if (!lit)
+            {
+                lit = Mats.Copy("Glow");
+                lit.SetTexture("_BaseMap", null);
+                lit.SetTexture("_EmissionMap", null);
+                lit.SetColor("_BaseColor", Color.black);
+                lit.SetColor("_EmissionColor", new Color(0.95f, 0.98f, 1) * 3);
+            }
+            foreach (var g in new[] { Kit.Show("Lâmpadas", fixtures, glow.ToMesh("Lâmpadas", out _), lit), body.Build("Armaduras das lâmpadas", fixtures) })
+            {
+                g.layer = FloorMirror.Ceiling;
+                g.GetComponent<MeshRenderer>().shadowCastingMode = ShadowCastingMode.Off;
+            }
+        }
+        static Material lit;
+
+        /// <summary>Segue o nível que se vê, e mostra o teto a quem tem a câmara cá dentro, abaixo das lâmpadas.</summary>
+        void Follow()
+        {
+            var g = Game.I;
+            Use(Sees(g.rig.cam));
+            fixtures.localPosition = Vector3.zero;
+            float y = High + g.ViewLevel * Lift.LevelHeight;
+            foreach (var l in spots) if (l.transform.localPosition.y != y) l.transform.localPosition = new Vector3(l.transform.localPosition.x, y, l.transform.localPosition.z);
+            // A pé, quem manda no que se vê é o passeio.
+            if (g.Walking || hall != true) return;
+            var p = g.rig.cam.transform.position;
+            bool under = p.y < lampHigh - 0.3f && inside.Contains(new Vector2(p.x, p.z));
+            int mask = g.rig.cam.cullingMask, with = under ? mask | 1 << FloorMirror.Ceiling : mask & ~(1 << FloorMirror.Ceiling);
+            if (mask != with) g.rig.cam.cullingMask = with;
+        }
+
+        static bool dimmed;
+        /// <summary>O brilho do chão, uma vez só: os materiais são os mesmos em todos os jogos abertos.</summary>
+        static void Dim()
+        {
+            // O reflexo tira-se só até onde foi posto. Sem isto o chão ficava preto por baixo das coisas.
+            Shader.SetGlobalFloat("_FloorFair", 1);
+            if (dimmed || Application.isEditor) return;
+            dimmed = true;
+            foreach (var m in new HashSet<Material>(System.Array.ConvertAll(FloorFinish.All, f => f.Material)))
+            {
+                m.SetFloat("_Mirror", m.GetFloat("_Mirror") * Hall.floor / 100);
+                // A madeira e as chapas têm a cor delas. O betão e a resina ficam mais claros e mais limpos, e a resina guarda a tinta.
+                if (Hall.pale <= 0 || m.name is "FloorWood" or "FloorSteel" || !m.HasProperty("_Plain")) continue;
+                float p = Hall.pale / 100, keep = 1 - 0.7f * p;
+                var plain = m.GetColor("_Plain");
+                plain.a = 0.85f * p;
+                m.SetColor("_Plain", plain);
+                foreach (string n in new[] { "_Relief", "_Tyres", "_Stains", "_Vary" }) m.SetFloat(n, m.GetFloat(n) * keep);
+            }
+        }
+
         public RoomLight(Transform world)
         {
+            now = this;
+            Dim();
+            fixtures = new GameObject("Luzes do teto").transform;
+            fixtures.SetParent(world, false);
             Shader.SetGlobalTexture(Cube, ReflectionProbe.defaultTexture);
             // Uma fábrica aberta antes pode ter deixado estes valores.
             Shader.SetGlobalVector(Probe, Vector4.zero);
-            RenderSettings.ambientSkyColor = new Color(1, 1.02f, 1.05f);
-            RenderSettings.ambientEquatorColor = new Color(0.58f, 0.59f, 0.6f);
-            RenderSettings.ambientGroundColor = new Color(0.26f, 0.25f, 0.24f);
-            var sun = RenderSettings.sun;
-            if (sun) { sun.color = new Color(1, 0.975f, 0.94f); sun.intensity = 1.3f; sun.shadowStrength = 0.75f; }
             var v = new GameObject("Cor da imagem").AddComponent<Volume>();
             v.transform.SetParent(world, false);
             v.isGlobal = true;
             v.priority = 10;
-            var tone = v.profile.Add<UnityEngine.Rendering.Universal.ColorAdjustments>(true);
-            tone.postExposure.value = 0.05f;
-            tone.contrast.value = 12;
-            tone.saturation.value = -3;
+            tone = v.profile.Add<ColorAdjustments>(true);
+            if (!listening)
+            {
+                listening = true;
+                if (RenderSettings.sun) slant = RenderSettings.sun.transform.rotation;
+                RenderPipelineManager.beginCameraRendering += (_, c) => { if (Game.I && Game.I.room == now) now?.Use(Sees(c)); };
+            }
+            Use(true);
 
             if (SystemInfo.graphicsDeviceType == GraphicsDeviceType.Null) return;
             // Desligado na qualidade do jogo, porque refaz os reflexos a toda a hora; aqui é só quando se pede.
@@ -63,9 +217,11 @@ namespace Factory
 
         public void Tick()
         {
+            Follow();
             if (!probe) return;
             if (wait > 0 && --wait == 0)
             {
+                Fit();
                 var b = FactoryGrid.IndoorBounds;
                 // Dentro do armazém fechado só se via o escuro.
                 if (!Game.I.storeRoom.Open && StoreRoom.Covers(new Vector2Int(Mathf.FloorToInt(b.center.x), Mathf.FloorToInt(b.center.y)))) b = FactoryGrid.Bounds(0);

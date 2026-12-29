@@ -520,6 +520,7 @@ namespace Factory
             tool?.Changed();
             Reach(input);
             tool?.Pose(input, 0, arm, false);
+            sawFor = step.type == ToolType.Lamina ? input : null;
             if (step.type == ToolType.Molde)
             {
                 main.SetShape(r.main);
@@ -568,6 +569,40 @@ namespace Factory
 
         /// <summary>Vê se o braço chega a este passo. Se não chega, mostra-o já com a extensão que é preciso comprar.</summary>
         void Reach(PartShape input)
+        {
+            // A meio de um arrasto só se vê se o braço chega quando o rato pára um instante: é preciso experimentar o movimento todo.
+            reachAt = 0;
+            if (DraggingHandle) { reachAt = Time.unscaledTime; return; }
+            Measure(input);
+        }
+
+        /// <summary>O que o ecrã diz da peça e o que devia dizer. Para os ensaios.</summary>
+        internal (string says, string real) Compared()
+        {
+            string Now() => match.text + " " + share.text;
+            string says = Now();
+            Refresh();
+            Compare(Product(chain[chain.Count - 1].result.main));
+            return (says, Now());
+        }
+
+        /// <summary>A peça para a qual ainda faltam tamanhos de serra.</summary>
+        PartShape sawFor;
+        float sawAt;
+
+        /// <summary>Desde quando falta ver se o braço chega. Zero se está visto.</summary>
+        float reachAt;
+
+        void Settle()
+        {
+            reachAt = 0;
+            var input = chain[Selected].input;
+            Measure(input);
+            tool?.Pose(input, 0, arm, false);
+            ShowNotice();
+        }
+
+        void Measure(PartShape input)
         {
             farBy = tool != null && arm != null && !chain[Selected].result.missed ? ArmReach.Step(tool, arm, input) : 0;
             (farAbove, farTall) = (arm != null && arm.LackedAbove, input.size.y);
@@ -657,6 +692,15 @@ namespace Factory
         public void Tick(bool pointerFree)
         {
             if (Sketching) { TickSketch(); return; }
+            Follow();
+            Weigh();
+            if (reachAt > 0 && Time.unscaledTime - reachAt > 0.12f && chainReady && !Draft.IsAssembler) Settle();
+            // Com o rato parado, molda os tamanhos de serra que um arrasto pode pedir: um de cada vez, para não se notar.
+            if (sawFor != null && tool != null && Time.unscaledTime > sawAt && !(Mouse.current is { } still && (still.leftButton.isPressed || still.delta.ReadValue() != Vector2.zero)))
+            {
+                sawAt = Time.unscaledTime + 0.05f;
+                if (!ToolVisual.Prepare(sawFor)) sawFor = null;
+            }
             if (Testing)
             {
                 float dt = Mathf.Min(Time.deltaTime, 0.05f) * rate;
@@ -736,6 +780,7 @@ namespace Factory
         {
             if (Draft.IsAssembler) { DragJoint(panelPos, fine); return; }
             var s = Draft.steps[Selected];
+            string was = s.Key();
             var input = chain[Selected].input;
             var ray = PanelRay(panelPos);
             // A fresa anda na face para onde olha. De perfil, essa face não se vê, e anda de frente para quem olha.
@@ -752,13 +797,14 @@ namespace Factory
                 if (Mathf.Abs(at - size * 0.5f) < Mathf.Abs(at - to)) to = size * 0.5f;
                 s.pos[a] = ToMark(a, at, size, to) / size;
             }
-            Changed(false);
+            if (s.Key() != was) Changed(false);
             Say(panelPos, $"{Place(s, 0):0.#} · {Place(s, 1):0.#} · {Place(s, 2):0.#} cm");
         }
 
         void DragAim(Vector2 panelPos, bool fine)
         {
             var s = Draft.steps[Selected];
+            string was = s.Key();
             var ray = PanelRay(panelPos);
             Vector3 c = WorkPoint(), o = ray.origin - c;
             float b = Vector3.Dot(o, ray.direction), q = b * b - o.sqrMagnitude + aimLong * aimLong;
@@ -774,7 +820,7 @@ namespace Factory
                 s.yaw = Mathf.Repeat(Snap(Mathf.Atan2(-dir.z, dir.x) * Mathf.Rad2Deg, step), 360);
                 if (!fine) s.yaw = Mathf.Repeat(Cling(s.yaw, 90, 8), 360);
             }
-            Changed(false);
+            if (s.Key() != was) Changed(false);
             Say(panelPos, $"{s.tilt:0}°");
         }
 

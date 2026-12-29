@@ -6,7 +6,7 @@ using UnityEngine.UIElements;
 
 namespace Factory
 {
-    /// <summary>O que se pode fazer ao que está selecionado: agrupar e mudar tapetes, ligar, mover, guardar e apagar.</summary>
+    /// <summary>Os detalhes dos tapetes escolhidos. O que se faz a várias coisas ao mesmo tempo está em HudBulk.</summary>
     public sealed partial class Hud
     {
         static string Count(int n, string one, string many) => n == 0 ? null : n == 1 ? "1 " + one : n + " " + many;
@@ -82,9 +82,7 @@ namespace Factory
             }
             options.Add(top);
             // Com outras coisas à mistura fica só o que se muda; os detalhes pedem tapetes sozinhos.
-            if (details) BeltDetails(options, optionLive, belts);
-            if (build.Armed) about.Add(Ui.Text("Carrega outra vez para apagar. O dinheiro é devolvido.", "muted", "wrap"));
-            else if (things.Exists(e => !Lines.Keeps(e))) about.Add(Ui.Text("As estantes e as entradas movem-se uma a uma.", "muted", "wrap"));
+            BeltDetails(options, optionLive, belts);
 
             if (belts.Count > 0)
             {

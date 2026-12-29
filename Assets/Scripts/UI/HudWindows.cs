@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using UnityEngine;
 using UnityEngine.InputSystem;
 using UnityEngine.UIElements;
@@ -313,17 +314,19 @@ namespace Factory
             {
                 var box = Ui.Box();
                 var kinds = new List<RawKind>();
-                foreach (var s in w.shelves) if (!kinds.Contains(s.kind)) kinds.Add(s.kind);
-                if (kinds.Count == 0) box.Add(Ui.Text("Ainda não há estantes.", "muted"));
+                foreach (var s in w.shelves) if (!s.endless && !kinds.Contains(s.kind)) kinds.Add(s.kind);
+                foreach (var s in w.shelves) if (s.endless) box.Add(Ui.Text(s.kind.substance + ": sem fim", "muted"));
+                if (w.shelves.Count == 0) box.Add(Ui.Text("Ainda não há estantes.", "muted"));
                 foreach (var k in kinds)
                 {
-                    int room = w.shelves.FindAll(s => s.kind == k).Count * Shelf.Capacity;
+                    int room = w.shelves.FindAll(s => s.kind == k && !s.endless).Count * Shelf.Capacity;
                     var r = Ui.Box("shelf-line");
                     var names = Ui.Box("row", "between");
                     names.Add(Ui.Text(Capital(RawLoad.Name(k)), "muted"));
-                    names.Add(Ui.Text($"{w.Stored(k)} de {room}", "value"));
+                    int has = w.shelves.FindAll(s => s.kind == k && !s.endless).Sum(s => s.Count);
+                    names.Add(Ui.Text($"{has} de {room}", "value"));
                     r.Add(names);
-                    r.Add(Ui.Bar(w.Stored(k) / (float)room));
+                    r.Add(Ui.Bar(has / (float)room));
                     box.Add(r);
                 }
                 return box;
@@ -421,7 +424,7 @@ namespace Factory
             Step("amount-more", "plus", at + 1);
             var stock = Ui.Box("grow", "stock");
             stock.Add(Ui.Text(Capital(RawLoad.Name(Picked)), "value"));
-            stock.Add(LiveText(windowLive, () => $"{w.Stored(Picked)} nas estantes, {w.Outside(Picked)} a chegar", "muted"));
+            stock.Add(LiveText(windowLive, () => $"{(w.Unlimited(Picked) ? "Sem fim" : w.Stored(Picked).ToString())} nas estantes, {w.Outside(Picked)} a chegar", "muted"));
             line.Add(stock);
             int price = Balance.RawTotal(Picked, amount);
             var order = Ui.IconButton("truck", "Encomendar: " + Ui.Euro(price), OrderRaw, 28, "primary", "order-button");
@@ -612,7 +615,7 @@ namespace Factory
             side.Add(StateChip(windowLive, () => StateOf(d)));
             side.Add(LiveFact(windowLive, "Recebe", () => RawLoad.Name(d.Wanted)));
             side.Add(LiveFact(windowLive, "Na mesa", () => d.Count == 1 ? "1 peça" : d.Count + " peças"));
-            side.Add(LiveFact(windowLive, "Nas estantes", () => w.Stored(d.Wanted).ToString()));
+            side.Add(LiveFact(windowLive, "Nas estantes", () => w.Unlimited(d.Wanted) ? "Sem fim" : w.Stored(d.Wanted).ToString()));
             side.Add(LiveFact(windowLive, "Já mandou para a linha", () => d.Sent.ToString()));
             side.Add(Ui.Box("grow"));
             var box = Ui.Box("action-grid");

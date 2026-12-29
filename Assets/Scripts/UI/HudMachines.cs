@@ -284,7 +284,7 @@ namespace Factory
         }
 
         /// <summary>A largura que sobra para a fila, entre o que está aberto aos lados.</summary>
-        float FileWide => bottomBox.layout.width - 312 * ((DrawerOpen ? 1 : 0) + (AboutOpen ? 1 : 0)) - (OrdersOpen ? 372 : 0);
+        float FileWide => bottomBox.layout.width - 312 * ((DrawerOpen ? 1 : 0) + (AboutOpen || BulkOpen ? 1 : 0)) - (OrdersOpen ? 372 : 0);
         static int FileRoom(float wide) => Mathf.Clamp(Mathf.FloorToInt((wide + D(14)) / D(235)) - 2, 1, 12);
 
         /// <summary>A fila não tem painel por trás: só os cartões e os filtros por cima deles.</summary>

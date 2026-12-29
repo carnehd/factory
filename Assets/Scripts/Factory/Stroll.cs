@@ -227,7 +227,7 @@ namespace Factory
 
         // ---------- O que se tem à frente ----------
 
-        static float High(Entity e) => e is Belt or Bin or Turner or Crossover { Bridge: false } ? 0.85f : e is Crossover ? 1.6f : 2.3f;
+        static float High(Entity e) => e is Belt or Bin or Turner or Crossover { Spans: false } ? 0.85f : e is Crossover x ? 0.65f + x.decks * FactoryGrid.DeckHeight : 2.3f;
 
         /// <summary>Segue o olhar até à primeira coisa em que ele bate.</summary>
         void See()

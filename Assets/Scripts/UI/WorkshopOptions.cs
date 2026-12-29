@@ -200,7 +200,7 @@ namespace Factory
             }
         }
 
-        static string OneOf(RawForm f, Substance m) => f == RawForm.Varão ? "Varão" : RawLoad.FormName(f, m).TrimEnd('s');
+        internal static string OneOf(RawForm f, Substance m) => f == RawForm.Varão ? "Varão" : RawLoad.FormName(f, m).TrimEnd('s');
 
         readonly Dictionary<string, int> pages = new Dictionary<string, int>();
 

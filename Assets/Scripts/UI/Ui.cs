@@ -192,6 +192,7 @@ namespace Factory
             ["join"] = "f:M2 9h9v12H2zM13 9h9v12h-9zM7 3h10v4H7z",
             ["box"] = "f:M2 6 12 1l10 5v12l-10 5-10-5z|t1.6:M2 6l10 5 10-5M12 11v12",
             ["warn"] = "f:M12 2 23 21H1z|h:M11 9h2v6h-2zM11 16.5h2v2h-2z",
+            ["info"] = "f:M2 12a10 10 0 1 0 20 0a10 10 0 1 0 -20 0z|t2.800:M12 11v6.200M12 6.700v.400",
             ["copy"] = "f:M2 2h13v4H6v11H2zM8 8h14v14H8z",
             ["turn"] = "s3:M5 11a7.2 7.2 0 1 0 2.5-6|f:M3 2v8h8z",
             ["back"] = "f:M11 3v6h11v6H11v6L1 12z",
@@ -322,9 +323,12 @@ namespace Factory
         }
 
         Color drawnOn;
+        /// <summary>A cor por trás, quando é desenhada e não a do fundo do elemento.</summary>
+        public Color? over;
 
         Color Behind()
         {
+            if (over is Color o) return o;
             for (VisualElement e = parent; e != null; e = e.parent) if (e.resolvedStyle.backgroundColor is { a: > 0.3f } c) return new Color(c.r, c.g, c.b);
             return Color.white;
         }

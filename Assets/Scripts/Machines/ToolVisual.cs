@@ -203,10 +203,28 @@ namespace Factory
         bool disc;
         float discR, chainL;
 
+        static float DiscFor(float deep) => Mathf.Ceil((deep + 0.085f) / 0.02f) * 0.02f;
+        static float ChainFor(float deep) => Mathf.Ceil((deep + 0.04f) / 0.05f) * 0.05f;
+
+        /// <summary>Molda um dos tamanhos de serra que esta peça pode pedir ao inclinar o corte. Falso se já estão todos.</summary>
+        internal static bool Prepare(PartShape shape)
+        {
+            Vector3 e = shape.size * S;
+            for (float deep = Mathf.Min(e.x, e.y, e.z); deep <= e.magnitude + 0.01f; deep += 0.01f)
+            {
+                float r = DiscFor(deep), l = ChainFor(deep);
+                bool round = deep <= DiscDepth;
+                if (Part.Has(round ? "Disco " + r : "Corrente " + l)) continue;
+                if (round) Part.Get("Disco " + r, k => RealSaw.Saw(k, r)); else Part.Get("Corrente " + l, k => RealTips.Chain(k, l));
+                return true;
+            }
+            return false;
+        }
+
         void Fit(float depth)
         {
             bool round = depth * 2 <= DiscDepth;
-            float r = Mathf.Ceil((depth * 2 + 0.085f) / 0.02f) * 0.02f, l = Mathf.Ceil((depth * 2 + 0.04f) / 0.05f) * 0.05f;
+            float r = DiscFor(depth * 2), l = ChainFor(depth * 2);
             string key = round ? "d" + r : "c" + l;
             if (key == cutKey) return;
             cutKey = key;

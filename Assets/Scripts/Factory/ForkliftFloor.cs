@@ -181,7 +181,7 @@ namespace Factory
                 {
                     Vector3 at = s.SlotWorld(i);
                     if (Flat(at, l.at) > 0.5f || Mathf.Abs(at.y - l.at.y) > 0.3f) continue;
-                    if (s.kind != r.kind) return $"Esta estante é de {RawLoad.Name(s.kind)}";
+                    if (!s.Gives(r.kind)) return $"Esta estante é de {RawLoad.Name(s.kind)}";
                     if (s.Held(i) || s.LoadAt(i) != null) return "Este lugar está guardado para outra empilhadora";
                     var (ss, n) = (s, i);
                     put = x => { ss.Put(n, x); x.t.localRotation = Straight(x.t.localRotation); };

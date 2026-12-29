@@ -69,6 +69,30 @@ namespace Factory.Dev
             G.SellLine(line);
             Check(G.groups.all.Count == 0, "vender a linha acaba com o grupo");
 
+            // Uma máquina também entra num grupo, e a cópia é nova.
+            var arm = G.grid.entities.OfType<Machine>().First();
+            var both = new Entity[] { arm, At(11, 7), At(12, 7) }.Where(e => e != null).ToList();
+            var mixed = G.GroupThings(both);
+            Check(mixed.name == "Grupo 1" && G.groups.Things(mixed).Count == both.Count && G.groups.Of((Entity)arm) == mixed, "uma máquina e tapetes num grupo");
+            var copy = G.lines.Copy(0, both);
+            copy.group = mixed.name;
+            int cost = both.Sum(e => e is Machine m ? m.bp.Cost + (m.Extended ? Balance.ExtendPrice : 0) : Balance.BeltPrice(((Belt)e).kind)), count = G.grid.entities.Count;
+            Check(copy.Value == cost && G.grid.entities.Count == count && !G.lines.all.Contains(copy), $"a cópia custa o preço de compra: {copy.Value} € ({cost})");
+            GameCheck.SetMoney(cost - 1);
+            var free = line.HomeSpot + new Vector2Int(4, 4);
+            Check(!G.PutLine(copy, 0, free, 0) && G.Money == cost - 1 && G.grid.entities.Count == count, "sem dinheiro não se põe");
+            GameCheck.SetMoney(cost + 5000);
+            Check(G.PutLine(copy, 0, free, 0) && G.Money == 5000 && G.grid.entities.Count == count + both.Count && G.groups.all.Count == 2, "com dinheiro, põe-se e paga-se");
+            G.Save(true);
+            sheet = Sheet();
+            yield return Crash();
+            Check(sheet == Sheet() && G.groups.all.Count == 2 && G.groups.all.All(g => G.groups.Things(g).Count == both.Count && G.groups.Things(g).OfType<Machine>().Count() == 1), "os dois grupos vão no ficheiro. " + Difference(sheet, Sheet()));
+            line = G.StoreThings(0, G.groups.Things(G.groups.all[0]), "Guardada");
+            G.Save(true);
+            yield return Crash();
+            line = G.lines.all.Single();
+            Check(G.groups.all.Count == 2 && G.PutLine(line, 0, line.HomeSpot, 0) && G.groups.all.All(g => G.groups.Things(g).Count == both.Count), "guardar e voltar a pôr não desfaz o grupo");
+
             // Apagar várias coisas devolve o mesmo que uma a uma.
             var rest = G.grid.entities.Where(e => e.Removable).ToList();
             int worth = rest.Sum(e => e.Refund), had = G.Money;
@@ -110,7 +134,7 @@ namespace Factory.Dev
             G.GroupBelts(Belts(), "Velho");
             G.Save(true);
             string file = Path.Combine(Game.saveFolder, "fabrica.json"), text = File.ReadAllText(file);
-            string old = Regex.Replace(Regex.Replace(text, @",?\s*""(group|level)"":\s*\d+(?=\s*[,}])", ""), @"""groups"":\s*\[[^\]]*\],?", "");
+            string old = Regex.Replace(Regex.Replace(text, @",?\s*""(group|level)"":\s*\d+(?=\s*[,}])", ""), @"""groups"":\s*\[(?:[^\[\]]|\[[^\]]*\])*\],?", "");
             Check(old != text && !old.Contains("group"), "tirar os grupos do ficheiro");
             File.WriteAllText(file, old);
             yield return Crash();

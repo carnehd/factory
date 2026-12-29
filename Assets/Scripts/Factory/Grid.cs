@@ -29,6 +29,8 @@ namespace Factory
         public virtual bool Leaving => false;
         public virtual bool Removable => true;
         public virtual int Refund => 0;
+        /// <summary>As peças que tem agora em cima ou lá dentro.</summary>
+        internal virtual IEnumerable<PartItem> Pieces { get { yield break; } }
 
         /// <summary>Pode entrar agora uma peça nesta célula, a andar nesta direção?</summary>
         public abstract bool CanEnter(Vector2Int cell, int dir);
@@ -48,6 +50,21 @@ namespace Factory
         public abstract void Enter(PartItem item, Vector2Int cell, int dir, float overshoot);
         public virtual void Tick(float dt) { }
         public virtual void OnRemoved() { }
+
+        /// <summary>As peças que tem a meio, para gravar.</summary>
+        internal virtual void Pack(List<Moving> to) { }
+        /// <summary>Volta a ter uma peça que se gravou, no sítio onde ia.</summary>
+        internal virtual void Unpack(Moving f) => throw new System.InvalidOperationException("aqui não ficam peças");
+        /// <summary>Já com as peças todas no sítio, volta a marcar lugar para as que iam a passar para outro lado.</summary>
+        internal virtual void Rejoin() { }
+        /// <summary>Marca o lugar que esta peça já tinha. Null se já não há onde entrar.</summary>
+        internal static Entity Hold(PartItem i, Vector2Int c, int dir)
+        {
+            var e = Game.I.grid[c];
+            if (e == null || !e.IsInput(c, dir)) return null;
+            e.Reserve(i, c);
+            return e;
+        }
     }
 
     /// <summary>
@@ -267,12 +284,15 @@ namespace Factory
             var g = Ground(c);
             int deck = Deck(c);
             return deck > Highest(c) ? Highest(c) < Decks ? "Com um andar por cima, o tapete só sobe uma altura." : $"O tapete sobe no máximo {Decks} alturas."
+                : Over(g) is Crossover { Hops: true } hop ? deck < hop.decks ? null : $"Aqui o mini elevador passa à altura {hop.decks}. O tapete tem de ir mais abaixo."
                 : this[g] != null && !(this[g] is Belt) || Over(g) != null ? "Um tapete alto só passa por cima de outros tapetes."
                 : deck > 1 && tubes.ContainsKey(g) ? "Aqui passam tubos de tinta no teto. O tapete só pode subir uma altura." : null;
         }
         /// <summary>Passa um tapete por cima desta célula do chão?</summary>
         public bool Covered(Vector2Int c, int from = 1)
         {
+            // O mini elevador que sobe mais do que uma altura chega tão alto como um tapete desses.
+            if (from > 1 && (this[c] as Crossover ?? Over(c)) is Crossover { Hops: true, decks: > 1 }) return true;
             if (Raised == 0) return false;
             for (int k = from; k <= Decks; k++) if (map.ContainsKey(Up(c, k))) return true;
             return false;
@@ -286,11 +306,14 @@ namespace Factory
             if (b.climb != 0) Ramps += by;
             if (b.climb != 0 || Deck(b.cell) > 0) Raised += by;
         }
-        /// <summary>As pontes, pela célula que lhes fica por baixo. Só lá cabe um tapete.</summary>
+        /// <summary>As pontes e os mini elevadores, pela célula que lhes fica por baixo. Só lá cabem tapetes.</summary>
         readonly Dictionary<Vector2Int, Crossover> bridges = new Dictionary<Vector2Int, Crossover>();
         public Crossover Over(Vector2Int c) => bridges.TryGetValue(c, out var b) ? b : null;
         /// <summary>Não cabe aqui nada que não seja um tapete: a célula está ocupada, ou fica por baixo de uma ponte.</summary>
         public bool Taken(Vector2Int c, Entity but = null) => !Inside(c) || this[c] != null && this[c] != but || Over(c) is Crossover b && b != but || Covered(c);
+
+        /// <summary>Como Taken, para as máquinas: um tapete no chão não estorva, porque elas ficam no lugar dele.</summary>
+        public bool Barred(Vector2Int c, Entity but = null) => Taken(c, but) && !(this[c] is Belt { climb: 0 } && Over(c) == null && !Covered(c));
 
         /// <summary>O último número dado a uma coisa, uma zona ou uma marcação. Nunca se repetem.</summary>
         public int LastId { get; private set; }
@@ -316,7 +339,7 @@ namespace Factory
             if (e.id <= 0) e.id = NewId(); else Seen(e.id);
             entities.Add(e);
             Count(e, 1);
-            if (e is Crossover { Bridge: true } b) bridges[b.cell] = b;
+            if (e is Crossover { Spans: true } b) bridges[b.cell] = b;
             foreach (var c in e.cells) map[c] = e;
         }
 
@@ -325,7 +348,7 @@ namespace Factory
             e.removed = true;
             Version++;
             if (entities.Remove(e)) Count(e, -1);
-            if (e is Crossover { Bridge: true } b) bridges.Remove(b.cell);
+            if (e is Crossover { Spans: true } b) bridges.Remove(b.cell);
             foreach (var c in e.cells) map.Remove(c);
             e.OnRemoved();
             if (e.go) Object.Destroy(e.go);
@@ -420,6 +443,9 @@ namespace Factory
 
         /// <summary>Solda, pregos ou cola à vista. Saem quando a peça volta a ser trabalhada.</summary>
         public void Mark(Mesh mesh, Material[] mats) => marks = Kit.Show("Marcas", t, mesh, mats);
+        /// <summary>As marcas que tem, para voltar a pôr noutra igual a esta.</summary>
+        internal (Mesh mesh, Material[] mats, Quaternion turn)? Marks => marks ? (marks.GetComponent<MeshFilter>().sharedMesh, marks.GetComponent<MeshRenderer>().sharedMaterials, marks.transform.localRotation) : null;
+        internal void TurnMarks(Quaternion to) => marks.transform.localRotation = to;
 
         public void SetShape(PartShape s)
         {

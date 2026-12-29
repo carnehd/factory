@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Threading.Tasks;
 using System.Globalization;
 using System.Linq;
 using UnityEngine;
@@ -248,6 +249,49 @@ namespace Factory
             if (Draft.IsFurnace && Draft.steps[0].hollow && !Processor.CanBeHollow(Draft.steps[0])) wrong[0] = "Para ficar oco, precisa de uma boca larga em cima";
             if (joint != null && !joint.Ok) wrong[0] = char.ToUpper(joint.problem[0]) + joint.problem.Substring(1).TrimEnd('.');
 
+            ShowFacts(final);
+            unweighed = null;
+            // A meio de um arrasto, comparar com o pedido fica para outra linha de trabalho, e o ecrã não espera.
+            if (DraggingHandle && !Draft.IsBooth) { unweighed = final; ShowNotice(); Weigh(); }
+            else Compare(final);
+        }
+
+        /// <summary>A peça que ainda falta comparar com o pedido, e a que está a ser comparada.</summary>
+        PartShape unweighed, onScale;
+        Task scale;
+
+        /// <summary>Compara à parte a última forma do arrasto. Quando acaba, as contas já estão feitas e só falta mostrar.</summary>
+        void Weigh()
+        {
+            if (unweighed == null || scale is { IsCompleted: false }) return;
+            if (onScale == unweighed) { unweighed = onScale = null; Compare(Product(joint != null ? joint.main : chain.Count > 0 ? chain[chain.Count - 1].result.main : TestPiece())); return; }
+            var final = onScale = unweighed;
+            var o = game.orders.Current;
+            var both = joint?.main;
+            var rest = new List<PartShape>();
+            for (int i = 0; i < chain.Count; i++) if (chain[i].result.offcut != null && Draft.steps[i].offcut != Offcut.Lixo) rest.Add(chain[i].result.offcut);
+            scale = Task.Run(() =>
+            {
+                if (o.stages != null) { Lantern.Closest(o, both ?? final, both != null); both?.Similarity(o.target); }
+                else if (both != null) both.Similarity(o.target);
+                else if (o.parts != null) foreach (var p in o.parts) final.Similarity(p);
+                else { final.Similarity(o.target); foreach (var r in rest) r.Similarity(o.target); }
+            });
+        }
+
+        /// <summary>O último sítio do rato, enquanto puxa uma pega. O rato manda vários por imagem, e só o último conta.</summary>
+        Action follow;
+
+        void Follow()
+        {
+            var a = follow;
+            follow = null;
+            if (DraggingHandle) a?.Invoke();
+        }
+
+        void Compare(PartShape final)
+        {
+            var o = game.orders.Current;
             float best = 0;
             string name = o.title;
             bool counts = Draft.steps.Count > 0;
@@ -318,7 +362,6 @@ namespace Factory
             if (counts && !Serves && !shaped && name == o.title) name = "Ainda não serve";
             if (joint != null && !joint.Ok && name == o.title) name = "Assim não junta";
             ShowMatch(name, Serves || shaped, counts, best);
-            ShowFacts(final);
             ShowNotice();
         }
 
@@ -539,11 +582,14 @@ namespace Factory
                 if (!h.HasPointerCapture(e.pointerId)) return;
                 if (!moved) Mark();
                 moved = true;
-                drag(e.position, e.shiftKey);
+                Vector2 at = e.position;
+                bool fine = e.shiftKey;
+                follow = () => drag(at, fine);
             });
             h.RegisterCallback<PointerUpEvent>(e =>
             {
                 if (!h.HasPointerCapture(e.pointerId)) return;
+                Follow();
                 h.ReleasePointer(e.pointerId);
                 says.style.display = DisplayStyle.None;
                 if (moved) Changed(true);

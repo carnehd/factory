@@ -377,7 +377,7 @@ namespace Factory
             routeAbout = null;
             floorCount = spaceCount = powerCount = storeCount = null;
             var build = game.build;
-            bool show = build.Mode == BuildMode.Route || (build.Mode == BuildMode.Mark && build.Marking != MarkTool.Zona) || build.Mode == BuildMode.Floor || build.Mode == BuildMode.Space || build.Mode == BuildMode.Power || build.Mode == BuildMode.Store || build.Mode == BuildMode.Lift || build.Mode == BuildMode.Rack || build.Mode == BuildMode.Shelf || (build.Mode == BuildMode.Select && build.Selected.Count > 0 && (details || Belts == null));
+            bool show = build.Mode == BuildMode.Route || (build.Mode == BuildMode.Mark && build.Marking != MarkTool.Zona) || build.Mode == BuildMode.Floor || build.Mode == BuildMode.Space || build.Mode == BuildMode.Power || build.Mode == BuildMode.Store || build.Mode == BuildMode.Lift || build.Mode == BuildMode.Rack || build.Mode == BuildMode.Shelf || (build.Mode == BuildMode.Select && details && Belts != null);
             options.style.display = show ? DisplayStyle.Flex : DisplayStyle.None;
             if (!show) return;
             if (build.Mode == BuildMode.Select) { SelectionOptions(); return; }
@@ -825,6 +825,7 @@ namespace Factory
             TurnInspect();
             if (toastLeft > 0 && (toastLeft -= Time.unscaledDeltaTime) <= 0) toast.style.display = DisplayStyle.None;
             TickCard();
+            TickBulk();
             TickMarks();
             TickTip();
             if (Time.unscaledTime < liveAt) return;

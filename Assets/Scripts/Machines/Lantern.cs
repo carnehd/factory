@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.Runtime.CompilerServices;
+using System.Linq;
 using UnityEngine;
 
 namespace Factory
@@ -112,25 +114,31 @@ namespace Factory
         /// <param name="joined">Saiu de uma máquina de juntar: só se compara com os conjuntos.</param>
         public static (string name, float best, bool ok) Closest(Order o, PartShape s, bool joined)
         {
-            (string name, float best, bool ok) r = (null, 0, false);
-            bool same = false;
-            void Try(string name, PartShape t)
-            {
-                bool m = Order.SameMaterials(s, t);
-                if (same && !m) return;
-                float q = s.Similarity(t);
-                if (r.name != null && m == same && q <= r.best) return;
-                same = m;
-                r = (name, q, m && q >= Order.MinSimilarity);
-            }
-            if (!joined) for (int i = 0; i < o.parts.Length; i++) Try(o.partNames[i], o.parts[i]);
+            var last = closest.GetOrCreateValue(s);
+            if (last.Value is Near n && n.order == o && n.goals == (joined ? o.stages : o.parts) && n.joined == joined) return n.found;
+            var goals = new List<(string name, PartShape shape, bool same, float most)>();
+            void Add(string name, PartShape t) => goals.Add((name, t, Order.SameMaterials(s, t), s.MostLike(t)));
+            if (!joined) for (int i = 0; i < o.parts.Length; i++) Add(o.partNames[i], o.parts[i]);
             else
             {
-                for (int i = 0; i < o.stages.Length; i++) Try(o.stageNames[i], o.stages[i]);
-                Try(o.title, o.target);
+                for (int i = 0; i < o.stages.Length; i++) Add(o.stageNames[i], o.stages[i]);
+                Add(o.title, o.target);
             }
+            // As do mesmo material passam à frente. Das que podem ser mais parecidas para as que podem menos: quase todas já nem se medem.
+            if (goals.Exists(g => g.same)) goals.RemoveAll(g => !g.same);
+            (string name, float best, bool ok) r = (null, 0, false);
+            foreach (var g in goals.OrderByDescending(g => g.most))
+            {
+                float q = s.Similarity(g.shape, r.best);
+                if (r.name == null || q > r.best) r = (g.name, q, g.same && q >= Order.MinSimilarity);
+            }
+            last.Value = new Near { order = o, goals = joined ? o.stages : o.parts, joined = joined, found = r };
             return r;
         }
+
+        /// <summary>A última resposta para cada peça.</summary>
+        sealed class Near { public Order order; public PartShape[] goals; public bool joined; public (string, float, bool) found; }
+        static readonly ConditionalWeakTable<PartShape, StrongBox<Near>> closest = new ConditionalWeakTable<PartShape, StrongBox<Near>>();
 
         /// <summary>O tracejado do puxador, à escala do varão de onde ele sai.</summary>
         public static float[] Guide(Order o, Func<PartShape, float[]> outline)

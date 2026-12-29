@@ -25,14 +25,14 @@ namespace Factory.Dev
         {
             G.ResizeWarehouse(27, 27);
             var l = new TwoLines();
-            int long0 = kind == CrossKind.Ponte ? 3 : 0;
+            int long0 = Crossover.Reach(kind);
             for (int lane = 0; lane < 2; lane++)
             {
                 int d = rot + lane & 3, reach = lane == 0 ? long0 : 0;
                 l.ways[lane] = d;
                 Vector2Int step = Dir.Cell(d);
                 G.PlaceBelts(Way(at - step * (reach + 4), at - step * (reach + 1)), true);
-                if (lane == 1 && kind == CrossKind.Ponte) { G.RemoveThings(G.grid.entities.Where(e => e is Belt b && b.cell.x * step.y == at.x * step.y && b.cell.y * step.x == at.y * step.x).ToList()); G.PlaceBelts(Way(at - step * 4, at + step * 3), true); }
+                if (lane == 1 && Crossover.Over(kind)) { G.RemoveThings(G.grid.entities.Where(e => e is Belt b && b.cell.x * step.y == at.x * step.y && b.cell.y * step.x == at.y * step.x).ToList()); G.PlaceBelts(Way(at - step * 4, at + step * 3), true); }
                 else G.PlaceBelts(Way(at + step * (reach + 1), at + step * (reach + 3)), true);
                 l.first[lane] = G.grid[at - step * (reach + 4)] as Belt;
                 l.outs[lane] = at + step * (reach + 1);
@@ -111,7 +111,7 @@ namespace Factory.Dev
                     int[] n = l.x.passed.ToArray(), d = l.done.ToArray();
                     int made = l.x.Made;
                     yield return Run(20, null, () => { t += Step; Feed(l, new[] { iron, rot % 2 == 0 ? wood : plank }); Watch(l, t); });
-                    int one = kind == CrossKind.Ponte ? l.x.Made - made : l.x.passed[0] - n[0], two = kind == CrossKind.Ponte ? l.done[1] - d[1] : l.x.passed[1] - n[1];
+                    int one = Crossover.Over(kind) ? l.x.Made - made : l.x.passed[0] - n[0], two = Crossover.Over(kind) ? l.done[1] - d[1] : l.x.passed[1] - n[1];
                     (rate[0], rate[1]) = (rate[0] + one, rate[1] + two);
                     if (one < 5 || two < 5) bad += $"{rot}: em 20 s só passaram {one} e {two}; ";
                     if (l.bad != "") bad += $"{rot}: {l.bad}";
@@ -216,7 +216,7 @@ namespace Factory.Dev
                 int belts = G.grid.entities.OfType<Belt>().Count(), money = G.Money;
                 var x = G.PlaceCross(kind, mid, 0);
                 int gone = belts - G.grid.entities.OfType<Belt>().Count();
-                Check(x != null && gone == (kind == CrossKind.Ponte ? 6 : 1) && money - G.Money == Crossover.Price(kind) - gone * Belt.Price && (kind != CrossKind.Ponte || (G.grid[mid] as Belt).outs == 2), $"{Crossover.Names[(int)kind]}: põe-se onde dois tapetes já se cruzavam, por {Crossover.Price(kind)} €, e {gone} tapetes voltam em dinheiro ({money - G.Money}, {(G.grid[mid] as Belt)?.outs})");
+                Check(x != null && gone == Crossover.Footprint(kind, mid, 0).Length && money - G.Money == Crossover.Price(kind) - gone * Belt.Price && (!Crossover.Over(kind) || (G.grid[mid] as Belt).outs == 2), $"{Crossover.Names[(int)kind]}: põe-se onde dois tapetes já se cruzavam, por {Crossover.Price(kind)} €, e {gone} tapetes voltam em dinheiro ({money - G.Money}, {(G.grid[mid] as Belt)?.outs})");
                 if (x == null) continue;
                 // Mudar de sítio, guardar numa linha e apagar.
                 money = G.Money;

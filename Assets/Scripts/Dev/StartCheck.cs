@@ -89,22 +89,24 @@ namespace Factory.Dev
 
             // Aberto a jogar, há sempre dinheiro para experimentar tudo.
             string one0 = File.ReadAllText(FileOf(1)), two0 = File.ReadAllText(FileOf(1, "fabrica.anterior.json"));
-            Game.trialMoneyInTests = true;
+            Game.trialMoneyInTests = Game.endlessInTests = true;
             G.Money = 12;
             G.Save(true);
             yield return Go(() => G.ToStart());
             G.Continue();
             yield return null;
             Check(G.Money == 100000000, $"continuar com 12 € guardados abre com {G.Money} €");
+            Check(G.warehouse.shelves.FindAll(s => s.endless).Count == 5, "e com as cinco estantes sem fim");
             G.Money = -5000;
             G.Save(true);
             yield return Go(() => G.LoadGame(Path.GetDirectoryName(FileOf(1))));
             Check(G.Money == 100000000 && !G.InDebt, $"carregar um jogo com dívida abre com {G.Money} €");
+            Check(G.warehouse.shelves.FindAll(s => s.endless).Count == 5, "as estantes sem fim continuam a ser cinco");
             G.Money = 100000777;
             G.Save(true);
             yield return Go(() => G.LoadGame(Path.GetDirectoryName(FileOf(1))));
             Check(G.Money == 100000777, "o que se ganhou acima disso não se perde");
-            Game.trialMoneyInTests = false;
+            Game.trialMoneyInTests = Game.endlessInTests = false;
             yield return Go(() => G.ToStart());
             File.WriteAllText(FileOf(1), one0);
             File.WriteAllText(FileOf(1, "fabrica.anterior.json"), two0);

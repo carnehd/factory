@@ -270,7 +270,7 @@ namespace Factory
         /// <summary>Porque é que uma bomba não pode ficar aqui, ou null.</summary>
         public string RefusePump(Vector2Int c, int ink, Pump moving = null)
         {
-            if (grid.Taken(c, moving)) return "Aqui não cabe. A bomba ocupa 1 célula.";
+            if (grid.Barred(c, moving)) return "Aqui não cabe. A bomba ocupa 1 célula.";
             if (!(At(c) is Tube t)) return null;
             if (All(c).Count > 1) return "Passam aqui vários tubos, e uma bomba só se liga a um. Põe-na onde passe só esse.";
             var net = Net(t);
@@ -318,7 +318,7 @@ namespace Factory
         public string RefuseVat(VatKind kind, Vector2Int c, int rot, Vat moving = null)
         {
             foreach (var p in Vat.Footprint(kind, c, rot))
-                if (grid.Taken(p, moving)) return kind == VatKind.Misturadora ? "Aqui não cabe. A misturadora ocupa 2 células, lado a lado." : "Aqui não cabe. O depósito ocupa 1 célula.";
+                if (grid.Barred(p, moving)) return kind == VatKind.Misturadora ? "Aqui não cabe. A misturadora ocupa 2 células, lado a lado." : "Aqui não cabe. O depósito ocupa 1 célula.";
             if (All(c) is List<Tube> here && (here.Exists(t => t.Ways > 1) || here.Count > (kind == VatKind.Misturadora ? 3 : 2))) return "Passa aqui um tubo de tinta. Por cima só ficam os que acabam nas bocas dela.";
             if (kind != VatKind.Misturadora || !(All(c + Dir.Cell(rot + 1)) is List<Tube> above)) return null;
             if (above.Count > 1) return "Passam aqui vários tubos, e a saída da misturadora só se liga a um.";

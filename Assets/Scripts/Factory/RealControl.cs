@@ -46,6 +46,7 @@ namespace Factory
         public const float Thick = 0.017f;
 
         readonly Transform carriage, paddle;
+        readonly RealTread tread;
         readonly List<Transform> rollers = new List<Transform>(), links = new List<Transform>();
         readonly GameObject green, amber, red;
         readonly GameObject[] screens = new GameObject[4];
@@ -109,7 +110,14 @@ namespace Factory
                 t.SetParent(parent, false);
                 var g = new Part.Group();
                 Part.Get("Controlo, pórtico", Gate).Show(t, g);
-                Part.Get("Controlo, cruzamento", k => Crossing(k)).Show(t, g);
+                Part.Get("Controlo, cruzamento", k =>
+                {
+                    Crossing(k);
+                    RealTread.Fixed(k, 0.376f, 0, false);
+                    // As erradas e as de stock saem para os lados.
+                    foreach (int s in Sides) k.On("RealSteel", new Vector3(s * 0.426f, T - 0.001f, 0), X, Z, Y).Plate(Mold.Rect(0.098f, 0.75f, 0.003f), -0.005f, 0, 0.001f, 1);
+                }).Show(t, g);
+                tread = RealTread.Show(t, g, 0.376f);
                 Part.Get("Controlo, calha", Rail).Show(t, g);
                 carriage = Part.Get("Controlo, carro", Carriage).Show(t, g);
                 paddle = Part.Get("Controlo, pá", Blade).Show(t, g);
@@ -117,8 +125,6 @@ namespace Factory
                 green = RealSaw.Lamp(t, Pal.GlowGreen, Box + new Vector3(-0.08f, 0.31f, 0.075f));
                 amber = RealSaw.Lamp(t, Pal.GlowWarm, Box + new Vector3(-0.08f, 0.35f, 0.075f));
                 red = RealSaw.Lamp(t, Pal.GlowRed, Box + new Vector3(-0.08f, 0.39f, 0.075f));
-                rollers.AddRange(Rollers(t, roller ? roller : null, out roller));
-                Kit.Share(roller);
                 (beam, left, right, top, edgeA, edgeB) = Shine();
                 // Isto também se vê ao longe. Os cabos e a corrente não.
                 foreach (var r in t.GetComponentsInChildren<Renderer>(true)) if (known.Add(r)) { g.Near(r); g.Far(r); }
@@ -132,7 +138,6 @@ namespace Factory
             Scan(0, 0, 0);
             Push(0, 1);
         }
-        static Mesh roller;
         static readonly Material[] lit = new Material[6];
         static Material Lit(int i, System.Func<Material> make) => lit[i] ? lit[i] : lit[i] = make();
 
@@ -657,6 +662,7 @@ namespace Factory
         /// <summary>Faz rodar os rolos do cruzamento.</summary>
         public void Roll(float distance)
         {
+            tread?.Advance(distance);
             foreach (var r in rollers) r.localRotation *= Quaternion.Euler(0, 0, -distance / RollR * Mathf.Rad2Deg);
         }
 

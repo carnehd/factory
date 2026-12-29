@@ -230,6 +230,26 @@ namespace Factory
             return m;
         }
 
+        /// <summary>Uma lâmina solta, para as mesas das máquinas: sem cabeças de parafuso, para nada ficar mais alto do que ela.</summary>
+        /// <param name="half">Meia largura, já com as correntes.</param>
+        internal static Mold Slab(float half, float step, bool far)
+        {
+            var b = new Bent { m = new Mold(), row = 2, step = step, wide = 1 };
+            float chain = half - 0.021f, edge = chain - 0.0265f;
+            b.Block(-edge, edge, -0.0065f, 0, 0.474f, far ? 0 : 0.0018f, 0, 0.88f, far);
+            if (far) { foreach (int s in Sides) b.Strip(s * chain, 0.036f, -0.004f, 0.48f, 0.92f); return b.m; }
+            foreach (int s in Sides)
+            {
+                foreach (float f in new[] { -0.25f, 0.25f }) b.Rod(s * chain - 0.011f, s * chain + 0.011f, -0.0125f, f, 0.0105f, 6, 0.89f, 0.96f);
+                foreach (int e in Sides)
+                {
+                    b.Bar(s * chain + e * 0.0125f, 0.0028f, -0.021f, -0.004f, -0.36f, 0.36f, 0.9f);
+                    b.Bar(s * chain + e * 0.0165f, 0.0028f, -0.021f, -0.004f, 0.16f, 0.84f, 0.93f);
+                }
+            }
+            return b.m;
+        }
+
         /// <summary>Faz bocados de uma peça, a direito ou já abertos para a curva. f vai de -0.5 a 0.5 ao longo dela.</summary>
         struct Bent
         {

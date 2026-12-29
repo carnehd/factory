@@ -16,6 +16,9 @@ namespace Factory
         public const int TrialMoney = 100000000;
         /// <summary>O ensaio disto liga-o. Os outros contam com o dinheiro que lá puseram.</summary>
         public static bool trialMoneyInTests;
+        /// <summary>O ensaio das estantes sem fim liga-as.</summary>
+        public static bool endlessInTests;
+        internal int gifts;
         public const int ScrapPrice = 2;
 
         public static Game I { get; private set; }
@@ -243,6 +246,7 @@ namespace Factory
             int purse = System.Array.IndexOf(args2, "-dinheiro");
             if (Trying && purse >= 0 && purse + 1 < args2.Length && int.TryParse(args2[purse + 1], out int n)) Money = n;
             else if (saveFolder == null ? !Application.isEditor : trialMoneyInTests) Money = Mathf.Max(Money, TrialMoney);
+            if (!AtMenu) EndlessGift();
             // Um jogo novo aparece logo na lista.
             if (saves && many && saved == null) Save(true);
             if (InspectorTrial.On) InspectorTrial.Begin(this);
@@ -317,11 +321,13 @@ namespace Factory
             {
                 int lost = saved.Into(this);
                 Money = saved.money;
+                gifts = saved.gifts;
                 Delivered = saved.delivered;
                 Wrong = saved.wrong;
                 Floors.Build(world, grid);
                 floors.Fit();
                 RefreshBelts();
+                saved.flow?.Into(this);
                 ShowLevel(saved.level);
                 hud.RefreshRaw();
                 hud.ShowHelp(false);
@@ -412,6 +418,7 @@ namespace Factory
         {
             if (!AtMenu || LastGame == null) return;
             AtMenu = false;
+            EndlessGift();
             rig.LookAt(usual.pivot, usual.dist, usual.yaw, usual.pitch);
             hud.ShowStart(false);
             if (later != null) hud.Toast(later, true);
@@ -957,20 +964,56 @@ namespace Factory
 
         // ---------- Construção ----------
 
+        // ---------- Uma máquina no lugar de um tapete ----------
+
+        /// <summary>Os tapetes que saem se uma máquina ficar nestas células. De um tapete largo sai a fila toda.</summary>
+        public List<Belt> Under(IEnumerable<Vector2Int> cells)
+        {
+            var some = new List<Belt>();
+            foreach (var c in cells) if (grid[c] is Belt b) some.Add(b);
+            return BeltLanes.Whole(some);
+        }
+
+        /// <summary>O dinheiro desses tapetes, que volta.</summary>
+        int UnderPrice(IEnumerable<Vector2Int> cells)
+        {
+            int sum = 0;
+            foreach (var b in Under(cells)) sum += b.Refund;
+            return sum;
+        }
+
+        /// <summary>O que voltou dos tapetes que deram o lugar a uma coisa que se está a mudar de sítio.</summary>
+        int gaveBack;
+
+        /// <summary>Põe a máquina na grelha. Os tapetes que lá estavam saem, e o dinheiro deles volta.</summary>
+        void Sit(Entity e)
+        {
+            var under = Under(e.cells);
+            foreach (var b in under) { Spend(-b.Refund); gaveBack += b.Refund; grid.Remove(b); }
+            grid.Add(e);
+            if (under.Count == 0) return;
+            // O tapete de trás deixa de virar para onde já não entra nada, e fica livre para se ligar à máquina.
+            foreach (var other in grid.entities)
+                if (other is Belt { climb: 0 } b)
+                    for (int d = 0; d < 4; d++)
+                        if (b.HasOut(d) && grid[b.Ahead(d)] == e && !e.IsInput(b.Ahead(d), d)) b.outs &= ~(1 << d);
+            DropLooseOuts();
+        }
+
         // ---------- Tubos de tinta ----------
 
         /// <summary>Compra uma bomba de tinta, já com esta cor.</summary>
         public Pump PlacePump(int ink, Vector2Int c, int rot)
         {
             if (tubes.RefusePump(c, ink) is string no) { hud.Toast(no, true); return null; }
-            if (Money < Balance.PumpPrice) { hud.Toast(Short(Balance.PumpPrice), true); return null; }
+            if (Money + UnderPrice(new[] { c }) < Balance.PumpPrice) { hud.Toast(Short(Balance.PumpPrice), true); return null; }
             Spend(Balance.PumpPrice);
             return PutPump(new Pump(ink, c, rot, world));
         }
 
         Pump PutPump(Pump p)
         {
-            grid.Add(p);
+            Sit(p);
             tubes.Refresh();
             return p;
         }
@@ -983,14 +1026,14 @@ namespace Factory
         public Vat PlaceVat(VatKind kind, Vector2Int c, int rot)
         {
             if (tubes.RefuseVat(kind, c, rot) is string no) { hud.Toast(no, true); return null; }
-            if (Money < Vat.Price(kind)) { hud.Toast(Short(Vat.Price(kind)), true); return null; }
+            if (Money + UnderPrice(Vat.Footprint(kind, c, rot)) < Vat.Price(kind)) { hud.Toast(Short(Vat.Price(kind)), true); return null; }
             Spend(Vat.Price(kind));
             return PutVat(new Vat(kind, c, rot, world));
         }
 
         Vat PutVat(Vat v)
         {
-            grid.Add(v);
+            Sit(v);
             tubes.Refresh();
             return v;
         }
@@ -1024,19 +1067,19 @@ namespace Factory
         // ---------- Lixo ----------
 
         /// <summary>Porque é que o lixo não pode ficar aqui, ou null.</summary>
-        public string RefuseBin(Vector2Int c, Bin moving = null) => grid.Taken(c, moving) ? "Aqui não cabe. O lixo ocupa 1 célula." : null;
+        public string RefuseBin(Vector2Int c, Bin moving = null) => grid.Barred(c, moving) ? "Aqui não cabe. O lixo ocupa 1 célula." : null;
 
         public Bin PlaceBin(Vector2Int c, int rot)
         {
             if (RefuseBin(c) is string no) { hud.Toast(no, true); return null; }
-            if (Money < Balance.BinPrice) { hud.Toast(Short(Balance.BinPrice), true); return null; }
+            if (Money + UnderPrice(new[] { c }) < Balance.BinPrice) { hud.Toast(Short(Balance.BinPrice), true); return null; }
             Spend(Balance.BinPrice);
             return PutBin(new Bin(c, rot, world));
         }
 
         Bin PutBin(Bin b)
         {
-            grid.Add(b);
+            Sit(b);
             // Os tapetes que já acabavam virados para aqui ficam ligados.
             foreach (var (belt, d) in EndsAt(new Dictionary<Vector2Int, int> { [b.cell] = 0 })) belt.outs |= 1 << d;
             RefreshBelts();
@@ -1046,20 +1089,20 @@ namespace Factory
         // ---------- Mesa giratória ----------
 
         /// <summary>Porque é que uma mesa giratória não pode ficar aqui, ou null.</summary>
-        public string RefuseTurner(Vector2Int c, Turner moving = null) => grid.Taken(c, moving) ? "Aqui não cabe. A mesa giratória ocupa 1 célula." : null;
+        public string RefuseTurner(Vector2Int c, Turner moving = null) => grid.Barred(c, moving) ? "Aqui não cabe. A mesa giratória ocupa 1 célula." : null;
 
         /// <param name="turns">Quartos de volta para a direita, de 1 a 3.</param>
         public Turner PlaceTurner(int turns, Vector2Int c, int rot)
         {
             if (RefuseTurner(c) is string no) { hud.Toast(no, true); return null; }
-            if (Money < Balance.TurnerPrice) { hud.Toast(Short(Balance.TurnerPrice), true); return null; }
+            if (Money + UnderPrice(new[] { c }) < Balance.TurnerPrice) { hud.Toast(Short(Balance.TurnerPrice), true); return null; }
             Spend(Balance.TurnerPrice);
             return PutTurner(new Turner(turns, c, rot, world));
         }
 
         Turner PutTurner(Turner t)
         {
-            grid.Add(t);
+            Sit(t);
             // Um tapete que já acabava em frente à entrada fica ligado.
             if (grid[t.FeedCell] is Belt b && b.outs == 0) b.outs = 1 << t.rot;
             RefreshBelts();
@@ -1069,19 +1112,19 @@ namespace Factory
         // ---------- Inspeção ----------
 
         /// <summary>Porque é que uma inspeção não pode ficar aqui, ou null.</summary>
-        public string RefuseInspector(Vector2Int c, Inspector moving = null) => grid.Taken(c, moving) ? "Aqui não cabe. A inspeção ocupa 1 célula." : null;
+        public string RefuseInspector(Vector2Int c, Inspector moving = null) => grid.Barred(c, moving) ? "Aqui não cabe. A inspeção ocupa 1 célula." : null;
 
         public Inspector PlaceInspector(Vector2Int c, int rot)
         {
             if (RefuseInspector(c) is string no) { hud.Toast(no, true); return null; }
-            if (Money < Balance.InspectorPrice) { hud.Toast(Short(Balance.InspectorPrice), true); return null; }
+            if (Money + UnderPrice(new[] { c }) < Balance.InspectorPrice) { hud.Toast(Short(Balance.InspectorPrice), true); return null; }
             Spend(Balance.InspectorPrice);
             return PutInspector(new Inspector(c, rot, world));
         }
 
         Inspector PutInspector(Inspector i)
         {
-            grid.Add(i);
+            Sit(i);
             // Um tapete que já acabava em frente à entrada fica ligado.
             if (grid[i.FeedCell] is Belt b && b.outs == 0) b.outs = 1 << i.rot;
             RefreshBelts();
@@ -1091,42 +1134,74 @@ namespace Factory
         // ---------- Cruzar tapetes ----------
 
         /// <summary>Porque é que este cruzamento não pode ficar aqui, ou null. Os tapetes que lá estão dão-lhe o lugar.</summary>
-        public string RefuseCross(CrossKind kind, Vector2Int c, int rot, Crossover moving = null)
+        public string RefuseCross(CrossKind kind, Vector2Int c, int rot, Crossover moving = null, int? decks = null)
         {
+            int up = decks ?? moving?.decks ?? 1;
             bool Shut(Vector2Int p) => !FactoryGrid.Inside(p) || grid[p] != null && grid[p] != moving && !(grid[p] is Belt { Wide: 1 }) || grid.Over(p) is Crossover b && b != moving || grid.Covered(p);
             foreach (var p in Crossover.Footprint(kind, c, rot))
-                if (Shut(p)) return kind == CrossKind.Ponte ? "Aqui não cabe. A ponte precisa de 7 células a direito: 3 livres de cada lado, e no meio só o tapete de baixo." : "Aqui não cabe. O cruzamento ocupa 1 célula, livre ou com um tapete.";
-            if (kind != CrossKind.Ponte) return null;
-            if (Shut(c)) return "Por baixo da ponte só cabe um tapete de uma célula de largura.";
+                if (Shut(p)) return kind == CrossKind.Elevador ? "Aqui não cabe. O mini elevador ocupa 1 célula de cada lado do tapete de baixo, livre ou com um tapete." : kind == CrossKind.Ponte ? "Aqui não cabe. A ponte precisa de 7 células a direito: 3 livres de cada lado, e no meio só o tapete de baixo." : "Aqui não cabe. O cruzamento ocupa 1 célula, livre ou com um tapete.";
+            if (!Crossover.Over(kind)) return null;
+            if (kind == CrossKind.Elevador)
+            {
+                if (!FactoryGrid.Inside(c) || grid[c] != null && grid[c] != moving && !(grid[c] is Belt { Wide: 1, climb: 0 }) || grid.Over(c) is Crossover o && o != moving) return "Por baixo do mini elevador só cabem tapetes de uma célula de largura.";
+                for (int k = 1; k <= FactoryGrid.Decks; k++)
+                    if (grid[FactoryGrid.Up(c, k)] is Belt b)
+                    {
+                        if (b.climb != 0 || b.Wide > 1) return "Por baixo do mini elevador não pode passar uma subida nem um tapete largo.";
+                        if (k >= up) return k == FactoryGrid.Decks ? "Aqui já passa um tapete à altura máxima." : $"Aqui já passa um tapete à altura {k}: o mini elevador tem de subir a {k + 1}.";
+                    }
+                if (HopRoof(c, rot, up) is string roof) return roof;
+            }
+            else if (Shut(c)) return "Por baixo da ponte só cabe um tapete de uma célula de largura.";
             // O de baixo tem de passar a direito, para o outro lado.
-            return grid[c] is Belt { outs: > 0 } && Across(c, rot) < 0 ? "O tapete de baixo tem de atravessar a ponte, e não ir com ela. Roda-a com R." : null;
+            return grid[c] is Belt { outs: > 0 } && Across(c, rot) < 0 ? kind == CrossKind.Elevador ? "O tapete de baixo tem de atravessar o mini elevador, e não ir com ele. Roda-o com R." : "O tapete de baixo tem de atravessar a ponte, e não ir com ela. Roda-a com R." : null;
+        }
+
+        /// <summary>O que há no teto que não deixa um mini elevador ir a esta altura, ou null.</summary>
+        internal string HopRoof(Vector2Int c, int rot, int decks)
+        {
+            for (int i = -1; i <= 1; i++)
+            {
+                var p = c + Dir.Cell(rot) * i;
+                if (decks > FactoryGrid.Highest(p)) return "Com um andar por cima, o mini elevador só sobe uma altura.";
+                if (decks > 1 && grid.tubes.ContainsKey(p)) return "Aqui passam tubos de tinta no teto. O mini elevador só pode subir uma altura.";
+            }
+            return null;
+        }
+
+        /// <summary>A altura mais baixa a que um mini elevador passa por cima do que está nesta célula.</summary>
+        public int HopNeeds(Vector2Int c)
+        {
+            int k = FactoryGrid.Decks;
+            while (k > 0 && grid[FactoryGrid.Up(c, k)] == null) k--;
+            return Mathf.Clamp(k + 1, 1, FactoryGrid.Decks);
         }
 
         /// <summary>
-        /// Para que lado virar uma ponte posta neste cruzamento, ou -1 se não cabe. Por cima vai a linha que já vem a direito de trás; a outra passa por
+        /// Para que lado virar uma ponte ou um mini elevador posto neste cruzamento, ou -1 se não cabe. Por cima vai a linha que já vem a direito de trás; a outra passa por
         /// baixo e segue em frente.
         /// </summary>
-        public int BridgeWay(Vector2Int c)
+        public int BridgeWay(Vector2Int c, CrossKind kind = CrossKind.Ponte)
         {
-            int best = -1;
+            int best = -1, far = Crossover.Reach(kind);
             float top = 0;
             for (int d = 0; d < 4; d++)
             {
-                if (!(grid[c] is Belt) || RefuseCross(CrossKind.Ponte, c, d) != null) continue;
+                if (!(grid[c] is Belt) || RefuseCross(kind, c, d, null, HopNeeds(c)) != null) continue;
                 int low = Across(c, d);
-                if (low < 0 || !(grid[c - Dir.Cell(d) * 3] is Belt first) || (first.Ins & 1 << d) == 0) continue;
+                if (low < 0 || !(grid[c - Dir.Cell(d) * far] is Belt first) || (first.Ins & 1 << d) == 0) continue;
                 // As células que ela tira têm de ir todas a direito: uma curva ou outra junção ficava cortada.
                 bool straight = true;
                 int laid = 0;
-                foreach (int i in new[] { -3, -2, -1, 1, 2, 3 })
+                foreach (var p in Crossover.Footprint(kind, c, d))
                 {
-                    if (!(grid[c + Dir.Cell(d) * i] is Belt b)) continue;
+                    if (!(grid[p] is Belt b)) continue;
                     laid++;
                     straight &= (b.outs & ~(1 << d)) == 0 && (b.Ins & ~(1 << d)) == 0;
                 }
                 if (!straight) continue;
                 bool Goes(Vector2Int to, int dir) => grid[to] is Entity e && e.IsInput(to, dir);
-                float worth = 1 + (Goes(c + Dir.Cell(d) * 4, d) ? 4 : 0) + (Goes(c + Dir.Cell(low), low) ? 2 : 0) + laid * 0.1f;
+                float worth = 1 + (Goes(c + Dir.Cell(d) * (far + 1), d) ? 4 : 0) + (Goes(c + Dir.Cell(low), low) ? 2 : 0) + laid * 0.1f;
                 if (worth > top) (best, top) = (d, worth);
             }
             return best;
@@ -1142,14 +1217,52 @@ namespace Factory
             return x;
         }
 
-        public Crossover PlaceCross(CrossKind kind, Vector2Int c, int rot)
+        /// <summary>Põe um mini elevador neste cruzamento de tapetes, virado para o lado certo e à altura que for precisa.</summary>
+        public Crossover HopOver(Vector2Int c)
         {
-            if (RefuseCross(kind, c, rot) is string no) { hud.Toast(no, true); return null; }
+            int d = BridgeWay(c, CrossKind.Elevador);
+            if (d < 0) { hud.Toast("O mini elevador não cabe aqui. Um dos tapetes tem de ir a direito 2 células antes do cruzamento e ter 1 a direito ou livre depois.", true); return null; }
+            var x = PlaceCross(CrossKind.Elevador, c, d, HopNeeds(c));
+            if (x != null && grid[x.OutCell(0)] == null) hud.Toast("Mini elevador montado. Falta um tapete à saída dele.", false);
+            return x;
+        }
+
+        /// <summary>A altura seguinte a que este mini elevador pode ir, a voltar ao princípio no fim. A mesma se não há outra.</summary>
+        public int NextHop(Crossover x)
+        {
+            for (int i = 1; i < FactoryGrid.Decks; i++)
+            {
+                int k = (x.decks - 1 + i) % FactoryGrid.Decks + 1;
+                if (RefuseCross(x.kind, x.cell, x.rot, x, k) == null) return k;
+            }
+            return x.decks;
+        }
+
+        /// <summary>Muda a altura de um mini elevador. Paga-se ou recebe-se a diferença, e as peças que lá vão continuam.</summary>
+        public Crossover SetHop(Crossover x, int decks)
+        {
+            if (decks == x.decks) return x;
+            if (RefuseCross(x.kind, x.cell, x.rot, x, decks) is string no) { hud.Toast(no, true); return null; }
+            int more = Crossover.Price(x.kind, decks) - Crossover.Price(x.kind, x.decks), paid = Mathf.Max(0, x.Refund + more);
+            if (more > 0 && Money < more) { hud.Toast(Short(more), true); return null; }
+            Spend(paid - x.Refund);
+            var load = x.TakeOut();
+            bool stopped = x.off;
+            grid.Remove(x);
+            var fresh = PutCross(new Crossover(x.kind, x.cell, x.rot, world, paid, x.Made, decks) { id = x.id, off = stopped });
+            fresh.PutBack(load);
+            return fresh;
+        }
+
+        public Crossover PlaceCross(CrossKind kind, Vector2Int c, int rot, int decks = 1)
+        {
+            if (RefuseCross(kind, c, rot, null, decks) is string no) { hud.Toast(no, true); return null; }
             int belts = 0;
             foreach (var p in Crossover.Footprint(kind, c, rot)) belts += grid[p] is Belt b ? b.Refund : 0;
-            if (Money + belts < Crossover.Price(kind)) { hud.Toast(Short(Crossover.Price(kind)), true); return null; }
-            Spend(Crossover.Price(kind));
-            return PutCross(new Crossover(kind, c, rot, world));
+            int price = Crossover.Price(kind, decks);
+            if (Money + belts < price) { hud.Toast(Short(price), true); return null; }
+            Spend(price);
+            return PutCross(new Crossover(kind, c, rot, world, null, 0, decks));
         }
 
         /// <summary>Para que lado este tapete atravessa uma ponte virada para rot, ou -1 se só vai ao longo dela.</summary>
@@ -1163,8 +1276,8 @@ namespace Factory
         Crossover PutCross(Crossover x)
         {
             // Os tapetes que lá estavam saem, e o dinheiro deles volta. O de baixo da ponte deixa de se juntar ao de cima.
-            foreach (var p in x.cells) if (grid[p] is Belt b) { Spend(-b.Refund); grid.Remove(b); }
-            if (x.Bridge && grid[x.cell] is Belt low && Across(x.cell, x.rot) is int side && side >= 0) low.outs = 1 << side;
+            foreach (var p in x.cells) if (grid[p] is Belt b) { Spend(-b.Refund); gaveBack += b.Refund; grid.Remove(b); }
+            if (x.Spans && grid[x.cell] is Belt low && Across(x.cell, x.rot) is int side && side >= 0) low.outs = 1 << side;
             grid.Add(x);
             for (int l = 0; l < x.Lanes; l++) if (grid[x.FeedCell(l)] is Belt b && b.outs == 0) b.outs = 1 << (x.rot + l & 3);
             DropLooseOuts();
@@ -1180,7 +1293,7 @@ namespace Factory
         /// <summary>Porque é que o controlo não pode ficar aqui, ou null.</summary>
         public string RefuseChecker(Vector2Int c, int rot, Checker moving = null)
         {
-            foreach (var p in Checker.Footprint(c, rot)) if (grid.Taken(p, moving)) return "Aqui não cabe. O controlo precisa de 3 × 2 células livres.";
+            foreach (var p in Checker.Footprint(c, rot)) if (grid.Barred(p, moving)) return "Aqui não cabe. O controlo precisa de 3 × 2 células livres.";
             return null;
         }
 
@@ -1188,14 +1301,14 @@ namespace Factory
         {
             if (RefuseChecker(c, rot) is string no) { hud.Toast(no, true); return null; }
             int price = CheckerPrice;
-            if (Money < price) { hud.Toast(Short(price), true); return null; }
+            if (Money + UnderPrice(Checker.Footprint(c, rot)) < price) { hud.Toast(Short(price), true); return null; }
             Spend(price);
             return PutChecker(new Checker(c, rot, world, price));
         }
 
         Checker PutChecker(Checker k)
         {
-            grid.Add(k);
+            Sit(k);
             if (grid[k.FeedCell] is Belt b && b.outs == 0) b.outs = 1 << k.rot;
             RefreshBelts();
             return k;
@@ -1206,10 +1319,10 @@ namespace Factory
         /// <summary>Porque é que um pulmão com estas medidas não pode ficar aqui, ou null.</summary>
         public string RefuseRack(RackSize size, Vector2Int c, int rot, BufferRack moving = null)
         {
-            foreach (var p in BufferRack.Footprint(c, rot, size)) if (grid.Taken(p, moving)) return $"Aqui não cabe. Este pulmão precisa de {size.CellsLong} × {size.CellsWide} células livres.";
+            foreach (var p in BufferRack.Footprint(c, rot, size)) if (grid.Barred(p, moving)) return $"Aqui não cabe. Este pulmão precisa de {size.CellsLong} × {size.CellsWide} células livres.";
             foreach (var p in BufferRack.Above(c, rot, size)) if (grid.Taken(p, moving)) return "Este pulmão passa para o andar de cima, e lá esse sítio está ocupado.";
             if (size.height / 100f > 4.5f + (FactoryGrid.Levels - 1 - FactoryGrid.Level(c)) * Factory.Lift.LevelHeight) return "Aqui batia no telhado. Escolhe uma altura mais baixa.";
-            foreach (var p in BufferRack.Footprint(c, rot, size)) if (BufferRack.HighAt(p, c, rot, size) && grid.tubes.ContainsKey(p)) return "Passa aqui um tubo de tinta, e a estante chega ao teto.";
+            foreach (var p in BufferRack.Footprint(c, rot, size)) if (BufferRack.HighAt(p, c, rot, size) && grid.tubes.ContainsKey(p)) return "Passa aqui um tubo de tinta, e a caixa chega ao teto.";
             foreach (var p in BufferRack.Above(c, rot, size)) if (grid.tubes.ContainsKey(p)) return "No andar de cima passa aqui um tubo de tinta.";
             return null;
         }
@@ -1218,14 +1331,14 @@ namespace Factory
         {
             if (RefuseRack(size, c, rot) is string no) { hud.Toast(no, true); return null; }
             int price = BufferRack.Price(size);
-            if (Money < price) { hud.Toast(Short(price), true); return null; }
+            if (Money + UnderPrice(BufferRack.Footprint(c, rot, size)) < price) { hud.Toast(Short(price), true); return null; }
             Spend(price);
             return PutRack(new BufferRack(c, rot, size, world, price));
         }
 
         BufferRack PutRack(BufferRack r)
         {
-            grid.Add(r);
+            Sit(r);
             if (grid[r.FeedCell] is Belt b && b.outs == 0) b.outs = 1 << r.rot;
             if (r.size.Floors > 1) { Floors.Build(world, grid); floors.Fit(); }
             RefreshBelts();
@@ -1237,21 +1350,21 @@ namespace Factory
         /// <summary>Porque é que esta máquina de vidro não pode ficar aqui, ou null.</summary>
         public string RefusePlant(PlantKind kind, Vector2Int c, int rot, GlassPlant moving = null)
         {
-            foreach (var p in GlassPlant.Footprint(c, rot)) if (grid.Taken(p, moving)) return "Aqui não cabe. São precisas 2 células livres, a direito.";
+            foreach (var p in GlassPlant.Footprint(c, rot)) if (grid.Barred(p, moving)) return "Aqui não cabe. São precisas 2 células livres, a direito.";
             return kind == PlantKind.Reciclar && FactoryGrid.Level(c) != 0 ? "A de reciclar só fica no rés do chão: é lá que a empilhadora vem buscar a areia." : null;
         }
 
         public GlassPlant PlacePlant(PlantKind kind, Vector2Int c, int rot)
         {
             if (RefusePlant(kind, c, rot) is string no) { hud.Toast(no, true); return null; }
-            if (Money < GlassPlant.Price(kind)) { hud.Toast(Short(GlassPlant.Price(kind)), true); return null; }
+            if (Money + UnderPrice(GlassPlant.Footprint(c, rot)) < GlassPlant.Price(kind)) { hud.Toast(Short(GlassPlant.Price(kind)), true); return null; }
             Spend(GlassPlant.Price(kind));
             return PutPlant(new GlassPlant(kind, c, rot, world));
         }
 
         GlassPlant PutPlant(GlassPlant p)
         {
-            grid.Add(p);
+            Sit(p);
             // Um tapete que já acabava em frente à entrada fica ligado.
             if (grid[p.FeedCell] is Belt b && b.outs == 0) b.outs = 1 << p.rot;
             RefreshBelts();
@@ -1309,7 +1422,7 @@ namespace Factory
 
         public bool CanPlace(Vector2Int c, int rot, MachineBlueprint bp = null)
         {
-            foreach (var p in Machine.Footprint(c, rot, bp)) if (grid.Taken(p)) return false;
+            foreach (var p in Machine.Footprint(c, rot, bp)) if (grid.Barred(p)) return false;
             return tubes.Refuse(bp, c, rot) == null;
         }
 
@@ -1320,7 +1433,7 @@ namespace Factory
         {
             if (!CanPlace(c, rot, bp)) { hud.Toast(tubes.Refuse(bp, c, rot) is string over ? over : bp.IsBooth ? "Aqui não cabe. A cabine ocupa 2 por 2 células." : bp.IsGlass ? "Aqui não cabe. Esta máquina ocupa 3 por 3 células." : bp.IsThrough ? "Aqui não cabe. São precisas 2 células livres, em fila: a do molde e, atrás, a da areia." : "Aqui não cabe. São precisas 2 células livres: a do tapete e a do braço.", true); return null; }
             if (FloorNo(bp, c, rot) is string no) { hud.Toast(no, true); return null; }
-            if (Money < bp.Cost) { hud.Toast(Short(bp.Cost), true); return null; }
+            if (Money + UnderPrice(Machine.Footprint(c, rot, bp)) < bp.Cost) { hud.Toast(Short(bp.Cost), true); return null; }
             Spend(bp.Cost);
             var made = new Machine(bp, c, rot, world);
             made.SetArm(1);
@@ -1342,7 +1455,7 @@ namespace Factory
         {
             var (bp, c) = (m.bp, m.center);
             FactoryGrid.Paint(m.go, FactoryGrid.Level(c));
-            grid.Add(m);
+            Sit(m);
             // Um tapete que já acabava em frente à entrada fica ligado.
             if (grid[m.FeedCell] is Belt b && b.outs == 0) b.outs = 1 << m.rot;
             for (int k = 0; k < 2 && bp.IsAssembler; k++)
@@ -1368,7 +1481,7 @@ namespace Factory
             if (e is GlassPlant q) return RefusePlant(q.kind, c, rot, q) == null;
             if (e is BufferRack r) return RefuseRack(r.size, c, rot, r) == null;
             if (e is Machine b && tubes.Refuse(b.bp, c, rot) != null) return false;
-            foreach (var p in e is Delivery ? Delivery.Footprint(c, rot) : (IEnumerable<Vector2Int>)Machine.Footprint(c, rot, (e as Machine)?.bp)) if (grid.Taken(p, e)) return false;
+            foreach (var p in e is Delivery ? Delivery.Footprint(c, rot) : (IEnumerable<Vector2Int>)Machine.Footprint(c, rot, (e as Machine)?.bp)) if (e is Machine ? grid.Barred(p, e) : grid.Taken(p, e)) return false;
             return !(e is Machine m) || FloorNo(m.bp, c, rot) == null;
         }
 
@@ -1389,6 +1502,7 @@ namespace Factory
                 return entry;
             }
             int money = Money, built = accounts.Today.built;
+            gaveBack = 0;
             Entity moved = null;
             if (e is Machine m)
             {
@@ -1407,7 +1521,7 @@ namespace Factory
             else if (e is Crossover x)
             {
                 RemoveEntity(x);
-                moved = PutCross(new Crossover(x.kind, c, rot, world, x.Refund, x.Made) { id = x.id });
+                moved = PutCross(new Crossover(x.kind, c, rot, world, x.Refund, x.Made, x.decks) { id = x.id });
             }
             else if (e is Vat q)
             {
@@ -1460,7 +1574,7 @@ namespace Factory
                 int had = s.Count;
                 for (int i = 0; i < Shelf.Slots; i++) s.Take(i)?.Destroy();
                 RemoveEntity(s);
-                var t = warehouse.Add(s.kind, c, rot, world, s.id);
+                var t = warehouse.Add(s.kind, c, rot, world, s.id, s.endless);
                 t.Add(had);
                 t.least = s.least;
                 moved = t;
@@ -1471,8 +1585,8 @@ namespace Factory
                 RemoveEntity(l);
                 moved = PutLift(LiftStation.From(data, new Vector2Int(c.x, FactoryGrid.Z(c)), rot, world));
             }
-            Money = money;
-            accounts.Today.built = built;
+            Money = money + gaveBack;
+            accounts.Today.built = built - gaveBack;
             return moved;
         }
 
@@ -1551,7 +1665,7 @@ namespace Factory
                 if ((FactoryGrid.Deck(c) > 0 ? grid.HighNo(c) : null) is string no) return no;
                 if (grid.HighNo(top) is string roof) return roof;
                 if (grid[c] != null || grid[top] != null) return "A subida não cabe aqui: há outra coisa no caminho. Cada altura precisa de 3 células livres a direito.";
-                if (FactoryGrid.Deck(c) == 0 && grid.Over(c) != null) return "Por baixo da ponte não dá para subir.";
+                if (grid.Over(FactoryGrid.Ground(c)) is Crossover over) return over.Hops ? "Por baixo do mini elevador não dá para subir." : "Por baixo da ponte não dá para subir.";
             }
             return null;
         }
@@ -1611,7 +1725,7 @@ namespace Factory
             {
                 // O material foi pago: passa para as outras estantes dele.
                 warehouse.shelves.Remove(s);
-                int lost = s.Count > 0 ? warehouse.Store(s.kind, s.Count) : 0;
+                int lost = s.Count > 0 && !s.endless ? warehouse.Store(s.kind, s.Count) : 0;
                 if (lost > 0) hud.Toast($"Sem outra estante com lugar, {(lost == 1 ? "perdeu-se" : "perderam-se")} {RawLoad.Title(s.kind, lost)}.", true);
             }
         }
@@ -1620,6 +1734,8 @@ namespace Factory
 
         /// <summary>Junta estes tapetes num grupo com nome. Cada tapete só pode estar num.</summary>
         public BeltGroup GroupBelts(IReadOnlyList<Belt> belts, string name) => groups.Make(name, belts);
+        /// <summary>Junta estas coisas todas num grupo novo.</summary>
+        public BeltGroup GroupThings(IReadOnlyList<Entity> things, string name = null) => groups.Make(name, things, true);
         public void RenameGroup(BeltGroup g, string name) => groups.Rename(g, name);
         public void BreakGroup(BeltGroup g) => groups.Break(g);
 
@@ -1829,7 +1945,13 @@ namespace Factory
 
         public bool PutLine(StoredLine line, int level, Vector2Int spot, int turn)
         {
-            if (lines.Put(line, level, spot, turn)) return true;
+            int cost = line.copy ? line.Value : 0;
+            if (cost > 0 && Money < cost && lines.Fits(line, level, spot, turn)) { hud.Toast(Short(cost), true); return false; }
+            if (lines.Put(line, level, spot, turn))
+            {
+                if (cost > 0) Spend(cost);
+                return true;
+            }
             hud.Toast(lines.Refusal(line, level, spot, turn), true);
             return false;
         }
@@ -2022,6 +2144,24 @@ namespace Factory
         public void ClearTrack(int who) => warehouse.trucks[who].track.Clear();
 
         // ---------- Estantes ----------
+
+        /// <summary>
+        /// Enquanto o jogo se faz, cada material tem uma estante que nunca acaba, para se poder experimentar tudo. Cada uma só se dá uma vez.
+        /// A que não couber fica para a próxima vez que o jogo abrir.
+        /// </summary>
+        void EndlessGift() { if (saveFolder == null ? !Application.isEditor && many : endlessInTests) GiveShelves(); }
+        internal void GiveShelves()
+        {
+            var left = new List<string>();
+            foreach (var m in Warehouse.Materials)
+            {
+                if ((gifts & 1 << (int)m) != 0) continue;
+                if (!warehouse.FindSpot(out var at, out int rot)) { left.Add(m.ToString().ToLower()); continue; }
+                warehouse.Add(Warehouse.Kind(RawForm.Cubo, m), at, rot, world, 0, true);
+                gifts |= 1 << (int)m;
+            }
+            if (left.Count > 0) hud.Toast($"Não coube a estante sem fim de {string.Join(", ", left)}. Aumenta a zona das estantes em Espaço e volta a abrir o jogo.", true);
+        }
 
         public Shelf PlaceShelf(RawKind kind, Vector2Int c, int rot)
         {

@@ -1,0 +1,307 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using UnityEngine;
+using UnityEngine.UIElements;
+
+namespace Factory
+{
+    /// <summary>
+    /// O painel de várias coisas escolhidas ao mesmo tempo, à esquerda: quantas de cada tipo, as peças que lá estão agora, e o que se pode
+    /// fazer a todas. Um grupo tem o mesmo painel, com o nome dele. Os tapetes que se escolhem com um clique continuam com os botões à volta.
+    /// </summary>
+    public sealed partial class Hud
+    {
+        const float BulkWide = 304;
+        VisualElement bulk, bulkKeys;
+        string bulkKey;
+        float bulkAt;
+        bool naming;
+        /// <summary>O nome de cada peça que se viu. Compara-se uma vez cada forma.</summary>
+        InspectionLog bulkLog = new InspectionLog();
+
+        bool Bulk => game.build.Mode == BuildMode.Select && opened == Window.None && game.build.Selected.Count > 0
+                     && (game.build.Boxed || game.build.SelectedGroup != null || Belts == null);
+        bool BulkOpen => bulkKey != null;
+
+        static readonly (string icon, string one, string many, Func<Entity, bool> of)[] sorts =
+        {
+            ("arm", "Máquina", "Máquinas", e => e is Machine), ("belt", "Tapete", "Tapetes", e => e is Belt), ("trash", "Lixo", "Lixos", e => e is Bin),
+            ("lift", "Elevador", "Elevadores", e => e is LiftStation), ("shelf", "Estante", "Estantes", e => e is Shelf), ("box", "Entrada", "Entradas", e => e is Dock),
+            ("check", "Controlo", "Controlos", e => e is Checker), ("full", "Pulmão", "Pulmões", e => e is BufferRack), ("bridge", "Cruzamento", "Cruzamentos", e => e is Crossover),
+            ("rot", "De rodar", "De rodar", e => e is Turner), ("eye", "Inspeção", "Inspeções", e => e is Inspector), ("cold", "De vidro", "De vidro", e => e is GlassPlant),
+            ("tube", "Bomba", "Bombas", e => e is Pump), ("drop", "De tinta", "De tinta", e => e is Vat)
+        };
+
+        void BuildBulk()
+        {
+            bulk = new VisualElement { name = "bulk", pickingMode = PickingMode.Position };
+            Place(bulk, 20, 90, width: BulkWide);
+            (bulk.style.backgroundColor, bulk.style.color, bulk.style.display) = (Glassy, Words, DisplayStyle.None);
+            bulk.style.paddingLeft = bulk.style.paddingRight = bulk.style.paddingTop = bulk.style.paddingBottom = 10;
+            Border(bulk, 2, Gold);
+            Round(bulk, 8);
+            factoryUi.Add(bulk);
+
+            // Com uma linha na mão, as teclas ficam à vista.
+            bulkKeys = new VisualElement { name = "bulk-keys", pickingMode = PickingMode.Ignore };
+            Place(bulkKeys, 20, bottom: 122);
+            (bulkKeys.style.backgroundColor, bulkKeys.style.color, bulkKeys.style.flexDirection, bulkKeys.style.alignItems, bulkKeys.style.display) = (Glassy, Words, FlexDirection.Row, Align.Center, DisplayStyle.None);
+            (bulkKeys.style.paddingLeft, bulkKeys.style.paddingTop, bulkKeys.style.paddingBottom) = (12, 9, 9);
+            Round(bulkKeys, 8);
+            foreach (var (key, does) in new[] { ("Clique", "põe"), ("R", "roda"), ("Esc", "larga") })
+            {
+                var k = Say(key, 16);
+                k.style.backgroundColor = SlabOver;
+                k.style.paddingLeft = k.style.paddingRight = 7;
+                k.style.paddingTop = k.style.paddingBottom = 2;
+                Round(k, 4);
+                bulkKeys.Add(k);
+                var l = Say(does, 16);
+                (l.style.marginLeft, l.style.marginRight) = (7, 16);
+                bulkKeys.Add(l);
+            }
+            factoryUi.Add(bulkKeys);
+        }
+
+        void TickBulk()
+        {
+            var put = game.build.Mode == BuildMode.Put && opened == Window.None ? DisplayStyle.Flex : DisplayStyle.None;
+            if (bulkKeys.style.display != put) bulkKeys.style.display = put;
+            bulk.style.left = DrawerOpen ? 332 : 20;
+            if (Time.unscaledTime < bulkAt || !Bulk && bulkKey == null) return;
+            RefreshBulk(false);
+        }
+
+        void RefreshBulk(bool now)
+        {
+            if (bulk == null) return;
+            if (!Bulk)
+            {
+                if (bulkKey == null) return;
+                (bulkKey, naming) = (null, false);
+                bulk.Clear();
+                bulk.style.display = DisplayStyle.None;
+                return;
+            }
+            bulkAt = Time.unscaledTime + 0.5f;
+            var build = game.build;
+            var things = build.Selected;
+            var group = build.SelectedGroup;
+            if (group == null) naming = false;
+            var pieces = PiecesIn(things);
+            string key = $"{things.Count}|{things[0].GetHashCode()}|{things[things.Count - 1].GetHashCode()}|{group?.id}{group?.name}|{build.Armed}{details}{naming}"
+                         + string.Join("", sorts.Select(s => things.Count(s.of) + ",")) + things.Count(e => e.off) + things.Exists(e => e is Belt { wear: > 0.005f }) + things.Exists(e => e is Belt { broken: > 0 })
+                         + string.Join("|", pieces.Select(p => p.name + p.count));
+            // O nome que se está a escrever não se perde.
+            if (key == bulkKey || naming && bulk.Q("bulk-name-field") != null && !now) return;
+            bulkKey = key;
+            bulk.Clear();
+            bulk.style.display = DisplayStyle.Flex;
+
+            // ---------- O nome ----------
+            var top = Line();
+            top.style.height = 30;
+            if (naming)
+            {
+                var field = new TextField { name = "bulk-name-field", maxLength = Groups.NameLength, value = group.name };
+                field.AddToClassList("mark-field");
+                (field.style.flexGrow, field.style.flexShrink) = (1, 1);
+                void Done() { if (!naming) return; naming = false; game.RenameGroup(group, field.value); RefreshBulk(true); }
+                field.RegisterCallback<KeyDownEvent>(e => { if (e.keyCode is KeyCode.Return or KeyCode.KeypadEnter or KeyCode.Escape) { e.StopPropagation(); Done(); } }, TrickleDown.TrickleDown);
+                field.RegisterCallback<FocusOutEvent>(_ => Done());
+                top.Add(field);
+                field.schedule.Execute(() => { field.Focus(); field.SelectAll(); });
+            }
+            else
+            {
+                var title = Cut(Say(group?.name ?? "Selecionado", 21));
+                (title.name, title.style.unityFontStyleAndWeight, title.style.flexShrink) = ("bulk-title", FontStyle.Bold, 1);
+                top.Add(title);
+                if (group != null) top.Add(Small("bulk-rename", "pen", "Mudar o nome", () => { naming = true; RefreshBulk(true); }));
+            }
+            var gap = new VisualElement();
+            gap.style.flexGrow = naming ? 0 : 1;
+            top.Add(gap);
+            top.Add(Small("bulk-drop", "x", "Largar", () => build.Drop()));
+            bulk.Add(top);
+
+            // ---------- O que está escolhido ----------
+            var kinds = Line();
+            (kinds.style.flexWrap, kinds.style.marginTop, kinds.style.marginRight) = (Wrap.Wrap, 6, -6);
+            float third = (BulkWide - 24 - 12) / 3;
+            foreach (var s in sorts)
+            {
+                var of = things.FindAll(e => s.of(e));
+                if (of.Count == 0) continue;
+                var c = Tap("bulk-kind-" + s.icon, () =>
+                {
+                    if (of.Count == things.Count) return;
+                    if (of.Count == 1 && of[0] is not Belt) { build.Drop(); ShowCard(of[0]); } else build.Select(of, true);
+                }, Inset, SlabOver, 5);
+                (c.style.width, c.style.height, c.style.flexDirection, c.style.marginRight, c.style.marginBottom) = (third, 54, FlexDirection.Column, 6, 6);
+                if (of.Count < things.Count) c.tooltip = "Ficar só com isto";
+                var up = Line();
+                var pic = Mark(s.icon, 21, 7);
+                pic.style.color = Faint;
+                up.Add(pic);
+                var n = Say(of.Count.ToString(), 22);
+                n.style.unityFontStyleAndWeight = FontStyle.Bold;
+                up.Add(n);
+                c.Add(up);
+                c.Add(Say(of.Count == 1 ? s.one : s.many, 16, Faint));
+                bulk.Add(kinds);
+                kinds.Add(c);
+            }
+
+            // ---------- As peças ----------
+            var head = Say("Peças nesta área", 16, Faint);
+            (head.style.marginTop, head.style.marginBottom) = (2, 4);
+            bulk.Add(head);
+            int most = details ? 2 : 5;
+            foreach (var p in pieces.Take(pieces.Count > most ? most - 1 : most))
+            {
+                var r = Line();
+                r.AddToClassList("bulk-piece");
+                (r.style.height, r.style.backgroundColor, r.style.marginBottom, r.style.paddingLeft, r.style.paddingRight) = (32, Inset, 4, 6, 10);
+                Round(r, 4);
+                var pic = p.pic();
+                (pic.style.width, pic.style.height, pic.style.marginRight, pic.style.flexShrink, pic.style.flexGrow, pic.style.alignSelf) = (38, 28, 8, 0, 0, Align.Center);
+                pic.style.backgroundColor = Color.clear;
+                Round(pic, 4);
+                r.Add(pic);
+                var say = Cut(Say(p.name, 16));
+                (say.style.flexGrow, say.style.flexShrink) = (1, 1);
+                r.Add(say);
+                var n = Say(p.count.ToString("N0", Pt), 19, Gold);
+                (n.style.unityFontStyleAndWeight, n.style.marginLeft) = (FontStyle.Bold, 8);
+                r.Add(n);
+                bulk.Add(r);
+            }
+            if (pieces.Count > most) bulk.Add(Note($"E mais {pieces.Count - most + 1} tipos, {pieces.Skip(most - 1).Sum(p => p.count).ToString("N0", Pt)} peças."));
+            if (pieces.Count == 0) bulk.Add(Note("Agora não há nenhuma."));
+
+            // ---------- O que já se fazia ----------
+            var more = Line();
+            (more.style.marginTop, more.style.marginRight, more.style.flexWrap) = (4, -6, Wrap.Wrap);
+            void Slim(string id, string icon, string text, Action click)
+            {
+                var b = Tap(id, click, Inset, SlabOver, 5);
+                (b.style.height, b.style.flexGrow, b.style.flexBasis, b.style.marginRight, b.style.marginBottom) = (32, 1, 84, 6, 4);
+                b.Add(Mark(icon, 16, 6));
+                b.Add(Say(text, 16));
+                more.Add(b);
+            }
+            var belts = things.OfType<Belt>().ToList();
+            var keep = things.FindAll(Lines.Keeps);
+            if (keep.Count > 0)
+            {
+                bool on = keep.TrueForAll(e => e.off);
+                Slim("select-power", on ? "play" : "pause", on ? "Arrancar" : "Parar", () => { game.SwitchThings(keep, on); RefreshBulk(true); });
+                Slim("select-store", "box", "Guardar", () => build.StoreSelected(false));
+            }
+            if (belts.Exists(b => b.broken > 0)) Slim("select-repair", "wrench", "Reparar", () => { game.RepairBelts(belts); RefreshBulk(true); });
+            else if (belts.Exists(b => b.wear > 0.005f)) Slim("select-care", "wrench", "Cuidar", () => { game.CareBelts(belts); RefreshBulk(true); });
+            // A faixa dos tipos fica mais curta com o painel aberto, e o botão dela podia ficar escondido.
+            if (belts.Count == things.Count)
+                Slim("bulk-details", "info", details ? "Tipos" : "Detalhes", () =>
+                {
+                    details = !details;
+                    if (details) RefreshStrip(); else OpenStrip(Strip.Change, true);
+                    RefreshOptions();
+                    RefreshBulk(true);
+                });
+            if (more.childCount > 0) bulk.Add(more);
+            if (keep.Count < things.Count) bulk.Add(Note("As estantes e as entradas movem-se uma a uma, e não se duplicam."));
+
+            // ---------- Os quatro botões ----------
+            int gone = things.Count(e => e.Removable);
+            if (build.Armed) bulk.Add(Note($"Apagar {gone}? Carrega outra vez. Recebes {Ui.Euro(things.Where(e => e.Removable).Sum(e => e.Refund))}.", Gold));
+            var acts = Line();
+            (acts.style.marginTop, acts.style.marginRight) = (6, -6);
+            void Act(string id, string icon, string text, Action click, bool works = true, bool red = false)
+            {
+                var b = Tap("select-" + id, click, red ? Stop : Slab, red ? new Color32(0xF5, 0x62, 0x45, 255) : SlabOver, 5, works);
+                (b.style.height, b.style.flexGrow, b.style.flexBasis, b.style.flexDirection, b.style.marginRight) = (56, 1, 0, FlexDirection.Column, 6);
+                b.Add(Mark(icon, 20));
+                var l = Say(text, 16);
+                (l.style.unityFontStyleAndWeight, l.style.marginTop) = (FontStyle.Bold, 3);
+                b.Add(l);
+                acts.Add(b);
+            }
+            Act("copy", "copy", "Duplicar", build.CopySelected, keep.Count > 0);
+            Act("move", "move", "Mover", () => build.StoreSelected(true), keep.Count > 0);
+            if (group == null) Act("group", "grid", "Agrupar", () =>
+            {
+                var made = game.GroupThings(things.ToList());
+                build.SelectGroup(made);
+                Toast($"{made.name} feito. Clica numa das coisas dele para as escolher todas.", false);
+            }, things.Count > 1);
+            else Act("ungroup", "grid", "Separar", () =>
+            {
+                var all = things.ToList();
+                game.BreakGroup(group);
+                build.Select(all, true);
+            });
+            Act("delete", "trash", "Apagar", build.RemoveSelected, gone > 0, true);
+            bulk.Add(acts);
+        }
+
+        static VisualElement Small(string name, string icon, string tip, Action click)
+        {
+            var b = Tap(name, click, Color.clear, Slab, 5);
+            (b.style.width, b.style.height, b.style.marginLeft, b.tooltip) = (30, 28, 6, tip);
+            b.Add(Mark(icon, 17));
+            return b;
+        }
+
+        static Label Note(string text, Color? color = null)
+        {
+            var l = Say(text, 16, color ?? Faint);
+            (l.style.whiteSpace, l.style.marginTop) = (WhiteSpace.Normal, 2);
+            return l;
+        }
+
+        /// <summary>As peças que estão agora nestas coisas, as mais vistas primeiro. As que têm o mesmo nome contam juntas.</summary>
+        List<(string name, int count, Func<VisualElement> pic)> PiecesIn(List<Entity> things)
+        {
+            var all = new List<(string name, int count, Func<VisualElement> pic)>();
+            void Add(string name, int n, Func<VisualElement> pic)
+            {
+                int i = all.FindIndex(p => p.name == name);
+                if (i < 0) all.Add((name, n, pic)); else all[i] = (name, all[i].count + n, all[i].pic);
+            }
+            if (bulkLog.kinds.Count > 400) bulkLog = new InspectionLog();
+            var seen = new HashSet<PartItem>();
+            var sum = new Dictionary<int, int>();
+            void Shape(PartShape s) { int k = bulkLog.KindOf(s); sum[k] = sum.TryGetValue(k, out int n) ? n + 1 : 1; }
+            foreach (var e in things)
+            {
+                foreach (var p in e.Pieces) if (p != null && seen.Add(p)) Shape(p.Shape);
+                if (e is BufferRack r) foreach (var (shape, _) in r.Stock()) Shape(shape);
+                if (e is Shelf { endless: false } s && s.Count > 0)
+                {
+                    string name = RawLoad.Name(s.kind);
+                    Add(char.ToUpper(name[0]) + name.Substring(1), s.Count, () => thumbs.Load(s.kind));
+                }
+            }
+            foreach (var kv in sum)
+            {
+                var kind = bulkLog.kinds[kv.Key];
+                Add(kind.name ?? NameOf(kind.shape), kv.Value, () => thumbs.Made("bulk" + ShapeText.Of(kind.shape).GetHashCode(), "", kind.shape));
+            }
+            return all.OrderByDescending(p => p.count).ThenBy(p => p.name).ToList();
+        }
+
+        /// <summary>O nome de uma peça que não é de nenhum pedido: o que se lhe deu na Oficina, o da matéria-prima, ou as medidas.</summary>
+        string NameOf(PartShape s)
+        {
+            string text = ShapeText.Of(s);
+            foreach (var (name, shape) in game.shapes.List()) if (ShapeText.Of(shape) == text) return name;
+            foreach (var m in Warehouse.Materials)
+                foreach (var f in Warehouse.Forms)
+                    if (m is not (Substance.Areia or Substance.Vidro) && ShapeText.Of(PartShape.Raw(new RawKind(f, m))) == text) return $"{Workshop.OneOf(f, m)} de {m.ToString().ToLower()}";
+            return $"Peça {s.size.x * 100:0} × {s.size.z * 100:0} × {s.size.y * 100:0} cm";
+        }
+    }
+}

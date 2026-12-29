@@ -49,9 +49,11 @@ namespace Factory
         public const int TurnerPrice = 90;
         /// <summary>A extensão do braço de uma máquina.</summary>
         public const int ExtendPrice = 150;
-        /// <summary>Cruzar tapetes, pela ordem de CrossKind: a ponte, com vez e o prato. E a luz por dia de cada um, a trabalhar e parado.</summary>
-        public static readonly int[] CrossPrice = { 300, 120, 200 };
-        public static readonly double[] CrossLight = { 20, 10, 15 };
+        /// <summary>Cruzar tapetes, pela ordem de CrossKind: a ponte, com vez, o prato e o mini elevador. E a luz por dia de cada um, a trabalhar e parado.</summary>
+        public static readonly int[] CrossPrice = { 300, 120, 200, 260 };
+        /// <summary>O que o mini elevador custa a mais por cada altura a seguir à primeira.</summary>
+        public const int HopDeck = 80;
+        public static readonly double[] CrossLight = { 20, 10, 15, 25 };
         public const double CrossIdle = 1;
         /// <summary>A inspeção, que mostra as peças e as pode parar. Provisório.</summary>
         public const int InspectorPrice = 200;
@@ -71,7 +73,7 @@ namespace Factory
         public const double CheckerLight = 20, CheckerIdle = 2;
 
         /// <summary>As máquinas de vidro que se compram prontas: preço, luz por dia a trabalhar e parada, e manutenção.</summary>
-        /// <summary>O pulmão paga-se pelo tamanho da estante, em metros cúbicos, e a luz é a do elevador dele.</summary>
+        /// <summary>O pulmão paga-se pelo tamanho, em metros cúbicos, e a luz é a do empurrador, dos rolos e do ecrã.</summary>
         public static int RackPrice(float volume) => Mathf.RoundToInt((300 + 60 * volume) / 10) * 10;
         public const double RackLight = 30, RackIdle = 3, RackUpkeep = 12;
         public const int CoolerPrice = 250, CrusherPrice = 300;

@@ -19,14 +19,24 @@ namespace Factory
         public readonly int rot;
         /// <summary>Com a reposição automática, abaixo destas peças vem mais material. A zero está desligada.</summary>
         public int least;
+        /// <summary>Nunca acaba, e dá qualquer forma do seu material.</summary>
+        public readonly bool endless;
+        /// <summary>O lugar que fica livre numa estante sem fim, para lá se poder arrumar material. O que lá pousa desaparece.</summary>
+        const int Spare = 1;
+        /// <summary>Segundos até voltar a haver carga no lugar de onde se tirou: antes disso ficava em cima da que vai a sair.</summary>
+        const float Again = 5;
+        readonly RawForm[] shows = { RawForm.Cubo, RawForm.Cubo, RawForm.Cilindro, RawForm.Barra };
+        readonly float[] empty = new float[Slots];
         readonly RawLoad[] loads = new RawLoad[Slots];
         /// <summary>Uma empilhadora vem pôr ou tirar uma carga deste lugar.</summary>
         readonly bool[] busy = new bool[Slots];
 
         /// <param name="origin">Célula do meio da frente.</param>
-        public Shelf(RawKind kind, Vector2Int origin, int rot, Transform parent)
+        public Shelf(RawKind kind, Vector2Int origin, int rot, Transform parent, bool endless = false)
         {
-            this.kind = kind;
+            this.kind = endless ? Warehouse.Kind(RawForm.Cubo, kind.substance) : kind;
+            kind = this.kind;
+            this.endless = endless;
             this.origin = origin;
             this.rot = rot & 3;
             cells.AddRange(Footprint(origin, rot));
@@ -35,6 +45,44 @@ namespace Factory
             go.transform.localPosition = FactoryGrid.World(origin) - Dir.World(rot) * 0.5f;
             go.transform.localRotation = Dir.Yaw(rot);
             Frame(go.transform, kind);
+            if (endless) for (int i = 0; i < Slots; i++) if (i != Spare) Renew(i, shows[i]);
+        }
+
+        /// <summary>Guarda e dá este material?</summary>
+        public bool Gives(RawKind k) => endless ? k.substance == kind.substance : k == kind;
+
+        void Renew(int slot, RawForm form)
+        {
+            loads[slot]?.Destroy();
+            loads[slot] = null;
+            shows[slot] = form;
+            Put(slot, new RawLoad(Warehouse.Kind(form, kind.substance), Warehouse.LoadSize, go.transform));
+        }
+
+        /// <summary>Uma estante sem fim volta a encher-se.</summary>
+        internal void Tick(float dt)
+        {
+            if (!endless) return;
+            for (int i = 0; i < Slots; i++)
+            {
+                if (busy[i] || i == Spare == (loads[i] == null)) { empty[i] = 0; continue; }
+                if ((empty[i] += dt) < Again) continue;
+                empty[i] = 0;
+                if (i != Spare) { Renew(i, shows[i]); continue; }
+                loads[i].Destroy();
+                loads[i] = null;
+            }
+        }
+
+        /// <summary>O lugar de uma carga deste material pronta a levar, ou -1. Numa estante sem fim, a carga passa a ter a forma que se pede.</summary>
+        internal int Ready(RawKind k)
+        {
+            if (!endless) return Full();
+            int best = -1;
+            for (int i = 0; i < Slots; i++)
+                if (i != Spare && !busy[i] && loads[i] != null) { if (loads[i].kind == k) return i; if (best < 0) best = i; }
+            if (best >= 0) Renew(best, k.form);
+            return best;
         }
 
         public static List<Vector2Int> Footprint(Vector2Int origin, int rot) => Block(origin, rot, -1, 0);
@@ -97,6 +145,7 @@ namespace Factory
         /// <summary>Guarda peças soltas, primeiro nas cargas incompletas. Devolve as que não couberam.</summary>
         public int Add(int n)
         {
+            if (endless) return 0;
             for (int pass = 0; pass < 2; pass++)
                 for (int i = 0; i < Slots && n > 0; i++)
                 {

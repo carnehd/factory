@@ -507,7 +507,7 @@ namespace Factory
         {
             Serving = last = dock;
             Using = from;
-            int slot = from.Full();
+            int slot = from.Ready(dock.Wanted);
             Keep(from, slot);
             Vector3 at = from.SlotWorld(slot);
             foreach (var _ in Go(Before(from, slot))) yield return true;

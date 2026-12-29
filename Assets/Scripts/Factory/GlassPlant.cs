@@ -113,6 +113,7 @@ namespace Factory
         public override bool IsInput(Vector2Int c, int dir) => c == cell && dir == rot;
         public override bool CanEnter(Vector2Int c, int dir) => IsInput(c, dir) && reserved == null && (Cools ? line.Count == 0 || line[line.Count - 1].x > Apart : eating == null && !Full);
         public override void Reserve(PartItem i, Vector2Int c) => reserved = i;
+        internal override IEnumerable<PartItem> Pieces { get { foreach (var r in line) yield return r.item; if (eating != null) yield return eating; } }
         public override void Unreserve(PartItem i) { if (reserved == i) reserved = null; }
 
         /// <summary>Porque é que esta peça não entra, ou null.</summary>
