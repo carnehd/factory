@@ -125,6 +125,7 @@ namespace Factory
                         {
                             seen.Add(from);
                             if (from is Belt || from is LiftStation || from is BufferRack) open.Enqueue(from);
+                            else if (from is Oval oval) foreach (var k in oval.Through(c)) found.Add((PartShape.Raw(k), oval));
                             else if (from is Dock dock) found.Add((PartShape.Raw(dock.Wanted), dock));
                             else if (from is Machine x && x.LastOut(c) is PartShape s) found.Add((s, x));
                         }

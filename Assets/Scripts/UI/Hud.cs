@@ -210,7 +210,7 @@ namespace Factory
             else if (opened == Window.Add) PageBack();
             else if (opened != Window.None) Open(Window.None);
             else if (MenuOpen) MenuBack();
-            else if (shown != null || shownTruck != null || shownZone != null) ShowCard(null);
+            else if (shown != null || shownTruck != null || shownZone != null || shownSign != null) ShowCard(null);
             else if (strip != Strip.None) CloseStrip();
             else if (OrdersOpen) CloseOrders();
             else if (DrawerOpen) CloseDrawer();
@@ -321,7 +321,15 @@ namespace Factory
                 more.EnableInClassList("on", Level == FactoryGrid.Levels);
                 levelRow.Add(more);
             }
-            if (strip == Strip.Lift) RefreshStrip();
+            if (Level > 0 && Level < FactoryGrid.Levels)
+            {
+                int at = Level;
+                var less = Ui.IconButton("trash", null, () => game.build.StartDrop(at), 16, "square");
+                less.name = "level-less";
+                less.tooltip = "Remover o andar " + (at + 1);
+                levelRow.Add(less);
+            }
+            if (shown is LiftStation) RefreshBulk(true);
         }
 
         // ---------- Barra de construção ----------
@@ -348,16 +356,16 @@ namespace Factory
             return p;
         }
 
-        /// <summary>Os detalhes dos tapetes escolhidos estão abertos, em vez da faixa dos tipos.</summary>
+        /// <summary>O painel de vários tapetes mostra também os números e o que se regula neles.</summary>
         bool details;
 
-        /// <summary>O que se escolheu na fábrica mudou. Tapetes abrem logo a faixa dos tipos; uma mistura abre o painel das ações.</summary>
+        /// <summary>O que se escolheu na fábrica mudou: o painel à esquerda diz o que é e o que se pode regular.</summary>
         void RefreshSelection()
         {
             if (Belts is List<Belt> l)
             {
                 if (beltAt == null || !l.Contains(beltAt)) (beltAt, onlyOne) = (null, false);
-                if (strip != Strip.Change) OpenStrip(Strip.Change, true); else RefreshStrip();
+                if (strip == Strip.Change) RefreshStrip(); else if (l.Count > 0) CloseStrip();
                 if (l.Count > 0) FollowInDrawer(2);
             }
             else
@@ -373,14 +381,12 @@ namespace Factory
         void RefreshOptions()
         {
             options.Clear();
-            optionLive.Clear();
             routeAbout = null;
             floorCount = spaceCount = powerCount = storeCount = null;
             var build = game.build;
-            bool show = build.Mode == BuildMode.Route || (build.Mode == BuildMode.Mark && build.Marking != MarkTool.Zona) || build.Mode == BuildMode.Floor || build.Mode == BuildMode.Space || build.Mode == BuildMode.Power || build.Mode == BuildMode.Store || build.Mode == BuildMode.Lift || build.Mode == BuildMode.Rack || build.Mode == BuildMode.Shelf || (build.Mode == BuildMode.Select && details && Belts != null);
+            bool show = build.Mode == BuildMode.Route || (build.Mode == BuildMode.Mark && build.Marking != MarkTool.Zona) || build.Mode == BuildMode.Floor || build.Mode == BuildMode.Space || build.Mode == BuildMode.Power || build.Mode == BuildMode.Store || build.Mode == BuildMode.Rack || build.Mode == BuildMode.Shelf;
             options.style.display = show ? DisplayStyle.Flex : DisplayStyle.None;
             if (!show) return;
-            if (build.Mode == BuildMode.Select) { SelectionOptions(); return; }
             if (build.Mode == BuildMode.Floor) { FloorOptions(); return; }
             if (build.Mode == BuildMode.Space) { SpaceOptions(); return; }
             if (build.Mode == BuildMode.Power) { PowerOptions(); return; }
@@ -409,11 +415,6 @@ namespace Factory
                     Choices("Forma", "shelf-form-", Array.ConvertAll(Warehouse.Forms, f => RawLoad.FormName(f, Picked.substance)), Array.IndexOf(Warehouse.Forms, Picked.form), i => Pick(new RawKind(Warehouse.Forms[i], Picked.substance)));
                 return;
             }
-            Choices("Tipo", "lift-", Lift.Names, (int)build.Lifting, i => build.Lifting = (LiftKind)i);
-            if (Lift.OneWay(build.Lifting)) Choices("Sentido", "liftway-", new[] { "A subir", "A descer" }, build.LiftDown ? 1 : 0, i => build.LiftDown = i == 1);
-            options.Add(Ui.Text(Lift.About[(int)build.Lifting], "muted", "wrap"));
-            int cost = Balance.LiftPrice(build.Lifting, 2);
-            options.Add(Ui.Text($"Leva {Balance.LiftRate(build.Lifting, 0)} peças por minuto. Custa {Ui.Euro(cost)} com dois níveis, e mais {Ui.Euro(Balance.LiftPrice(build.Lifting, 3) - cost)} por cada nível acima.", "value", "wrap"));
         }
 
         Label fps;
@@ -522,6 +523,12 @@ namespace Factory
                 pick.name = back ? "space-less" : "space-more";
                 pick.EnableInClassList("on", build.SpaceBack == back);
                 line.Add(pick);
+            }
+            if (build.SpaceLevel > 0 && build.SpaceLevel < FactoryGrid.Levels)
+            {
+                var drop = Ui.Button("Remover andar", () => build.StartDrop(build.SpaceLevel), "small");
+                drop.name = "space-drop-level";
+                line.Add(drop);
             }
             var about = Ui.Box("grow", "floor-about", "space-about");
             about.Add(Ui.Text(build.SpaceBack ? "Não devolve o dinheiro." : $"{(build.SpaceLevel == 0 ? "Próxima célula" : $"Nível {build.SpaceLevel + 1}, cada célula")}: {Ui.Euro(Balance.NextCell(build.SpaceLevel, FactoryGrid.Paid(build.SpaceLevel)))}", "value"));
@@ -806,6 +813,7 @@ namespace Factory
             // Clicar no chão larga o campo de texto, para as teclas voltarem a mexer a câmara.
             if (Typing && Mouse.current != null && Mouse.current.leftButton.wasPressedThisFrame && !PointerOverUi()) Focused.Blur();
             TickPage();
+            TickSorter();
             TickMenu();
             TickBar();
             TickPlaces();
@@ -837,7 +845,7 @@ namespace Factory
             RefreshAbout();
             RefreshPaint();
             RefreshChecker();
-            foreach (var a in optionLive) a();
+            RefreshSorter();
             if (stripBox.style.display != DisplayStyle.None) foreach (var a in stripLive) a();
         }
     }

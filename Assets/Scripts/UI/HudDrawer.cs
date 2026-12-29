@@ -116,13 +116,13 @@ namespace Factory
             foreach (var e in game.grid.entities)
             {
                 if (e.off || (e is Dock { Stopped: true }) || e is Belt || e is Delivery) continue;
-                if (!(e is Machine || e is Turner || e is Inspector || e is GlassPlant || e is Checker || e is BufferRack || e is Dock || e is LiftStation || e is Shelf)) continue;
+                if (!(e is Machine || e is Turner || e is Inspector || e is GlassPlant || e is Checker || e is Sorter || e is Oval || e is BufferRack || e is Dock || e is LiftStation || e is Shelf)) continue;
                 var state = StateOf(e);
                 if (state.kind != "no") continue;
                 problems.Add(new Problem
                 {
                     e = e, name = NameOf(e), why = state.text, go = () => GoTo(e),
-                    order = e is Shelf s ? s.kind : e is Dock d && w.Reaches(d) && w.HasShelf(d.Wanted) && w.Stored(d.Wanted) + w.Outside(d.Wanted) == 0 ? d.Wanted : (RawKind?)null
+                    order = e is Shelf s ? s.kind : e is Dock { open: false } d && w.Reaches(d) && w.HasShelf(d.Wanted) && w.Stored(d.Wanted) + w.Outside(d.Wanted) == 0 ? d.Wanted : (RawKind?)null
                 });
             }
             if (YardWarning() is string yard) problems.Add(new Problem { name = "Armazém", why = yard, go = () => Open(Window.Material) });
@@ -271,11 +271,13 @@ namespace Factory
             var looks = game.grid.entities.OfType<Inspector>().ToList();
             var checkers = game.grid.entities.OfType<Checker>().ToList();
             var racks = game.grid.entities.OfType<BufferRack>().ToList();
+            var sorters = game.grid.entities.OfType<Sorter>().ToList();
             var plants = game.grid.entities.OfType<GlassPlant>().ToList();
             var vats = game.grid.entities.OfType<Vat>().ToList();
             var lines = BeltLinesNow();
             var crosses = game.grid.entities.OfType<Crossover>().ToList();
-            int[] counts = { problems.Count, machines.Count + pumps.Count + bins.Count + turners.Count + looks.Count + plants.Count + vats.Count + checkers.Count + racks.Count, lines.Count + lifts.Count + crosses.Count + game.lines.all.Count, w.shelves.Count + w.docks.Count + w.trucks.Count, game.zones.all.Count };
+            var ovals = game.grid.entities.OfType<Oval>().ToList();
+            int[] counts = { problems.Count, machines.Count + pumps.Count + bins.Count + turners.Count + looks.Count + plants.Count + vats.Count + checkers.Count + racks.Count + sorters.Count, lines.Count + lifts.Count + crosses.Count + ovals.Count + game.lines.all.Count, w.shelves.Count + w.docks.Count + w.trucks.Count, game.zones.all.Count };
             var nav = Ui.Box("row", "drawer-nav");
             for (int i = 0; i < drawerTabs.Length; i++)
             {
@@ -296,11 +298,12 @@ namespace Factory
             switch (drawerTab)
             {
                 case 0: foreach (var p in problems) items.Add(ProblemItem(p)); break;
-                case 1: foreach (var m in machines) items.Add(MachineItem(m)); foreach (var r in racks) items.Add(RackItem(r)); foreach (var p in pumps) items.Add(PumpItem(p)); foreach (var v in vats) items.Add(VatItem(v)); foreach (var b in bins) items.Add(BinItem(b)); foreach (var t in turners) items.Add(TurnerItem(t)); foreach (var v in looks) items.Add(InspectorItem(v)); foreach (var k in checkers) items.Add(CheckerItem(k)); foreach (var g in plants) items.Add(PlantItem(g)); break;
+                case 1: foreach (var m in machines) items.Add(MachineItem(m)); foreach (var r in racks) items.Add(RackItem(r)); foreach (var p in pumps) items.Add(PumpItem(p)); foreach (var v in vats) items.Add(VatItem(v)); foreach (var b in bins) items.Add(BinItem(b)); foreach (var t in turners) items.Add(TurnerItem(t)); foreach (var v in looks) items.Add(InspectorItem(v)); foreach (var k in checkers) items.Add(CheckerItem(k)); foreach (var k in sorters) items.Add(SorterItem(k)); foreach (var g in plants) items.Add(PlantItem(g)); break;
                 case 2:
                     foreach (var l in lines) items.Add(LineItem(l));
                     foreach (var l in lifts) items.Add(LiftItem(l));
                     foreach (var x in crosses) items.Add(CrossItem(x));
+                    foreach (var o in ovals) items.Add(OvalItem(o));
                     foreach (var l in game.lines.all) items.Add(StoredItem(l));
                     break;
                 case 3:
@@ -428,7 +431,7 @@ namespace Factory
 
         Item ProblemItem(Problem p) => new Item
         {
-            id = "problem-" + problems.IndexOf(p), name = p.why, pic = p.e switch { Machine m => thumbs.Machine(m.bp), Turner t => thumbs.Turner(t.Turns), Inspector _ => thumbs.Inspector(), GlassPlant g => thumbs.Plant(g.kind), Checker _ => thumbs.Checker(), BufferRack _ => thumbs.Buffer(), Shelf s => thumbs.Rack(s.kind), Dock _ => thumbs.Dock(), LiftStation l => thumbs.Elevator(l.kind), _ => null }, icon = "truck",
+            id = "problem-" + problems.IndexOf(p), name = p.why, pic = p.e switch { Machine m => thumbs.Machine(m.bp), Turner t => thumbs.Turner(t.Turns), Inspector _ => thumbs.Inspector(), GlassPlant g => thumbs.Plant(g.kind), Checker _ => thumbs.Checker(), Sorter _ => thumbs.Sorter(), Oval _ => thumbs.Oval(), Dock { open: true } _ => thumbs.Load(), BufferRack _ => thumbs.Buffer(), Shelf s => thumbs.Rack(s.kind), Dock _ => thumbs.Dock(), LiftStation l => thumbs.Elevator(l.kind), _ => null }, icon = "truck",
             state = () => ("no", "warn", p.why), click = p.go, on = p.e != null && p.e == shown
         };
 
@@ -464,6 +467,12 @@ namespace Factory
         {
             id = "placed-checker-" + game.grid.entities.OfType<Checker>().ToList().IndexOf(k), name = NameOf(k), pic = thumbs.Checker(), state = () => StateOf(k), click = () => GoTo(k), on = shown == k,
             sheet = to => Cells(to, ("coin", "vendidas", () => k.log.Count(true, 0).ToString("N0", Pt)), ("shelf", "no armazém", () => k.log.Count(true, 1).ToString("N0", Pt)), ("trash", "no lixo", () => k.log.Count(true, 2).ToString("N0", Pt)))
+        };
+
+        Item SorterItem(Sorter k) => new Item
+        {
+            id = "placed-sorter-" + game.grid.entities.OfType<Sorter>().ToList().IndexOf(k), name = NameOf(k), pic = thumbs.Sorter(), state = () => StateOf(k), click = () => GoTo(k), on = shown == k,
+            sheet = to => Cells(to, ("left", "esquerda", () => k.By[Sorter.Left].ToString("N0", Pt)), ("up", "em frente", () => k.By[Sorter.Front].ToString("N0", Pt)), ("right", "direita", () => k.By[Sorter.Right].ToString("N0", Pt)))
         };
 
         Item PlantItem(GlassPlant g) => new Item
@@ -510,6 +519,12 @@ namespace Factory
         {
             id = "placed-cross-" + game.grid.entities.OfType<Crossover>().ToList().IndexOf(x), name = Crossover.Names[(int)x.kind], pic = thumbs.Cross(x.kind), state = () => StateOf(x), click = () => GoTo(x), on = shown == x,
             sheet = to => Cells(to, ("box", "peças passadas", () => x.Made.ToString("N0", Pt)), ("bolt", "luz por dia", () => LightOf(x)))
+        };
+
+        Item OvalItem(Oval o) => new Item
+        {
+            id = "placed-oval-" + game.grid.entities.OfType<Oval>().ToList().IndexOf(o), name = NameOf(o), pic = thumbs.Oval(), state = () => StateOf(o), click = () => GoTo(o), on = shown == o,
+            sheet = to => Cells(to, ("box", "às voltas", () => $"{o.Count}/{o.Capacity}"), ("right", "saídas", () => o.Exits.Count.ToString()), ("play", "já saíram", () => o.Exits.Sum(e => e.Sent).ToString("N0", Pt)))
         };
 
         Item LiftItem(LiftStation l) => new Item
@@ -566,11 +581,11 @@ namespace Factory
 
         Item DockItem(Dock d) => new Item
         {
-            id = "placed-dock-" + game.warehouse.docks.IndexOf(d), name = game.warehouse.NameOf(d), pic = thumbs.Dock(), state = () => StateOf(d), click = () => GoTo(d), on = shown == d,
+            id = "placed-dock-" + game.warehouse.docks.IndexOf(d), name = game.warehouse.NameOf(d), pic = d.open ? thumbs.Load() : thumbs.Dock(), state = () => StateOf(d), click = () => GoTo(d), on = shown == d,
             sheet = to =>
             {
-                Cells(to, ("box", "na mesa", () => $"{d.Count}/{Warehouse.LoadSize}"), ("shelf", "nas estantes", () => game.warehouse.Unlimited(d.Wanted) ? "sem fim" : game.warehouse.Stored(d.Wanted).ToString()), ("play", "já passaram", () => d.Sent.ToString()));
-                to.Add(LiveText(drawerLive, () => "Recebe " + RawLoad.Name(d.Wanted) + ".", "sheet-text", "wrap"));
+                Cells(to, ("box", "na mesa", () => $"{d.Count}/{Warehouse.LoadSize}"), ("shelf", "nas estantes", () => d.open && d.Count == 0 ? "–" : game.warehouse.Unlimited(d.Wanted) ? "sem fim" : game.warehouse.Stored(d.Wanted).ToString()), ("play", "já passaram", () => d.Sent.ToString()));
+                to.Add(LiveText(drawerLive, () => !d.open ? "Recebe " + RawLoad.Name(d.Wanted) + "." : d.Count == 0 ? "Vazia. Aceita qualquer material." : "Tem " + RawLoad.Name(d.Wanted) + ".", "sheet-text", "wrap"));
             }
         };
 

@@ -8,12 +8,12 @@ namespace Factory
 {
     /// <summary>
     /// O painel de várias coisas escolhidas ao mesmo tempo, à esquerda: quantas de cada tipo, as peças que lá estão agora, e o que se pode
-    /// fazer a todas. Um grupo tem o mesmo painel, com o nome dele. Os tapetes que se escolhem com um clique continuam com os botões à volta.
+    /// fazer a todas. Um grupo tem o mesmo painel, com o nome dele. Uma linha ou um elevador escolhidos com um clique têm o painel de HudBeltsPage, e os botões à volta.
     /// </summary>
     public sealed partial class Hud
     {
         const float BulkWide = 304;
-        VisualElement bulk, bulkKeys;
+        VisualElement bulk, bulkKeys, beltKeys;
         string bulkKey;
         float bulkAt;
         bool naming;
@@ -27,8 +27,8 @@ namespace Factory
         static readonly (string icon, string one, string many, Func<Entity, bool> of)[] sorts =
         {
             ("arm", "Máquina", "Máquinas", e => e is Machine), ("belt", "Tapete", "Tapetes", e => e is Belt), ("trash", "Lixo", "Lixos", e => e is Bin),
-            ("lift", "Elevador", "Elevadores", e => e is LiftStation), ("shelf", "Estante", "Estantes", e => e is Shelf), ("box", "Entrada", "Entradas", e => e is Dock),
-            ("check", "Controlo", "Controlos", e => e is Checker), ("full", "Pulmão", "Pulmões", e => e is BufferRack), ("bridge", "Cruzamento", "Cruzamentos", e => e is Crossover),
+            ("lift", "Elevador", "Elevadores", e => e is LiftStation), ("shelf", "Estante", "Estantes", e => e is Shelf), ("box", "Entrada", "Entradas", e => e is Dock { open: false }), ("box", "Área de carga", "Áreas de carga", e => e is Dock { open: true }), ("rot", "Oval", "Ovais", e => e is Oval),
+            ("check", "Controlo", "Controlos", e => e is Checker), ("swap", "Separador", "Separadores", e => e is Sorter), ("full", "Pulmão", "Pulmões", e => e is BufferRack), ("bridge", "Cruzamento", "Cruzamentos", e => e is Crossover),
             ("rot", "De rodar", "De rodar", e => e is Turner), ("eye", "Inspeção", "Inspeções", e => e is Inspector), ("cold", "De vidro", "De vidro", e => e is GlassPlant),
             ("tube", "Bomba", "Bombas", e => e is Pump), ("drop", "De tinta", "De tinta", e => e is Vat)
         };
@@ -43,13 +43,19 @@ namespace Factory
             Round(bulk, 8);
             factoryUi.Add(bulk);
 
-            // Com uma linha na mão, as teclas ficam à vista.
-            bulkKeys = new VisualElement { name = "bulk-keys", pickingMode = PickingMode.Ignore };
+            // Com uma linha ou um tapete na mão, as teclas ficam à vista.
+            bulkKeys = Keys("bulk-keys", ("Clique", "põe"), ("R", "roda"), ("Esc", "larga"));
+            beltKeys = Keys("belt-keys", ("Arrasta", "põe"), ("Clique", "põe um"), ("E e Q", "altura"), ("2", "muda o tipo"), ("Esc", "larga"));
+        }
+
+        VisualElement Keys(string name, params (string key, string does)[] all)
+        {
+            var bulkKeys = new VisualElement { name = name, pickingMode = PickingMode.Ignore };
             Place(bulkKeys, 20, bottom: 122);
             (bulkKeys.style.backgroundColor, bulkKeys.style.color, bulkKeys.style.flexDirection, bulkKeys.style.alignItems, bulkKeys.style.display) = (Glassy, Words, FlexDirection.Row, Align.Center, DisplayStyle.None);
             (bulkKeys.style.paddingLeft, bulkKeys.style.paddingTop, bulkKeys.style.paddingBottom) = (12, 9, 9);
             Round(bulkKeys, 8);
-            foreach (var (key, does) in new[] { ("Clique", "põe"), ("R", "roda"), ("Esc", "larga") })
+            foreach (var (key, does) in all)
             {
                 var k = Say(key, 16);
                 k.style.backgroundColor = SlabOver;
@@ -62,29 +68,51 @@ namespace Factory
                 bulkKeys.Add(l);
             }
             factoryUi.Add(bulkKeys);
+            return bulkKeys;
         }
+
+        float pressedAt;
+        /// <summary>O clique só chega ao botão depois de se largar o rato: refazer o painel nesse instante perdia-o.</summary>
+        bool Clicking => Pressing || Time.unscaledTime - pressedAt < 0.15f;
 
         void TickBulk()
         {
+            if (Pressing) pressedAt = Time.unscaledTime;
             var put = game.build.Mode == BuildMode.Put && opened == Window.None ? DisplayStyle.Flex : DisplayStyle.None;
             if (bulkKeys.style.display != put) bulkKeys.style.display = put;
+            var lay = game.build.Mode == BuildMode.Belt && opened == Window.None && strip == Strip.None ? DisplayStyle.Flex : DisplayStyle.None;
+            if (beltKeys.style.display != lay) beltKeys.style.display = lay;
             bulk.style.left = DrawerOpen ? 332 : 20;
-            if (Time.unscaledTime < bulkAt || !Bulk && bulkKey == null) return;
+            if (Time.unscaledTime < bulkAt || !Bulk && !Alone && bulkKey == null) return;
             RefreshBulk(false);
         }
 
         void RefreshBulk(bool now)
         {
             if (bulk == null) return;
-            if (!Bulk)
+            if (!Bulk && !Alone)
             {
                 if (bulkKey == null) return;
                 (bulkKey, naming) = (null, false);
+                bulkLive.Clear();
                 bulk.Clear();
                 bulk.style.display = DisplayStyle.None;
                 return;
             }
             bulkAt = Time.unscaledTime + 0.5f;
+            if (!now) foreach (var a in bulkLive) a();
+            if (Alone)
+            {
+                string one = AloneKey();
+                // A meio de um arrasto no cursor, o painel espera.
+                if (one == bulkKey && !now || !now && Clicking) return;
+                (bulkKey, naming) = (one, false);
+                bulk.Clear();
+                bulkLive.Clear();
+                bulk.style.display = DisplayStyle.Flex;
+                FillAlone();
+                return;
+            }
             var build = game.build;
             var things = build.Selected;
             var group = build.SelectedGroup;
@@ -92,11 +120,12 @@ namespace Factory
             var pieces = PiecesIn(things);
             string key = $"{things.Count}|{things[0].GetHashCode()}|{things[things.Count - 1].GetHashCode()}|{group?.id}{group?.name}|{build.Armed}{details}{naming}"
                          + string.Join("", sorts.Select(s => things.Count(s.of) + ",")) + things.Count(e => e.off) + things.Exists(e => e is Belt { wear: > 0.005f }) + things.Exists(e => e is Belt { broken: > 0 })
-                         + string.Join("|", pieces.Select(p => p.name + p.count));
+                         + string.Join("|", pieces.Select(p => p.name + p.count)) + (details ? TuneKey(things.OfType<Belt>().ToList()) : "");
             // O nome que se está a escrever não se perde.
-            if (key == bulkKey || naming && bulk.Q("bulk-name-field") != null && !now) return;
+            if (key == bulkKey && !now || !now && Clicking || naming && bulk.Q("bulk-name-field") != null && !now) return;
             bulkKey = key;
             bulk.Clear();
+            bulkLive.Clear();
             bulk.style.display = DisplayStyle.Flex;
 
             // ---------- O nome ----------
@@ -202,16 +231,13 @@ namespace Factory
             }
             if (belts.Exists(b => b.broken > 0)) Slim("select-repair", "wrench", "Reparar", () => { game.RepairBelts(belts); RefreshBulk(true); });
             else if (belts.Exists(b => b.wear > 0.005f)) Slim("select-care", "wrench", "Cuidar", () => { game.CareBelts(belts); RefreshBulk(true); });
-            // A faixa dos tipos fica mais curta com o painel aberto, e o botão dela podia ficar escondido.
             if (belts.Count == things.Count)
-                Slim("bulk-details", "info", details ? "Tipos" : "Detalhes", () =>
-                {
-                    details = !details;
-                    if (details) RefreshStrip(); else OpenStrip(Strip.Change, true);
-                    RefreshOptions();
-                    RefreshBulk(true);
-                });
+            {
+                Slim("bulk-kinds", "belt", "Tipo", OpenKinds);
+                Slim("bulk-details", "gauge", details ? "Menos" : "Detalhes", () => { details = !details; RefreshBulk(true); });
+            }
             if (more.childCount > 0) bulk.Add(more);
+            if (details && belts.Count == things.Count) BeltTune(belts);
             if (keep.Count < things.Count) bulk.Add(Note("As estantes e as entradas movem-se uma a uma, e não se duplicam."));
 
             // ---------- Os quatro botões ----------
@@ -294,7 +320,7 @@ namespace Factory
         }
 
         /// <summary>O nome de uma peça que não é de nenhum pedido: o que se lhe deu na Oficina, o da matéria-prima, ou as medidas.</summary>
-        string NameOf(PartShape s)
+        internal string NameOf(PartShape s)
         {
             string text = ShapeText.Of(s);
             foreach (var (name, shape) in game.shapes.List()) if (ShapeText.Of(shape) == text) return name;

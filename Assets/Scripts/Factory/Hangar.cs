@@ -12,8 +12,10 @@ namespace Factory
         /// <summary>Os tipos de parede à escolha: os realistas e, no fim, a de sempre.</summary>
         public static readonly string[] Kinds = { "Antracite", "Chapa", "Tijolo", "Betão", "Blocos", "Preta", "Simples" };
         public static int Kind { get; set; }
-        /// <summary>Altura do teto, que só aparece nos reflexos.</summary>
+        /// <summary>Altura do teto: as claraboias dos reflexos, e a cobertura que se vê de dentro (Overhead).</summary>
         public static float Roof { get; private set; }
+        /// <summary>Até onde sobem as paredes.</summary>
+        public static float WallTop { get; private set; }
 
         /// <summary>O chão do pátio, que só se vê com o armazém aberto.</summary>
         public static GameObject Outside { get; private set; }
@@ -27,6 +29,7 @@ namespace Factory
         /// <summary>Refaz chão, paredes e adereços à medida atual. As estantes ficam onde estão.</summary>
         public static void Resize(Transform parent)
         {
+            Overhead.Stale();
             if (building) Kit.DestroyTree(building);
             building = new GameObject("Edifício");
             building.transform.SetParent(parent, false);
@@ -146,6 +149,7 @@ namespace Factory
             // A luz cai a pique e roça nas paredes: cada pilar e cada nervura riscava-as de alto a baixo com triângulos de sombra.
             for (int i = old; i < parent.childCount; i++) Shadeless(parent.GetChild(i));
             var b = FactoryGrid.IndoorBounds;
+            WallTop = h;
             FloorMirror.Roof(parent, new Rect(b.x - 0.5f, b.y - 0.5f, b.width, b.height), Roof = h + 2.6f);
         }
 

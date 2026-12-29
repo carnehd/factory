@@ -59,6 +59,10 @@ namespace Factory
         public const int InspectorPrice = 200;
         /// <summary>O controlo. O primeiro é grátis.</summary>
         public const int CheckerPrice = 300;
+        /// <summary>O separador. Provisório.</summary>
+        public const int SorterPrice = 400;
+        /// <summary>O tapete oval: a parte fixa e cada célula de comprimento. E uma área de carga dele. Provisório.</summary>
+        public const int OvalPrice = 400, OvalCell = 40, OvalTable = 150;
         /// <summary>O que se recebe ao apagar um tubo, em percentagem do preço. Mudá-lo de sítio não custa nada.</summary>
         public const int TubeBack = 50;
         /// <summary>Tinta que se perde em cada célula de tubo ao mudar de cor, em euros.</summary>
@@ -71,6 +75,8 @@ namespace Factory
         public const double TurnerLight = 10, TurnerIdle = 1;
         public const double InspectorLight = 10, InspectorIdle = 1;
         public const double CheckerLight = 20, CheckerIdle = 2;
+        public const double SorterLight = 15, SorterIdle = 2;
+        public const double OvalLight = 30, OvalIdle = 3, OvalUpkeep = 10;
 
         /// <summary>As máquinas de vidro que se compram prontas: preço, luz por dia a trabalhar e parada, e manutenção.</summary>
         /// <summary>O pulmão paga-se pelo tamanho, em metros cúbicos, e a luz é a do empurrador, dos rolos e do ecrã.</summary>

@@ -664,6 +664,7 @@ namespace Factory
                 foreach (var v in l.inspectors) Square(v.cell, new Color(0.12f, 0.64f, 0.54f));
                 foreach (var x in l.crosses) foreach (var p in Crossover.Footprint((CrossKind)x.kind, x.cell, x.rot)) Square(p, new Color(0.45f, 0.5f, 0.56f));
                 foreach (var k in l.checkers) foreach (var p in Checker.Footprint(k.cell, k.rot)) Square(p, new Color(0.12f, 0.64f, 0.54f));
+                foreach (var k in l.sorters) foreach (var p in Sorter.Footprint(k.cell, k.rot)) Square(p, new Color(0.12f, 0.64f, 0.54f));
                 foreach (var k in l.racks) foreach (var p in BufferRack.Footprint(k.cell, k.rot, new RackSize(k.length, k.width, k.height))) Square(p, new Color(0.12f, 0.64f, 0.54f));
                 foreach (var q in l.plants) foreach (var p in GlassPlant.Footprint(q.cell, q.rot)) Square(p, new Color(0.12f, 0.64f, 0.54f));
                 foreach (var m in l.machines) foreach (var p in Machine.Footprint(m.cell, m.rot, l.designs[m.design])) Square(p, new Color(0.12f, 0.64f, 0.54f));

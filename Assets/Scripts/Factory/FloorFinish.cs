@@ -284,7 +284,7 @@ namespace Factory
             cam.depth = main.depth - 10;
             cam.clearFlags = CameraClearFlags.SolidColor;
             cam.backgroundColor = Color.clear;
-            cam.cullingMask = main.cullingMask | 1 << Ceiling | 1 << Daylight;
+            cam.cullingMask = Overhead.Seen(main.cullingMask) | 1 << Daylight;
             cam.allowMSAA = false;
             var data = cam.gameObject.AddComponent<UniversalAdditionalCameraData>();
             data.renderPostProcessing = false;
@@ -370,7 +370,7 @@ namespace Factory
             }
             Shader.SetGlobalTexture(map, rt);
             Shader.SetGlobalVector(size, new Vector4(1f / w, 1f / h, 1, height));
-            int mask = main.cullingMask | 1 << Ceiling | 1 << Daylight;
+            int mask = Overhead.Seen(main.cullingMask) | 1 << Daylight;
             // Os níveis por baixo deste não se podem refletir nele.
             for (int l = Mathf.RoundToInt(height / Lift.LevelHeight) - 1; l > 0; l--) mask &= ~(1 << FactoryGrid.Layer(l));
             cam.cullingMask = mask;

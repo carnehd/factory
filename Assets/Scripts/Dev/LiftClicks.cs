@@ -74,7 +74,6 @@ namespace Factory
             Shot("elevador_clicado");
             yield return Wait(0.3f);
             log.Add($"      escolhido: {g.hud.Shown?.GetType().Name}, modo {g.build.Mode}, na célula {g.grid[C(5, 26)]?.GetType().Name}");
-            yield return ClickUi("card-tune");
             yield return Wait(0.2f);
             yield return ClickUi("lift-level-1");
             Check(g.grid[C(5, 26)] is LiftStation s && s.level == 1, "o nível sobe com o rato");

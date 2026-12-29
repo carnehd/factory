@@ -77,6 +77,7 @@ namespace Factory
             foreach (var m in all) if (m.group == 2) m.of.Add(Substance.Vidro);
             Add(3, "machine-inspector", "Inspeção", Balance.InspectorPrice, "Mostra cada peça que passa e pode pará-la. " + Takes(1, 1), thumbs.Inspector, () => Count(e => e is Inspector), () => build.SetMode(BuildMode.Inspector));
             Add(3, "machine-checker", "Controlo", game.CheckerPrice, "Separa as peças: vender, armazém ou lixo. " + Takes(3, 2), thumbs.Checker, () => Count(e => e is Checker), () => build.SetMode(BuildMode.Checker));
+            Add(3, "machine-sorter", "Separador", Balance.SorterPrice, "Manda cada peça para a esquerda, em frente ou para a direita, com as tuas regras. " + Takes(2, 1), thumbs.Sorter, () => Count(e => e is Sorter), () => build.SetMode(BuildMode.Sorter));
             Add(4, "machine-turner", "Mesa giratória", Balance.TurnerPrice, "Roda as peças deitadas, sem braço. " + Takes(1, 1), () => thumbs.Turner(build.TurnBy), () => Count(e => e is Turner), () => build.SetMode(BuildMode.Turner));
             Add(4, "machine-rack", "Pulmão", 0, "Guarda peças quando a linha para. O tamanho escolhe-se ao pôr.", thumbs.Buffer, () => Count(e => e is BufferRack), () => build.StartRack(build.RackInHand), "Desde " + Ui.Euro(BufferRack.Price(new RackSize(100, 100, 150))));
             Add(4, "machine-bin", "Lixo", Balance.BinPrice, "As peças que entram desaparecem. Nunca enche. " + Takes(1, 1), thumbs.Bin, () => Count(e => e is Bin), () => build.SetMode(BuildMode.Bin));
@@ -276,7 +277,7 @@ namespace Factory
                 var b = game.build;
                 return b.Mode switch
                 {
-                    BuildMode.Machine => b.Placing.name, BuildMode.Pump => "Bomba de tinta", BuildMode.Turner => "Mesa giratória", BuildMode.Inspector => "Inspeção", BuildMode.Checker => "Controlo", BuildMode.Rack => "Pulmão", BuildMode.Bin => "Lixo",
+                    BuildMode.Machine => b.Placing.name, BuildMode.Pump => "Bomba de tinta", BuildMode.Turner => "Mesa giratória", BuildMode.Inspector => "Inspeção", BuildMode.Checker => "Controlo", BuildMode.Sorter => "Separador", BuildMode.Rack => "Pulmão", BuildMode.Bin => "Lixo",
                     BuildMode.Vat => b.VatInHand.ToString(), BuildMode.Plant => b.PlantInHand == PlantKind.Arrefecer ? "Arrefecer vidro" : "Reciclar vidro",
                     BuildMode.Tube when b.Tubing == TubeTool.Pôr => "Tubo de " + Tubes.NameOf(b.TubeKind), _ => null
                 };
@@ -497,7 +498,7 @@ namespace Factory
         /// <summary>O escuro por cima da fábrica enquanto se escolhe uma máquina, e a fila à medida do lugar que tem.</summary>
         void TickFile()
         {
-            bool dark = (strip == Strip.Machines || opened == Window.Add) && !MenuOpen;
+            bool dark = (strip is Strip.Machines or Strip.Belts || opened == Window.Add) && !MenuOpen;
             if (veil == null)
             {
                 veil = Ui.Box();
@@ -509,7 +510,7 @@ namespace Factory
                 factoryUi.Insert(0, veil);
             }
             veil.style.opacity = dark ? 0.5f : 0;
-            if (strip == Strip.Machines && !Pressing && Mathf.Abs(FileWide - stripBox.resolvedStyle.width) > 1 && FileWide > 100) RefreshStrip();
+            if (Filed && !Pressing && Mathf.Abs(FileWide - stripBox.resolvedStyle.width) > 1 && FileWide > 100) RefreshStrip();
         }
 
         /// <summary>Para os ensaios: abre a fila ou a página onde este botão está. Uma máquina que não é favorita passa a sê-lo.</summary>

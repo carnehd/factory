@@ -108,6 +108,14 @@ namespace Factory.Dev
 
             void Click(string name)
             {
+                if (root.Q(name) is { } v && v is not Button)
+                {
+                    Check(v.enabledInHierarchy, "há o botão " + name);
+                    using var c = ClickEvent.GetPooled();
+                    c.target = v;
+                    v.SendEvent(c);
+                    return;
+                }
                 var b = root.Q<Button>(name);
                 Check(b != null && b.enabledInHierarchy, "há o botão " + name);
                 if (b == null) return;
@@ -123,7 +131,6 @@ namespace Factory.Dev
             for (int i = 0; i < 40; i++) yield return null;
             Check(table.Slow && root.Q<Button>("card-match") != null, "a mesa avisa que é mais lenta do que o tapete");
             yield return Shot("cartao");
-            Click("card-tune");
             for (int i = 0; i < 20; i++) yield return null;
             yield return Shot("regular");
             int money = g.Money;

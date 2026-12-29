@@ -318,8 +318,9 @@ namespace Factory
             g.hud.ShowCard(null);
             foreach (var e in g.grid.entities.Where(e => e is Belt or Crossover).ToArray()) if (!e.removed) g.RemoveEntity(e);
             var all = CrossTrial.Build(g);
-            g.simSpeed = 1;
+            g.simSpeed = 4;
             yield return Until(() => all.All(c => c.Made > 3), 120);
+            g.simSpeed = 1;
             Check(all.All(c => c.Made > 3), "os três cruzamentos trabalham: " + string.Join(" ", all.Select(c => c.Made)));
             foreach (var (name, at, dist, yaw, pitch) in new[]
                      {

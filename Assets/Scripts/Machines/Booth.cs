@@ -12,6 +12,8 @@ namespace Factory
         const float S = PartItem.Scale, T = BeltPath.Top;
         /// <summary>Quanto a caixa está à frente da célula por onde a peça entra.</summary>
         internal const float Off = 0.45f;
+        /// <summary>Até onde sobe a conduta de extração: pouco abaixo do piso de cima.</summary>
+        internal const float FlueTop = 2.42f;
         /// <summary>Onde a peça para, e onde deixa a máquina.</summary>
         public const float Spot = RealBooth.Spot + Off, Exit = 1.5f;
         /// <summary>Altura de onde pendem as tiras, comprimento delas, e meio do transportador no espaço da caixa.</summary>
@@ -49,7 +51,7 @@ namespace Factory
                 RealSaw.Pedestal(k);
                 RealBooth.Base(k);
                 RealBooth.Frame(k, Hinge);
-                RealBooth.Roof(k, 2.42f, true);
+                RealBooth.Roof(k, FlueTop, true);
                 RealBooth.Filter(k);
                 RealBooth.Conveyor(k, Middle);
                 RealBooth.Supply(k, false);

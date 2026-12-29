@@ -161,6 +161,8 @@ namespace Factory.Dev
             else if (part == "guia") yield return PatternRules();
             else if (part == "alcance") yield return ReachRules();
             else if (part == "controlo") yield return CheckerRules();
+            else if (part == "separador") yield return SorterRulesCheck();
+            else if (part == "oval") yield return OvalRules();
             else if (part == "controlocontas") yield return CheckerMoney();
             else if (part == "desgaste") yield return CareRules();
             else if (part == "dobrar") yield return BendRules();

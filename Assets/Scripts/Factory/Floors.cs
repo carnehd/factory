@@ -16,6 +16,7 @@ namespace Factory
         /// <summary>Refaz tudo à medida atual da fábrica.</summary>
         public static void Build(Transform parent, FactoryGrid grid)
         {
+            Overhead.Stale();
             if (built) Kit.DestroyTree(built);
             built = new GameObject("Pisos");
             built.transform.SetParent(parent, false);

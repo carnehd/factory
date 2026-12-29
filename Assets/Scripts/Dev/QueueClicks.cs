@@ -39,7 +39,7 @@ namespace Factory
                 yield return Wait(0.3f);
                 yield return Click(ScreenOf(new Vector2Int(13, z)));
                 yield return Wait(0.8f);
-                if (Root.Q(className: "belt-use") == null) { yield return ClickUi("belt-details"); yield return Wait(0.6f); }
+                Check(Seen(Root.Q(className: "belt-use")), "o painel da linha está aberto");
                 Check(Root.Query<Label>().ToList().Any(l => Seen(l) && l.text != null && l.text.Contains(say)), $"{Conveyor.Names[(int)On(11, z).kind]}: o cartão diz \"{say}\"");
                 bool jam = Root.Query<Label>().ToList().Any(l => Seen(l) && l.text != null && l.text.Contains("linha entupida"));
                 Check(jam == (z == 7), jam ? "e avisa da linha entupida" : "e não fala em linha entupida");

@@ -173,17 +173,22 @@ namespace Factory
             // A meio de um teste da Oficina só há o botão Parar.
             if (name != "ws-test" && !name.StartsWith("ws-rate") && Game.I.workshop.Testing) { yield return ClickUi("ws-test"); yield return Wait(0.1f); }
             lastClick = name;
-            name = name switch { "mode-belt" => "bar-belts", "mode-floor" => "bar-space", "rail-orders" => "order-card", _ => name };
+            name = name switch { "mode-belt" => "bar-belts", "mode-lift" => "belt-tab-3", "belt-details" => "bulk-details", "mode-floor" => "bar-space", "rail-orders" => "order-card", _ => name };
             // A máquina pode estar noutra categoria da fila, ou não ser favorita.
             if (!Seen(Root.Q(name)) && name is not ("open-workshop" or "add-machine") && BarOf(name) == "bar-machines" && Game.I.hud.Reach(name)) yield return Wait(0.2f);
             // Na Oficina, o botão pode estar num painel que ainda não se abriu.
             for (int i = 0; i < 3 && Game.I.workshop.IsOpen && !Seen(Root.Q(name)) && Game.I.workshop.Reach(name); i++) yield return Wait(0.15f);
+            // Nos Tapetes, pode estar noutro separador.
+            string tab = name.StartsWith("corner-") ? "belt-tab-1" : name.StartsWith("group-corner-") ? "belt-tab-1" : name.StartsWith("group-kind-") || name.StartsWith("group-level-") ? "belt-tab-0" : name.StartsWith("cross-") ? "belt-tab-2" : name.StartsWith("liftway-") || name.StartsWith("lift-") && name.Length == 6 ? "belt-tab-3" : BarOf(name) == "bar-belts" ? "belt-tab-0" : null;
+            if (!Seen(Root.Q(name)) && name.StartsWith("group-") && tab != null && !Seen(Root.Q(tab))) { yield return Click(ScreenOf(Root.Q(Seen(Root.Q("belt-kinds")) ? "belt-kinds" : "bulk-kinds"))); yield return Wait(0.15f); }
+            if (!Seen(Root.Q(name)) && tab != null && Seen(Root.Q(tab))) { yield return Click(ScreenOf(Root.Q(tab))); yield return Wait(0.15f); }
             if (!Seen(Root.Q(name)) && BarOf(name) is string bar)
             {
                 // Está numa faixa fechada: abre-se como quem joga, a passar o rato pela barra.
                 yield return MoveTo(ScreenOf(Root.Q(bar)));
                 yield return Wait(0.3f);
-                if (!Seen(Root.Q(name))) { yield return Click(ScreenOf(Root.Q(bar))); yield return Wait(0.1f); }
+                if (!Seen(Root.Q(name)) && (tab == null || !Seen(Root.Q(tab)))) { yield return Click(ScreenOf(Root.Q(bar))); yield return Wait(0.1f); }
+                if (!Seen(Root.Q(name)) && tab != null && Seen(Root.Q(tab))) { yield return Click(ScreenOf(Root.Q(tab))); yield return Wait(0.15f); }
             }
             var e = Root.Q(name);
             // Acabado de fazer, um botão ainda não tem tamanho.
@@ -218,7 +223,7 @@ namespace Factory
         {
             bool In(params string[] all) => Array.Exists(all, name.StartsWith);
             return In("open-workshop", "machine-", "add-machine", "tube-") ? "bar-machines"
-                : In("belt-level-", "belt-new-", "corner-", "mode-lift", "cross-") || (name.StartsWith("belt-") && name.Length == 6) ? "bar-belts"
+                : In("belt-level-", "belt-new-", "corner-", "liftway-", "cross-", "belt-tab-", "belt-put") || (name.StartsWith("belt-") || name.StartsWith("lift-")) && name.Length == 6 ? "bar-belts"
                 : In("rail-material", "mode-shelf", "mode-dock", "forklift-add-", "floor-routes", "store-view") ? "bar-store"
                 : name is "mode-move" or "mode-delete" or "bar-factory" or "rail-upgrades" ? "bar-more"
                 : In("mark-zona", "mark-faixa", "mark-seta", "mark-simbolo", "mark-placa", "mode-space") || (name.StartsWith("floor-") && name.Length == 7) ? "bar-space" : null;
@@ -2336,7 +2341,7 @@ namespace Factory
             yield return Click(ScreenOf(C(6, 7)));
             yield return Wait(0.4f);
             var line = g.build.Selected.OfType<Belt>().ToList();
-            Check(line.Count > 3 && Seen(Root.Q("group-kind-0")) && Seen(Root.Q("card-one")), "um clique escolhe a linha e abre a faixa dos tipos");
+            Check(line.Count > 3 && Seen(Root.Q("belt-kinds")) && !Seen(Root.Q("strip")) && Seen(Root.Q("card-one")), "um clique escolhe a linha e abre o painel dela");
             Shot("escolhido");
             yield return Wait(0.2f);
             yield return ClickUi("card-one");
@@ -2345,9 +2350,7 @@ namespace Factory
             yield return ClickUi("card-one");
             yield return Wait(0.3f);
             Check(g.build.Selected.Count == line.Count, "e outra vez volta à linha");
-            yield return ClickUi("belt-details");
-            yield return Wait(0.4f);
-            Check(Stat("speed") == "1,6 células/s" && Stat("wear") == "0%" && Stat("weight") == "até 40 kg" && Stat("wide") == "1 célula" && Stat("life").EndsWith("dias a trabalhar"), $"os detalhes mostram tudo ({line.Count}, {Stat("speed")}, {Stat("wear")}, {Stat("life")})");
+            Check(Stat("speed") == "1,6 cél./s" && Stat("wear") == "Novo" && Stat("weight") == "até 40 kg" && Root.Q("belt-wide-1").ClassListContains("on") && Stat("life").EndsWith("dias"), $"os detalhes mostram tudo ({line.Count}, {Stat("speed")}, {Stat("wear")}, {Stat("life")})");
             Shot("definicoes");
             yield return Wait(0.2f);
 
@@ -2358,7 +2361,7 @@ namespace Factory
             Check(On(6, 7).Pace > 55 && On(6, 7).Pace < 75 && line.TrueForAll(b => b.Pace == On(6, 7).Pace), $"clicar a meio do cursor muda a velocidade ({On(6, 7).Pace}%)");
             pace.value = 100;
             yield return Wait(0.3f);
-            Check(Stat("speed") == "2,0 células/s" && Root.Q<Label>(className: "pace-say").text.Contains("4 vezes mais"), "no vermelho diz quanto se gasta a mais: " + Root.Q<Label>(className: "pace-say").text);
+            Check(Stat("speed") == "2,0 cél./s" && Root.Q<Label>(className: "pace-say").text.Contains("4 vezes mais"), "no vermelho diz quanto se gasta a mais: " + Root.Q<Label>(className: "pace-say").text);
             Shot("cursor");
             yield return Wait(0.2f);
             pace.value = 80;
@@ -2370,7 +2373,7 @@ namespace Factory
             Check(line.TrueForAll(b => b.resist == 1) && g.Money == money - 3 * line.Count && Stat("weight") == "até 50 kg" && !Root.Q("belt-tough-0").enabledSelf, "a resistência paga-se e sobe o peso sem gasto a mais: " + Stat("weight"));
             yield return ClickUi("belt-wide-2");
             yield return Wait(0.3f);
-            Check(On(6, 7).Wide == 2 && Stat("wide") == "2 células" && g.build.Selected.Count > line.Count, $"a largura também ({g.build.Selected.Count} células)");
+            Check(On(6, 7).Wide == 2 && Root.Q("belt-wide-2").ClassListContains("on") && g.build.Selected.Count > line.Count, $"a largura também ({g.build.Selected.Count} células)");
             Shot("largo");
             yield return Wait(0.2f);
             yield return ClickUi("belt-side-left");
@@ -2390,9 +2393,10 @@ namespace Factory
             foreach (var b in g.care.PiecesOf(new[] { On(6, 7) })[0]) (b.wear, b.broken) = (0.95f, 200);
             yield return Wait(0.3f);
             Check(Root.Q("belt-stat-state").Query<Label>().Last().text == "Avariado" && Root.Q<Label>(className: "belt-trouble").text.Contains("avariado"), "diz que está avariado");
-            yield return ClickUi("select-drop");
+            Check(Seen(Root.Q("belt-repair")), "a manutenção passa a Reparar");
+            yield return ClickUi("belt-kinds");
             yield return Wait(0.3f);
-            Check(Seen(Root.Q("group-kind-0")), "o X dos detalhes volta à faixa");
+            Check(Seen(Root.Q("group-kind-0")), "Tipo abre a fila dos tipos");
             Shot("avaria");
             yield return Wait(0.2f);
             yield return ClickUi("card-repair");
@@ -2424,6 +2428,8 @@ namespace Factory
             yield return ClickUi("belt-3");
             yield return Wait(0.2f);
             Shot("construir");
+            yield return Wait(0.2f);
+            yield return ClickUi("belt-put");
             yield return Wait(0.2f);
             yield return DragCells(C(12, 10), C(17, 10));
             yield return Wait(0.3f);
@@ -2552,14 +2558,14 @@ namespace Factory
             g.rig.LookAt(FactoryGrid.World(C(9, 4)), 26);
             yield return Wait(1);
             List<Belt> Belts() => g.grid.entities.OfType<Belt>().ToList();
-            bool Bar() => Root.Q("group-name") != null;
+            bool Bar() => Seen(Root.Q("bulk"));
             int all = Belts().Count;
 
             // Um clique escolhe a linha.
             yield return Click(ScreenOf(C(6, 7)));
             yield return Wait(0.3f);
             int before = g.build.Selected.Count;
-            Check(before == Belts().Count(b => b.cell.x < 9) && before > 2 && g.hud.Shown == null && !Bar(), $"um clique num tapete escolhe os que estão ligados a ele ({before})");
+            Check(before == Belts().Count(b => b.cell.x < 9) && before > 2 && g.hud.Shown == null && Seen(Root.Q("belt-pace")), $"um clique num tapete escolhe os que estão ligados a ele ({before})");
             Shot("linha");
             yield return Wait(0.2f);
 
@@ -2594,12 +2600,15 @@ namespace Factory
             yield return Wait(0.2f);
             Shot("detalhes");
             yield return Wait(0.2f);
-            var name = Root.Q<TextField>("group-name");
-            yield return Click(ScreenOf(name));
+            Check(Seen(Root.Q("belt-pace")) && Seen(Root.Q("belt-tough-1")), "os detalhes mostram o ritmo e a resistência do conjunto");
+            yield return ClickUi("select-group");
+            yield return Wait(0.3f);
+            yield return ClickUi("bulk-rename");
+            yield return Wait(0.3f);
             Check(g.hud.Typing, "o nome escreve-se no campo");
-            name.value = "Linha azul";
+            Root.Q<TextField>("bulk-name-field").value = "Linha azul";
             yield return Wait(0.2f);
-            yield return ClickUi("group-make");
+            Root.Q<TextField>("bulk-name-field").Blur();
             yield return Wait(0.3f);
             Check(g.groups.all.Count == 1 && g.groups.all[0].name == "Linha azul" && chosen.TrueForAll(b => b.group == g.groups.all[0].id) && g.build.SelectedGroup == g.groups.all[0], "ficam num grupo com o nome escrito");
             Shot("grupo");
@@ -2615,7 +2624,7 @@ namespace Factory
             Check(chosen.TrueForAll(b => b.kind == ConveyorKind.Modular) && Belts().Count(b => b.kind == ConveyorKind.Modular) == 4 && Root.Q("group-kind-" + (int)ConveyorKind.Modular).ClassListContains("on"), "mudar o tipo muda os quatro e mais nenhum");
             yield return ClickUi("group-level-2");
             yield return Wait(0.3f);
-            Check(chosen.TrueForAll(b => b.level == 2 && b.Speed == 3.2f) && Belts().FindAll(b => b.level == 2).Count == 4 && Root.Q<Button>("group-level-2").tooltip == "Nível 3: 3,2 células/s", "o nível 3 põe os quatro a 3,2 células por segundo");
+            Check(chosen.TrueForAll(b => b.level == 2 && b.Speed == 3.2f) && Belts().FindAll(b => b.level == 2).Count == 4 && Root.Q("group-level-2").tooltip == "Nível 3: 3,2 células/s", "o nível 3 põe os quatro a 3,2 células por segundo");
             yield return ClickUi("select-power");
             yield return Wait(0.3f);
             Check(chosen.TrueForAll(b => b.off) && Belts().Count(b => b.off) == 4, "desliga o grupo");
@@ -2641,6 +2650,8 @@ namespace Factory
             yield return ClickUi("belt-level-1");
             yield return Wait(0.2f);
             Shot("construir");
+            yield return Wait(0.2f);
+            yield return ClickUi("belt-put");
             yield return Wait(0.2f);
             var fresh = C(6, 9);
             yield return Click(ScreenOf(fresh));
@@ -3186,9 +3197,16 @@ namespace Factory
             if (part == "guia") { yield return PatternClicks(); End(); yield break; }
             if (part == "losangos") { yield return GemClicks(); End(); yield break; }
             if (part == "piscar") { yield return FlickerClicks(); End(); yield break; }
+            if (part == "filatapetes") { yield return BeltFileClicks(); End(); yield break; }
+            if (part == "tirarandar") { yield return DropClicks(); End(); yield break; }
             if (part == "luz") { yield return HallClicks(); End(); yield break; }
             if (part == "laminas") { yield return TreadClicks(); End(); yield break; }
             if (part == "substituir") { yield return SwapClicks(); End(); yield break; }
+            if (part == "separador") { yield return SorterClicks(); End(); yield break; }
+            if (part == "oval") { yield return OvalClicks(); End(); yield break; }
+            if (part == "teto") { yield return RoofLook(); End(); yield break; }
+            if (part == "teto2") { yield return RoofShapes(); End(); yield break; }
+            if (part == "placas") { yield return SignClicks(); End(); yield break; }
             if (part == "minielevador") { yield return HopClicks(); End(); yield break; }
             if (part == "zoom") { yield return ZoomClicks(); End(); yield break; }
             if (part == "rodar") { yield return TurnClicks(); End(); yield break; }
