@@ -132,8 +132,8 @@ namespace Factory
         internal string TooTall(PartItem i) => Low(i) ?? Under(i);
         string Low(PartItem i) => i.HalfHeight * 2 > FactoryGrid.DeckClear && Game.I.grid.Raised > 0 && Game.I.grid[FactoryGrid.Up(cells[cells.Count - 1], 1)] != null
             ? $"a peça tem {Measures.Cm(i.HalfHeight * 2 / PartItem.Scale)} de altura, e por baixo do tapete de cima passam {Measures.Cm(Mathf.Floor(FactoryGrid.DeckClear / PartItem.Scale * 100) / 100)}" : null;
-        string Under(PartItem i) => Game.I.grid.Over(cell) != null && i.HalfHeight * 2 > Crossover.Clear
-            ? $"a peça tem {Measures.Cm(i.HalfHeight * 2 / PartItem.Scale)} de altura, e por baixo da ponte passam {Measures.Cm(Mathf.Round(Crossover.Clear / PartItem.Scale * 100) / 100)}" : null;
+        string Under(PartItem i) => Game.I.grid.Over(FactoryGrid.Ground(cell)) is Crossover over && i.HalfHeight * 2 > over.Under(FactoryGrid.Deck(cell))
+            ? $"a peça tem {Measures.Cm(i.HalfHeight * 2 / PartItem.Scale)} de altura, e por baixo {(over.Hops ? "do mini elevador" : "da ponte")} passam {Measures.Cm(Mathf.Round(over.Under(FactoryGrid.Deck(cell)) / PartItem.Scale * 100) / 100)}" : null;
         long refusedAt = -1000;
         string refused;
         bool told;
@@ -158,6 +158,7 @@ namespace Factory
         public BeltLine line;
         /// <summary>As peças que estão em cima desta célula, a da frente primeiro.</summary>
         internal readonly List<Rider> on = new List<Rider>();
+        internal override IEnumerable<PartItem> Pieces { get { foreach (var r in on) yield return r.item; if (inside != null) yield return inside; } }
         /// <summary>Num tapete que junta peças: a célula a seguir, onde esta começa no modelo, e quanto ela mede nele.</summary>
         internal Belt after;
         internal float from, run = 1;
@@ -225,6 +226,9 @@ namespace Factory
         public override void Unreserve(PartItem item) { if (occupant == item) occupant = null; }
         public override void Enter(PartItem item, Vector2Int c, int dir, float overshoot) => Game.I.belts.Ride(item, this, dir, overshoot);
         public override void OnRemoved() => Game.I.belts.DropFrom(this);
+        internal override void Pack(List<Moving> to) { foreach (var r in on) to.Add(new Moving { item = r.item, a = r.inDir, b = r.outDir, x = r.t, at = r.item.offset }); }
+        internal override void Unpack(Moving f) => Game.I.belts.Restore(this, f);
+        internal override void Rejoin() => Game.I.belts.Rejoin(this);
 
         public void Rebuild(FactoryGrid grid)
         {
@@ -352,6 +356,31 @@ namespace Factory
             riders.Add(r);
             belt.on.Add(r);
             Place(r);
+        }
+
+        /// <summary>Uma peça gravada volta ao ponto do tapete onde ia.</summary>
+        internal void Restore(Belt belt, Moving f)
+        {
+            var r = new Rider { item = f.item, belt = belt, inDir = f.a & 3, outDir = f.b < 0 ? -1 : f.b & 3, t = Mathf.Clamp(f.x, 0, 0.9999f) };
+            f.item.offset = f.at;
+            belt.inside = f.item;
+            if (!belt.Queues && r.outDir < 0) belt.occupant = f.item;
+            riders.Add(r);
+            belt.on.Add(r);
+        }
+
+        /// <summary>As que já tinham saída voltam a marcar lugar, e todas se põem no sítio.</summary>
+        internal void Rejoin(Belt belt)
+        {
+            foreach (var r in belt.on)
+            {
+                if (r.outDir >= 0 && (r.next = Entity.Hold(r.item, belt.Ahead(r.outDir), r.outDir)) == null)
+                {
+                    r.outDir = -1;
+                    if (!belt.Queues) belt.occupant = r.item;
+                }
+                Put(r);
+            }
         }
 
         public void DropFrom(Belt b)

@@ -166,6 +166,19 @@ namespace Factory
             Show(dt);
         }
 
+        internal override void Pack(List<Moving> all) =>
+            all.Add(new Moving { item = Item, spot = 10, a = (int)step, b = goal | from << 4 | to << 8, x = Height, y = z, at = new Vector3(left, speed, roll) });
+
+        internal override void Unpack(Moving f)
+        {
+            var s = (Step)Mathf.Clamp(f.a, 0, (int)Step.Clear);
+            // Sem peça não há nada a levar.
+            if (f.item == null && s is Step.Load or Step.Close or Step.Carry or Step.OpenOut or Step.Unload) s = Step.Idle;
+            int Floor(int n) => Mathf.Clamp(n & 15, 0, levels - 1);
+            (Item, step, goal, from, to, Height, z, left, speed, roll) = (f.item, s, Floor(f.b), Floor(f.b >> 4), Floor(f.b >> 8), Mathf.Clamp(f.x, 0, (levels - 1) * LevelHeight), f.y, f.at.x, f.at.y, f.at.z);
+            Show(0);
+        }
+
         void Wait(Step next, float time) { step = next; left = time; }
 
         /// <summary>Sobe ou desce até ao nível: arranca devagar e trava a tempo. Devolve true quando lá está.</summary>

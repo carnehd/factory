@@ -74,9 +74,9 @@ namespace Factory
 
         static float Extent(Vector3 d, Vector3 h) => Mathf.Abs(d.x) * h.x + Mathf.Abs(d.y) * h.y + Mathf.Abs(d.z) * h.z;
 
-        public static int Copies(ToolStep s) => s.Turns ? Mathf.Clamp(s.repeat, 1, 24) : 1;
+        public static int Copies(ToolStep s) => s.Turns && !s.Stands ? Mathf.Clamp(s.repeat, 1, 24) : 1;
 
-        public static string Name(ToolStep s) => s.Marks ? s.path.ToString().ToLower().Replace("retangulo", "retângulo").Replace("circulo", "círculo") : s.path == MillPath.Contorno ? "contorno" : s.path == MillPath.Desenho ? "desenho" : s.mill switch { MillMode.Caixa => "caixa", MillMode.Recorte => "recorte", _ => "rasgo" };
+        public static string Name(ToolStep s) => s.Marks ? s.path.ToString().ToLower().Replace("retangulo", "retângulo").Replace("circulo", "círculo") : s.path == MillPath.Contorno ? "contorno" : s.path == MillPath.Desenho ? "desenho" : s.mill switch { MillMode.Caixa => "caixa", MillMode.Recorte => "recorte", MillMode.Saliencia => "saliência", _ => "rasgo" };
 
         // ---------- A ponta ----------
 
@@ -107,7 +107,7 @@ namespace Factory
             return l;
         }
 
-        static List<(float z, float r)> Profile(ToolStep s) => Profile(s.mill == MillMode.Recorte ? MillTip.Direita : s.form, s.diameter * 0.5f);
+        static List<(float z, float r)> Profile(ToolStep s) => Profile(s.Square ? MillTip.Direita : s.form, s.diameter * 0.5f);
 
         /// <summary>Raio da silhueta a uma altura da ponta.</summary>
         public static float RadiusAt(List<(float z, float r)> l, float z)
@@ -268,7 +268,7 @@ namespace Factory
             if (s.path == MillPath.Reta) Add(new Vector2(-h.x, 0), new Vector2(h.x, 0));
             else if (s.path == MillPath.Desenho)
             {
-                var rim = s.form == MillTip.Curva && s.mill != MillMode.Recorte ? Edges(shape, f) : null;
+                var rim = s.form == MillTip.Curva && !s.Square ? Edges(shape, f) : null;
                 foreach (var stroke in MillDrawing.Strokes(s, f.half))
                 {
                     var p = stroke.pts;
@@ -418,6 +418,7 @@ namespace Factory
                 r.To(new Vector2(far - mid, 0));
                 return r;
             }
+            if (s.Stands) { Clear(r, shape, f, s); return r; }
             if (!IsPocket(s))
             {
                 if (s.path == MillPath.Desenho && s.mill == MillMode.Caixa) Fill(r, f, s);
@@ -519,6 +520,7 @@ namespace Factory
         {
                 var f = FrameOf(shape, s, k);
                 float bottom = level ?? Bottom(f, s);
+                if (s.Stands) { AddBoss(list, shape, f, s, bottom); return; }
                 var paths = new List<(Func<float, List<Vector2>> outline, int[] joins)>();
                 if (IsPocket(s))
                 {

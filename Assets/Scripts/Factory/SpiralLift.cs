@@ -184,6 +184,23 @@ namespace Factory
             Show(dt);
         }
 
+        internal override void Pack(List<Moving> to)
+        {
+            to.Add(new Moving { spot = 10, x = moved });
+            foreach (var s in slots) to.Add(new Moving { item = s.item, spot = 11, a = s.from | s.to << 4, b = s.promised, x = s.s, y = s.lag });
+            foreach (var p in leaving) to.Add(new Moving { item = p.item, spot = 12, a = p.k, x = p.z });
+        }
+
+        internal override void Unpack(Moving f)
+        {
+            int Floor(int n) => Mathf.Clamp(n & 15, 0, levels - 1);
+            // Os lugares são os que se gravaram, e não os com que nasceu.
+            if (f.spot == 10) { moved = f.x; slots.Clear(); }
+            else if (f.spot == 11) slots.Add(new Slot { item = f.item, from = Floor(f.a), to = Floor(f.a >> 4), promised = Mathf.Clamp(f.b, -1, levels - 1), s = f.x, lag = f.y });
+            else leaving.Add((f.item, Floor(f.a), f.x));
+            Show(0);
+        }
+
         void Advance(float step, float dt)
         {
             moved += step;

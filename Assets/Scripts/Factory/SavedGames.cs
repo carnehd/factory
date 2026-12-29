@@ -102,6 +102,19 @@ namespace Factory
             catch (UnauthorizedAccessException) { return true; }
         }
 
+        /// <summary>Copia todos os jogos para outra pasta, por cima dos que lá estiverem com o mesmo número. Devolve a pasta da cópia do último.</summary>
+        public static string CopyAll(string root, string to)
+        {
+            foreach (var (n, path) in Folders(root))
+            {
+                string at = Path.Combine(Home(to), n.ToString());
+                Directory.CreateDirectory(at);
+                foreach (string f in new[] { "fabrica.json", "fabrica.anterior.json", From })
+                    if (File.Exists(Path.Combine(path, f))) File.Copy(Path.Combine(path, f), Path.Combine(at, f), true);
+            }
+            return Latest(root) is Entry last ? Path.Combine(Home(to), last.number.ToString()) : null;
+        }
+
         /// <summary>Uma pasta nova para um jogo novo.</summary>
         public static string Create(string root)
         {

@@ -129,6 +129,10 @@ namespace Factory.Dev
             else if (part == "frota") yield return Fleet();
             else if (part == "conduzir") yield return Hands();
             else if (part == "armazem") yield return StoreSpace();
+            else if (part == "semfim") yield return EndlessShelves();
+            else if (part == "voltar") yield return FlowBack();
+            else if (part == "minielevador") yield return HopRules();
+            else if (part == "substituir") yield return SwapRules();
             else if (part == "material") yield return PaidMaterial();
             else if (part == "patio") yield return YardRules();
             else if (part == "repor") yield return Restocking();
@@ -154,6 +158,7 @@ namespace Factory.Dev
             else if (part == "cruzar") yield return CrossRules();
             else if (part == "alturas") yield return DeckRules();
             else if (part == "rodar") yield return TurnRules();
+            else if (part == "guia") yield return PatternRules();
             else if (part == "alcance") yield return ReachRules();
             else if (part == "controlo") yield return CheckerRules();
             else if (part == "controlocontas") yield return CheckerMoney();
@@ -166,6 +171,7 @@ namespace Factory.Dev
             else if (part == "inspecao") yield return InspectorRules();
             else if (part == "remover") yield return RemovedDesign();
             else if (part == "torre") yield return TowerRecipe();
+            else if (part == "semelhanca") yield return LikenessRules();
             else if (part == "lampiao") yield return LanternRecipe();
             else if (part == "regras") yield return BeltLaws();
             else if (part == "desgaste") yield return BeltWear();

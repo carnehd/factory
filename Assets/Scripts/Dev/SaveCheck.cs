@@ -22,9 +22,10 @@ namespace Factory.Dev
         static void PrepareSaving()
         {
             if (part == "jogos") { PrepareGames(); return; }
-            if (part != "rodar" && part != "alturas" && part != "guardar" && part != "medidas" && part != "vidrojogo" && part != "vidrofrio" && part != "polir" && part != "garras" && part != "passar" && part != "forno" && part != "andar" && part != "tinta" && part != "cruzar" && part != "alcance" && part != "controlo" && part != "pulmao" && part != "desgaste" && part != "dobrar" && part != "copia" && part != "vidroareia" && part != "lixa" && part != "desenhar" && part != "inspecao" && part != "reabrir" && part != "espaco" && part != "contas" && part != "divida" && part != "linhas" && part != "zonas" && part != "entradas" && part != "armazem" && part != "material" && part != "patio" && part != "repor" && part != "tapetereal" && part != "grupos" && part != "regras" && part != "desgaste" && part != "larguras" && part != "curvas" && part != "tudolargo" && part != "pedidos" && part != "pintar" && part != "tubos" && part != "tres" && part != "materiais" && part != "lixo" && part != "mesa" && part != "remover" && part != "torre" && part != "lampiao") return;
+            if (part != "semelhanca" && part != "semfim" && part != "voltar" && part != "minielevador" && part != "substituir" && part != "guia" && part != "rodar" && part != "alturas" && part != "guardar" && part != "medidas" && part != "vidrojogo" && part != "vidrofrio" && part != "polir" && part != "garras" && part != "passar" && part != "forno" && part != "andar" && part != "tinta" && part != "cruzar" && part != "alcance" && part != "controlo" && part != "pulmao" && part != "desgaste" && part != "dobrar" && part != "copia" && part != "vidroareia" && part != "lixa" && part != "desenhar" && part != "inspecao" && part != "reabrir" && part != "espaco" && part != "contas" && part != "divida" && part != "linhas" && part != "zonas" && part != "entradas" && part != "armazem" && part != "material" && part != "patio" && part != "repor" && part != "tapetereal" && part != "grupos" && part != "regras" && part != "desgaste" && part != "larguras" && part != "curvas" && part != "tudolargo" && part != "pedidos" && part != "pintar" && part != "tubos" && part != "tres" && part != "materiais" && part != "lixo" && part != "mesa" && part != "remover" && part != "torre" && part != "lampiao") return;
             // As duas partes de guardar usam a mesma pasta, que é só delas.
-            Game.saveFolder = Path.Combine(Application.temporaryCachePath, part == "rodar" || part == "alturas" || part == "espaco" || part == "medidas" || part == "vidrojogo" || part == "vidrofrio" || part == "polir" || part == "garras" || part == "pulmao" || part == "passar" || part == "forno" || part == "andar" || part == "tinta" || part == "cruzar" || part == "alcance" || part == "controlo" || part == "desgaste" || part == "dobrar" || part == "copia" || part == "vidroareia" || part == "lixa" || part == "desenhar" || part == "inspecao" || part == "contas" || part == "divida" || part == "linhas" || part == "zonas" || part == "entradas" || part == "armazem" || part == "material" || part == "patio" || part == "repor" || part == "tapetereal" || part == "grupos" || part == "regras" || part == "desgaste" || part == "larguras" || part == "curvas" || part == "tudolargo" || part == "pedidos" || part == "pintar" || part == "tubos" || part == "tres" || part == "materiais" || part == "lixo" || part == "mesa" || part == "remover" || part == "torre" || part == "lampiao" ? "ensaio-" + part : "ensaio-guardar");
+            Game.saveFolder = Path.Combine(Application.temporaryCachePath, part == "semelhanca" || part == "semfim" || part == "guia" || part == "rodar" || part == "alturas" || part == "espaco" || part == "medidas" || part == "vidrojogo" || part == "vidrofrio" || part == "polir" || part == "garras" || part == "pulmao" || part == "passar" || part == "forno" || part == "andar" || part == "tinta" || part == "cruzar" || part == "alcance" || part == "controlo" || part == "desgaste" || part == "dobrar" || part == "copia" || part == "vidroareia" || part == "lixa" || part == "desenhar" || part == "inspecao" || part == "contas" || part == "divida" || part == "linhas" || part == "zonas" || part == "entradas" || part == "armazem" || part == "material" || part == "patio" || part == "repor" || part == "tapetereal" || part == "grupos" || part == "regras" || part == "desgaste" || part == "larguras" || part == "curvas" || part == "tudolargo" || part == "pedidos" || part == "pintar" || part == "tubos" || part == "tres" || part == "materiais" || part == "lixo" || part == "mesa" || part == "remover" || part == "torre" || part == "lampiao" ? "ensaio-" + part : "ensaio-guardar");
+            if (part is "voltar" or "minielevador" or "substituir") Game.saveFolder = Path.Combine(Application.temporaryCachePath, "ensaio-voltar-" + System.Diagnostics.Process.GetCurrentProcess().Id);
             if (part == "espaco") Game.start = new Vector2Int(FactoryGrid.FirstWidth, FactoryGrid.FirstHeight);
             Lantern.forced = part is "lampiao" or "desenhar";
             ShapesTower.forced = part == "torre";
@@ -48,6 +49,8 @@ namespace Factory.Dev
             d.carried.Clear();
             d.yard.Clear();
             d.trucks.Clear();
+            // As peças a meio têm o ensaio delas (FlowCheck).
+            d.flow = null;
             string parts = string.Join(", ", G.orders.projectParts.Select(o => o.part + " " + G.shelf.Count(o.part)));
             return JsonUtility.ToJson(d, true) + "\nmaterial: " + string.Join(", ", stock.Where(s => s.Value > 0).Select(s => s.Key + " " + s.Value)) + "\npeças: " + parts;
         }
@@ -172,10 +175,10 @@ namespace Factory.Dev
             Directory.CreateDirectory(block);
             G.LayFloor(0, new RectInt(23, 1, 1, 1), 1);
             G.Save(true);
-            Check(G.SaveStatus.StartsWith("Não consegui") && File.ReadAllText(MainFile) == text, "sem poder escrever, avisa e não estraga a que lá está");
+            Check(G.SaveTrouble == "Não consegui guardar" && File.ReadAllText(MainFile) == text, "sem poder escrever, avisa e não estraga a que lá está");
             Directory.Delete(block);
             G.Save(true);
-            Check(!G.SaveStatus.StartsWith("Não consegui") && File.ReadAllText(MainFile) != text, "e volta a guardar quando já pode");
+            Check(G.SaveTrouble == null && File.ReadAllText(MainFile) != text, "e volta a guardar quando já pode");
 
             // Ficheiro cortado a meio: vale o anterior.
             string previous = Path.Combine(Dir0, "fabrica.anterior.json");

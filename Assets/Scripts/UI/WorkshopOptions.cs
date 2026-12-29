@@ -3,39 +3,19 @@ using System.Collections.Generic;
 using System.Globalization;
 using UnityEngine;
 using UnityEngine.UIElements;
+using H = Factory.Hud;
 
 namespace Factory
 {
     /// <summary>
-    /// As opções do passo escolhido, em famílias sempre com o mesmo nome e no mesmo sítio, sem deslizar:
-    /// Peça, Acessório e Modo à esquerda; Máquina por baixo; o que se desenha ao centro; todos os números à direita.
-    /// Folha em Conceitos/ux/folha-oficina.md, "As opções do passo".
+    /// As opções do passo escolhido, em famílias sempre com o mesmo nome. Fazem-se todas aqui, e WorkshopDesk.cs decide quais ficam à vista e quais ficam em Mais.
     /// </summary>
     public sealed partial class Workshop
     {
-        VisualElement optLeft, optMachine, optMiddle, optRight, low;
-        /// <summary>Largura útil de uma família da esquerda e da escolha das peças.</summary>
-        const float LeftRoom = 208, PickRoom = 328;
+        VisualElement optLeft, optMachine, optMiddle, optRight;
 
         // Cada número sabe ler o valor atual, para acompanhar o que se arrasta em 3D.
         readonly List<Action> sync = new List<Action>();
-
-        void BuildOptions()
-        {
-            optLeft = Ui.Box("panel", "dk", "ws-left");
-            optMachine = Ui.Box("panel", "dk", "ws-machine");
-            optMiddle = Ui.Box("panel", "dk", "ws-middle");
-            optRight = Ui.Box("panel", "dk", "ws-right");
-            low = Ui.Box("ws-low");
-            low.Add(notice = Ui.Box("panel", "dk", "ws-notice"));
-            var row = Ui.Box("ws-low-row");
-            row.Add(optMiddle);
-            row.Add(optRight);
-            low.Add(row);
-            ui.Add(optLeft);
-            ui.Add(optMachine);
-            ui.Add(low);
-        }
 
         // ---------- Famílias ----------
 
@@ -47,83 +27,93 @@ namespace Factory
         };
 
         /// <summary>Uma linha de botões numa família. A família nasce com a primeira e a segunda junta-se por baixo.</summary>
-        /// <param name="cols">Botões por linha, à esquerda. Com 0 depende de quantos são; com -1 cada um tem a sua largura.</param>
+        /// <param name="cols">Botões por linha no ecrã de desenho. Com 0 depende de quantos são.</param>
         VisualElement Family(VisualElement zone, string name, string detail = null, int cols = 0)
         {
             VisualElement box = null;
             foreach (var c in zone.Children()) if (c.name == "fam-" + name) box = c;
             if (box == null)
             {
-                box = Ui.Box("ws-group");
-                box.name = "fam-" + name;
-                var title = Ui.Box("ws-group-title");
-                title.Add(new Icon(FamilyIcon(name), 15));
-                title.Add(Ui.Text(name));
-                if (detail != null) title.Add(Ui.Text(detail, "ws-group-detail"));
+                box = new VisualElement { name = "fam-" + name };
+                (box.style.flexShrink, box.style.marginRight, box.style.marginBottom) = (0, D(26), D(10));
+                var title = H.Say(detail ?? name, D(26), H.Faint);
+                title.style.marginBottom = D(6);
                 box.Add(title);
                 zone.Add(box);
             }
             var row = Ui.Box("ws-group-row");
+            (row.style.minHeight, row.style.marginRight, row.style.flexWrap, row.style.flexDirection, row.style.alignItems) = (0, 0, Wrap.NoWrap, FlexDirection.Row, Align.Center);
             row.userData = cols;
             box.Add(row);
             return row;
         }
 
-        /// <summary>Reparte a largura pelos botões de cada linha e esconde o que ficou vazio.</summary>
+        /// <summary>No ecrã de desenho: uma coluna de caixas, com os botões repartidos pela largura.</summary>
         static void Arrange(VisualElement zone, float room)
         {
-            zone.style.display = zone.childCount == 0 ? DisplayStyle.None : DisplayStyle.Flex;
-            if (room <= 0) return;
+            foreach (var box in zone.Children())
+            {
+                box.style.backgroundColor = H.Panel;
+                H.Round(box, D(10));
+                (box.style.marginRight, box.style.marginBottom) = (0, 4);
+                (box.style.paddingLeft, box.style.paddingRight, box.style.paddingTop, box.style.paddingBottom) = (5, 5, 3, 1);
+            }
             zone.Query(className: "ws-group-row").ForEach(row =>
             {
                 int n = row.childCount, cols = (int)row.userData;
-                if (cols < 0) return;
                 if (cols == 0) cols = n == 1 ? 1 : n % 2 == 1 || n == 6 ? 3 : 2;
-                foreach (var b in row.Children()) b.style.width = (room - 5 * (cols - 1)) / cols - 0.6f;
+                row.style.flexWrap = Wrap.Wrap;
+                bool low = row.ClassListContains("sk-strokes");
+                int i = 0;
+                foreach (var b in row.Children())
+                {
+                    if (b is Knob k) k.Boxy(low || k.mark == null ? D(52) : D(92)); else if (b is Dial d) d.Boxy(D(108));
+                    b.style.width = (room - 3 * (cols - 1)) / cols - 0.6f;
+                    b.style.marginRight = ++i % cols == 0 ? 0 : 3;
+                    b.style.marginBottom = 3;
+                }
             });
         }
 
-        static Button Option(VisualElement to, string icon, string name, bool on, Action click, string say = null, VisualElement pic = null)
+        static Knob Option(VisualElement to, string icon, string name, bool on, Action click, string say = null, VisualElement pic = null)
         {
-            var b = Ui.Button("", click, "ws-option");
-            if (pic != null) b.Add(pic);
-            // Os nomes que partem em duas linhas levam um ícone mais pequeno.
-            else if (icon != null) b.Add(new Icon(icon, name is "Deitar fora" or "Para a frente" ? 18 : 26));
-            if (name != null) b.Add(Ui.Text(name));
-            b.tooltip = say;
-            b.EnableInClassList("on", on);
+            var b = new Knob(click, D(9)) { tooltip = say, mark = pic ?? (icon != null ? new Icon(icon, D(30)) : null) };
+            (b.style.height, b.style.paddingLeft, b.style.paddingRight, b.style.marginRight) = (D(60), D(15), D(15), D(8));
+            if (b.mark != null) { b.mark.style.marginRight = name != null ? D(9) : 0; b.Add(b.mark); }
+            if (name != null) b.Add(b.label = H.Say(name, D(29)));
+            b.On = on;
             to.Add(b);
             return b;
         }
 
-        static VisualElement Framed(VisualElement pic) { pic.AddToClassList("ws-option-pic"); return pic; }
-
         /// <summary>Uma escolha que ainda não existe no jogo: vê-se, com cadeado, e o clique diz que ainda não abriu.</summary>
-        Button Locked(VisualElement to, string icon, string name, string what, VisualElement pic = null)
+        Knob Locked(VisualElement to, string icon, string name, string what)
         {
-            var b = Option(to, icon, name, false, () => Closed(what), what + ": ainda não abriu", pic);
+            var b = Option(to, icon, name, false, () => Closed(what), what + ": ainda não abriu");
             b.AddToClassList("closed");
-            b.Add(Padlock());
-            return b;
+            b.ink = H.Faint;
+            var l = new Icon("lock", D(20));
+            l.style.marginLeft = D(9);
+            b.Add(l);
+            return b.Paint();
         }
 
         /// <summary>Uma escolha que agora não faz sentido: fica apagada no sítio dela, para as outras não saltarem, e o clique diz porquê.</summary>
-        Button Dim(VisualElement to, string icon, string name, string why, VisualElement pic = null)
+        Knob Dim(VisualElement to, string icon, string name, string why)
         {
-            var b = Option(to, icon, name, false, () => game.hud.Toast(why + ".", true), why, pic);
+            var b = Option(to, icon, name, false, () => game.hud.Toast(why + ".", true), why);
             b.AddToClassList("dim");
+            b.style.opacity = 0.38f;
             return b;
         }
 
-        static VisualElement Padlock()
+        /// <summary>Um botão com um número no lugar do ícone.</summary>
+        static void Figure(Knob b, string text)
         {
-            var l = new Icon("lock", 13);
-            l.AddToClassList("ws-lock");
-            return l;
+            var l = H.Say(text, D(31));
+            if (b.label == null) b.label = l; else l.style.marginRight = D(8);
+            b.Insert(0, l);
         }
-
-        /// <summary>Um botão com um número grande no lugar do ícone.</summary>
-        static void Figure(Button b, string text) => b.Insert(0, Ui.Text(text, "ws-figure"));
 
         static readonly Substance[] Materials = { Substance.Madeira, Substance.Ferro, Substance.Alumínio, Substance.Vidro };
 
@@ -131,27 +121,14 @@ namespace Factory
         {
             Substance.Madeira => new Color(0.78f, 0.56f, 0.33f), Substance.Ferro => new Color(0.48f, 0.5f, 0.53f), Substance.Alumínio => new Color(0.8f, 0.83f, 0.86f), _ => new Color(0.55f, 0.82f, 0.86f)
         };
-        static readonly Color Copper = new Color(0.78f, 0.45f, 0.27f), PlasticWhite = new Color(0.89f, 0.9f, 0.88f);
-
-        internal static VisualElement Ball(Color c)
-        {
-            var b = Ui.Box("ws-ball");
-            b.style.backgroundColor = c;
-            return b;
-        }
+        internal static VisualElement Ball(Color c, float size = 15) => Dot(c, size);
 
         // ---------- Cada ferramenta ----------
 
-        void BuildStrip()
+        void StepOptions(ToolStep s)
         {
-            foreach (var z in new[] { optLeft, optMachine, optMiddle, optRight }) z.Clear();
-            sync.Clear();
-            drawing.Clear();
-            drawing.style.display = DisplayStyle.None;
-            var s = Selected >= 0 && Selected < Draft.steps.Count ? Draft.steps[Selected] : null;
-            switch (s?.type)
+            switch (s.type)
             {
-                case null: InputOptions(); break;
                 case ToolType.Lamina:
                     var cut = Family(optLeft, "Modo", "Corte");
                     Way(cut, s, "cutH", "Deitado", 0, 0);
@@ -221,92 +198,11 @@ namespace Factory
                 case ToolType.Junta: JoinOptions(s); break;
                 case ToolType.Fresa: MillOptions(s); break;
             }
-            ui.EnableInClassList("drawn", drawing.childCount > 0);
-            Arrange(optLeft, LeftRoom);
-            Arrange(optMachine, LeftRoom);
-            Arrange(optMiddle, 0);
-            Arrange(optRight, 0);
-            BuildPicker();
-            ShowNotice();
         }
 
-        void InputOptions()
-        {
-            var stuff = Family(optLeft, "Peça", "Material");
-            foreach (var m in Materials)
-            {
-                var mm = m;
-                Option(stuff, null, m.ToString(), material == m && afterFrom == null, () => PickMaterial(mm), null, Ball(ColourOf(m))).name = "ws-material-" + m;
-            }
-            Locked(stuff, null, "Cobre", "Cobre", Ball(Copper));
-            Locked(stuff, null, "Plástico", "Plástico, e o forno dele", Ball(PlasticWhite));
-            var pass = Family(optMachine, "Máquina", "Passagem");
-            Figure(Option(pass, null, "célula", true, () => { }, "A peça passa por uma célula"), "1");
-            Figure(Locked(pass, null, "células", "Máquinas com passagem de 2 células"), "2");
-            Figure(Locked(pass, null, "células", "Máquinas com passagem de 3 células, e o molde grande"), "3");
-            var shapes = Family(optMiddle, "Peça", "Forma");
-            if (Draft.IsFurnace) { shapes.Add(Ui.Text("Entra areia, sai uma peça de vidro.", "ws-note")); return; }
-            float width = ui.panel != null ? ui.panel.visualTree.layout.width : 1600;
-            if (material != Substance.Vidro)
-            {
-                foreach (var f in Warehouse.Forms)
-                {
-                    var ff = f;
-                    Option(shapes, null, OneOf(f, material), form == f && afterFrom == null, () => Do(() => (form, afterFrom) = (ff, null)), null, Framed(game.hud.Thumbs.Raw(new RawKind(f, material)))).name = "ws-form-" + f;
-                }
-                FromMachines(width, Warehouse.Forms.Length);
-                return;
-            }
-            // O vidro vem dos fornos que o jogador já desenhou.
-            var ovens = game.library.items.FindAll(b => b.IsFurnace);
-            var sheet = new RawKind(RawForm.Chapa, Substance.Vidro);
-            Option(shapes, null, "Chapa", Sheet && afterFrom == null, () => Do(() => (glassFrom, afterFrom) = (bought, null)), $"Chapa de vidro comprada, a {Ui.Euro(Balance.RawPrice(sheet))}: não precisa de forno", Framed(game.hud.Thumbs.Raw(sheet))).name = "ws-glass-chapa";
-            int fit = Mathf.Clamp(ovens.Count, 2, 5);
-            Pages(shapes, "fornos", ovens, fit, b =>
-            {
-                var pic = game.hud.Thumbs.Part("vidro" + b.steps[0].Key(), Processor.ApplyCached(PartShape.Raw(RawKind.Sand), b.steps[0]).main);
-                var o = Option(shapes, null, b.name, glassFrom == b && afterFrom == null, () => Do(() => (glassFrom, afterFrom) = (b, null)), "Vidro de " + b.name, Framed(pic));
-                o.name = "ws-glass-" + b.name;
-                o.AddToClassList("long");
-            });
-            if (glassFrom == null) shapes.Add(Ui.Text("Ainda não desenhaste nenhum forno. Esta peça é só um exemplo.", "ws-note"));
-            FromMachines(width, (glassFrom == null ? 6 : fit) + 1);
-        }
-
-        /// <summary>As peças que saem das outras máquinas do jogador: esta continua o trabalho da que se escolher.</summary>
-        void FromMachines(float width, int beside)
-        {
-            // Uma peça de vidro tal como sai do forno já está nas de vidro.
-            var all = Arriving(0);
-            all.AddRange(OutOfMachines().FindAll(x => !x.bp.IsFurnace));
-            if (all.Count == 0) return;
-            var row = Family(optMiddle, "De outra máquina");
-            Pages(row, "saem", all, Mathf.Max(3, Mathf.FloorToInt((width - 350) / 75) - beside), x =>
-            {
-                var o = Option(row, null, x.bp.name, afterFrom == x.bp && afterOut == x.which, () => Do(() => (afterFrom, afterOut, material) = (x.bp, x.which, x.made.substance)),
-                    $"{x.say}: {x.made.substance.ToString().ToLower()}, {Sizes(x.made)}", Framed(game.hud.Thumbs.Part(x.pic, x.made)));
-                o.name = "ws-after-" + x.id;
-                if (x.nr > 0) o.Add(Ui.Text(x.nr.ToString(), "ws-tile-count"));
-                o.AddToClassList("long");
-            });
-        }
-
-        static string OneOf(RawForm f, Substance m) => f == RawForm.Varão ? "Varão" : RawLoad.FormName(f, m).TrimEnd('s');
+        internal static string OneOf(RawForm f, Substance m) => f == RawForm.Varão ? "Varão" : RawLoad.FormName(f, m).TrimEnd('s');
 
         readonly Dictionary<string, int> pages = new Dictionary<string, int>();
-
-        /// <summary>Mostra os que cabem. Quando são mais, o último botão passa à página seguinte, no mesmo sítio.</summary>
-        void Pages<T>(VisualElement row, string id, List<T> all, int fit, Action<T> show)
-        {
-            if (all.Count <= fit) { all.ForEach(show); return; }
-            int each = fit - 1, n = (all.Count + each - 1) / each;
-            pages.TryGetValue(id, out int now);
-            now = Mathf.Min(now, n - 1);
-            foreach (var x in all.GetRange(now * each, Mathf.Min(each, all.Count - now * each))) show(x);
-            var more = Option(row, null, "Mais", false, () => { pages[id] = (now + 1) % n; BuildStrip(); }, "Ver as outras");
-            more.name = "ws-more-" + id;
-            Figure(more, now + 1 + "/" + n);
-        }
 
         void PickMaterial(Substance m)
         {
@@ -322,7 +218,7 @@ namespace Factory
         }
 
         /// <summary>As duas partes em que uma máquina de vidro separa a chapa: a peça vai para a saída A; o resto escolhe-se.</summary>
-        void GlassRest(string detail, Offcut now, Action<Offcut> to, bool aFirst, Action swap)
+        void GlassRest(string detail, Offcut now, Action<Offcut> to, bool aFirst, Action swap, Offcut made = Offcut.Lixo)
         {
             var rest = Family(optMachine, detail, null, 4);
             string id = detail.StartsWith("Resto") ? "ws-sheet-" : "ws-piece-";
@@ -330,7 +226,7 @@ namespace Factory
             {
                 var b = Option(rest, icon, name, now == o, () => Do(() => to(o)), say);
                 b.name = id + o;
-                Stripe(b, o);
+                Stripe(b, o, o == made);
             }
             if (aFirst) One("out1", "Saída A", Offcut.Saida1, "As ventosas pousam-na na saída A");
             One("out2", "Saída B", Offcut.Saida2, "Segue em frente, para a saída B");
@@ -359,7 +255,7 @@ namespace Factory
             Option(way, "plus", "Outro corte", false, MoreGlass, "Tira mais uma peça da mesma chapa").name = "ws-glass-more";
             // A peça que este corte tira, e o que fica da chapa no fim de todos.
             GlassRest("Peça deste corte", s.offcut, o => s.offcut = o, true, s.path == MillPath.Reta ? () => s.keepOut = !s.keepOut : null);
-            GlassRest("Resto da chapa", Draft.sheet, o => Draft.sheet = o, false, null);
+            GlassRest("Resto da chapa", Draft.sheet, o => Draft.sheet = o, false, null, s.offcut);
             if (s.path == MillPath.Desenho) return;
             var size = Family(optRight, "Medidas");
             Vector2 Side() { var f = Mill.FrameOf(DrillInput, s).half * 200; return s.path == MillPath.Circulo ? Vector2.one * Mathf.Min(f.x, f.y) : f; }
@@ -383,7 +279,7 @@ namespace Factory
                 Figure(Option(width, null, "cm", Mathf.Abs(s.diameter * 100 - cm) < 0.5f, () => Do(() => s.diameter = c / 100f), $"Um furo de {cm} cm"), cm.ToString());
             }
             Option(width, "plus", "Outro", false, MoreGlass, "Mais um furo na mesma chapa").name = "ws-glass-more";
-            GlassRest("Miolo do furo", s.offcut, o => s.offcut = o, false, null);
+            GlassRest("Miolo do furo", s.offcut, o => s.offcut = o, false, null, Outlet.Main(Draft));
             Position(s);
         }
 
@@ -393,7 +289,7 @@ namespace Factory
             if (s.Marks) { MarkOptions(s); return; }
             bool cutOut = s.mill == MillMode.Recorte, contour = s.path == MillPath.Contorno, drawn = s.path == MillPath.Desenho;
             const string through = "O recorte passa de lado a lado";
-            var side = Family(optLeft, "Peça", "Lado");
+            var side = Family(optLeft, "Peça", "Lado da peça");
             Way(side, s, "holeT", "De cima", 0, 0);
             // "Do lado" é o lado do braço: ao outro ele não chega.
             Way(side, s, "holeS", "Do lado", 90, 180);
@@ -412,8 +308,8 @@ namespace Factory
                          ("tipV", "Bico", MillTip.Bico, contour ? "Corta a aresta a 45°" : "Fundo em V"),
                          ("tipRound", "Curva", MillTip.Curva, contour ? "Arredonda a aresta" : "Deixa a borda do corte redonda"),
                      })
-                if (cutOut && m != MillTip.Direita) Dim(form, icon, name, through + ": a forma da ponta não se nota");
-                else Option(form, icon, name, cutOut || s.form == m, () => { if (!cutOut) Do(() => { s.form = m; Fit(); }); }, say);
+                if (s.Square && m != MillTip.Direita) Dim(form, icon, name, cutOut ? through + ": a forma da ponta não se nota" : "A saliência faz-se com a ponta direita, para entrar no furo");
+                else Option(form, icon, name, s.Square || s.form == m, () => { if (!s.Square) Do(() => { s.form = m; Fit(); }); }, say);
             var tip = Family(optLeft, "Acessório");
             foreach (int cm in new[] { 5, 10, 20 })
                 Option(tip, null, cm + " cm", Mathf.Abs(s.diameter * 100 - cm) < 0.5f, () => Do(() => { s.diameter = cm / 100f; Fit(); }),
@@ -427,15 +323,16 @@ namespace Factory
                              ("millSlot", "Rasgo", MillMode.Rasgo, "Abre um rasgo ao longo do caminho"),
                              ("millBox", "Caixa", MillMode.Caixa, "Escava tudo o que fica dentro do caminho"),
                              ("millCut", "Recorte", MillMode.Recorte, "Corta à volta, de lado a lado, e solta o pedaço"),
+                             ("millBoss", "Saliência", MillMode.Saliencia, "Escava tudo o que fica fora do caminho e deixa a forma de pé. Entra numa Caixa com as mesmas medidas e a mesma ponta"),
                          })
                     if (s.path == MillPath.Reta && m != MillMode.Rasgo && s.mill != m) Dim(mode, icon, name, "Só num caminho fechado: retângulo, círculo ou desenho");
-                    else Option(mode, icon, name, s.mill == m, () => Do(() => { if (m == MillMode.Recorte && s.Far) NearSide(s); s.mill = m; }), say);
+                    else Option(mode, icon, name, s.mill == m, () => Do(() => { if (m == MillMode.Recorte && s.Far) NearSide(s); if (m == MillMode.Saliencia) s.repeat = 1; s.mill = m; }), say);
             }
             // No ecrã de desenho o caminho já está escolhido, e para onde vai a sobra decide-se na Oficina, depois de Pronto.
             if (Sketching) { DrawOptions(s); MillNumbers(s, cutOut, contour, through); return; }
             if (cutOut) Leftover(s, () => s.keepOut = !s.keepOut);
 
-            var way = Family(optMiddle, "Caminho");
+            var way = Family(optMiddle, "Caminho", "Forma do corte");
             foreach (var (icon, name, p, say) in new[]
                      {
                          ("pathLine", "Reta", MillPath.Reta, null), ("pathRect", "Retângulo", MillPath.Retangulo, null), ("pathRound", "Círculo", MillPath.Circulo, null),
@@ -515,14 +412,15 @@ namespace Factory
                 Number(size, "Rodar", 0, 180, 5, "°", () => s.turn, v => s.turn = v);
             }
             if (cutOut) Reading(size, "Fundura", () => "toda", through);
-            else Number(size, "Fundura", 1, 100, 0.5f, "", () => s.depth * 100, v => s.depth = v / 100, () => (s.depth * 100).ToString("0.#") + " cm", contour ? "Sai a forma inteira com metade da largura da ponta" : null);
+            else Number(size, "Fundura", 1, 100, 0.5f, "", () => s.depth * 100, v => s.depth = v / 100, () => (s.depth * 100).ToString("0.#") + " cm", contour ? "Sai a forma inteira com metade da largura da ponta" : s.Stands ? "É também a altura com que a forma fica de pé" : null);
             Reading(size, "Passagens", () => Mill.Passes(s).ToString(), "A máquina divide a fundura sozinha");
             if (cutOut) Reading(size, "À volta", () => "–", through + ": não se repete", true);
+            else if (s.Stands) Reading(size, "À volta", () => "–", "A saliência não se repete: a segunda apagava a primeira. Para deixar várias de pé, usa Desenho e fecha uma linha para cada uma", true);
             else Number(size, "À volta", 1, 24, 1, "x", () => s.repeat, v => Around(s, Mathf.RoundToInt(v)), null, "Repete o mesmo corte à volta da peça, como os dentes de uma engrenagem. Com mais de um, a máquina ganha uma mesa rotativa");
             if (Sketching) return;
             if (!contour && !drawn) { Position(s); return; }
             var place = Family(optRight, "Posição");
-            foreach (string name in Places) Reading(place, name, () => "–", "O caminho segue a peça toda", true);
+            for (int a = 0; a < 3; a++) Lettered(Reading(place, Places[a], () => "–", "O caminho segue a peça toda", true), a);
         }
 
         /// <summary>Um desenho com muitos pontos repete-se menos vezes: cada cópia corta-se por inteiro.</summary>
@@ -540,9 +438,10 @@ namespace Factory
         {
             var b = Option(to, "out" + n, "Saída " + n, on, click, say);
             b.name = "ws-out-" + n;
-            Stripe(b, (Offcut)n);
+            // Isto escolhe a saída da sobra: na da peça, a sobra fica num tom mais escuro.
+            Stripe(b, (Offcut)n, n == (int)Offcut.Saida1);
         }
-        static void Stripe(VisualElement b, Offcut way)
+        static void Stripe(VisualElement b, Offcut way, bool other)
         {
             if (way == Offcut.Lixo) return;
             var line = Ui.Box("ws-exit-line");
@@ -551,7 +450,7 @@ namespace Factory
             line.style.left = line.style.right = 8;
             line.style.bottom = 2;
             line.style.height = 4;
-            var c = Outlet.Piece(way);
+            var c = Outlet.Piece(way, other);
             c.a = 1;
             line.style.backgroundColor = c;
             b.Add(line);
@@ -570,7 +469,7 @@ namespace Factory
         void Way(VisualElement row, ToolStep s, string icon, string name, float tilt, float yaw)
         {
             var b = Option(row, icon, name, false, () => { Do(() => { s.tilt = tilt; s.yaw = yaw; }); if (s.type == ToolType.Fresa) LookAtFace(s); });
-            void Look() => b.EnableInClassList("on", Mathf.Abs(s.tilt - tilt) < 0.5f && (tilt == 0 || Mathf.Abs(Mathf.DeltaAngle(s.yaw, yaw)) < 0.5f));
+            void Look() => b.On = Mathf.Abs(s.tilt - tilt) < 0.5f && (tilt == 0 || Mathf.Abs(Mathf.DeltaAngle(s.yaw, yaw)) < 0.5f);
             Look();
             sync.Add(Look);
         }
@@ -611,7 +510,7 @@ namespace Factory
                     if (s.diameter != was) game.hud.Toast(c ? $"A serra de copo começa nos {split} cm: a largura passou para {split}." : $"A espiral vai até {split} cm: a largura passou para {split}.", false);
                 }, c ? $"Furos de {split} a {most} cm" : $"Furos de {least} a {split} cm");
                 b.name = c ? "ws-drill-cup" : "ws-drill-spiral";
-                void Look() => b.EnableInClassList("on", s.Cup == c);
+                void Look() => b.On = s.Cup == c;
                 Look();
                 sync.Add(Look);
             }
@@ -643,8 +542,8 @@ namespace Factory
                 // As máquinas de vidro trabalham sempre a chapa de lado a lado.
                 if (Draft.IsGlass && k == 1) continue;
                 float all = DrillInput.size[k] * 100, from = s.type == ToolType.Lamina ? 0 : -all / 2;
-                Number(row, Places[a], from, from + all, 1, " cm", () => Place(s, k), v => s.pos[k] = (v - from) / all, null,
-                    s.type == ToolType.Lamina ? k == 1 ? "A contar de baixo" : k == 0 ? "A contar do lado do braço" : "A contar da frente" : "A contar do meio da peça", () => Share(s.pos[k], Sides[k]));
+                Lettered(Number(row, Places[a], from, from + all, 1, " cm", () => Place(s, k), v => s.pos[k] = (v - from) / all, null,
+                    s.type == ToolType.Lamina ? k == 1 ? "A contar de baixo" : k == 0 ? "A contar do lado do braço" : "A contar da frente" : "A contar do meio da peça", () => Share(s.pos[k], Sides[k])), k, Idle(s, k));
             }
         }
 
@@ -700,7 +599,6 @@ namespace Factory
 
         void JoinOptions(ToolStep s)
         {
-            PairFrames();
             var fix = Family(optLeft, "Acessório", "Ligar com");
             foreach (var (icon, f, say) in new[]
             {
@@ -712,7 +610,7 @@ namespace Factory
             Locked(fix, "wrench", "Parafusos", "Parafusos");
             // Cada braço fica com a garra com que foi criado.
             bool made = game.library.Find(Draft.id) != null || Placed > 0;
-            var claw = Family(optLeft, "Garra", made ? "Fica a que tem" : "Não se troca depois");
+            var claw = Family(optLeft, "Garra", made ? "Garra, fica a que tem" : "Garra, não se troca depois");
             foreach (var (icon, c, say) in new[]
             {
                 ("claw", Claw.Dedos, "Pega em tudo o que caiba entre os dedos. É a mais lenta"),
@@ -733,49 +631,62 @@ namespace Factory
             var at = Family(optRight, "Posição");
             Number(at, "Rodar", -180, 180, 5, "°", () => s.turn, v => s.turn = v);
             Number(at, "Avançar", 0, 100, 1, " cm", () => s.depth * 100, v => s.depth = v / 100, () => s.depth > 0 ? $"{s.depth * 100:0} cm" : "a parar", "Até onde a peça 2 entra. Com 0 avança até parar");
-            Number(at, "Para o lado", -60, 60, 1, " cm", () => s.shiftA * 100, v => s.shiftA = v / 100);
-            if (s.face == JointFace.Topo) Number(at, "Fundo", -60, 60, 1, " cm", () => s.shiftB * 100, v => s.shiftB = v / 100);
-            else Number(at, "Altura", 0, 100, 1, " cm", () => s.shiftB * 100, v => s.shiftB = v / 100);
+            Lettered(Number(at, "Para o lado", -60, 60, 1, " cm", () => s.shiftA * 100, v => s.shiftA = v / 100), 0);
+            if (s.face == JointFace.Topo) Lettered(Number(at, "Fundo", -60, 60, 1, " cm", () => s.shiftB * 100, v => s.shiftB = v / 100), 2);
+            else Lettered(Number(at, "Altura", 0, 100, 1, " cm", () => s.shiftB * 100, v => s.shiftB = v / 100), 1);
         }
 
         // ---------- Números ----------
 
-        /// <summary>Um valor que só se lê. Apagado, quando agora não conta.</summary>
-        VisualElement Reading(VisualElement to, string name, Func<string> read, string say = null, bool dim = false)
+        static Dial NewDial(VisualElement to, string name, string tip)
         {
-            var b = Ui.Box("ws-number", "reading");
-            if (say != null) { b.pickingMode = PickingMode.Position; b.tooltip = say; }
-            b.EnableInClassList("dim", dim);
-            b.Add(Ui.Text(name, "ws-number-name"));
-            var v = Ui.Text("", "ws-figure");
-            b.Add(v);
-            void Read() => v.text = read();
-            Read();
-            sync.Add(Read);
-            to.Add(b);
-            return b;
+            var d = new Dial { name = "num-" + name };
+            (d.style.flexDirection, d.style.alignItems, d.style.flexShrink, d.style.marginRight) = (FlexDirection.Row, Align.Center, 0, D(16));
+            d.label = H.Say(name, D(27), H.Faint);
+            d.label.style.marginRight = D(10);
+            d.box = new VisualElement { name = "ws-number-" + name, pickingMode = PickingMode.Position, tooltip = tip };
+            (d.box.style.height, d.box.style.minWidth, d.box.style.paddingLeft, d.box.style.paddingRight, d.box.style.alignItems, d.box.style.justifyContent, d.box.style.flexDirection, d.box.style.overflow, d.box.style.flexShrink)
+                = (D(60), D(92), D(9), D(9), Align.Center, Justify.Center, FlexDirection.Row, Overflow.Hidden, 0);
+            H.Round(d.box, D(9));
+            d.box.Add(d.value = H.Say("", d.text));
+            d.Add(d.label);
+            d.Add(d.box);
+            to.Add(d);
+            return d;
         }
 
-        /// <summary>Um número que se arrasta para os lados, se muda com a roda ou se escreve com um clique.</summary>
+        /// <summary>Um valor que só se lê. Apagado, quando agora não conta.</summary>
+        Dial Reading(VisualElement to, string name, Func<string> read, string say = null, bool dim = false)
+        {
+            var d = NewDial(to, name, say);
+            d.value.style.color = H.Faint;
+            if (dim) d.style.opacity = 0.38f;
+            void Read() => d.value.text = read();
+            Read();
+            sync.Add(Read);
+            return d;
+        }
+
+        /// <summary>Um número com − e + aos lados, que também se arrasta, se muda com a roda ou se escreve com um clique.</summary>
         /// <param name="say">Texto do valor, quando não é só o número com a unidade.</param>
         /// <param name="info">Mais um dado sobre o valor, só para se saber.</param>
-        void Number(VisualElement to, string name, float min, float max, float step, string unit, Func<float> get, Action<float> set, Func<string> say = null, string tip = null, Func<string> info = null)
+        Dial Number(VisualElement to, string name, float min, float max, float step, string unit, Func<float> get, Action<float> set, Func<string> say = null, string tip = null, Func<string> info = null)
         {
-            var b = Ui.Box("ws-number");
-            b.name = "ws-number-" + name;
-            b.pickingMode = PickingMode.Position;
-            b.Add(Ui.Text(name, "ws-number-name"));
-            var value = Ui.Text("", "ws-figure");
-            b.Add(value);
-            var fill = Ui.Box("ws-number-fill");
+            var dial = NewDial(to, name, null);
+            var b = dial.box;
+            b.RegisterCallback<PointerEnterEvent>(_ => b.style.color = H.Gold);
+            b.RegisterCallback<PointerLeaveEvent>(_ => b.style.color = H.Words);
+            var fill = dial.fill = Ui.Box();
+            H.Place(fill, 0, null, null, 0, null, 4);
+            (fill.style.backgroundColor, fill.style.display) = (H.Gold, DisplayStyle.None);
             b.Add(fill);
             float shown = float.NaN;
             void Read()
             {
                 if (shown == get()) return;
                 shown = get();
-                value.text = say != null ? say() : (Mathf.Abs(shown) < 0.05f ? 0 : shown).ToString("0.#", CultureInfo.GetCultureInfo("pt-PT")) + unit;
-                b.tooltip = (info != null ? info() + ". " : "") + (tip != null ? tip + ". " : "") + "Arrasta para os lados, usa a roda ou clica e escreve";
+                dial.value.text = say != null ? say() : (Mathf.Abs(shown) < 0.05f ? 0 : shown).ToString("0.#", CultureInfo.GetCultureInfo("pt-PT")) + unit;
+                b.tooltip = (info != null ? info() + ". " : "") + (tip != null ? tip + ". " : "") + "Clica e escreve, arrasta para os lados ou usa a roda";
                 fill.style.width = Length.Percent(100 * Mathf.InverseLerp(min, max, shown));
             }
             Read();
@@ -783,6 +694,7 @@ namespace Factory
             float grabX = 0, grabV = 0, wheelAt = -9;
             bool moved = false;
             void Put(float v) { set(Mathf.Clamp(v, min, max)); Changed(false); }
+            (dial.min, dial.max, dial.step, dial.get, dial.put) = (min, max, step, get, Put);
             b.RegisterCallback<PointerDownEvent>(e =>
             {
                 if (e.button != 0 || Writing(b)) return;
@@ -803,7 +715,7 @@ namespace Factory
             {
                 if (!b.HasPointerCapture(e.pointerId)) return;
                 b.ReleasePointer(e.pointerId);
-                if (moved) Changed(true); else Write(b, get, v => { Mark(); Put(v); });
+                if (moved) Changed(true); else Write(b, dial.text, get, v => { Mark(); Put(v); });
             });
             b.RegisterCallback<WheelEvent>(e =>
             {
@@ -813,16 +725,41 @@ namespace Factory
                 Put(Snap(get(), step) - Mathf.Sign(e.delta.y) * step);
                 e.StopPropagation();
             }, TrickleDown.TrickleDown);
-            to.Add(b);
+            // Um toque anda um passo; carregado, continua a andar.
+            Knob Nudge(string icon, int way)
+            {
+                var k = Btn((way < 0 ? "ws-less-" : "ws-plus-") + name, icon, null, null, D(60), 0, 0, D(26));
+                k.style.width = D(60);
+                IVisualElementScheduledItem run = null;
+                void Step() => Put(Snap(get(), step) + way * step);
+                void Stop() { run?.Pause(); run = null; }
+                k.RegisterCallback<PointerDownEvent>(e =>
+                {
+                    if (e.button != 0) return;
+                    Mark();
+                    Step();
+                    Stop();
+                    run = k.schedule.Execute(Step).StartingIn(380).Every(45);
+                }, TrickleDown.TrickleDown);
+                k.RegisterCallback<PointerUpEvent>(_ => Stop(), TrickleDown.TrickleDown);
+                k.RegisterCallback<PointerCaptureOutEvent>(_ => Stop());
+                k.RegisterCallback<DetachFromPanelEvent>(_ => Stop());
+                return k;
+            }
+            dial.Insert(1, dial.less = Nudge("minus", -1));
+            dial.Add(dial.more = Nudge("plus", 1));
+            return dial;
         }
 
         static bool Writing(VisualElement b) => b.Q<TextField>() != null;
 
-        void Write(VisualElement b, Func<float> get, Action<float> put)
+        void Write(VisualElement b, float size, Func<float> get, Action<float> put)
         {
             string was = (Mathf.Round(get() * 10) / 10).ToString("0.#", CultureInfo.GetCultureInfo("pt-PT"));
             var f = new TextField { value = was };
             f.AddToClassList("ws-write");
+            var typed = f.Q(className: "unity-text-field__input");
+            (typed.style.fontSize, typed.style.backgroundColor, typed.style.unityFontStyleAndWeight) = (size, new Color(0.08f, 0.09f, 0.106f), FontStyle.Normal);
             bool done = false;
             void End(bool keep)
             {
@@ -841,16 +778,5 @@ namespace Factory
             f.schedule.Execute(() => { f.Focus(); f.SelectAll(); });
         }
 
-        /// <summary>O que está mal no passo escolhido, por cima das opções de baixo.</summary>
-        void ShowNotice()
-        {
-            string bad = Selected >= 0 && Selected < wrong.Count ? wrong[Selected] : null, say = bad ?? Farther() ?? ShortDrill() ?? hint;
-            notice.Clear();
-            notice.style.display = say == null ? DisplayStyle.None : DisplayStyle.Flex;
-            if (say == null) return;
-            notice.Add(new Icon("warn", 18));
-            notice.Add(Ui.Text(say));
-            notice.EnableInClassList("bad", bad != null && !drawFirst);
-        }
     }
 }

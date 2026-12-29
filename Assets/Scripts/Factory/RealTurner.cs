@@ -16,6 +16,10 @@ namespace Factory
 
         internal const float Side = 0.44f, Rad = 0.026f, Axis = BeltPath.Top - Rad - 0.001f;
         const float Disc = 0.2f;
+        /// <summary>Até onde se veem as lâminas, entre as chapas da entrada e da saída.</summary>
+        internal const float Seen = 0.361f;
+        /// <summary>Meia largura de cada tela, ao lado do prato, e o meio dela.</summary>
+        const float Lane = 0.108f, LaneAt = Side - 0.006f - Lane;
         /// <summary>Quanto o prato sobe para levantar a peça dos rolos.</summary>
         public const float Lift = 0.026f;
 
@@ -24,6 +28,7 @@ namespace Factory
         {
             var g = new Part.Group();
             Part.Get("Mesa giratória", Table).Show(root, g);
+            foreach (int a in Sides) RealTread.Show(root, g, Lane, a * LaneAt, Seen);
             var disc = Part.Get("Mesa giratória, prato " + turns, k => Plate(k, turns)).Show(root, g);
             g.Close(root.gameObject);
             return disc;
@@ -62,23 +67,37 @@ namespace Factory
             }
         }
 
+        /// <summary>A bandeja por baixo das lâminas.</summary>
+        internal static void Pan(Link k) => k.On(Dark, new Vector3(0, BeltPath.Top - 0.085f, 0), X, Z, Y).Plate(Mold.Rect(Side * 2 - 0.01f, 0.94f, 0.004f), -0.003f, 0.003f, 0.001f, 1);
+
         static void Rolls(Link k)
         {
-            // Rolos. Os do meio são interrompidos para dar lugar ao prato.
             const int rolls = 11;
             for (int i = 0; i < rolls; i++)
             {
-                float z = (i - (rolls - 1) / 2f) * 0.0665f, gap = Disc + 0.018f;
-                float cut = Mathf.Abs(z) < gap + Rad ? Mathf.Sqrt(Mathf.Max(0, gap * gap - Mathf.Pow(Mathf.Max(0, Mathf.Abs(z) - Rad), 2))) : 0;
-                if (cut < 0.02f) Roller(k, new Vector3(0, Axis, z), Side - 0.006f);
-                else foreach (int a in Sides)
-                {
-                    float half = (Side - 0.006f - cut) / 2;
-                    Roller(k, new Vector3(a * (cut + half), Axis, z), half);
-                    // Um suporte segura a ponta de dentro.
-                    k.On(Dark, new Vector3(a * (cut + 0.001f), Axis - 0.03f, z), Z, Y, X * a).Plate(Mold.Rect(0.03f, 0.09f, 0.003f), -0.005f, 0, 0.001f, 1);
-                }
+                float z = (i - (rolls - 1) / 2f) * 0.0665f;
                 foreach (int a in Sides) k.On(Bolt, new Vector3(a * (Side + 0.012f), Axis, z), Z, Y, X * a).Bolt(0.014f, i);
+            }
+            foreach (int a in Sides) RealTread.Still(k, Lane, a * LaneAt, Seen);
+            // Uma chapa fecha tudo à volta do prato.
+            const float top = BeltPath.Top - 0.003f, hole = Disc + 0.004f, wide = LaneAt - Lane - 0.001f, long_ = 0.37f;
+            var m0 = k.On(Steel, default, X, Y, Z);
+            var turns = new System.Collections.Generic.List<float>();
+            for (int i = 0; i <= 56; i++) turns.Add(i * Mathf.PI * 2 / 56);
+            float corner = Mathf.Atan2(long_, wide);
+            foreach (float a in new[] { corner, Mathf.PI - corner, Mathf.PI + corner, Mathf.PI * 2 - corner }) turns.Add(a);
+            turns.Sort();
+            int last = -1;
+            foreach (float a in turns)
+            {
+                float c = Mathf.Cos(a), s = Mathf.Sin(a), far = Mathf.Min(wide / Mathf.Max(1e-4f, Mathf.Abs(c)), long_ / Mathf.Max(1e-4f, Mathf.Abs(s)));
+                Vector3 p = new Vector3(c * hole, top, s * hole), q = new Vector3(c * far, top, s * far);
+                int n = m0.Put(p, Y, new Vector2(p.x, p.z));
+                m0.Put(q, Y, new Vector2(q.x, q.z));
+                m0.Put(p, new Vector3(-c, 0, -s), new Vector2(a * hole, 0));
+                m0.Put(p - Y * 0.006f, new Vector3(-c, 0, -s), new Vector2(a * hole, 0.006f));
+                if (last >= 0) { m0.Quad(last, n, n + 1, last + 1); m0.Quad(last + 2, last + 3, n + 3, n + 2); }
+                last = n;
             }
             // O corpo que levanta e roda o prato: base, cilindro e motor ao lado.
             k.On(Dark, Y * 0.115f, X, Z, Y).Plate(Mold.Rect(0.34f, 0.44f, 0.012f), 0, 0.012f, 0.002f, 1);

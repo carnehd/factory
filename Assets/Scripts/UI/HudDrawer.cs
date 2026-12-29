@@ -171,7 +171,7 @@ namespace Factory
                     var b = Ui.Button("", a.go, "warn-card", a.kind);
                     b.name = "alert-" + i;
                     b.tooltip = a.name + ": " + a.text;
-                    b.Add(new Icon(a.icon, 24));
+                    b.Add(new Icon(a.icon, 30));
                     var t = Ui.Box("warn-text");
                     t.Add(Ui.Text(a.name, "warn-name"));
                     // Um texto comprido faz crescer o aviso, em vez de ficar cortado.
@@ -185,7 +185,7 @@ namespace Factory
                         var buy = Inner(Ui.Button("", () => { if (game.OrderRaw(k, EntryOrder)) TickProblems(); }, "warn-buy", "primary"));
                         buy.name = "alert-order-" + i;
                         var top = Ui.Box("row");
-                        top.Add(new Icon("truck", 16));
+                        top.Add(new Icon("truck", 20));
                         top.Add(Ui.Text(EntryOrder.ToString(), "warn-many"));
                         buy.Add(top);
                         buy.Add(Ui.Text(Ui.Euro(Balance.RawTotal(k, EntryOrder)), "warn-price"));
@@ -200,7 +200,7 @@ namespace Factory
                 {
                     var b = Ui.Button($"Mais {more}", () => OpenDrawer(0), "warn-card", "no");
                     b.name = "alert-more";
-                    b.style.minHeight = b.style.height = 30;
+                    b.style.minHeight = b.style.height = 38;
                     b.style.justifyContent = Justify.Center;
                     alerts.Add(b);
                 }
@@ -550,9 +550,10 @@ namespace Factory
 
         Item ShelfItem(Shelf s) => new Item
         {
-            id = "placed-shelf-" + game.warehouse.shelves.IndexOf(s), name = Capital(RawLoad.Name(s.kind)), pic = thumbs.Rack(s.kind), state = () => StateOf(s), fill = () => s.Count / (float)Shelf.Capacity, click = () => GoTo(s), on = shown == s,
+            id = "placed-shelf-" + game.warehouse.shelves.IndexOf(s), name = s.endless ? s.kind.substance + ", sem fim" : Capital(RawLoad.Name(s.kind)), pic = thumbs.Rack(s.kind), state = () => StateOf(s), fill = () => s.Count / (float)Shelf.Capacity, click = () => GoTo(s), on = shown == s,
             sheet = to =>
             {
+                if (s.endless) { to.Add(Say("Nunca acaba, e dá qualquer forma deste material.")); return; }
                 Cells(to, ("shelf", "na estante", () => $"{s.Count}/{Shelf.Capacity}"), ("min", "mínimo", () => game.Restock ? s.least.ToString() : "–"), ("truck", "a caminho", () => game.warehouse.Outside(s.kind).ToString()));
                 to.Add(Say(UsedBy(s.kind) is string at ? Capital(at) + "." : "Nenhuma entrada recebe este material."));
                 if (!game.Restock) return;
@@ -568,7 +569,7 @@ namespace Factory
             id = "placed-dock-" + game.warehouse.docks.IndexOf(d), name = game.warehouse.NameOf(d), pic = thumbs.Dock(), state = () => StateOf(d), click = () => GoTo(d), on = shown == d,
             sheet = to =>
             {
-                Cells(to, ("box", "na mesa", () => $"{d.Count}/{Warehouse.LoadSize}"), ("shelf", "nas estantes", () => game.warehouse.Stored(d.Wanted).ToString()), ("play", "já passaram", () => d.Sent.ToString()));
+                Cells(to, ("box", "na mesa", () => $"{d.Count}/{Warehouse.LoadSize}"), ("shelf", "nas estantes", () => game.warehouse.Unlimited(d.Wanted) ? "sem fim" : game.warehouse.Stored(d.Wanted).ToString()), ("play", "já passaram", () => d.Sent.ToString()));
                 to.Add(LiveText(drawerLive, () => "Recebe " + RawLoad.Name(d.Wanted) + ".", "sheet-text", "wrap"));
             }
         };

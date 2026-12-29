@@ -131,10 +131,10 @@ namespace Factory
             Vector2 On(Vector3 w) => RuntimePanelUtils.CameraTransformWorldToPanel(dims.box.panel, w, game.rig.cam);
             dims.Begin();
             bool lit = Selected >= 0 && Selected < chain.Count && chain[Selected].result.offcut != null;
-            dims.Add(main.t, main.Shape.size, !lit ? Color.white : Outlet.Text(Outlet.Main(Draft)), null, On, 0.13f, false);
+            dims.Add(main.t, main.Shape.size, !lit ? Color.white : Outlet.Text(Outlet.Main(Draft), Draft.Nests && SameWay(Draft.steps[Selected])), null, On, 0.13f, false);
             // Do que vai para o lixo as medidas não interessam, e no forno a outra peça é a areia.
             if (offcut != null && offcut.t.gameObject.activeSelf && (Draft.IsAssembler || lit && Draft.steps[Selected].offcut != Offcut.Lixo))
-                dims.Add(offcut.t, offcut.Shape.size, lit ? Outlet.Text(Draft.steps[Selected].offcut) : Outlet.Text(Offcut.Saida2), main.Shape, On, 0.13f, false);
+                dims.Add(offcut.t, offcut.Shape.size, lit ? Outlet.Text(Draft.steps[Selected].offcut, !Draft.Nests && SameWay(Draft.steps[Selected])) : Outlet.Text(Offcut.Saida2), main.Shape, On, 0.13f, false);
             dims.End();
         }
     }

@@ -14,6 +14,9 @@ namespace Factory
         View factory = new View { yaw = -10, pitch = 47 };
         float maxDist;
         View workshop;
+        /// <summary>O meio da máquina na Oficina. As teclas não levam a vista para mais longe do que isto.</summary>
+        Vector3 home;
+        const float Around = 1.8f;
         View showroom = new View { yaw = -24, pitch = 36, dist = 30 };
         Vector3 showCentre, showReach;
         View now;
@@ -37,6 +40,7 @@ namespace Factory
             cam.fieldOfView = 34;
             cam.nearClipPlane = 0.1f;
             cam.cullingMask = ~(1 << FloorMirror.Ceiling | 1 << FloorMirror.Daylight);
+            home = workshopPivot;
             workshop = new View { pivot = workshopPivot, yaw = -34, pitch = 20, dist = 7 };
             FitFactory();
             now = factory;
@@ -123,6 +127,7 @@ namespace Factory
         void Go(int where)
         {
             place = where;
+            if (where == 1) workshop.pivot = home;
             now = Current;
             Apply();
         }
@@ -159,12 +164,16 @@ namespace Factory
         /// <summary>Na Oficina, afasta-se pelo menos até esta distância, para uma máquina grande caber.</summary>
         public void WorkshopRoom(float dist) => workshop.dist = Mathf.Max(workshop.dist, dist);
 
+        /// <summary>Na Oficina, sobe devagar para se ver por cima, se ainda se estiver mais em baixo.</summary>
+        public void WorkshopFrom(float pitch) { if (workshop.pitch < pitch) FaceWorkshop(workshop.yaw, pitch); }
+
         /// <summary>Na Oficina, roda devagar até este ângulo.</summary>
         public void FaceWorkshop(float yaw, float pitch)
         {
             // Pelo caminho mais curto, mesmo depois de dar várias voltas.
             workshop.yaw += Mathf.DeltaAngle(workshop.yaw, yaw);
             workshop.pitch = pitch;
+            workshop.pivot = home;
             workshop.dist = Mathf.Min(workshop.dist, 5.2f);
         }
 
@@ -190,7 +199,8 @@ namespace Factory
                 if (mouse.rightButton.isPressed && !mouse.rightButton.wasPressedThisFrame) Orbit(mouse.delta.ReadValue());
             }
             var kb = Keyboard.current;
-            if (!inWorkshop && kb != null && keysFree)
+            // Ctrl+S e Ctrl+D são guardar e duplicar.
+            if (kb != null && keysFree && !kb.ctrlKey.isPressed)
             {
                 Vector3 m = default;
                 if (kb.wKey.isPressed || kb.upArrowKey.isPressed) m.z++;
@@ -198,7 +208,12 @@ namespace Factory
                 if (kb.dKey.isPressed || kb.rightArrowKey.isPressed) m.x++;
                 if (kb.aKey.isPressed || kb.leftArrowKey.isPressed) m.x--;
                 v.pivot += Quaternion.Euler(0, v.yaw, 0) * m * (v.dist * 0.7f * Time.unscaledDeltaTime);
-                if (place == 2)
+                if (place == 1)
+                {
+                    v.pivot.x = Mathf.Clamp(v.pivot.x, home.x - Around, home.x + Around);
+                    v.pivot.z = Mathf.Clamp(v.pivot.z, home.z - Around, home.z + Around);
+                }
+                else if (place == 2)
                 {
                     v.pivot.x = Mathf.Clamp(v.pivot.x, showCentre.x - showReach.x, showCentre.x + showReach.x);
                     v.pivot.z = Mathf.Clamp(v.pivot.z, showCentre.z - showReach.z, showCentre.z + showReach.z);
@@ -333,10 +348,24 @@ namespace Factory
             Apply();
         }
 
+        Vector2 shift = new Vector2(0.12f, 1), shiftTo = new Vector2(0.12f, 1);
+        /// <summary>Quanto a vista da Oficina sobe, em partes da altura do ecrã, e quantas vezes mais longe fica.</summary>
+        public void WorkshopShift(float up, float far) => shiftTo = new Vector2(up, far);
+
         void Apply()
         {
             var q = Quaternion.Euler(now.pitch, now.yaw, 0);
-            cam.transform.SetPositionAndRotation(now.pivot + Vector3.up * (place == 0 ? Rise(now.dist) : 0) - q * Vector3.forward * now.dist, q);
+            float far = now.dist;
+            var side = Vector3.zero;
+            if (place == 1)
+            {
+                // Os painéis da Oficina tapam a parte de baixo: a máquina sobe para o meio do que sobra.
+                float k = 1 - Mathf.Exp(-9 * Time.unscaledDeltaTime);
+                shift = Vector2.Lerp(shift, shiftTo, k);
+                far *= shift.y;
+                side = q * Vector3.up * (shift.x * 2 * far * Mathf.Tan(cam.fieldOfView * 0.5f * Mathf.Deg2Rad));
+            }
+            cam.transform.SetPositionAndRotation(now.pivot + Vector3.up * (place == 0 ? Rise(now.dist) : 0) - q * Vector3.forward * far - side, q);
         }
     }
 }

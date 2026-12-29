@@ -46,11 +46,14 @@ namespace Factory
         float wait = -1;
         bool fresh = true;
 
+        /// <summary>Um ecrã sem luz própria. Nunca chama Light.</summary>
+        protected RealPanel(Transform on, int values) : this(on, null, default, values) { }
+
         /// <summary>on é a máquina; lens a peça RealFit.Lens já mostrada; lamp o sítio da luz de baixo (RealFit.LampAt).</summary>
         protected RealPanel(Transform on, Transform lens, Vector3 lamp, int values)
         {
             (this.lens, this.lamp) = (lens, lamp);
-            glass = System.Array.FindAll(lens.GetComponentsInChildren<Renderer>(true), r => r.shadowCastingMode != UnityEngine.Rendering.ShadowCastingMode.ShadowsOnly);
+            glass = !lens ? null : System.Array.FindAll(lens.GetComponentsInChildren<Renderer>(true), r => r.shadowCastingMode != UnityEngine.Rendering.ShadowCastingMode.ShadowsOnly);
             (goal, shown, drawn) = (new float[values], new float[values], new int[values]);
             mesh = new Mesh { name = "Ecrãs" };
             mesh.MarkDynamic();
@@ -235,7 +238,7 @@ namespace Factory
         }
     }
 
-    /// <summary>O ecrã da máquina de reciclar (RealCrusher).</summary>
+    /// <summary>O ecrã da máquina de reciclar (RealCrusher).</summary>    /// <summary>O ecrã da máquina de reciclar (RealCrusher).</summary>
     public sealed class CrusherPanel : RealPanel
     {
         public CrusherPanel(Transform on, Transform lens) : base(on, lens, RealCrusher.Lamp, 5) { }

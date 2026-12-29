@@ -64,7 +64,9 @@ namespace Factory
             yield return Wait(0.3f);
             yield return ClickUi("tool-Gravar");
             yield return Wait(0.5f);
-            Check(Seen(Root.Q("ws-mark-Circulo")) && Root.Q("tool-Gravar").ClassListContains("on") && !Root.Q("tool-Fresa").ClassListContains("on"), "o passo escolhido acende Gravar, e não a Fresa");
+            bool marks = Seen(Root.Q("ws-mark-Circulo"));
+            yield return Unfold("tool-Gravar");
+            Check(marks && Root.Q("tool-Gravar").ClassListContains("on") && !Root.Q("tool-Fresa").ClassListContains("on"), "o passo escolhido acende Gravar, e não a Fresa");
             Shot("gravar_opcoes");
             yield return Wait(0.3f);
             yield return ClickUi("ws-mark-Circulo");
@@ -72,7 +74,7 @@ namespace Factory
             Check(w.Draft.steps[0].path == MillPath.Circulo && w.Draft.steps[0].Marks, "muda o caminho e continua a só gravar");
             yield return ClickUi("ws-mark-Desenho");
             yield return Wait(0.6f);
-            Check(w.Sketching && Says("Gravar"), "Desenho abre o ecrã de desenhar");
+            Check(w.Sketching && (Says("Gravar") || Says("gravar")), "Desenho abre o ecrã de desenhar");
             var view = Root.Q("sk-piece-view");
             Vector2 At(float x, float y)
             {

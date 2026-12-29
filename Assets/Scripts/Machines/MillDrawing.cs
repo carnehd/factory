@@ -49,7 +49,7 @@ namespace Factory
             }
         }
 
-        /// <summary>As linhas em unidades da peça, já com as curvas. Uma caixa ou um recorte só cortam linhas fechadas.</summary>
+        /// <summary>As linhas em unidades da peça, já com as curvas. Só o rasgo corta linhas abertas.</summary>
         public static List<Stroke> Strokes(ToolStep s, Vector2 half)
         {
             var list = new List<Stroke>();
@@ -103,7 +103,7 @@ namespace Factory
             if (s.path != MillPath.Desenho) return 1;
             float sum = 0;
             for (int i = 1; i < s.pts.Count; i++) sum += Vector2.Distance(s.pts[i - 1], s.pts[i]) * 0.5f;
-            return Mathf.Clamp(sum / 1.5f, 0.6f, 5) * (s.mill == MillMode.Caixa ? 1.5f : 1);
+            return Mathf.Clamp(sum / 1.5f, 0.6f, 5) * (s.mill is MillMode.Caixa or MillMode.Saliencia ? 1.5f : 1);
         }
 
         /// <summary>

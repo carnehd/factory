@@ -33,6 +33,8 @@ namespace Factory
             return p;
         }
 
+        internal static bool Has(string name) => all.TryGetValue(name, out var p) && p.near;
+
         /// <summary>Triângulos de todas as peças já moldadas, de perto e ao longe: para os ensaios.</summary>
         /// <summary>Peça tirada de um modelo já montado: as partes com estes nomes, vistas a partir de um ponto dele.</summary>
         /// <param name="model">O modelo com o pormenor todo (falso) ou o leve (verdadeiro).</param>

@@ -20,6 +20,7 @@ namespace Factory
         {
             var g = new Part.Group();
             Part.Get("Inspeção", Body).Show(root, g);
+            RealTread.Show(root, g, RealTurner.Side - 0.006f, 0, RealTurner.Seen);
             g.Close(root.gameObject);
             Vector3 at = new Vector3(Post, High + 0.075f, 0);
             return (RealSaw.Lamp(root, Pal.GlowGreen, at), RealSaw.Lamp(root, Pal.GlowRed, at + Y * 0.04f));
@@ -28,11 +29,12 @@ namespace Factory
         static void Body(Link k)
         {
             RealTurner.Frame(k);
+            RealTurner.Pan(k);
+            RealTread.Still(k, RealTurner.Side - 0.006f, 0, RealTurner.Seen);
             const int rolls = 11;
             for (int i = 0; i < rolls; i++)
             {
                 float z = (i - (rolls - 1) / 2f) * 0.0665f;
-                RealTurner.Roller(k, new Vector3(0, RealTurner.Axis, z), RealTurner.Side - 0.006f);
                 foreach (int a in Sides) k.On(Bolt, new Vector3(a * (RealTurner.Side + 0.012f), RealTurner.Axis, z), Z, Y, X * a).Bolt(0.014f, i);
             }
             foreach (int a in Sides)

@@ -20,11 +20,13 @@ namespace Factory
             yield return Wait(0.6f);
             yield return ClickUi("ws-material-Vidro");
             yield return Wait(0.4f);
+            yield return Unfold("buy-Arrefecer");
             Check(Seen(Root.Q("buy-Arrefecer")) && Seen(Root.Q("buy-Reciclar")) && Root.Q("closed-Arrefecer") == null, "no vidro, as duas estão sem cadeado");
             Shot("frio_barra");
             yield return Wait(0.3f);
             yield return ClickUi("ws-material-Ferro");
             yield return Wait(0.3f);
+            yield return Unfold("closed-Reciclar");
             Check(Seen(Root.Q("closed-Reciclar")) && Root.Q("buy-Reciclar") == null, "no ferro, Reciclar continua com cadeado");
             yield return ClickUi("ws-material-Vidro");
             yield return Wait(0.3f);
@@ -49,6 +51,8 @@ namespace Factory
             g.build.Drop();
             yield return ClickUi("bar-machines");
             yield return Wait(1.2f);
+            g.hud.Reach("machine-cooler");
+            yield return Wait(0.2f);
             Check(Seen(Root.Q("machine-cooler")) && Seen(Root.Q("machine-crusher")), "estão também no menu das máquinas");
             Shot("frio_lista");
             yield return Wait(0.3f);

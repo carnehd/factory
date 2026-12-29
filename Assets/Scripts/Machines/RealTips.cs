@@ -605,16 +605,17 @@ namespace Factory
 
         // ---------- Corpo da máquina ----------
 
-        /// <summary>Pedestal, mesa de rolos e a caleira dos cabos entre os dois.</summary>
+        /// <summary>Pedestal, mesa com tela de lâminas e a caleira dos cabos entre os dois.</summary>
         internal static void Body(Link k, bool outlet)
         {
             RealSaw.Pedestal(k);
             // As peças do jogo chegam a ter 60 cm: a guia fica mais para fora, e não há guia onde as sobras saem.
             RealSaw.Table(k, 0.428f, outlet ? 0 : 0.33f);
-            RealSaw.Rolls(k, 0.424f);
+            RealTread.Fixed(k, 0.424f);
             if (outlet)
             {
-                RealSaw.Roller(k.On("RealRoll", new Vector3(0.478f, T - 0.036f, 0), X, Y, Z), 0.4f);
+                // Uma chapa leva as sobras da tela até ao tapete do lado.
+                k.On(Steel, new Vector3(0.461f, T - 0.001f, 0), X, Z, Y).Plate(Mold.Rect(0.07f, 0.78f, 0.003f), -0.005f, 0, 0.001f, 1);
                 foreach (int s in Sides) k.On(Dark, new Vector3(0.478f, T - 0.045f, s * 0.4f), X, Y, Z * s).Plate(Mold.Rect(0.04f, 0.07f, 0.008f), 0, 0.006f, 0.001f, 1);
             }
             Tray(k, -0.785f, -0.46f, 0.37f);
@@ -638,11 +639,11 @@ namespace Factory
             {
                 k.at = X * x;
                 RealSaw.Table(k, side, 0);
-                RealSaw.Rolls(k, side - 0.004f);
+                RealTread.Fixed(k, side - 0.004f);
             }
             k.at = default;
             // A peça 2 também pode entrar pelo lado de fora. À frente tem um batente.
-            foreach (float x in new[] { -1.36f, -1.45f }) RealSaw.Roller(k.On("RealRoll", new Vector3(x, T - 0.036f, 0), X, Y, Z), 0.3f);
+            k.On(Steel, new Vector3(-1.378f, T - 0.001f, 0), X, Z, Y).Plate(Mold.Rect(0.234f, 0.6f, 0.003f), -0.005f, 0, 0.001f, 1);
             foreach (int s in Sides) k.On(Dark, new Vector3(-1.39f, T - 0.05f, s * 0.3f), X, Y, Z * s).Plate(Mold.Rect(0.2f, 0.075f, 0.006f), 0, 0.006f, 0.001f, 1);
             k.On(Dark, new Vector3(-1, T + 0.03f, 0.45f), X, Y, Z).Plate(Mold.Rect(0.56f, 0.12f, 0.01f), 0, 0.016f, 0.003f, 1);
             k.On(Rubber, new Vector3(-1, T + 0.04f, 0.45f), X, Y, -Z).Plate(Mold.Rect(0.5f, 0.07f, 0.006f), 0, 0.012f, 0.002f);

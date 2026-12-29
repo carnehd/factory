@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Threading.Tasks;
 using System.Globalization;
 using System.Linq;
 using UnityEngine;
@@ -8,13 +9,13 @@ using UnityEngine.UIElements;
 
 namespace Factory
 {
-    /// <summary>A página da Oficina: passos em cima, pedido e resultado à direita, ferramentas e opções em baixo. Folha em Conceitos/ux/folha-oficina.md.</summary>
+    /// <summary>O que a página da Oficina faz: voltar atrás, comparar com o pedido, as ferramentas, guardar e as teclas. O desenho dela está em WorkshopDesk.cs.</summary>
     public sealed partial class Workshop
     {
         enum Pop { None, Colour, Copy }
 
-        VisualElement ui, head, tabs, popBox, film, filmBox, filmPlace, orderCard, orderFill, facts, drawing, bottom, notice, bar, handles, moveHandle, aimHandle;
-        Label match, share, orderPrice, says;
+        VisualElement ui, head, popBox, film, filmBox, orderCard, orderFill, facts, drawing, notice, bar, handles, moveHandle, aimHandle;
+        Label match, share, says;
         TextField nameField;
         Pop pop;
         /// <summary>À espera de saber se muda só uma máquina ou todas as iguais.</summary>
@@ -35,7 +36,7 @@ namespace Factory
 
         // ---------- Voltar atrás ----------
 
-        sealed class Before { public MachineBlueprint draft; public Substance material; public RawForm form; public MachineBlueprint glass, after; public int which, selected; }
+        sealed class Before { public MachineBlueprint draft; public Substance material; public RawForm form; public MachineBlueprint glass, after; public int which, selected; public bool named; }
         readonly List<Before> undo = new List<Before>(), redo = new List<Before>();
 
         Before Now() => new Before { draft = Draft.Clone(false), material = material, form = form, glass = glassFrom, after = afterFrom, which = afterOut, selected = Selected };
@@ -61,10 +62,37 @@ namespace Factory
             takeFrom.RemoveAt(takeFrom.Count - 1);
             var d = p.draft.Clone(false);
             // O nome que se escreveu não se perde.
-            if (d.id == Draft.id) d.name = Draft.name;
+            if (d.id == Draft.id && !p.named) d.name = Draft.name;
             (Draft, material, form, glassFrom, afterFrom, afterOut, Selected) = (d, p.material, p.form, p.glass, p.after, p.which, p.selected);
             Calm();
             Changed(true);
+        }
+
+        /// <summary>A máquina como estava ao abrir, ou da última vez que se guardou.</summary>
+        Before origin;
+
+        /// <summary>Daqui em diante, Repor volta a isto. Só depois de Changed, que acerta alguns valores do desenho.</summary>
+        void StartHere() { origin = Now(); BuildHead(); }
+
+        static string Same(Before b) => JsonUtility.ToJson(b.draft) + b.material + b.form + b.glass?.id + b.after?.id + b.which;
+        /// <summary>Há alguma coisa para repor.</summary>
+        bool Dirty => origin != null && Same(Now()) != Same(origin);
+
+        /// <summary>Tudo como estava ao abrir, com o nome e a cor. Voltar atrás traz as alterações outra vez.</summary>
+        void Reset()
+        {
+            if (!Dirty) return;
+            Mark();
+            // Aqui o nome também se repõe: o que se escreveu volta com o voltar atrás.
+            undo[undo.Count - 1].named = true;
+            (Draft, material, form, glassFrom, afterFrom, afterOut, Selected) = (origin.draft.Clone(false), origin.material, origin.form, origin.glass, origin.after, origin.which, origin.selected);
+            Selected = Mathf.Min(Selected, Draft.steps.Count - 1);
+            (pick, adding, folded, other, openArea) = (0, false, false, false, null);
+            otherKinds.Clear();
+            Calm();
+            Changed(true);
+            StartHere();
+            game.hud.Toast("Tudo como estava. Ctrl+Z traz as alterações de volta.", false);
         }
 
         void Calm() { pop = Pop.None; asking = false; once = null; }
@@ -76,186 +104,6 @@ namespace Factory
             once = what;
             game.hud.Toast(say, true);
             return false;
-        }
-
-        // ---------- Montar a página ----------
-
-        public void BuildUi(VisualElement root)
-        {
-            ui = Ui.Box("workshop", "dk");
-            ui.style.display = DisplayStyle.None;
-            root.Insert(0, ui);
-            BuildSketch(root);
-
-            BuildDims();
-            handles = Ui.Box("handles");
-            handles.Add(moveHandle = Handle("move", "move", "Mover", DragMove));
-            handles.Add(aimHandle = Handle("aim", "rot", "Inclinar", DragAim));
-            handles.Add(says = Ui.Text("", "ws-says"));
-            says.style.display = DisplayStyle.None;
-            ui.Add(handles);
-
-            BuildPairUi();
-            BuildOptions();
-            ui.Add(head = Ui.Box("ws-head"));
-            ui.Add(tabs = Ui.Box("panel", "dk", "ws-tabs"));
-            ui.Add(popBox = Ui.Box("panel", "dk", "ws-pop"));
-
-            var place = filmPlace = Ui.Box("ws-film-place");
-            // O nome ficou mais largo com o botão de guardar.
-            place.style.left = 508;
-            filmBox = Ui.Box("panel", "dk", "ws-film");
-            film = Ui.Box("ws-film-row");
-            place.RegisterCallback<GeometryChangedEvent>(_ => FitFilm());
-            // Na caixa e não na lista: a lista larga o rato assim que se levanta o botão.
-            filmBox.RegisterCallback<PointerDownEvent>(GrabFrame);
-            filmBox.RegisterCallback<PointerMoveEvent>(DragFrame);
-            filmBox.RegisterCallback<PointerUpEvent>(DropFrame);
-            // Se o rato se perder a meio, tudo volta ao sítio.
-            filmBox.RegisterCallback<PointerCaptureOutEvent>(_ => { if (grabbed < -1) return; grabbed = -2; if (held != null) BuildFilm(); });
-            filmBox.Add(film);
-            place.Add(filmBox);
-            ui.Add(place);
-
-            orderCard = Ui.Box("panel", "dk", "ws-order-card");
-            orderCard.name = "ws-order";
-            var picture = Ui.Box("ws-order-pic");
-            picture.style.backgroundImage = Background.FromRenderTexture(game.hud.OrderImage);
-            orderCard.Add(picture);
-            orderCard.Add(orderPrice = Ui.Text("", "ws-order-price"));
-            orderCard.Add(match = Ui.Text("", "match"));
-            orderCard.Add(share = Ui.Text("", "ws-share"));
-            var track = Ui.Box("ws-track");
-            track.Add(orderFill = Ui.Box("ws-fill"));
-            track.Add(Ui.Box("ws-limit"));
-            orderCard.Add(track);
-            ui.Add(orderCard);
-            ui.Add(facts = Ui.Box("panel", "dk", "ws-facts"));
-            BuildWanted();
-            ui.Add(drawing = Ui.Box("panel", "dk", "ws-drawing"));
-
-            bottom = Ui.Box("ws-bottom");
-            bottom.Add(bar = Ui.Box("panel", "dk", "bar", "ws-bar"));
-            ui.Add(bottom);
-            picker = Ui.Box("panel", "dk", "ws-picker");
-            picker.style.display = DisplayStyle.None;
-            ui.Add(picker);
-            // Num ecrã muito largo e baixo, o quadro de desenho não cabe por baixo do resultado: passa para o lado.
-            ui.RegisterCallback<GeometryChangedEvent>(_ => ui.EnableInClassList("flat", ui.layout.height < 880));
-        }
-
-        void BuildPanels()
-        {
-            stale = false;
-            BuildHead();
-            BuildFilm();
-            BuildStrip();
-            BuildBar();
-        }
-
-        // ---------- Em cima: nome e desenhos ----------
-
-        void BuildHead()
-        {
-            head.Clear();
-            void Small(VisualElement to, string id, string icon, string say, Action click, bool can = true)
-            {
-                var b = Ui.IconButton(icon, null, click, 19, "ws-small");
-                b.name = id;
-                b.tooltip = say;
-                b.SetEnabled(can);
-                to.Add(b);
-            }
-            var leave = Ui.Box("panel", "dk", "ws-box");
-            Small(leave, "ws-exit", "x", "Sair. O que ainda não guardaste perde-se", () => game.CloseWorkshop(null));
-            head.Add(leave);
-
-            var box = Ui.Box("panel", "dk", "ws-box");
-            var colour = Ui.Button("", () => { pop = pop == Pop.Colour ? Pop.None : Pop.Colour; BuildHead(); }, "ws-small");
-            colour.name = "ws-colour";
-            colour.tooltip = "Cor da máquina";
-            colour.SetEnabled(!Draft.IsBooth);
-            var dot = Ui.Box("ws-dot");
-            dot.style.backgroundColor = Pal.Get(Pal.MachineColors[Draft.color]);
-            colour.Add(dot);
-            box.Add(colour);
-            var (title, edition) = Edition.Split(Draft.name);
-            edition = Mathf.Max(1, edition);
-            nameField = new TextField { maxLength = 28, value = title, name = "ws-name" };
-            nameField.style.width = 152;
-            Button version = null;
-            void Number(int n)
-            {
-                edition = Mathf.Clamp(n, 1, Edition.Last);
-                Draft.name = Edition.Join(nameField.value, edition);
-                version.text = "v" + edition;
-            }
-            version = Ui.Button("v" + edition, () => Number(edition + 1), "ws-tab");
-            version.name = "ws-version";
-            version.tooltip = "Versão desta máquina: clica para subir, botão direito para descer";
-            version.style.width = StyleKeyword.Auto;
-            version.style.minWidth = 34;
-            version.style.marginRight = 6;
-            version.style.display = Draft.IsBooth ? DisplayStyle.None : DisplayStyle.Flex;
-            version.RegisterCallback<PointerDownEvent>(e => { if (e.button == 1) Number(edition - 1); });
-            nameField.tooltip = "Nome da máquina: clica e escreve";
-            nameField.AddToClassList("name");
-            // Quem escrever a versão no fim do nome também a muda.
-            nameField.RegisterValueChangedCallback(e =>
-            {
-                var (typed, n) = Edition.Split(e.newValue);
-                if (n > 0) { edition = n; Draft.name = Edition.Join(typed, n); version.text = "v" + n; }
-                else Number(edition);
-            });
-            nameField.RegisterCallback<FocusOutEvent>(e => nameField.SetValueWithoutNotify(Edition.Split(nameField.value).name));
-            nameField.RegisterCallback<KeyDownEvent>(e => { if (e.keyCode is KeyCode.Return or KeyCode.KeypadEnter) nameField.Blur(); }, TrickleDown.TrickleDown);
-            nameField.SetEnabled(!Draft.IsBooth);
-            box.Add(nameField);
-            box.Add(version);
-            bool any = Draft.steps.Count > 0;
-            Small(box, "ws-keep", "save", "Guardar e continuar aqui (Ctrl+S)", PressKeep, any && !Draft.IsBooth);
-            Small(box, "ws-undo", "undo", "Voltar atrás (Ctrl+Z)", () => Back(undo, redo), undo.Count > 0);
-            Small(box, "ws-redo", "redo", "Refazer (Ctrl+Y)", () => Back(redo, undo), redo.Count > 0);
-            Small(box, "ws-copy", "copy", "Fazer outra máquina a partir desta, neste ou noutro material", PressCopy, any && !Draft.IsBooth);
-            Small(box, "ws-delete", "trash", IsNew ? "Tirar todos os passos" : "Apagar este desenho", PressDelete, any || !IsNew);
-            head.Add(box);
-
-            int placed = Placed;
-            tabs.Clear();
-            tabs.style.display = any ? DisplayStyle.Flex : DisplayStyle.None;
-            tabs.Add(Ui.Text("Desenhos", "muted"));
-            tabs.Add(Ui.Button("1", () => { }, "ws-tab", "on"));
-            var more = Ui.IconButton("plus", null, () => Closed("Vários desenhos na mesma máquina"), 13, "ws-tab", "closed");
-            more.tooltip = "Vários desenhos na mesma máquina: ainda não abriu";
-            tabs.Add(more);
-            tabs.Add(Ui.Text(IsNew ? "Nova" : placed == 0 ? "Por colocar" : placed + " na fábrica", "muted", "ws-placed"));
-
-            popBox.Clear();
-            popBox.style.display = pop == Pop.None ? DisplayStyle.None : DisplayStyle.Flex;
-            if (pop == Pop.Colour)
-                for (int i = 0; i < Pal.MachineColors.Length; i++)
-                {
-                    int c = i;
-                    var b = Ui.Button("", () => { pop = Pop.None; Do(() => Draft.color = c); }, "ws-round");
-                    b.name = "ws-colour-" + i;
-                    b.style.backgroundColor = Pal.Get(Pal.MachineColors[i]);
-                    b.EnableInClassList("on", Draft.color == i);
-                    popBox.Add(b);
-                }
-            else if (pop == Pop.Copy)
-            {
-                popBox.Add(Ui.Text("Copiar para", "muted"));
-                foreach (var m in Materials)
-                {
-                    var mm = m;
-                    var b = Ui.Button("", () => Copy(mm), "ws-round");
-                    b.name = "ws-copy-" + m;
-                    b.tooltip = m.ToString();
-                    b.style.backgroundColor = ColourOf(m);
-                    b.EnableInClassList("on", material == m);
-                    popBox.Add(b);
-                }
-            }
         }
 
         int Placed => Draft.IsBooth ? 0 : game.grid.entities.FindAll(e => e is Machine m && m.bp.id == Draft.id).Count;
@@ -312,61 +160,9 @@ namespace Factory
         string ShapeKey(int i)
         {
             if (Draft.IsAssembler) return "junta" + i + PairKey + (i < 0 ? "" : Draft.steps[0].Key());
-            string k = Draft.IsFurnace ? "areia" : afterFrom != null ? "de" + PairPart.FinalKey(afterFrom, game.library) + "#" + afterOut : material == Substance.Vidro && !Sheet ? "vidro" + (glassFrom != null ? glassFrom.steps[0] : plainMold).Key() : Raw.ToString();
+            string k = Draft.IsFurnace ? "areia" : afterFrom != null ? "de" + PairPart.FinalKey(afterFrom, game.library) + "#" + afterOut : material == Substance.Vidro && !Sheet_ ? "vidro" + (glassFrom != null ? glassFrom.steps[0] : plainMold).Key() : Raw.ToString();
             for (int n = 0; n <= i; n++) k += "/" + Draft.steps[n].Key();
             return k;
-        }
-
-        void BuildFilm()
-        {
-            film.Clear();
-            held = null;
-            film.style.width = StyleKeyword.Auto;
-            for (int i = -1; i < Draft.steps.Count; i++)
-            {
-                int n = i;
-                // O quadro não trata do clique: é a fila que sabe se foi um clique ou se se arrastou.
-                var f = Ui.Button("", null, "ws-frame");
-                f.clickable = null;
-                f.name = "ws-frame-" + i;
-                f.userData = i;
-                f.tooltip = i < 0 ? Draft.IsAssembler ? "As duas peças: clica para escolher a 1" : "A peça que entra" : $"{i + 1}. {Describe(Draft.steps[i])}" + (Draft.steps.Count > 1 ? ". Arrasta para mudar a ordem" : "");
-                // A imagem tira-se à peça que houver nessa altura: as de antes já foram deitadas fora.
-                var pic = game.hud.Thumbs.Picture("ws-" + (i + 1), ShapeKey(i), t =>
-                {
-                    if (!IsOpen || n >= Draft.steps.Count || !(ShapeAt(n) is PartShape s)) return;
-                    Kit.Show("Peça", t, UnityEngine.Object.Instantiate(s.Mesh), Mats.ForShape(s));
-                }, -32, 26, 0.86f);
-                pic.AddToClassList("ws-frame-pic");
-                f.Add(pic);
-                var tag = Ui.Box("ws-frame-tag");
-                tag.Add(new Icon(i < 0 ? "box" : Hud.ToolIcon(Draft.steps[i]), 14));
-                if (i >= 0) tag.Add(Ui.Text((i + 1).ToString()));
-                f.Add(tag);
-                if (i >= 0)
-                {
-                    var off = Ui.IconButton("x", null, () => RemoveStep(n), 11, "ws-off");
-                    off.name = "ws-off-" + i;
-                    off.tooltip = "Tirar este passo (X)";
-                    f.Add(off);
-                    // O forno, a montagem e a pintura têm um só passo.
-                    if (Draft.Shapes)
-                    {
-                        var twin = Ui.IconButton("copy", null, () => CopyStep(n), 12, "ws-off");
-                        twin.name = "ws-twin-" + i;
-                        twin.tooltip = "Copiar este passo (Ctrl+D)";
-                        // Está sempre à vista no passo escolhido, e a cruz só com o rato em cima.
-                        twin.style.opacity = 1;
-                        twin.style.backgroundColor = (Color)new Color32(47, 125, 209, 255);
-                        twin.AddToClassList("ws-twin");
-                        f.Add(twin);
-                    }
-                    f.EnableInClassList("wrong", wrong[i] != null);
-                }
-                f.EnableInClassList("on", i == Selected);
-                film.Add(f);
-            }
-            FitFilm();
         }
 
         /// <summary>Outro passo igual, logo a seguir a este, e fica escolhido para se mudar o que for diferente.</summary>
@@ -415,121 +211,6 @@ namespace Factory
             return c;
         }
 
-        /// <summary>A fila nunca desliza: com muitos passos, os quadros estreitam todos por igual até caberem entre o nome e o pedido.</summary>
-        void FitFilm()
-        {
-            float room = filmPlace.layout.width;
-            int n = film.childCount;
-            if (n == 0 || float.IsNaN(room) || room <= 0) return;
-            const float around = 14, gap = 3;
-            float w = Mathf.Min(94, Mathf.Floor((room - around - gap * (n - 1)) / n));
-            foreach (var f in film.Children())
-            {
-                f.style.width = w;
-                // Por baixo da cruz; num quadro estreito, ao lado dela.
-                if (f.Q(null, "ws-twin") is not VisualElement twin) continue;
-                twin.style.top = w < 46 ? 21 : w < 76 ? 44 : 46;
-                twin.style.right = w < 46 ? 0 : w < 76 ? StyleKeyword.Auto : 2;
-                twin.style.left = w >= 46 && w < 76 ? 0 : StyleKeyword.Auto;
-            }
-            filmBox.EnableInClassList("narrow", w < 76);
-            filmBox.EnableInClassList("thin", w < 46);
-        }
-
-        int grabbed = -2, dropAt;
-        /// <summary>O quadro que se leva na mão, e por onde se pegou nele.</summary>
-        VisualElement held;
-        float grabX, holdX;
-
-        int FrameAt(float x)
-        {
-            foreach (var f in film.Children()) if (x >= f.worldBound.xMin - 3 && x <= f.worldBound.xMax + 3) return (int)f.userData;
-            return -2;
-        }
-
-        void GrabFrame(PointerDownEvent e)
-        {
-            for (var t = e.target as VisualElement; t != null && t != filmBox; t = t.parent) if (t.ClassListContains("ws-off")) return;
-            if (e.button != 0 || (grabbed = FrameAt(e.position.x)) < -1) return;
-            grabX = e.position.x;
-            filmBox.CapturePointer(e.pointerId);
-            e.StopPropagation();
-        }
-
-        void DragFrame(PointerMoveEvent e)
-        {
-            if (!filmBox.HasPointerCapture(e.pointerId) || grabbed < 0) return;
-            if (held == null)
-            {
-                // Um clique com a mão a tremer não é arrastar.
-                if (Draft.steps.Count < 2 || Mathf.Abs(e.position.x - grabX) < 6) return;
-                Lift(film[grabbed + 1]);
-            }
-            float slot = held.layout.width + 3;
-            float x = Mathf.Clamp(e.position.x - film.worldBound.xMin - holdX, 0, slot * Draft.steps.Count);
-            held.style.left = x;
-            int to = Mathf.Clamp(Mathf.RoundToInt(x / slot) - 1, 0, Draft.steps.Count - 1);
-            if (to != dropAt) MakeRoom(to, slot, true);
-        }
-
-        /// <summary>O quadro sai da fila e fica na mão. O lugar dele continua vago.</summary>
-        void Lift(VisualElement f)
-        {
-            float slot = f.layout.width + 3;
-            holdX = grabX - f.worldBound.xMin;
-            film.style.width = film.layout.width;
-            held = f;
-            f.style.position = UnityEngine.UIElements.Position.Absolute;
-            f.style.top = -5;
-            f.style.scale = new Vector2(1.08f, 1.08f);
-            f.style.borderTopColor = f.style.borderBottomColor = f.style.borderLeftColor = f.style.borderRightColor = Color.white;
-            foreach (var b in f.Query(null, "ws-off").ToList()) b.style.visibility = Visibility.Hidden;
-            f.BringToFront();
-            MakeRoom(grabbed, slot, false);
-        }
-
-        /// <summary>Os outros chegam-se para o lado, e os números já são os que vão ficar.</summary>
-        void MakeRoom(int to, float slot, bool slide)
-        {
-            dropAt = to;
-            int at = -1;
-            foreach (var f in film.Children())
-            {
-                if (f == held) continue;
-                if (slide)
-                {
-                    f.style.transitionProperty = new List<StylePropertyName> { "translate" };
-                    f.style.transitionDuration = new List<TimeValue> { new TimeValue(110, TimeUnit.Millisecond) };
-                }
-                bool after = at >= to;
-                f.style.translate = new Translate(after ? slot : 0, 0);
-                if (at >= 0) f.Q(null, "ws-frame-tag").Q<Label>().text = (at + (after ? 2 : 1)).ToString();
-                at++;
-            }
-            held.Q(null, "ws-frame-tag").Q<Label>().text = (to + 1).ToString();
-        }
-
-        void DropFrame(PointerUpEvent e)
-        {
-            if (!filmBox.HasPointerCapture(e.pointerId)) return;
-            int went = grabbed, to = dropAt;
-            bool carried = held != null;
-            grabbed = -2;
-            filmBox.ReleasePointer(e.pointerId);
-            if (carried && to != went)
-            {
-                Mark();
-                var s = Draft.steps[went];
-                Draft.steps.RemoveAt(went);
-                Draft.steps.Insert(to, s);
-                Selected = to;
-            }
-            else if (!carried) Go(went);
-            Changed(true);
-            // Um passo que já é um desenho abre no ecrã dele.
-            if (!carried && went >= 0) OpenSketch();
-        }
-
         void RemoveStep(int i) => Do(() =>
         {
             Draft.steps.RemoveAt(i);
@@ -568,6 +249,49 @@ namespace Factory
             if (Draft.IsFurnace && Draft.steps[0].hollow && !Processor.CanBeHollow(Draft.steps[0])) wrong[0] = "Para ficar oco, precisa de uma boca larga em cima";
             if (joint != null && !joint.Ok) wrong[0] = char.ToUpper(joint.problem[0]) + joint.problem.Substring(1).TrimEnd('.');
 
+            ShowFacts(final);
+            unweighed = null;
+            // A meio de um arrasto, comparar com o pedido fica para outra linha de trabalho, e o ecrã não espera.
+            if (DraggingHandle && !Draft.IsBooth) { unweighed = final; ShowNotice(); Weigh(); }
+            else Compare(final);
+        }
+
+        /// <summary>A peça que ainda falta comparar com o pedido, e a que está a ser comparada.</summary>
+        PartShape unweighed, onScale;
+        Task scale;
+
+        /// <summary>Compara à parte a última forma do arrasto. Quando acaba, as contas já estão feitas e só falta mostrar.</summary>
+        void Weigh()
+        {
+            if (unweighed == null || scale is { IsCompleted: false }) return;
+            if (onScale == unweighed) { unweighed = onScale = null; Compare(Product(joint != null ? joint.main : chain.Count > 0 ? chain[chain.Count - 1].result.main : TestPiece())); return; }
+            var final = onScale = unweighed;
+            var o = game.orders.Current;
+            var both = joint?.main;
+            var rest = new List<PartShape>();
+            for (int i = 0; i < chain.Count; i++) if (chain[i].result.offcut != null && Draft.steps[i].offcut != Offcut.Lixo) rest.Add(chain[i].result.offcut);
+            scale = Task.Run(() =>
+            {
+                if (o.stages != null) { Lantern.Closest(o, both ?? final, both != null); both?.Similarity(o.target); }
+                else if (both != null) both.Similarity(o.target);
+                else if (o.parts != null) foreach (var p in o.parts) final.Similarity(p);
+                else { final.Similarity(o.target); foreach (var r in rest) r.Similarity(o.target); }
+            });
+        }
+
+        /// <summary>O último sítio do rato, enquanto puxa uma pega. O rato manda vários por imagem, e só o último conta.</summary>
+        Action follow;
+
+        void Follow()
+        {
+            var a = follow;
+            follow = null;
+            if (DraggingHandle) a?.Invoke();
+        }
+
+        void Compare(PartShape final)
+        {
+            var o = game.orders.Current;
             float best = 0;
             string name = o.title;
             bool counts = Draft.steps.Count > 0;
@@ -634,14 +358,10 @@ namespace Factory
                 if (Serves) name = "Serve";
                 else if (best >= Order.MinSimilarity && !colour) (name, shaped) = ("Falta pintar", true);
             }
-            match.text = name;
-            match.EnableInClassList("good", Serves || shaped);
-            share.text = counts ? Mathf.FloorToInt(best * 100) + "%" : "";
-            match.EnableInClassList("alone", !counts);
-            orderFill.style.width = Length.Percent(Serves && !counts ? 100 : best * 100);
-            orderPrice.text = Ui.Euro(o.price);
-            orderCard.EnableInClassList("serves", Serves);
-            ShowFacts(final);
+            // O nome do pedido já se vê na imagem: aqui diz-se se serve.
+            if (counts && !Serves && !shaped && name == o.title) name = "Ainda não serve";
+            if (joint != null && !joint.Ok && name == o.title) name = "Assim não junta";
+            ShowMatch(name, Serves || shaped, counts, best);
             ShowNotice();
         }
 
@@ -671,10 +391,13 @@ namespace Factory
                 r.tooltip = say;
                 r.Add(new Icon(icon, 16));
                 r.Add(Ui.Text(name, "ws-fact-name"));
-                r.Add(Ui.Text(any ? value : "–", "ws-fact-value"));
+                r.Add(Ui.Text(any || icon == "coin" && name != "Custo" ? value : "–", "ws-fact-value"));
                 facts.Add(r);
             }
+            Row("coin", "O pedido paga", Ui.Euro(game.orders.Current.price), "O que se recebe por cada peça que serve");
             float time = Draft.CycleTime(Draft.IsAssembler ? Substance.Madeira : TestPiece().substance, Draft.IsGlass ? TestPiece() : null);
+            timeSays.text = any ? time.ToString("0.0", pt) + " s" : "–";
+            priceSays.text = any ? Ui.Euro(Draft.Cost) : "–";
             Row("time", "Tempo", time.ToString("0.0", pt) + " s", $"{(Draft.Nests ? "Corta" : "Faz")} {Mathf.Max(1, Mathf.FloorToInt(60 / time))} {(Draft.Nests ? "chapas" : "peças")} por minuto");
             if (!Draft.IsAssembler)
             {
@@ -733,106 +456,6 @@ namespace Factory
 
         static string IdOf(Tool t) => t.plant != null ? "buy-" + t.name : t.closed ? "closed-" + t.name : t.mark ? "tool-Gravar" : t.cell == MachineKind.Jato ? "kind-jet" : t.cell == MachineKind.Diamante ? "kind-core" : t.type switch { ToolType.Molde => t.through ? "kind-through" : "kind-furnace", ToolType.Junta => "kind-join", _ => "tool-" + t.type };
 
-        void BuildBar()
-        {
-            bar.Clear();
-            VisualElement into = bar;
-            Button Big(string id, string icon, string name, Action click, params string[] classes)
-            {
-                var b = Ui.Button("", click, "bar-button");
-                foreach (var c in classes) b.AddToClassList(c);
-                b.name = id;
-                // Um nome com duas palavras parte em duas linhas, com o ícone mais pequeno: o botão não alarga.
-                bool two = name.IndexOf(' ') > 0 && Array.IndexOf(classes, "ws-tool") >= 0;
-                if (icon != null) b.Add(new Icon(icon, two ? 21 : 27));
-                b.Add(Ui.Text(two ? name.Replace(' ', '\n') : name, "bar-name"));
-                into.Add(b);
-                return b;
-            }
-            void Group(string icon, string name)
-            {
-                var box = Ui.Box("ws-bar-group");
-                var title = Ui.Box("ws-bar-title");
-                title.Add(new Icon(icon, 13));
-                title.Add(Ui.Text(name));
-                box.Add(title);
-                box.Add(into = Ui.Box("ws-bar-row"));
-                bar.Add(box);
-            }
-            if (Testing)
-            {
-                Big("ws-test", "pause", "Parar", ToggleTest, "blue");
-                bar.Add(Ui.Box("rule"));
-                foreach (float r in Rates)
-                {
-                    var b = Big("ws-rate-" + Mathf.RoundToInt(r * 100), null, r == 1 ? "Normal" : r == 0.5f ? "Metade" : r == 0.25f ? "Lenta" : "Muito lenta", () => { rate = r; BuildBar(); }, "ws-rate");
-                    b.Insert(0, Ui.Text(r.ToString("0.##", pt) + "×", "ws-rate-value"));
-                    b.tooltip = "Velocidade da animação, só neste teste";
-                    b.EnableInClassList("on", rate == r);
-                }
-                return;
-            }
-            int n = Placed;
-            if (asking)
-            {
-                if (PairChanged)
-                {
-                    var tell = Ui.Box("ws-changes");
-                    tell.name = "ws-changes";
-                    tell.Add(new Icon("warn", 22));
-                    var text = Ui.Box("ws-changes-text");
-                    text.Add(Ui.Text("Passa a aceitar " + Accepts, "ws-changes-name"));
-                    text.Add(Ui.Text("As peças de outro material deixam de servir", "muted"));
-                    tell.Add(text);
-                    bar.Add(tell);
-                }
-                else bar.Add(Ui.Text("Mudar", "muted", "ws-ask"));
-                bool one = n > 1 && from != null && game.grid.entities.Contains(from);
-                if (one) Big("ws-one", "arm", "Só esta", () => Save(from), "primary", "ws-save");
-                Big("ws-all", n > 1 ? "copy" : "check", n > 1 ? $"As {n} iguais" : "Guardar", () => Save(null), "primary", "ws-save");
-                Big("ws-back", "x", "Voltar", () => { asking = false; BuildBar(); });
-                return;
-            }
-            Group("box", "Peça");
-            bool pair = Draft.IsAssembler;
-            var mat = Big("ws-material", null, pair ? "Duas peças" : afterFrom != null && !Draft.IsFurnace ? afterFrom.name : material.ToString(), () => { if (!pair) Select(-1); else Pick(pick > 0 ? 0 : 1); });
-            if (pair)
-            {
-                var both = Ui.Box("ws-both");
-                for (int i = 0; i < 2; i++) both.Add(Ball(ColourOf(PairShape(i).substance)));
-                both[1].style.marginLeft = -14;
-                mat.Insert(0, both);
-            }
-            else mat.Insert(0, Ball(ColourOf(material)));
-            mat.EnableInClassList("ws-from", !pair && afterFrom != null);
-            mat.tooltip = pair ? "As duas peças que se juntam" : afterFrom != null && !Draft.IsFurnace ? RealPiece.Is(afterFrom) ? "A peça que passa mesmo na fábrica" : $"{(afterOut > 0 == afterFrom.Nests ? "A peça" : "O resto")} que sai de {afterFrom.name}" : "Material e forma que entra";
-            mat.EnableInClassList("on", pair ? pick > 0 : Selected < 0);
-            var now = Selected >= 0 && Selected < Draft.steps.Count ? Draft.steps[Selected].type : (ToolType?)null;
-            bool marks = now != null && Draft.steps[Selected].Marks;
-            var (arm, apart) = ToolsFor();
-            int key = 0;
-            foreach (var list in new[] { arm, apart })
-            {
-                Group(list == arm ? "arm" : "factory", list == arm ? "Acessórios do braço" : "Máquinas");
-                foreach (var t in list)
-                {
-                    var b = Big(IdOf(t), t.icon, t.name, () => PickTool(t), "ws-tool");
-                    if (++key <= 10) b.Add(Ui.Text((key % 10).ToString(), "bar-key"));
-                    b.EnableInClassList("on", !t.closed && t.plant == null && now == t.type && t.mark == marks && t.cell == Draft.cell && t.through == Draft.IsThrough);
-                    if (t.type == ToolType.Molde && !t.closed && t.plant == null) b.tooltip = t.about;
-                    if (t.closed) { b.AddToClassList("closed"); b.tooltip = t.about + ". Ainda não abriu"; b.Add(Padlock()); }
-                    else if (t.plant is PlantKind ready) { b.tooltip = "Compra-se pronta: escolhes logo o sítio na fábrica"; b.Add(Ui.Text(Ui.Euro(GlassPlant.Price(ready)), "ws-more")); }
-                    else b.Add(Ui.Text(t.type == ToolType.Tinta ? Ui.Euro(Balance.BoothPrice) : t.cell == MachineKind.Jato ? Ui.Euro(Balance.JetPrice) : t.cell == MachineKind.Diamante ? Ui.Euro(Balance.CorePrice) : "+" + Ui.Euro(t.mark ? Tools.EngraveCost : Tools.Cost(t.type)), "ws-more"));
-                }
-            }
-            into = bar;
-            bool any = Draft.steps.Count > 0;
-            Big("ws-test", "play", "Testar", ToggleTest, "blue").EnableInClassList("waiting", !any);
-            var save = Big("ws-save", "check", n > 0 ? "Guardar" : any ? "Colocar · " + Ui.Euro(Draft.Cost) : "Colocar", Place, "primary", "ws-save");
-            save.tooltip = n == 0 ? "Guarda o desenho e fica na mão, pronta a pôr no chão" : n == 1 ? "Muda a máquina na fábrica" : $"Muda as {n} máquinas na fábrica";
-            save.EnableInClassList("waiting", !any);
-        }
-
         /// <summary>O forno, a montagem e a pintura são máquinas à parte; as outras ferramentas vão para o braço.</summary>
         /// <summary>Mais um corte na mesma chapa, ou mais um furo.</summary>
         void MoreGlass()
@@ -855,10 +478,12 @@ namespace Factory
             var kind = t.cell != MachineKind.Braço ? t.cell : t.type == ToolType.Molde ? MachineKind.Forno : t.type == ToolType.Junta ? MachineKind.Montagem : t.type == ToolType.Tinta ? MachineKind.Pintura : MachineKind.Braço;
             bool other = kind != Draft.Kind;
             if (other && Draft.steps.Count > 0 && !Sure("kind" + t.type, $"{(kind == MachineKind.Braço ? Draft.IsBooth ? "A cabine só pinta: não leva outras ferramentas." : "Essa ferramenta é de outra máquina." : kind == MachineKind.Pintura ? "Pintar é uma máquina à parte." : t.name + " é outra máquina.")} Clica outra vez para trocar.")) return;
+            if (!other) (adding, folded) = (false, false);
             // Os dois fornos fazem o mesmo: trocar de um para o outro não perde o molde.
             if (!other && kind == MachineKind.Forno && t.through != Draft.IsThrough) { Do(() => Draft.steps[0].through = t.through); return; }
             if (!other && kind != MachineKind.Braço && t.cell == MachineKind.Braço) { Select(0); return; }
             if (!other && Draft.steps.Count >= MachineBlueprint.MaxSteps) { game.hud.Toast($"Uma máquina leva até {MachineBlueprint.MaxSteps} passos.", true); return; }
+            (adding, folded) = (false, false);
             Do(() => { SetKind(kind); if (kind == MachineKind.Forno) Draft.steps[0].through = t.through; if (kind == MachineKind.Braço) Insert(t.type, t.mark); else if (!other) InsertGlass(); });
         }
 
@@ -879,7 +504,7 @@ namespace Factory
                 Sure("place", $"Passo {bad + 1}: {wrong[bad].Substring(0, 1).ToLower()}{wrong[bad].Substring(1)}. Clica outra vez para guardar assim.");
                 return;
             }
-            if (PairChanged || Placed > 1 && from != null && game.grid.entities.Contains(from)) { asking = true; once = null; game.hud.ClearToast(); BuildBar(); return; }
+            if (PairChanged || Placed > 1 && from != null && game.grid.entities.Contains(from)) { asking = true; once = null; game.hud.ClearToast(); adding = false; BuildPanels(); return; }
             Save(null);
         }
 
@@ -891,7 +516,7 @@ namespace Factory
             // As duas peças que estão à vista passam a ser as dela, mesmo sem se ter escolhido outras.
             if (b.IsAssembler && !TakesAll) b.pair = Own().ConvertAll(p => p.Clone());
             if (b.Shapes && (IsNew || b.IsGlass || opened != (form, material, glassFrom, afterFrom, afterOut)))
-                (b.rawForm, b.rawOf, b.glass, b.after, b.afterOut) = (material == Substance.Vidro && Sheet ? RawForm.Chapa : form, material, material == Substance.Vidro ? glassFrom?.id : null, afterFrom?.id, afterFrom != null ? afterOut : 0);
+                (b.rawForm, b.rawOf, b.glass, b.after, b.afterOut) = (material == Substance.Vidro && Sheet_ ? RawForm.Chapa : form, material, material == Substance.Vidro ? glassFrom?.id : null, afterFrom?.id, afterFrom != null ? afterOut : 0);
             if (!stay) { game.CloseWorkshop(b, only); return; }
             game.hud.Toast("Guardado.", false);
             var kept = game.Keep(b, only, false);
@@ -901,6 +526,7 @@ namespace Factory
             Draft.pair = kept.pair.ConvertAll(p => p.Clone());
             if (from != null && from.bp.id != kept.id) from = null;
             opened = (form, material, glassFrom, afterFrom, afterOut);
+            origin = Now();
             pop = Pop.None;
             asking = false;
             once = null;
@@ -913,7 +539,7 @@ namespace Factory
         {
             foreach (var a in sync) a();
             // As imagens dos passos só se refazem quando se larga o rato.
-            if (stale && (mouse == null || !mouse.leftButton.isPressed) && Time.unscaledTime - changedAt > 0.2f) { stale = false; BuildHead(); BuildFilm(); }
+            if (stale && (mouse == null || !mouse.leftButton.isPressed) && Time.unscaledTime - changedAt > 0.2f) { stale = false; BuildHead(); BuildBar(); }
             if (game.hud.Typing) typedAt = Time.unscaledTime;
             var kb = Keyboard.current;
             // O Enter que acaba de escrever um número ou o nome não coloca a máquina.
@@ -922,7 +548,11 @@ namespace Factory
             if (Hit(Key.Space)) { ToggleTest(); return; }
             if (Hit(Key.Escape))
             {
-                if (Testing) ToggleTest(); else if (asking || pop != Pop.None) { Calm(); BuildHead(); BuildBar(); } else if (pick > 0) Pick(0);
+                if (Testing) ToggleTest(); else if (asking || pop != Pop.None) { Calm(); BuildPanels(); }
+                else if (adding || markPanel && Marking) { adding = markPanel = false; BuildPanels(); }
+                else if (openArea != null && Open_ == Sheet.Options) { openArea = null; BuildStrip(); }
+                else if (Open_ == Sheet.Other) { other = false; if (Draft.IsAssembler) pickTab = PickTab.Genéricas; BuildPanels(); }
+                else if (pick > 0) Pick(0);
                 return;
             }
             if (Testing || asking) return;
@@ -952,11 +582,14 @@ namespace Factory
                 if (!h.HasPointerCapture(e.pointerId)) return;
                 if (!moved) Mark();
                 moved = true;
-                drag(e.position, e.shiftKey);
+                Vector2 at = e.position;
+                bool fine = e.shiftKey;
+                follow = () => drag(at, fine);
             });
             h.RegisterCallback<PointerUpEvent>(e =>
             {
                 if (!h.HasPointerCapture(e.pointerId)) return;
+                Follow();
                 h.ReleasePointer(e.pointerId);
                 says.style.display = DisplayStyle.None;
                 if (moved) Changed(true);
@@ -974,6 +607,6 @@ namespace Factory
         }
 
         /// <summary>Uma pega está a ser arrastada.</summary>
-        public bool DraggingHandle => moveHandle.HasPointerCapture(PointerId.mousePointerId) || aimHandle.HasPointerCapture(PointerId.mousePointerId) || dragDot >= 0;
+        public bool DraggingHandle => Pulling || moveHandle.HasPointerCapture(PointerId.mousePointerId) || aimHandle.HasPointerCapture(PointerId.mousePointerId) || markTurn.HasPointerCapture(PointerId.mousePointerId) || dragDot >= 0;
     }
 }

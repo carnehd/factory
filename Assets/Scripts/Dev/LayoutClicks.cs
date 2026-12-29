@@ -11,6 +11,19 @@ namespace Factory
     /// <summary>O ecrã de jogo com os sete cartões (-parte ecra): cada botão e tecla de antes abre o mesmo, e tudo cabe.</summary>
     public sealed partial class AutoTest
     {
+        /// <summary>As letras que se veem mais pequenas do que as dos cartões de baixo, ou cortadas em altura.</summary>
+        List<string> Letters()
+        {
+            var bad = new List<string>();
+            foreach (var l in Root.Query<TextElement>().ToList().Where(l => Seen(l) && !string.IsNullOrWhiteSpace(l.text)))
+            {
+                if (l.resolvedStyle.fontSize < 15.9f) bad.Add($"pequeno \"{l.text}\" {l.resolvedStyle.fontSize:0.#}");
+                float tall = l.MeasureTextSize(l.text, l.contentRect.width + 0.5f, VisualElement.MeasureMode.AtMost, 0, VisualElement.MeasureMode.Undefined).y;
+                if (l is Label && tall > l.layout.height + 1.5f) bad.Add($"baixo \"{l.text}\" {tall:0} em {l.layout.height:0}");
+            }
+            return bad;
+        }
+
         IEnumerator LayoutClicks()
         {
             var g = Game.I;
@@ -23,7 +36,7 @@ namespace Factory
                 InputSystem.QueueStateEvent(keys, new KeyboardState());
                 yield return Wait(0.3f);
             }
-            IEnumerator Away() { yield return MoveTo(new Vector2(Screen.width * 0.5f, Screen.height * 0.55f)); yield return Wait(0.35f); }
+            IEnumerator Away() { yield return MoveTo(new Vector2(Screen.width * 0.5f, Screen.height * 0.7f)); yield return Wait(0.35f); }
             IEnumerator Clean()
             {
                 g.build.SetMode(BuildMode.Select);
@@ -60,6 +73,8 @@ namespace Factory
                     // Uma letra que não carregou mede zero e não se vê.
                     if (size.x < l.text.Trim().Length * 2) bad.Add($"invisível \"{l.text}\"");
                 }
+                // Nenhuma letra é mais pequena do que as dos cartões de baixo, nem fica cortada em altura.
+                bad.AddRange(Letters());
                 var boxes = new[] { "rail-accounts", "order-card", "side", "menu-open", "orders", "strip" }.Select(n => Root.Q(n)).Concat(Root.Query(className: "drawer").ToList()).Concat(Root.Query(className: "about").ToList())
                     .Concat(Root.Query(className: "options").ToList()).Concat(Root.Query(className: "window").ToList()).Concat(Root.Query(className: "warn-card").ToList()).Concat(Root.Query(className: "menu").Where(m => m.ClassListContains("panel")).ToList()).Where(Seen).ToList();
                 foreach (var b in boxes)
@@ -76,7 +91,7 @@ namespace Factory
                     if (!(b is Button) && b.resolvedStyle.display != DisplayStyle.None)
                         foreach (var k in b.Children()) if (Seen(k) && k.resolvedStyle.position == Position.Relative && k.worldBound.yMax > r.yMax + 1) bad.Add($"{b.GetClasses().Last()} corta {k.GetClasses().FirstOrDefault()}");
                 }
-                Check(bad.Count == 0, $"{when}: cabe tudo, sem cortes nem painéis por cima uns dos outros {string.Join("; ", bad.Take(5))}");
+                Check(bad.Count == 0, $"{when}: cabe tudo, sem cortes nem painéis por cima uns dos outros {string.Join("; ", bad.Take(12))}");
             }
 
             Dev.GameCheck.SetMoney(100000000);
@@ -128,6 +143,11 @@ namespace Factory
             bool p = hud.OrdersOpen;
             yield return Hit(Key.P);
             yield return ClickUi("order-card");
+            hud.Toast("Mensagem de ensaio, com os pedidos abertos.", false);
+            yield return Wait(0.3f);
+            Check(!Root.Query(className: "warn-card").ToList().Where(Seen).Any(c => c.worldBound.Overlaps(Root.Q(className: "toast").worldBound)), "com os pedidos abertos, a mensagem não tapa os avisos");
+            Shot("ecra_mensagem");
+            yield return Wait(0.3f);
             yield return Wait(0.3f);
             Check(shut && p && hud.OrdersOpen, "a tecla 5 fecha-a; P e o pedido em cima também a abrem");
 

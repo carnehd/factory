@@ -131,6 +131,7 @@ namespace Factory
             go.transform.localPosition = FactoryGrid.World(cell);
             go.transform.localRotation = Dir.Yaw(rot);
             (go1, stop) = RealInspector.Make(go.transform);
+            tread = RealTread.Of(go.transform)[0];
             FactoryGrid.Paint(go, FactoryGrid.Level(cell));
             Set(false);
         }
@@ -171,6 +172,7 @@ namespace Factory
         public override bool IsInput(Vector2Int c, int dir) => c == cell && dir == rot;
         public override bool CanEnter(Vector2Int c, int dir) => IsInput(c, dir) && reserved == null && item == null;
         public override void Reserve(PartItem i, Vector2Int c) => reserved = i;
+        internal override IEnumerable<PartItem> Pieces { get { if (item != null) yield return item; } }
         public override void Unreserve(PartItem i) { if (reserved == i) reserved = null; }
 
         public override void Enter(PartItem i, Vector2Int c, int dir, float overshoot)
@@ -186,9 +188,45 @@ namespace Factory
             (item, going, next, kind) = (null, null, null, -1);
         }
 
+        /// <summary>A que está parada a meio já vai com o histórico (Data). Aqui vão a que ainda vem a entrar e a que já vai a sair.</summary>
+        internal override void Pack(List<Moving> to)
+        {
+            if (item != null && kind < 0) to.Add(new Moving { item = item, x = t });
+            if (going != null) to.Add(new Moving { item = going, spot = 1, x = gone });
+        }
+
+        internal override void Unpack(Moving f)
+        {
+            if (f.spot == 1) { (going, gone) = (f.item, f.x); Put(going, gone); return; }
+            (item, t, kind) = (f.item, f.x, -1);
+            Put(item, Mathf.Min(0.5f, t * Speed));
+        }
+
+        internal override void Rejoin()
+        {
+            if (going == null || (next = Hold(going, OutCell, rot)) != null) return;
+            going.Destroy();
+            going = null;
+        }
+
+        RealTread tread;
+        float last;
+        /// <summary>A tela anda com a peça que se está a mexer: a que sai, ou a que entra.</summary>
+        void Slide(float along)
+        {
+            if (along > last && along - last < 0.3f) tread.Advance(along - last);
+            last = along;
+        }
+
         void Put(PartItem i, float along) => i.t.SetPositionAndRotation(FactoryGrid.World(cell) + Dir.World(rot) * (along - 0.5f) + Vector3.up * (BeltPath.Top + i.HalfHeight), Dir.Yaw(rot));
 
         public override void Tick(float dt)
+        {
+            Move(dt);
+            Slide(going != null ? gone : item != null ? Mathf.Min(0.5f, t * Speed) : 0);
+        }
+
+        void Move(float dt)
         {
             if (going != null)
             {

@@ -7,8 +7,9 @@ namespace Factory
 {
     // Guardado como número nos desenhos do jogador: ferramentas novas entram sempre no fim.
     public enum ToolType { Lamina, Broca, Prensa, Rotador, Tinta, Torno, Molde, Junta, Fresa, Lixa, Polir, Dobrar }
-    /// <summary>Rasgo segue a linha, caixa escava tudo lá dentro, recorte corta à volta e solta o pedaço. Marca só risca a superfície.</summary>
-    public enum MillMode { Rasgo, Caixa, Recorte, Marca }
+    /// <summary>Rasgo segue a linha, caixa escava tudo lá dentro, recorte corta à volta e solta o pedaço. Marca só risca a superfície. Saliência escava tudo lá fora e deixa a forma de pé.
+    /// Guardado como número: os novos entram no fim.</summary>
+    public enum MillMode { Rasgo, Caixa, Recorte, Marca, Saliencia }
     public enum MillPath { Reta, Retangulo, Circulo, Contorno, Desenho }
     /// <summary>Silhueta da ponta da fresa: fundo direito, meia bola, em V, ou a que deixa as arestas redondas.</summary>
     public enum MillTip { Direita, Bola, Bico, Curva }
@@ -77,6 +78,10 @@ namespace Factory
         public MillMode mill;
         /// <summary>Só grava: um desenho à superfície, com a ponta de diamante ou com o laser.</summary>
         public bool Marks => type == ToolType.Fresa && mill == MillMode.Marca;
+        /// <summary>Deixa a forma de pé e escava à volta: ver MillBoss.</summary>
+        public bool Stands => type == ToolType.Fresa && mill == MillMode.Saliencia;
+        /// <summary>Faz-se sempre com a ponta direita.</summary>
+        public bool Square => mill is MillMode.Recorte or MillMode.Saliencia;
         /// <summary>A ponta segue as linhas, estejam fechadas ou não.</summary>
         public bool Loose => mill is MillMode.Rasgo or MillMode.Marca;
         /// <summary>Anda pelas faces a alisar: a lixa, ou o que pule.</summary>
@@ -205,7 +210,7 @@ namespace Factory
         public bool Nests => cell == MachineKind.Jato;
 
         /// <summary>Até quantos passos se podem juntar. Uma máquina guardada com mais abre e trabalha na mesma.</summary>
-        public const int MaxSteps = 10;
+        public const int MaxSteps = 14;
 
         public MachineBlueprint Clone(bool newId)
         {
@@ -418,6 +423,19 @@ namespace Factory
         public void Remove(MachineBlueprint b)
         {
             items.RemoveAll(x => x.id == b.id);
+            Write();
+        }
+
+        /// <summary>Remove vários de uma vez.</summary>
+        public void Remove(ICollection<string> ids)
+        {
+            if (items.RemoveAll(x => ids.Contains(x.id)) > 0) Write();
+        }
+
+        /// <summary>Volta a pôr vários, cada um no lugar onde estava.</summary>
+        public void Restore(List<(MachineBlueprint bp, int at)> went)
+        {
+            foreach (var (b, at) in went) if (!items.Exists(x => x.id == b.id)) items.Insert(Mathf.Clamp(at, 0, items.Count), b);
             Write();
         }
 

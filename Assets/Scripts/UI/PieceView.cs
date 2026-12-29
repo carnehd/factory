@@ -19,7 +19,7 @@ namespace Factory
         public DimSet(int most)
         {
             text = new Label[most];
-            for (int i = 0; i < most; i++) box.Add(text[i] = Ui.Text("", "ws-dim"));
+            for (int i = 0; i < most; i++) { box.Add(text[i] = Ui.Text("", "ws-dim")); text[i].style.fontSize = Hud.Least; }
             box.generateVisualContent += c =>
             {
                 var g = c.painter2D;
@@ -221,7 +221,9 @@ namespace Factory
         {
             var c = Ui.Box("row", "ws-look-chip");
             c.Add(pic);
-            c.Add(Ui.Text(text));
+            var l = Ui.Text(text);
+            l.style.fontSize = Hud.Least;
+            c.Add(l);
             to.Add(c);
         }
 
@@ -229,9 +231,9 @@ namespace Factory
         public static void Stuff(VisualElement to, PartShape s)
         {
             var of = Of(s);
-            foreach (var m in of) Chip(to, Workshop.Ball(Workshop.ColourOf(m)), m + (of.Count > 1 ? $" {Mathf.Max(1, Mathf.RoundToInt(s.Share(m) * 100))}%" : ""));
+            foreach (var m in of) Chip(to, Workshop.Ball(Workshop.ColourOf(m), 16), m + (of.Count > 1 ? $" {Mathf.Max(1, Mathf.RoundToInt(s.Share(m) * 100))}%" : ""));
             foreach (var (icon, text) in Sanding.Finish(s)) Chip(to, new Icon(icon, 13), text);
-            foreach (int i in Paint(s)) Chip(to, Workshop.Ball(Paints.Of(i)), "Tinta: " + Paints.Name(i).ToLower());
+            foreach (int i in Paint(s)) Chip(to, Workshop.Ball(Paints.Of(i), 16), "Tinta: " + Paints.Name(i).ToLower());
         }
 
         public static List<Substance> Of(PartShape s)

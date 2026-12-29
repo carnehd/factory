@@ -62,6 +62,23 @@ namespace Factory
         /// <summary>O que dá o retângulo escolhido.</summary>
         public Land.Offer Offer { get; private set; }
         public string HoverText { get; private set; } = "";
+        /// <summary>Quantos tapetes saem se a máquina que se tem na mão ficar aqui.</summary>
+        public int Replaces { get; private set; }
+
+        /// <summary>As células que a máquina na mão vai ocupar, ou null se não é uma máquina.</summary>
+        IEnumerable<Vector2Int> InPlace(Vector2Int c) => (Mode, Moving) switch
+        {
+            (BuildMode.Machine, _) => Machine.Footprint(c, Rotation, Placing),
+            (BuildMode.Move, Machine m) => Machine.Footprint(c, Rotation, m.bp),
+            (BuildMode.Bin or BuildMode.Turner or BuildMode.Inspector or BuildMode.Pump, _) or (BuildMode.Move, Bin or Turner or Inspector or Pump) => new[] { c },
+            (BuildMode.Checker, _) or (BuildMode.Move, Checker) => Checker.Footprint(c, Rotation),
+            (BuildMode.Plant, _) or (BuildMode.Move, GlassPlant) => GlassPlant.Footprint(c, Rotation),
+            (BuildMode.Rack, _) => BufferRack.Footprint(c, Rotation, RackInHand),
+            (BuildMode.Move, BufferRack r) => BufferRack.Footprint(c, Rotation, r.size),
+            (BuildMode.Vat, _) => Factory.Vat.Footprint(VatInHand, c, Rotation),
+            (BuildMode.Move, Vat v) => Factory.Vat.Footprint(v.kind, c, Rotation),
+            _ => null
+        };
         /// <summary>Linha guardada que se tem na mão.</summary>
         public StoredLine Line { get; private set; }
         /// <summary>A linha está só a mudar de sítio: largá-la deixa-a onde estava.</summary>
@@ -86,37 +103,51 @@ namespace Factory
         Entity heldOn;
         Forklift heldTruck;
 
-        /// <summary>O grupo, se o que está selecionado são os tapetes todos dele e mais nada.</summary>
+        /// <summary>Foi escolhido a arrastar no chão ou com Shift, e não com um clique numa coisa só.</summary>
+        public bool Boxed { get; private set; }
+
+        /// <summary>O grupo, se o que está selecionado é tudo o que ele tem e mais nada.</summary>
         public BeltGroup SelectedGroup
         {
             get
             {
-                if (Selected.Count == 0 || !(Selected[0] is Belt first) || !(game.groups.Of(first) is BeltGroup g)) return null;
-                return Selected.TrueForAll(e => e is Belt b && b.group == g.id) && game.groups.Members(g).Count == Selected.Count ? g : null;
+                if (Selected.Count == 0 || !(game.groups.Of(Selected[0]) is BeltGroup g)) return null;
+                return Selected.TrueForAll(e => game.groups.Of(e) == g) && game.groups.Things(g).Count == Selected.Count ? g : null;
             }
         }
 
-        public void Select(IEnumerable<Entity> things)
+        public void Select(IEnumerable<Entity> things, bool boxed = false)
         {
             // Um tapete largo escolhe-se sempre inteiro de um lado ao outro.
             var now = BeltLanes.Whole(things);
             if (now.Count > 0) game.hud.ShowCard(null);
+            Boxed = boxed;
             Selected.Clear();
             Selected.AddRange(now);
             Changed();
         }
 
-        public void SelectGroup(BeltGroup g) => Select(game.groups.Members(g));
+        public void SelectGroup(BeltGroup g) => Select(game.groups.Things(g));
+
+        /// <summary>Faz uma cópia do que está selecionado e deixa-a na mão. Só se paga ao pousá-la.</summary>
+        public void CopySelected()
+        {
+            var line = game.lines.Copy(game.ViewLevel, Selected);
+            if (line == null) { game.hud.Toast("Aqui não há nada que se possa duplicar.", true); return; }
+            line.group = SelectedGroup?.name;
+            Drop();
+            StartLine(line);
+        }
 
         /// <summary>Leva a câmara até ao grupo e escolhe-o.</summary>
         public void SeeGroup(BeltGroup g)
         {
-            var all = game.groups.Members(g);
+            var all = game.groups.Things(g);
             if (all.Count == 0) return;
-            int level = FactoryGrid.Level(all[0].cell);
+            int level = FactoryGrid.Level(all[0].cells[0]);
             game.ShowLevel(level);
-            Vector3 low = FactoryGrid.World(all[0].cell), high = low;
-            foreach (var b in all) if (FactoryGrid.Level(b.cell) == level) { low = Vector3.Min(low, FactoryGrid.World(b.cell)); high = Vector3.Max(high, FactoryGrid.World(b.cell)); }
+            Vector3 low = FactoryGrid.World(all[0].cells[0]), high = low;
+            foreach (var e in all) foreach (var c in e.cells) if (FactoryGrid.Level(c) == level) { low = Vector3.Min(low, FactoryGrid.World(c)); high = Vector3.Max(high, FactoryGrid.World(c)); }
             game.rig.LookAt((low + high) / 2, Mathf.Max(16, (high - low).magnitude * 1.6f));
             Select(all);
         }
@@ -376,7 +407,7 @@ namespace Factory
                 var all = more ? new List<Entity>(Selected) : new List<Entity>();
                 foreach (var e in boxed) if (!all.Contains(e)) all.Add(e);
                 boxed.Clear();
-                if (all.Count == 1 && !more) { Drop(); if (all[0] is Belt b1) game.hud.PickBelt(b1); else game.hud.ShowCard(all[0]); } else Select(all);
+                if (all.Count == 1 && !more) { Drop(); if (all[0] is Belt b1) game.hud.PickBelt(b1); else game.hud.ShowCard(all[0]); } else Select(all, true);
                 return;
             }
             var one = heldOn != null && !heldOn.removed ? heldOn : null;
@@ -385,8 +416,11 @@ namespace Factory
                 var all = new List<Entity>(Selected);
                 if (!all.Contains(one)) all.Add(one);
                 else foreach (var e in BeltLanes.Whole(new[] { one })) all.Remove(e);
-                Select(all);
+                Select(all, true);
             }
+            // Um clique numa coisa de um grupo escolhe-o todo. Com ele já escolhido, escolhe só essa.
+            else if (one != null && game.groups.Of(one) is BeltGroup g && one is not Belt && SelectedGroup != g && game.hud.Shown != one) SelectGroup(g);
+            else if (one is Belt b2 && SelectedGroup is BeltGroup now && game.groups.Of(b2) == now) game.hud.PickOne(b2);
             else if (one is Belt b) game.hud.PickBelt(b);
             else
             {
@@ -639,7 +673,8 @@ namespace Factory
             {
                 binGhost = new GameObject("Cruzamento a colocar");
                 binGhost.transform.SetParent(ghostRoot, false);
-                Crossover.Look(Moving is Crossover had5 ? had5.kind : CrossInHand, binGhost.transform);
+                ghostDecks = (Moving as Crossover)?.decks ?? HopDecks;
+                Crossover.Look(Moving is Crossover had5 ? had5.kind : CrossInHand, binGhost.transform, ghostDecks);
                 binGhost.SetActive(false);
             }
             if (m == BuildMode.Vat || Moving is Vat)
@@ -670,7 +705,7 @@ namespace Factory
                 foreach (var t in Line.turners) RealTurner.Make(Extra(), Mathf.Clamp(t.turns, 1, 3));
                 foreach (var v in Line.inspectors) { var (go, stop) = RealInspector.Make(Extra()); (v.stopping ? go : stop).SetActive(false); }
                 foreach (var p in Line.plants) GlassPlant.Look((PlantKind)p.kind, Extra());
-                foreach (var x in Line.crosses) Crossover.Look((CrossKind)x.kind, Extra());
+                foreach (var x in Line.crosses) Crossover.Look((CrossKind)x.kind, Extra(), Mathf.Clamp(x.decks, 1, FactoryGrid.Decks));
                 foreach (var _ in Line.checkers) Checker.Look(Extra());
                 foreach (var r in Line.racks) BufferRack.Look(new RackSize(r.length, r.width, r.height), Extra());
                 lineGhost.SetActive(false);
@@ -701,7 +736,7 @@ namespace Factory
             if (Mode == BuildMode.Select && game.storeRoom.Hides(ray)) return false;
             int level = game.ViewLevel;
             bool belts = Mode == BuildMode.Belt;
-            if ((belts && !dragging || Mode == BuildMode.Select || Mode == BuildMode.Delete || (Mode == BuildMode.Move && Moving == null)) && HighCell(ray, out cell)) return true;
+            if ((belts && !dragging || Mode == BuildMode.Select || Mode == BuildMode.Delete || (Mode == BuildMode.Move && Moving == null) || Hopping) && HighCell(ray, out cell)) return true;
             // Ao tocar em E ou Q o tapete não foge do rato: até o largar, conta o sítio onde se começou. Só um tapete já feito, à mesma altura, o puxa.
             if (belts && dragging && Deck > 0 && HighCell(ray, out var near) && FactoryGrid.Deck(near) == Deck && grid[near] is Belt { climb: 0 }) { cell = near; return true; }
             int plane = !belts ? 0 : dragging ? FactoryGrid.Deck(stem[0].cell) : Deck;
@@ -724,6 +759,7 @@ namespace Factory
         public void Tick(bool pointerFree, bool keysFree)
         {
             HoverText = "";
+            Replaces = 0;
             var mouse = Mouse.current;
             var kb = Keyboard.current;
             if (kb != null && keysFree)
@@ -733,12 +769,14 @@ namespace Factory
                     // Primeiro larga o que se está a fazer; sem nada na mão, fecha o que estiver aberto ou abre o menu.
                     if (ZoneReady) DropZone();
                     else if (Selected.Count > 0) Drop();
-                    else if (Mode != BuildMode.Select) SetMode(BuildMode.Select); else game.hud.Back();
+                    else if (Mode != BuildMode.Select) game.hud.LetGo(); else game.hud.Back();
                 }
                 if (kb.enterKey.wasPressedThisFrame && ZoneReady) ConfirmZone();
                 if (kb.rKey.wasPressedThisFrame) Turn();
                 if (Mode == BuildMode.Belt && kb.eKey.wasPressedThisFrame) Raise(1);
+                if (Mode == BuildMode.Cross && Hopping && kb.eKey.wasPressedThisFrame) RaiseHop(HopNow + 1);
                 if (Mode == BuildMode.Belt && kb.qKey.wasPressedThisFrame) Raise(-1);
+                if (Mode == BuildMode.Cross && Hopping && kb.qKey.wasPressedThisFrame) RaiseHop(HopNow - 1);
                 if (kb.pageUpKey.wasPressedThisFrame) game.ShowLevel(game.ViewLevel + 1);
                 if (kb.pageDownKey.wasPressedThisFrame) game.ShowLevel(game.ViewLevel - 1);
                 if (kb.digit1Key.wasPressedThisFrame) game.hud.Press(1);
@@ -771,6 +809,7 @@ namespace Factory
             if (Mode == BuildMode.Power || Mode == BuildMode.Store) { TickPower(mouse, pointerFree); return; }
             bool on = MouseCell(out var cell) && (pointerFree || dragging);
             bool press = mouse.leftButton.wasPressedThisFrame && pointerFree && on;
+            if (on && InPlace(cell) is IEnumerable<Vector2Int> place) Replaces = game.Under(place).Count;
             switch (Mode)
             {
                 case BuildMode.Belt: TickBelt(mouse, on, press, cell); break;
@@ -844,6 +883,7 @@ namespace Factory
             get
             {
                 if (Mode == BuildMode.Machine) return Placing.Cost;
+                if (Mode == BuildMode.Put) return Line.copy ? Line.Value : 0;
                 if (Mode == BuildMode.Dock) return Factory.Dock.Price;
                 if (Mode == BuildMode.Pump) return Balance.PumpPrice;
                 if (Mode == BuildMode.Bin) return Balance.BinPrice;
@@ -852,7 +892,7 @@ namespace Factory
                 if (Mode == BuildMode.Checker) return game.CheckerPrice;
                 if (Mode == BuildMode.Rack) return BufferRack.Price(RackInHand);
                 if (Mode == BuildMode.Plant) return GlassPlant.Price(PlantInHand);
-                if (Mode == BuildMode.Cross) return Crossover.Price(CrossInHand);
+                if (Mode == BuildMode.Cross) return Crossover.Price(CrossInHand, HopNow);
                 if (Mode == BuildMode.Vat) return Factory.Vat.Price(VatInHand);
                 if (Mode == BuildMode.Tube) return Tubing == TubeTool.Apagar || path.Count < 2 ? 0 : Mathf.Max(0, game.TubeCost(path, TubeKind, TubeMoving));
                 if (Mode == BuildMode.Lift) return liftPrice;
@@ -1331,23 +1371,40 @@ namespace Factory
             SetMode(BuildMode.Cross);
         }
 
+        /// <summary>Tem-se na mão um mini elevador, novo ou a mudar de sítio.</summary>
+        bool Hopping => Mode == BuildMode.Cross ? CrossInHand == CrossKind.Elevador : Moving is Crossover { Hops: true };
+        /// <summary>A altura escolhida para o próximo mini elevador, de 1 a 3, e a que leva aqui: sobe sozinha se por baixo já passa um tapete alto.</summary>
+        public int HopDecks { get; private set; } = 1;
+        public int HopNow => CrossInHand != CrossKind.Elevador ? 1 : Mathf.Max(HopDecks, hopNeeds);
+        int hopNeeds = 1, ghostDecks;
+        public void RaiseHop(int to) { HopDecks = Mathf.Clamp(to, 1, FactoryGrid.Decks); }
+
         void TickCross(bool on, bool press, Vector2Int cell)
         {
             tiles.Clear();
             binGhost.SetActive(on);
             var had = Moving as Crossover;
             var kind = had?.kind ?? CrossInHand;
+            cell = FactoryGrid.Ground(cell);
+            hopNeeds = on && kind == CrossKind.Elevador ? game.HopNeeds(cell) : 1;
+            int decks = had?.decks ?? HopNow;
+            if (kind == CrossKind.Elevador && decks != ghostDecks)
+            {
+                ghostDecks = decks;
+                for (int i = binGhost.transform.childCount - 1; i >= 0; i--) Object.Destroy(binGhost.transform.GetChild(i).gameObject);
+                Crossover.Look(kind, binGhost.transform, decks);
+            }
             if (on)
             {
-                // Por cima de um tapete que vai no mesmo sentido, a ponte vira-se sozinha para o atravessar.
-                if (kind == CrossKind.Ponte && grid[cell] is Belt && game.RefuseCross(kind, cell, Rotation, had) != null && game.RefuseCross(kind, cell, Rotation + 3 & 3, had) == null) Rotation = Rotation + 3 & 3;
-                string no = game.RefuseCross(kind, cell, Rotation, had);
+                // Por cima de um tapete que vai no mesmo sentido, a ponte e o mini elevador viram-se sozinhos para o atravessar.
+                if (Crossover.Over(kind) && grid[cell] is Belt && game.RefuseCross(kind, cell, Rotation, had, decks) != null && game.RefuseCross(kind, cell, Rotation + 3 & 3, had, decks) == null) Rotation = Rotation + 3 & 3;
+                string no = game.RefuseCross(kind, cell, Rotation, had, decks);
                 HoverText = no ?? "";
                 foreach (var c in Crossover.Footprint(kind, cell, Rotation)) tiles.Add((c, no == null ? good : bad, Rotation));
                 binGhost.transform.SetPositionAndRotation(FactoryGrid.World(cell), Dir.Yaw(Rotation));
             }
             ShowTiles();
-            if (press && Mode == BuildMode.Cross) game.PlaceCross(kind, cell, Rotation);
+            if (press && Mode == BuildMode.Cross) game.PlaceCross(kind, cell, Rotation, decks);
         }
 
         /// <summary>A misturadora ou o depósito que se tem na mão.</summary>
@@ -1791,7 +1848,7 @@ namespace Factory
                 foreach (var r in Line.racks) Extra(r.cell, r.rot);
                 if (press && game.PutLine(Line, level, spot, Rotation))
                 {
-                    string say = $"{Line.name} {(lineMoving ? "no sítio novo" : "de volta à fábrica")}.";
+                    string say = Line.copy ? $"Cópia feita, por {Ui.Euro(Line.Value)}." : $"{Line.name} {(lineMoving ? "no sítio novo" : "de volta à fábrica")}.";
                     Line = null;
                     SetMode(BuildMode.Select);
                     game.hud.Toast(say, false);

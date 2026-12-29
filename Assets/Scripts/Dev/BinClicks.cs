@@ -21,6 +21,8 @@ namespace Factory
             g.build.SetMode(BuildMode.Select);
             yield return ClickUi("bar-machines");
             yield return Wait(0.4f);
+            g.hud.Reach("machine-bin");
+            yield return Wait(0.2f);
             var tile = Root.Q("machine-bin");
             Check(Seen(tile) && tile.Query<Label>().ToList().Any(l => l.text == "Lixo"), "o Lixo está no menu das máquinas");
             Shot("lixo_menu");

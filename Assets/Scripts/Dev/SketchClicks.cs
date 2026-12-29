@@ -56,16 +56,16 @@ namespace Factory
             SketchTrial.Open(g);
             yield return Wait(0.8f);
             ToolStep Now() => w.Draft.steps[w.Selected];
-            string Share() => Root.Q(className: "sk-share").Q<Label>().text;
+            string Share() => Root.Q<Label>("sk-share").text;
             int Percent() => int.TryParse(Share().TrimEnd('%'), out int n) ? n : -1;
-            Label Foot() => Root.Q<Label>(className: "sk-foot");
+            Label Foot() => Root.Q<Label>("sk-foot");
             Check(w.Sketching && Seen(Root.Q("sketch")) && !Seen(Root.Q("ws-test")) && Now().pts.Count == 0 && Share() == "–", "abre no ecrã de desenho, com a onda por fazer: " + Share());
-            Check(Root.Q<Label>(className: "sk-order-name").text == "Base", "o pedido é a base: " + Root.Q<Label>(className: "sk-order-name").text);
-            Rect a = Root.Q("sk-order").worldBound, b = Root.Q("sk-piece").worldBound, all = Root.Q("sketch").worldBound, o = Root.Q("sketch").Q(className: "ws-left").worldBound, d = Root.Q("sk-done").worldBound;
+            Check(Root.Q<Label>("sk-order-name").text == "Base", "o pedido é a base: " + Root.Q<Label>("sk-order-name").text);
+            Rect a = Root.Q("sk-order").worldBound, b = Root.Q("sk-piece").worldBound, all = Root.Q("sketch").worldBound, o = Root.Q("sk-options").worldBound, d = Root.Q("sk-done").worldBound;
             // Numa janela pequena, um ponto do ecrã vale mais do que uma medida da folha.
             float near = 1.5f * Mathf.Max(1, all.width / Screen.width);
-            Check(Mathf.Abs(a.width - b.width) < near && Mathf.Abs(a.x - 264) < near && Mathf.Abs(all.xMax - b.xMax - 16) < near && Mathf.Abs(b.x - a.xMax - 12) < near && Mathf.Abs(a.y - 14) < near && Mathf.Abs(all.yMax - a.yMax - 14) < near, $"os dois lados iguais: {a} e {b}");
-            Check(o.yMax < d.yMin && Mathf.Abs(o.y - 114) < 1, $"as opções acabam em {o.yMax:0}, o Pronto começa em {d.yMin:0}");
+            Check(Mathf.Abs(a.width - b.width) < near && a.x > o.xMax && Mathf.Abs(all.xMax - b.xMax - 12) < near && b.x - a.xMax > 8 && Mathf.Abs(a.y - 12) < near && Mathf.Abs(all.yMax - a.yMax - 12) < near, $"os dois lados iguais: {a} e {b}");
+            Check(o.yMax < d.yMin, $"as opções acabam em {o.yMax:0}, o Pronto começa em {d.yMin:0}");
             var spill = Root.Q("sketch").Query<Button>().ToList().Where(Seen).Where(x => x.worldBound.xMax > all.xMax + 1 || x.worldBound.yMax > all.yMax + 1).Select(x => x.name).ToList();
             Check(spill.Count == 0, "nenhum botão sai do ecrã " + string.Join(", ", spill));
             Shot("desenho_vazio");

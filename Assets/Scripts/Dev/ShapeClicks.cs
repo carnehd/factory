@@ -63,23 +63,26 @@ namespace Factory
             yield return Wait(0.3f);
             for (int k = 0; k < 12; k++) { yield return ClickUi("ws-twin-" + Mathf.Max(0, w.Selected)); yield return Wait(0.15f); }
             yield return Wait(0.4f);
-            Shot("dez_passos");
+            Shot("catorze_passos");
             yield return Wait(0.3f);
             Check(w.Draft.steps.Count == MachineBlueprint.MaxSteps, $"para nos {w.Draft.steps.Count} passos");
             yield return ClickUi("ws-exit");
             yield return Wait(0.4f);
             Check(!w.IsOpen, "a cruz sai");
 
+            foreach (var b in g.library.items) KeepShape(b, 0, b.name);
             g.OpenWorkshop(join.bp, join);
             yield return Wait(0.8f);
             w.Pick(1);
             yield return Wait(0.8f);
             Shot("formas");
             yield return Wait(0.3f);
+            yield return ClickUi("ws-pick-machines");
+            yield return Wait(0.3f);
             var tiles = Root.Query<VisualElement>().ToList().Where(e => e.name != null && e.name.StartsWith("ws-from-") && Seen(e)).ToList();
             Check(tiles.Count >= 3, $"a lista mostra {tiles.Count} formas");
             var other = w.Offered.First(x => !RealPiece.Alike(x.made, w.Entering(0)));
-            yield return ClickUi(tiles.First(e => e.name.StartsWith("ws-from-") && !e.name.Contains("chega")).name);
+            yield return ClickUi("ws-from-" + other.name);
             yield return Wait(0.5f);
             Check(RealPiece.Alike(w.Entering(0), other.made), "clicar numa forma põe essa peça na máquina");
             yield return ClickUi("ws-exit");

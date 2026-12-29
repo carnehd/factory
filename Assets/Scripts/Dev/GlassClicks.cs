@@ -37,6 +37,7 @@ namespace Factory
             yield return ClickUi("ws-material-Vidro");
             yield return Wait(0.4f);
             yield return Pic("barra");
+            yield return Unfold("kind-jet");
             Check(Seen(Root.Q("kind-jet")) && Seen(Root.Q("kind-core")), "com vidro, a barra tem o jato e a broca de diamante");
             yield return ClickUi("kind-jet");
             yield return Wait(0.6f);
@@ -102,8 +103,9 @@ namespace Factory
             g.build.Drop();
             g.RemoveEntity(g.grid[new Vector2Int(8, 6)]);
             yield return ClickUi("add-machine");
+            yield return ClickUi("page-machine-" + (g.library.items.Count - 1));
             yield return Pic("lista", 1);
-            Check(Says("3 por 3 células"), "a lista diz que ocupa 3 por 3");
+            Check(Says("Ocupa 3 × 3 células"), "a página diz que ocupa 3 × 3");
             g.hud.Open(Hud.Window.None);
         }
 

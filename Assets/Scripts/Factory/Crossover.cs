@@ -6,13 +6,13 @@ using Link = Factory.RealSaw.Link;
 namespace Factory
 {
     /// <summary>Vai em número para o ficheiro: os novos entram no fim.</summary>
-    public enum CrossKind { Ponte, Vez, Prato }
+    public enum CrossKind { Ponte, Vez, Prato, Elevador }
 
     /// <summary>
     /// Cruzar dois tapetes sem misturar as peças. A ponte leva um por cima do outro: ocupa uma fila de 7 células, com a do meio livre para o
-    /// tapete de baixo. "Com vez" e o prato ocupam só a célula do cruzamento: passa uma peça de cada vez, e as duas linhas alternam.
+    /// tapete de baixo. "Com vez" e o prato ocupam só a célula do cruzamento: passa uma peça de cada vez, e as duas linhas alternam. O mini elevador está em Hop.cs.
     /// </summary>
-    public sealed class Crossover : Entity, IEmitter
+    public sealed partial class Crossover : Entity, IEmitter
     {
         /// <summary>Células por segundo, como os tapetes.</summary>
         const float Speed = 1.6f;
@@ -23,49 +23,57 @@ namespace Factory
         /// <summary>O que cabe: por baixo da ponte, em cima dela e entre as calhas.</summary>
         public static readonly float Clear = RealCross.Clearance - 0.03f;
         const float Tallest = 0.8f, Longest = Pitch - 0.06f, Widest = 0.76f;
-        public static readonly string[] Names = { "Ponte", "Cruzamento com vez", "Prato giratório" };
+        public static readonly string[] Names = { "Ponte", "Cruzamento com vez", "Prato giratório", "Mini elevador" };
 
         public readonly CrossKind kind;
-        /// <summary>O meio: na ponte, a célula que fica livre por baixo.</summary>
+        /// <summary>O meio: na ponte e no mini elevador, a célula que fica livre por baixo.</summary>
         public readonly Vector2Int cell;
         public readonly int rot;
         readonly int paid;
         readonly CrossBody body;
 
         public bool Bridge => kind == CrossKind.Ponte;
+        public bool Hops => kind == CrossKind.Elevador;
+        /// <summary>Passa por cima da célula do meio, em vez de a ocupar.</summary>
+        public bool Spans => Over(kind);
+        public static bool Over(CrossKind k) => Reach(k) > 0;
+        /// <summary>Quantas células ocupa para cada lado do meio.</summary>
+        public static int Reach(CrossKind k) => k == CrossKind.Ponte ? 3 : k == CrossKind.Elevador ? 1 : 0;
         public int Made { get; private set; }
         public override int Refund => paid;
-        public static int Price(CrossKind k) => Balance.CrossPrice[(int)k];
-        /// <summary>As células que ocupa. A do meio da ponte não conta: é do tapete de baixo.</summary>
+        public static int Price(CrossKind k, int decks = 1) => Balance.CrossPrice[(int)k] + (k == CrossKind.Elevador ? (decks - 1) * Balance.HopDeck : 0);
+        /// <summary>As células que ocupa. A do meio da ponte e do mini elevador não conta: é do tapete de baixo.</summary>
         public static Vector2Int[] Footprint(CrossKind k, Vector2Int c, int rot) =>
-            k == CrossKind.Ponte ? new[] { -3, -2, -1, 1, 2, 3 }.Select(i => c + Dir.Cell(rot) * i).ToArray() : new[] { c };
+            Over(k) ? Enumerable.Range(-Reach(k), Reach(k) * 2 + 1).Where(i => i != 0).Select(i => c + Dir.Cell(rot) * i).ToArray() : new[] { c };
 
         /// <summary>Cada linha: a 0 segue para a frente, e a 1 para a direita dela.</summary>
         int Way(int lane) => rot + lane & 3;
-        Vector2Int InCell(int lane) => Bridge ? cell - Dir.Cell(rot) * 3 : cell;
-        public Vector2Int OutCell(int lane) => Bridge ? cell + Dir.Cell(rot) * 4 : cell + Dir.Cell(Way(lane));
-        public Vector2Int FeedCell(int lane) => Bridge ? cell - Dir.Cell(rot) * 4 : cell - Dir.Cell(Way(lane));
-        public int Lanes => Bridge ? 1 : 2;
+        Vector2Int InCell(int lane) => cell - Dir.Cell(rot) * Reach(kind);
+        public Vector2Int OutCell(int lane) => cell + Dir.Cell(Way(lane)) * (Reach(kind) + 1);
+        public Vector2Int FeedCell(int lane) => cell - Dir.Cell(Way(lane)) * (Reach(kind) + 1);
+        public int Lanes => Spans ? 1 : 2;
         /// <summary>A célula para onde segue a peça que entra por aqui.</summary>
         internal Vector2Int Through(Vector2Int c, int dir) => OutCell(LaneOf(c, dir));
         int LaneOf(Vector2Int c, int dir) { for (int l = 0; l < Lanes; l++) if (c == InCell(l) && dir == Way(l)) return l; return -1; }
 
-        public Crossover(CrossKind kind, Vector2Int cell, int rot, Transform parent, int? cost = null, int made = 0)
+        public Crossover(CrossKind kind, Vector2Int cell, int rot, Transform parent, int? cost = null, int made = 0, int decks = 1)
         {
-            (this.kind, this.cell, this.rot, paid, Made) = (kind, cell, rot & 3, cost ?? Price(kind), made);
+            (this.kind, this.cell, this.rot, paid, Made) = (kind, cell, rot & 3, cost ?? Price(kind, decks), made);
+            this.decks = Mathf.Clamp(decks, 1, FactoryGrid.Decks);
             cells.AddRange(Footprint(kind, cell, this.rot));
             go = new GameObject(Names[(int)kind]);
             go.transform.SetParent(parent, false);
             go.transform.localPosition = FactoryGrid.World(cell);
             go.transform.localRotation = Dir.Yaw(rot);
-            body = new CrossBody(kind, go.transform);
+            if (Hops) hop = new HopBody(this.decks, go.transform); else body = new CrossBody(kind, go.transform);
             FactoryGrid.Paint(go, FactoryGrid.Level(cell));
             Show();
         }
 
         /// <summary>Só o aspeto, para as fotografias e para o que se tem na mão.</summary>
-        public static void Look(CrossKind kind, Transform root)
+        public static void Look(CrossKind kind, Transform root, int decks = 1)
         {
+            if (kind == CrossKind.Elevador) { new HopBody(decks, root).Pose(new[] { 0f, 1 }, new float[3], false); return; }
             var b = new CrossBody(kind, root);
             if (kind == CrossKind.Ponte) b.Cleats(0, Pitch); else b.Pose(0, 0, new[] { 1f, 0 });
         }
@@ -74,28 +82,31 @@ namespace Factory
 
         public bool EmitsTo(Vector2Int c, int dir) { for (int l = 0; l < Lanes; l++) if (c == OutCell(l) && dir == Way(l)) return true; return false; }
         public override bool IsInput(Vector2Int c, int dir) => LaneOf(c, dir) >= 0;
-        public override bool CanEnter(Vector2Int c, int dir) => LaneOf(c, dir) is int l && l >= 0 && (Bridge ? reserved == null && !halted && Spaced : item == null && reserved == null && turn == l && Ready);
+        public override bool CanEnter(Vector2Int c, int dir) => LaneOf(c, dir) is int l && l >= 0 && (Hops ? HopFree : Bridge ? reserved == null && !halted && Spaced : item == null && reserved == null && turn == l && Ready);
 
         public override bool HasRoom(PartItem i, Vector2Int c, int dir)
         {
             int l = LaneOf(c, dir);
             if (l < 0) return false;
-            if (Bridge) return CanEnter(c, dir) && Meets(i);
+            if (Spans) return CanEnter(c, dir) && (Hops || Meets(i));
             // Só pede a vez quem tem por onde sair: assim uma peça parada nunca tapa a outra linha.
             if (item == null && !Exit(i, l)) return false;
             asked[l] = Game.I.Steps;
             return CanEnter(c, dir) && Exit(i, l);
         }
 
-        static string TooBig(PartItem i)
+        string TooBig(PartItem i)
         {
             i.Halves(out float along, out float across);
             string M(float v) => Measures.Cm(v / PartItem.Scale);
+            if (Hops) return i.HalfHeight * 2 > Tallest ? $"a peça tem {M(i.HalfHeight * 2)} de altura, e o mini elevador leva até {M(Tallest)}"
+                : along * 2 > HopLongest ? $"a peça tem {M(along * 2)} de comprido, e nas mesas do mini elevador cabem {M(HopLongest)}"
+                : across * 2 > HopWidest ? $"a peça tem {M(across * 2)} de largo, e o mini elevador leva até {M(HopWidest)}" : null;
             return i.HalfHeight * 2 > Tallest ? $"a peça tem {M(i.HalfHeight * 2)} de altura, e a ponte leva até {M(Tallest)}"
                 : along * 2 > Longest ? $"a peça tem {M(along * 2)} de comprido, e entre as taliscas da ponte cabem {M(Longest)}"
                 : across * 2 > Widest ? $"a peça tem {M(across * 2)} de largo, e a ponte leva até {M(Widest)}" : null;
         }
-        public override bool Takes(PartItem i) => !Bridge || TooBig(i) == null;
+        public override bool Takes(PartItem i) => !Spans || TooBig(i) == null;
         long refusedAt = -1000;
         string refused;
         bool said;
@@ -106,21 +117,21 @@ namespace Factory
             (refused, refusedAt) = (TooBig(i), Game.I.Steps);
             if (said || refused == null) return;
             said = true;
-            Game.I.hud.Toast($"Uma peça parou antes da ponte: {refused}.", true);
+            Game.I.hud.Toast($"Uma peça parou antes {(Hops ? "do mini elevador" : "da ponte")}: {refused}.", true);
         }
 
         public override void Reserve(PartItem i, Vector2Int c)
         {
             reserved = i;
-            if (Bridge) return;
+            if (Spans) return;
             next = Game.I.grid[OutCell(turn)];
-            next.Reserve(i, OutCell(turn));
+            next?.Reserve(i, OutCell(turn));
         }
         public override void Unreserve(PartItem i)
         {
             if (reserved != i) return;
             reserved = null;
-            if (!Bridge) { next?.Unreserve(i); next = null; }
+            if (!Spans) { next?.Unreserve(i); next = null; }
         }
 
         /// <summary>Há lugar para esta peça no que vem a seguir?</summary>
@@ -147,6 +158,7 @@ namespace Factory
         {
             reserved = null;
             i.offset = Vector3.zero;
+            if (Hops) { HopEnter(i, overshoot); return; }
             if (Bridge)
             {
                 // Fica com a primeira talisca que vem atrás dela.
@@ -165,11 +177,70 @@ namespace Factory
             Place();
         }
 
+        /// <summary>Primeiro o estado do mecanismo, e depois o que leva.</summary>
+        internal override void Pack(List<Moving> to)
+        {
+            if (Hops) { HopPack(to); return; }
+            if (Bridge)
+            {
+                if (line.Count == 0) return;
+                to.Add(new Moving { spot = 9, x = moved });
+                foreach (var r in line) to.Add(new Moving { item = r.item, a = r.cleat, b = r == line[0] && next != null ? 1 : 0, x = r.s });
+                return;
+            }
+            to.Add(new Moving { spot = 9, a = turn, b = last, x = set, at = new Vector3(open[0], open[1], 0) });
+            if (item != null) to.Add(new Moving { item = item, x = at, y = behind });
+        }
+
+        bool held;
+        internal override void Unpack(Moving f)
+        {
+            if (Hops) { HopUnpack(f); return; }
+            if (f.spot == 9)
+            {
+                if (Bridge) moved = f.x; else (turn, last, set, open[0], open[1]) = (f.a & 1, f.b & 1, f.x, f.at.x, f.at.y);
+                Show();
+                return;
+            }
+            if (Bridge)
+            {
+                var r = new Ride { item = f.item, s = f.x, cleat = f.a };
+                line.Add(r);
+                held |= f.b == 1;
+                Put(r);
+                return;
+            }
+            (item, at, behind) = (f.item, f.x, f.y);
+            Place();
+        }
+
+        internal override void Rejoin()
+        {
+            if (Hops)
+            {
+                if (held && riders.Count > 0) next = Hold(riders[0].item, OutCell(0), Way(0));
+                held = false;
+                return;
+            }
+            if (Bridge)
+            {
+                if (held && line.Count > 0) next = Hold(line[0].item, OutCell(0), Way(0));
+                held = false;
+                return;
+            }
+            if (item == null) return;
+            next = Hold(item, OutCell(turn), Way(turn));
+            item.Halves(out float half, out _);
+            leave = next is Belt ? 1 + half + 0.02f : 1;
+        }
+
         public override bool Leaving => item != null || next != null;
         public override void OnRemoved()
         {
             foreach (var r in line) { if (r == line[0]) next?.Unreserve(r.item); r.item.Destroy(); }
             line.Clear();
+            foreach (var r in riders) { if (r == riders[0]) next?.Unreserve(r.item); r.item.Destroy(); }
+            riders.Clear();
             if (item != null) { next?.Unreserve(item); item.Destroy(); }
             else if (reserved != null) next?.Unreserve(reserved);
             (item, next, reserved) = (null, null, null);
@@ -177,14 +248,14 @@ namespace Factory
 
         public override void Tick(float dt)
         {
-            if (Bridge) Over(dt); else Cross(dt);
+            if (Hops) HopTick(dt); else if (Bridge) Over(dt); else Cross(dt);
         }
 
         /// <summary>Uma peça chegou ao fim e não tem por onde sair.</summary>
         public bool Blocked => stuck > 0.5f;
-        public bool Busy => Bridge ? line.Count > 0 && !Blocked : item != null;
+        public bool Busy => Hops ? riders.Count > 0 && !Blocked : Bridge ? line.Count > 0 && !Blocked : item != null;
         /// <summary>O motivo por que o tapete da saída não aceita a peça, ou null.</summary>
-        public string Refused { get { for (int l = 0; l < Lanes; l++) if ((Blocked || !Bridge) && Game.I.grid[OutCell(l)] is Belt b && b.Refusing is string no) return no; return null; } }
+        public string Refused { get { for (int l = 0; l < Lanes; l++) if ((Blocked || !Spans) && Game.I.grid[OutCell(l)] is Belt b && b.Refusing is string no) return no; return null; } }
         float stuck;
 
         // ---------- Ponte ----------
@@ -351,13 +422,14 @@ namespace Factory
 
         void Show()
         {
-            if (Bridge) body.Cleats(moved, Pitch); else body.Pose(set, Speed * (item != null ? Game.SimStep : 0), open);
+            if (Hops) HopShow(); else if (Bridge) body.Cleats(moved, Pitch); else body.Pose(set, Speed * (item != null ? Game.SimStep : 0), open);
         }
 
         // ---------- Para os ensaios ----------
 
-        internal float Slid => body.Slid;
-        internal IEnumerable<PartItem> Riding => Bridge ? line.Select(r => r.item) : item != null ? new[] { item } : new PartItem[0];
+        internal float Slid => Hops ? ran[1] : body.Slid;
+        internal override IEnumerable<PartItem> Pieces => Riding;
+        internal IEnumerable<PartItem> Riding => Hops ? riders.Select(r => r.item) : Bridge ? line.Select(r => r.item) : item != null ? new[] { item } : new PartItem[0];
         internal (int turn, float set, float[] open) Now => (turn, set, open);
         internal readonly int[] passed = new int[2];
         internal IEnumerable<float> Slack => line.Select(r => { r.item.Halves(out float a, out _); return r.s - a - (moved - r.cleat * Pitch); });

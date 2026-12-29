@@ -165,6 +165,28 @@ namespace Factory
             Show(dt);
         }
 
+        internal override void Pack(List<Moving> to)
+        {
+            for (int i = 0; i < ramps.Count; i++)
+            {
+                to.Add(new Moving { spot = 10, a = i, x = ramps[i].moved });
+                for (int k = 0; k < ramps[i].cleats.Count; k++)
+                    if (ramps[i].cleats[k] is Cleat c && c.item != null) to.Add(new Moving { item = c.item, spot = 11, a = i, b = k, x = c.lag });
+            }
+        }
+
+        internal override void Unpack(Moving f)
+        {
+            var r = ramps[f.a];
+            if (f.spot == 10)
+            {
+                r.moved = f.x;
+                foreach (var c in r.cleats) c.s = Mathf.Repeat(c.s + r.moved, loop.Length);
+            }
+            else (r.cleats[f.b].item, r.cleats[f.b].lag) = (f.item, f.x);
+            Show(0);
+        }
+
         /// <summary>Caminho do meio da peça na parte de cima da tela. Negativo antes de lá chegar.</summary>
         float Along(Cleat c)
         {

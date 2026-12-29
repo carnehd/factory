@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using UnityEngine;
 
 namespace Factory
@@ -57,7 +58,9 @@ namespace Factory
             if (Turns == turns) return;
             Turns = turns;
             for (int i = go.transform.childCount - 1; i >= 0; i--) Kit.DestroyTree(go.transform.GetChild(i).gameObject);
+            int old = go.transform.childCount;
             disc = RealTurner.Make(go.transform, turns);
+            treads = RealTread.Of(go.transform, old);
             FactoryGrid.Paint(go, FactoryGrid.Level(cell));
             rest = 0;
         }
@@ -66,6 +69,7 @@ namespace Factory
         public override bool IsInput(Vector2Int c, int dir) => c == cell && dir == rot;
         public override bool CanEnter(Vector2Int c, int dir) => IsInput(c, dir) && reserved == null && item == null;
         public override void Reserve(PartItem i, Vector2Int c) => reserved = i;
+        internal override IEnumerable<PartItem> Pieces { get { if (item != null) yield return item; } }
         public override void Unreserve(PartItem i) { if (reserved == i) reserved = null; }
 
         public override void Enter(PartItem i, Vector2Int c, int dir, float overshoot)
@@ -81,10 +85,46 @@ namespace Factory
             (item, going, next) = (null, null, null);
         }
 
+        internal override void Pack(List<Moving> to)
+        {
+            if (item != null) to.Add(new Moving { item = item, a = turned ? 1 : 0, b = by, x = t });
+            if (going != null) to.Add(new Moving { item = going, spot = 1, x = gone });
+        }
+
+        /// <summary>A que ia a meio da volta começa-a outra vez.</summary>
+        internal override void Unpack(Moving f)
+        {
+            if (f.spot == 1) { (going, gone) = (f.item, f.x); Put(going, gone, 0, 0); return; }
+            (item, turned, by, t) = (f.item, f.a == 1, Mathf.Clamp(f.b, 1, 3), f.a == 1 ? f.x : Mathf.Min(f.x, Half));
+            Put(item, Mathf.Min(0.5f, t * Speed), 0, 0);
+        }
+
+        internal override void Rejoin()
+        {
+            if (going == null || (next = Hold(going, OutCell, rot)) != null) return;
+            going.Destroy();
+            going = null;
+        }
+
+        RealTread[] treads;
+        float last;
+        /// <summary>A tela anda com a peça que se está a mexer: a que sai, ou a que entra.</summary>
+        void Slide(float along)
+        {
+            if (along > last && along - last < 0.3f) foreach (var r in treads) r.Advance(along - last);
+            last = along;
+        }
+
         void Put(PartItem i, float along, float up, float angle) => i.t.SetPositionAndRotation(
             FactoryGrid.World(cell) + Dir.World(rot) * (along - 0.5f) + Vector3.up * (BeltPath.Top + up + i.HalfHeight), Dir.Yaw(rot) * Quaternion.Euler(0, angle, 0));
 
         public override void Tick(float dt)
+        {
+            Move(dt);
+            Slide(going != null ? gone : item != null ? Mathf.Min(0.5f, t * Speed) : 0);
+        }
+
+        void Move(float dt)
         {
             if (going != null)
             {

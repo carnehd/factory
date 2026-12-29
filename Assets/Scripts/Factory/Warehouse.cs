@@ -142,7 +142,7 @@ namespace Factory
 
         public void Tick(float dt)
         {
-            if (Endless) foreach (var s in shelves) if (s.Count <= LoadSize) s.Add(LoadSize);
+            foreach (var s in shelves) if (s.endless) s.Tick(dt); else if (Endless && s.Count <= LoadSize) s.Add(LoadSize);
             if (SelfFed) foreach (var d in docks) if (d.Count == 0 && !d.off && !d.Stopped) d.Unload(d.Wanted, LoadSize);
             yard.Tick(dt);
             foreach (var f in trucks) f.Tick(dt);
@@ -166,7 +166,9 @@ namespace Factory
             }
         }
 
-        public int Stored(RawKind kind) { int n = 0; foreach (var s in shelves) if (s.kind == kind) n += s.Count; return n; }
+        public int Stored(RawKind kind) { int n = 0; foreach (var s in shelves) if (s.Gives(kind)) n += s.endless ? Shelf.Capacity : s.Count; return n; }
+        /// <summary>Há uma estante sem fim deste material.</summary>
+        public bool Unlimited(RawKind kind) => shelves.Exists(s => s.endless && s.Gives(kind));
         public int Outside(RawKind kind) => yard.Count(kind);
         /// <summary>Tudo o que há deste material por usar: nas estantes, a chegar, nas empilhadoras e nas mesas das entradas.</summary>
         public int Have(RawKind kind)
@@ -176,12 +178,12 @@ namespace Factory
             foreach (var d in docks) if (d.Stock().TryGetValue(kind, out int on)) n += on;
             return n;
         }
-        public bool HasShelf(RawKind kind) => shelves.Exists(s => s.kind == kind);
+        public bool HasShelf(RawKind kind) => shelves.Exists(s => s.Gives(kind));
         /// <summary>Peças que as estantes deste material ainda levam, depois de arrumado tudo o que já vem.</summary>
         public int Room(RawKind kind)
         {
             int n = -Outside(kind);
-            foreach (var s in shelves) if (s.kind == kind) for (int i = 0; i < Shelf.Slots; i++) if (s.LoadAt(i) == null) n += LoadSize;
+            foreach (var s in shelves) if (s.endless) n += s.Gives(kind) ? 99 * LoadSize : 0; else if (s.kind == kind) for (int i = 0; i < Shelf.Slots; i++) if (s.LoadAt(i) == null) n += LoadSize;
             foreach (var f in trucks) if (f.Load != null && f.Load.kind == kind) n -= f.Load.count;
             return Mathf.Max(0, n);
         }
@@ -199,13 +201,13 @@ namespace Factory
         /// <summary>Põe peças diretamente nas estantes deste material. Devolve as que não couberam.</summary>
         public int Store(RawKind kind, int n)
         {
-            foreach (var s in shelves) if (s.kind == kind && n > 0) n = s.Add(n);
-            return n;
+            foreach (var s in shelves) if (!s.endless && s.kind == kind && n > 0) n = s.Add(n);
+            return Unlimited(kind) ? 0 : n;
         }
 
         /// <summary>Estante com lugar para uma carga deste material, a mais perto de onde ela está.</summary>
-        public Shelf RoomFor(RawKind kind, Vector3 from, Forklift who = null, bool anywhere = false) => Nearest(s => s.kind == kind && s.Empty(who != null && who.Short) >= 0, from, who, anywhere);
-        public Shelf StockOf(RawKind kind, Vector3 from, Forklift who = null) => Nearest(s => s.kind == kind && s.Full() >= 0, from, who);
+        public Shelf RoomFor(RawKind kind, Vector3 from, Forklift who = null, bool anywhere = false) => Nearest(s => s.Gives(kind) && s.Empty(who != null && who.Short) >= 0, from, who, anywhere);
+        public Shelf StockOf(RawKind kind, Vector3 from, Forklift who = null) => Nearest(s => s.Gives(kind) && s.Full() >= 0, from, who);
 
         /// <param name="who">Só estantes a que esta empilhadora chega. As que outra está a usar, só se não houver mais nenhuma.</param>
         /// <param name="anywhere">Mesmo fora do trajeto dela.</param>
@@ -276,7 +278,7 @@ namespace Factory
         {
             if (trucks.Exists(f => !f.track.Any && f.Feeds)) return null;
             foreach (var d in docks)
-                if (!d.off && Reaches(d) && Stored(d.Wanted) > 0 && !trucks.Exists(f => f.Feeds && f.Serves(d.Stand) && shelves.Exists(s => s.kind == d.Wanted && s.Count > 0 && f.Serves(s))))
+                if (!d.off && Reaches(d) && Stored(d.Wanted) > 0 && !trucks.Exists(f => f.Feeds && f.Serves(d.Stand) && shelves.Exists(s => s.Gives(d.Wanted) && s.Count > 0 && f.Serves(s))))
                     return $"Nenhum trajeto leva {RawLoad.Name(d.Wanted)} à {NameOf(d).ToLower()}. Desenha-o até lá.";
             for (int i = 0; i < Yard.Bays; i++)
                 if (yard.CanPick(i) && yard.LoadAt(i).kind is var k && RoomFor(k, Vector3.zero) != null && !trucks.Exists(f => f.Works && Links(f, k)))
@@ -432,9 +434,9 @@ namespace Factory
             return best;
         }
 
-        public Shelf Add(RawKind kind, Vector2Int origin, int rot, Transform world, int id = 0)
+        public Shelf Add(RawKind kind, Vector2Int origin, int rot, Transform world, int id = 0, bool endless = false)
         {
-            var s = new Shelf(kind, origin, rot, world) { id = id };
+            var s = new Shelf(kind, origin, rot, world, endless) { id = id };
             shelves.Add(s);
             grid.Add(s);
             return s;

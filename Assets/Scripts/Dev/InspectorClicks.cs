@@ -49,6 +49,8 @@ namespace Factory
             while (g.build.Rotation != 1) g.build.Turn();
             yield return ClickUi("bar-machines");
             yield return Wait(0.4f);
+            g.hud.Reach("machine-inspector");
+            yield return Wait(0.2f);
             Check(Seen(Root.Q("machine-inspector")), "a Inspeção está no menu das máquinas");
             Shot("inspecao_menu");
             yield return Wait(0.3f);
