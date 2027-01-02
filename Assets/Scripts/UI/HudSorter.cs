@@ -37,41 +37,47 @@ namespace Factory
         static readonly int[] sortWays = { Sorter.Left, Sorter.Front, Sorter.Right };
         static readonly string[] sortNames = { "Em frente", "Esquerda", "Direita" };
         static readonly Color[] sortColours = { new Color32(0x4F, 0xD0, 0xC8, 255), new Color32(0xB7, 0x9B, 0xFF, 255), new Color32(0xFF, 0x9C, 0x5A, 255) };
-        static readonly string[] sortTabs = { "Peças", "Forma", "Cor", "Material", "Peso", "Estado" };
+        static readonly string[] sortTabs = { "Peças", "Forma", "Cor", "Material", "Peso", "Estado", "Pedido", "Sinal" };
         static readonly Color SortBack = new Color32(0x1D, 0x20, 0x25, 255), SortRow = new Color32(0x24, 0x27, 0x2C, 255), SortDeep = new Color32(0x14, 0x17, 0x1B, 255), SortLit = new Color32(0x3C, 0x37, 0x2A, 255), SortBad = new Color32(0x4D, 0x28, 0x26, 255);
 
         void RefreshSorter()
         {
-            var k = ringKey != null && !pageShut ? shown as Sorter : null;
-            if (k != sorting)
+            var k = ringKey != null && !pageShut && !DrawerOpen ? shown as Sorter : null;
+            var eye = eyeOpen && !DrawerOpen && SenseShown is { kind: SenseKind.Câmara } s ? s : null;
+            if (k != sorting || eye != eyeing)
             {
-                if (sorting != null) LeaveSorter();
-                sorting = k;
-                if (k != null) OpenSorter(k);
+                if (Ruling != null) LeaveSorter();
+                (sorting, eyeing) = (k, eye);
+                if (Ruling != null) OpenSorter();
             }
-            if (k == null) return;
+            if (Ruling == null) return;
             foreach (var a in sortLive) a();
             // Uma máquina mudou, ou passou uma peça nova: a lista refaz-se, mas nunca a meio de um clique ou da escrita.
             if (Clicking || Typing) return;
-            string key = SortPieces.Key(k);
+            string key = SortPieces.Key(SeenHere);
             if (key == sortKey) return;
             sortKey = key;
-            sortKnown = SortPieces.All(k);
+            sortKnown = SortPieces.All(SeenHere);
             FillSorter();
         }
+
+        /// <summary>As regras que a página está a mostrar: as do separador, ou a da câmara, que tem só uma e não tem saídas.</summary>
+        SorterRules Ruling => sorting?.rules ?? eyeing?.rules;
+        List<(string name, PartShape shape)> SeenHere => sorting != null ? sorting.seen : eyeing.seen;
 
         void CloseSorter()
         {
             if (game.Walking) { ShowCard(null); return; }
-            pageShut = true;
+            if (eyeing != null) eyeOpen = false; else pageShut = true;
             RefreshRing(true);
         }
 
         void LeaveSorter()
         {
             // As linhas em que não se escolheu nada não ficam.
-            sorting.rules.Tidy();
-            sorting.Changed();
+            Ruling.Tidy();
+            sorting?.Changed();
+            eyeing?.Changed();
             sortPage?.RemoveFromHierarchy();
             (sortPage, sortInfo, sortScene) = (null, null, null);
             sortLive.Clear();
@@ -81,11 +87,19 @@ namespace Factory
             (sortCam, sortImage, sortArrows, sortArrowsKey) = (null, null, null, null);
         }
 
-        void OpenSorter(Sorter k)
+        void OpenSorter()
         {
+            var k = sorting;
             (sortOpen, sortFind, sortSaidLeft) = (NoRule, "", 0);
-            sortKey = SortPieces.Key(k);
-            sortKnown = SortPieces.All(k);
+            if (eyeing != null)
+            {
+                // Abre logo na regra dela.
+                if (Ruling.rules.Count == 0) Ruling.rules.Add(new SorterRules.Rule { groups = { new SorterRules.Group { conds = { new Cond() } } } });
+                sortOpen = 0;
+                PickCond(0, 0);
+            }
+            sortKey = SortPieces.Key(SeenHere);
+            sortKnown = SortPieces.All(SeenHere);
             ClearToast();
             sortPage = new VisualElement { name = "sorter", pickingMode = PickingMode.Position };
             Place(sortPage, top: Z(24), width: Z(1872), height: Z(807));
@@ -96,8 +110,7 @@ namespace Factory
             // As setas e W, A, S e D não saltam entre os botões.
             sortPage.RegisterCallback<NavigationMoveEvent>(e => { e.StopPropagation(); sortPage.focusController?.IgnoreEvent(e); }, TrickleDown.TrickleDown);
             root.Insert(root.IndexOf(factoryUi) + 1, sortPage);
-            Head(k);
-            LeftSide(k);
+            if (k != null) { Head(k); LeftSide(k); } else { EyeHead(eyeing); EyeSide(eyeing); }
             sortPage.Add(sortMid = Place(new VisualElement { name = "sorter-rules" }, Z(484), Z(112), width: Z(640), height: Z(669)));
             sortPage.Add(sortSide = Place(new VisualElement { name = "sorter-side" }, Z(1142), Z(112), width: Z(702), height: Z(669)));
             var said = Say("", Z(30));
@@ -110,7 +123,63 @@ namespace Factory
             sortSaid.Add(said);
             sortPage.Add(sortSaid);
             FillSorter();
-            SorterScene(k);
+            if (k != null) SorterScene(k.cell, k.rot, 0.45f); else SorterScene(eyeing.belt.cell, Gauge.Way(eyeing.belt), 0.95f);
+        }
+
+        // ---------- A página da câmara ----------
+
+        void EyeHead(Sense s)
+        {
+            var top = Place(Ui.Box("row"), Z(26), Z(24), Z(24), height: Z(70));
+            top.style.alignItems = Align.Center;
+            var title = Bold(s.Name, 50);
+            title.style.marginRight = Z(24);
+            top.Add(title);
+            top.Add(LiveBox(sortLive, () => s.On + (s.Last == null ? "?" : ""), () =>
+            {
+                var pill = Ui.Box("row");
+                pill.name = "eye-state";
+                (pill.style.height, pill.style.alignItems, pill.style.paddingLeft, pill.style.paddingRight) = (Z(62), Align.Center, Z(28), Z(28));
+                (pill.style.backgroundColor, pill.style.color) = s.On ? ((Color)new Color32(0x27, 0x3D, 0x2F, 255), Fine) : ((Color)new Color32(0x40, 0x3A, 0x26, 255), Gold);
+                Round(pill, Z(31));
+                pill.Add(Mark(s.On ? "check" : "pause", Z(30), Z(18)));
+                pill.Add(Say(s.Last == null ? "À espera de peças" : s.On ? "Ligada" : "Desligada", Z(35)));
+                return pill;
+            }));
+            top.Add(Ui.Box("grow"));
+            var close = Tap("sorter-close", CloseSorter, SortBack, Inset, Z(9));
+            (close.style.width, close.style.height, close.style.marginLeft, close.tooltip) = (Z(56), Z(56), Z(24), "Fechar (Esc)");
+            close.Add(new Icon("x", Z(34)));
+            top.Add(close);
+            sortPage.Add(top);
+        }
+
+        void EyeSide(Sense s)
+        {
+            var left = Place(new VisualElement { name = "sorter-left" }, Z(26), Z(112), width: Z(440), height: Z(669));
+            sortScene = new VisualElement { name = "sorter-scene" };
+            (sortScene.style.height, sortScene.style.overflow, sortScene.style.backgroundColor) = (Z(420), Overflow.Hidden, (Color)new Color32(0x3A, 0x49, 0x58, 255));
+            Round(sortScene, Z(14));
+            left.Add(sortScene);
+            left.Add(LiveBox(sortLive, () => (s.Last == null ? "" : ShapeText.Of(s.Last).GetHashCode() + "|" + s.On) + sortKey?.Length, () =>
+            {
+                var r = Ui.Box("row");
+                r.name = "eye-last";
+                (r.style.height, r.style.marginTop, r.style.alignItems, r.style.paddingLeft, r.style.paddingRight, r.style.backgroundColor) = (Z(130), Z(12), Align.Center, Z(12), Z(16), SortRow);
+                Round(r, Z(12));
+                if (s.Last == null) { var none = Say("Ainda não passou nenhuma peça", Z(27), Faint); none.style.marginLeft = Z(10); r.Add(none); return r; }
+                r.Add(Sized(PieceImage(s.Last), 100, 92, 14));
+                var text = Ui.Box();
+                (text.style.flexGrow, text.style.flexShrink, text.style.flexBasis) = (1, 1, 0);
+                text.Add(Say("Última peça", Z(25), Faint));
+                text.Add(Cut(Bold(SeenName(s), 30)));
+                r.Add(text);
+                var i = Mark(s.On ? "check" : "x", Z(40));
+                i.style.color = s.On ? Fine : Wrong;
+                r.Add(i);
+                return r;
+            }));
+            sortPage.Add(left);
         }
 
         void Told(string text)
@@ -215,6 +284,11 @@ namespace Factory
                         for (float x = -r.height; x < r.width + r.height; x += Z(17)) { pen.BeginPath(); pen.MoveTo(new Vector2(x, r.height)); pen.LineTo(new Vector2(x + r.height, 0)); pen.Stroke(); }
                     };
                     return c;
+                case SortField.Pedido:
+                case SortField.Sinal:
+                    var p = new Icon(f == SortField.Pedido ? v.key == "1" ? "box" : "shelf" : game.senses.Find(int.Parse(v.key)) is Sense s ? senseIcons[(int)s.kind] : "warn", Z(tall > 50 ? 60 : 32));
+                    (p.style.color, p.style.marginRight, p.style.flexShrink) = (Gold, Z(after), 0);
+                    return p;
                 case SortField.Estado:
                     var i = new Icon(v.key == "1" ? "check" : "x", Z(tall > 50 ? 60 : 34));
                     (i.style.color, i.style.marginRight, i.style.flexShrink) = (v.key == "1" ? Fine : Wrong, Z(after), 0);
@@ -232,6 +306,8 @@ namespace Factory
             SortField.Forma => v.key == SortRead.Other ? "Outra forma" : v.key,
             SortField.Cor => v.key == "-1" ? "Sem tinta" : Paints.Name(int.Parse(v.key)),
             SortField.Material => ((Substance)int.Parse(v.key)).ToString(),
+            SortField.Pedido => v.key == "1" ? "Peça do pedido" : "Material do pedido",
+            SortField.Sinal => game.senses.Find(int.Parse(v.key))?.Name ?? "Sinal apagado",
             _ => v.key == "1" ? "Certa" : "Errada"
         }).Replace('<', '‹');
 
@@ -240,9 +316,11 @@ namespace Factory
         string Says(Cond c, bool weigh = true)
         {
             if (c.Field == SortField.Peso) return (!weigh ? "" : c.not ? "até " : "mais de ") + c.kilos + " kg";
-            string or = $" {InGold}{(c.not ? "nem" : "ou")}</color> ";
+            bool signal = c.Field == SortField.Sinal;
+            string or = $" {InGold}{(!c.not ? "ou" : signal ? "e" : "nem")}</color> ";
             var names = c.values.ConvertAll(v => NameOf(c.Field, v));
-            return names.Count > 2 ? names[0] + $"{or}+{names.Count - 1}" : string.Join(or, names);
+            string says = names.Count > 2 ? names[0] + $"{or}+{names.Count - 1}" : string.Join(or, names);
+            return signal && weigh ? says + (c.not ? " desligado" : " ligado") : says;
         }
 
         static string RuleName(int i) => i < 0 ? "O resto" : "Regra " + (i + 1);
@@ -270,13 +348,13 @@ namespace Factory
             }));
             top.Add(Ui.Box("grow"));
             top.Add(ZBtn("sorter-details", "list", "Detalhes", () => SorterInfo(k)));
-            var power = LiveBox(sortLive, () => k.off.ToString(), () =>
+            var power = LiveBox(sortLive, () => k.shut.ToString(), () =>
             {
-                var b = k.off ? ZBtn("sorter-power", "play", "Ligar", Power, 64, 33, Gold, GoldOver) : ZBtn("sorter-power", "pause", "Parar", Power, 64, 33, Stop, new Color32(0xF2, 0x5C, 0x3F, 255));
-                if (k.off) b.style.color = Panel;
+                var b = k.shut ? ZBtn("sorter-power", "play", "Ligar", Power, 64, 33, Gold, GoldOver) : ZBtn("sorter-power", "pause", "Parar", Power, 64, 33, Stop, new Color32(0xF2, 0x5C, 0x3F, 255));
+                if (k.shut) b.style.color = Panel;
                 return b;
             });
-            void Power() { game.SwitchThings(new[] { k }, k.off); foreach (var a in sortLive) a(); }
+            void Power() { game.SwitchThings(new[] { k }, k.shut); foreach (var a in sortLive) a(); }
             power.style.marginLeft = Z(20);
             top.Add(power);
             var close = Tap("sorter-close", CloseSorter, SortBack, Inset, Z(9));
@@ -370,7 +448,7 @@ namespace Factory
 
         // ---------- As regras ----------
 
-        SorterRules.Rule OpenRule => sorting != null && sortOpen >= 0 && sortOpen < sorting.rules.rules.Count ? sorting.rules.rules[sortOpen] : null;
+        SorterRules.Rule OpenRule => Ruling is SorterRules all && sortOpen >= 0 && sortOpen < all.rules.Count ? all.rules[sortOpen] : null;
         Cond OpenCond => OpenRule is SorterRules.Rule r && sortGroup < r.groups.Count && sortCond < r.groups[sortGroup].conds.Count ? r.groups[sortGroup].conds[sortCond] : null;
 
         /// <summary>Abre a condição escolhida: o lado direito mostra o que ela pergunta.</summary>
@@ -390,7 +468,8 @@ namespace Factory
         /// <summary>Depois de cada mudança: a máquina volta a olhar para as peças, e a página acerta-se.</summary>
         void RulesChanged()
         {
-            sorting.Changed();
+            sorting?.Changed();
+            eyeing?.Changed();
             FillSorter();
             foreach (var a in sortLive) a();
         }
@@ -415,7 +494,7 @@ namespace Factory
 
         void FillSorter()
         {
-            if (sorting == null || sortPage == null) return;
+            if (Ruling == null || sortPage == null) return;
             if (sortOpen >= 0 && OpenRule == null) sortOpen = NoRule;
             var at = sortMid.Q<ScrollView>()?.scrollOffset ?? default;
             bool same = sortMid.userData is int was && was == sortOpen;
@@ -496,7 +575,7 @@ namespace Factory
                         (Z(50), Z(470), Align.Center, Z(9), Z(14), Z(9), Z(4), Panel);
                     Round(chip, Z(10));
                     chip.style.overflow = Overflow.Hidden;
-                    if (c.not && c.Field != SortField.Peso) { var no = Say("não", Z(27), Gold); no.style.marginRight = Z(9); chip.Add(no); }
+                    if (c.not && c.Field is not (SortField.Peso or SortField.Sinal)) { var no = Say("não", Z(27), Gold); no.style.marginRight = Z(9); chip.Add(no); }
                     chip.Add(Mini(c.Field, c.values.FirstOrDefault(), 36, 34, 9));
                     var text = Cut(Say(Says(c), Z(28)));
                     text.style.flexShrink = 1;
@@ -509,17 +588,16 @@ namespace Factory
 
         void RuleOpen()
         {
-            var k = sorting;
-            var all = k.rules;
-            bool rest = sortOpen < 0;
+            var all = Ruling;
+            bool rest = sortOpen < 0, eye = eyeing != null;
             var r = OpenRule;
 
             // ---------- O nome e a ordem ----------
             var back = ZBtn("sorter-back", "back", "Regras", BackToRules, 54, 29, true, 14);
             var name = Bold(rest && all.rules.Count == 0 ? "Todas as peças" : RuleName(sortOpen), 35);
             name.style.marginLeft = Z(18);
-            var bar = Bar(back, name, Ui.Box("grow"));
-            if (!rest)
+            var bar = eye ? Bar(Bold("Liga quando a peça", 35)) : Bar(back, name, Ui.Box("grow"));
+            if (!rest && !eye)
             {
                 VisualElement Square(string id, string icon, string tip, Action click, bool works = true)
                 {
@@ -587,6 +665,7 @@ namespace Factory
 
             // ---------- A saída ----------
             var ways = Line();
+            if (eye) ways.style.display = DisplayStyle.None;
             (ways.style.marginTop, ways.style.flexShrink) = (Z(10), 0);
             foreach (int w in sortWays)
             {
@@ -641,8 +720,9 @@ namespace Factory
             (word.style.width, word.style.unityTextAlign, word.style.marginRight, word.style.flexShrink) = (Z(42), TextAnchor.MiddleCenter, Z(7), 0);
             row.Add(word);
             var no = Tap($"sorter-not-{g}-{i}", () => { c.not = !c.not; PickCond(g, i); RulesChanged(); }, c.not ? Gold : Slab, c.not ? GoldOver : SlabOver, Z(10));
-            (no.style.width, no.style.height, no.style.marginRight) = (Z(106), Z(58), Z(7));
-            no.Add(Say(kilos ? c.not ? "até" : "mais de" : c.not ? "não é" : "é", Z(27), c.not ? Panel : Words));
+            bool signal = c.Field == SortField.Sinal;
+            (no.style.width, no.style.height, no.style.marginRight) = (Z(signal ? 150 : 106), Z(58), Z(7));
+            no.Add(Say(kilos ? c.not ? "até" : "mais de" : signal ? c.not ? "desligado" : "ligado" : c.not ? "não é" : "é", Z(27), c.not ? Panel : Words));
             row.Add(no);
             var what = Tap($"sorter-cond-{g}-{i}", () => { PickCond(g, i); FillSorter(); }, on ? SortLit : Inset, on ? SortLit : Slab, Z(10));
             (what.style.height, what.style.flexGrow, what.style.flexShrink, what.style.flexBasis, what.style.paddingLeft, what.style.paddingRight, what.style.justifyContent, what.style.overflow) = (Z(58), 1, 1, 0, Z(12), Z(12), Justify.FlexStart, Overflow.Hidden);
@@ -713,16 +793,18 @@ namespace Factory
 
         void Choices(Cond c)
         {
+            // A câmara não pergunta por outros sinais.
+            int many = eyeing != null ? sortTabs.Length - 1 : sortTabs.Length;
             var tabs = Line();
-            (tabs.style.backgroundColor, tabs.style.flexShrink) = (SortRow, 0);
+            (tabs.style.backgroundColor, tabs.style.flexShrink, tabs.style.flexWrap) = (SortRow, 0, Wrap.Wrap);
             tabs.style.paddingLeft = tabs.style.paddingRight = tabs.style.paddingTop = tabs.style.paddingBottom = Z(4);
             Round(tabs, Z(12));
-            for (int i = 0; i < sortTabs.Length; i++)
+            for (int i = 0; i < many; i++)
             {
                 var f = (SortField)i;
                 bool on = f == sortTab;
                 var b = Tap("sorter-tab-" + i, () => { (sortTab, sortFind) = (f, ""); FillSide(); }, on ? Gold : SortRow, on ? Gold : Inset, Z(9));
-                (b.style.height, b.style.flexGrow, b.style.flexBasis) = (Z(54), 1, 0);
+                (b.style.height, b.style.width) = (Z(54), Z((702 - 8) / 4f - 0.1f));
                 b.Add(Say(sortTabs[i], Z(28), on ? Panel : Faint));
                 if (on) b.AddToClassList("on");
                 tabs.Add(b);
@@ -771,6 +853,8 @@ namespace Factory
                 case SortField.Material:
                     var of = sortKnown.SelectMany(p => p.shape.bodies.Select(b => b.substance)).Concat(game.warehouse.shelves.Select(s => s.kind.substance)).Where(s => s != Substance.Areia);
                     return Keys(of.Select(s => ((int)s).ToString())).OrderBy(v => int.Parse(v.key)).ToList();
+                case SortField.Pedido: return new List<Value> { new Value { key = "1" }, new Value { key = "2" } };
+                case SortField.Sinal: return Keys(game.senses.All.Select(s => s.id.ToString()));
                 default: return new List<Value> { new Value { key = "1" }, new Value { key = "0" } };
             }
         }
@@ -781,6 +865,8 @@ namespace Factory
             var f = sortTab;
             string want = Plain(sortFind.Trim());
             var all = Choosable(f, c).Where(v => f != SortField.Peça || Plain(NameOf(f, v)).Contains(want)).ToList();
+            if (f == SortField.Pedido && !game.senses.HasReader) { var miss = Say("Falta um leitor de pedidos na fábrica. Está em Máquinas, Controlo.", Z(28), Gold); (miss.style.whiteSpace, miss.style.marginBottom, miss.style.marginLeft) = (WhiteSpace.Normal, Z(12), Z(6)); grid.Add(miss); }
+            if (all.Count == 0 && f == SortField.Sinal) { var bare = Say("Ainda não há sinais. Põe um laser, um contador, uma câmara ou um botão.", Z(28), Faint); (bare.style.whiteSpace, bare.style.marginTop, bare.style.marginLeft) = (WhiteSpace.Normal, Z(12), Z(6)); grid.Add(bare); return; }
             if (all.Count == 0) { var none = Say(sortFind == "" ? "Ainda não há peças. Desenha uma máquina na Oficina." : "Nenhuma peça com esse nome.", Z(28), Faint); none.style.marginTop = none.style.marginLeft = Z(20); grid.Add(none); }
             VisualElement row = null;
             const float wide = (702 - 14 - 27) / 4f;
@@ -844,20 +930,21 @@ namespace Factory
         // ---------- A máquina ----------
 
         /// <summary>A máquina de verdade, vista de cima e de lado: a entrada fica em baixo à esquerda, e as saídas como no desenho.</summary>
-        void SorterScene(Sorter k)
+        void SorterScene(Vector2Int cell, int rot, float high)
         {
             float dots = root.panel?.scaledPixelsPerPoint ?? 1;
-            int w = Mathf.Clamp(Mathf.RoundToInt(Z(440) * dots), 64, 1400), h = Mathf.Clamp(Mathf.RoundToInt(Z(318) * dots), 64, 1000);
+            int w = Mathf.Clamp(Mathf.RoundToInt(Z(440) * dots), 64, 1400), h = Mathf.Clamp(Mathf.RoundToInt(Z(sorting != null ? 318 : 420) * dots), 64, 1000);
             sortImage = new RenderTexture(w, h, 24) { antiAliasing = 4, name = "Página do separador" };
             sortCam = new GameObject("Câmara do separador").AddComponent<Camera>();
             sortCam.CopyFrom(game.rig.cam);
             var data = sortCam.gameObject.AddComponent<UniversalAdditionalCameraData>();
             data.renderShadows = true;
-            const float fov = 24, dist = 9.2f;
+            const float fov = 24;
+            float dist = sorting != null ? 9.2f : 6.4f;
             (sortCam.targetTexture, sortCam.fieldOfView, sortCam.nearClipPlane, sortCam.farClipPlane, sortCam.depth) = (sortImage, fov, 0.3f, 24, -60);
             sortCam.ResetAspect();
-            var q = Quaternion.Euler(50, k.rot * 90 - 38, 0);
-            var at = FactoryGrid.World(k.cell) - Dir.World(k.rot) * 0.35f + Vector3.up * 0.45f;
+            var q = Quaternion.Euler(sorting != null ? 50 : 24, rot * 90 - 38, 0);
+            var at = FactoryGrid.World(cell) - Dir.World(rot) * (sorting != null ? 0.35f : 0) + Vector3.up * high;
             sortCam.transform.SetPositionAndRotation(at - q * Vector3.forward * dist, q);
             sortScene.style.backgroundImage = Background.FromRenderTexture(sortImage);
         }
@@ -888,15 +975,15 @@ namespace Factory
         void TickSorter()
         {
             var k = sorting;
-            if (k == null || k.removed) return;
-            SorterArrows(k);
+            if (Ruling == null || sortPage == null || k is { removed: true }) return;
+            if (k != null) SorterArrows(k);
             if (Pressing) pressedAt = Time.unscaledTime;
             if (sortSaidLeft > 0 && (sortSaidLeft -= Time.unscaledDeltaTime) <= 0) sortSaid.style.display = DisplayStyle.None;
             var kb = Keyboard.current;
             if (kb == null || !kb.escapeKey.wasPressedThisFrame) return;
             if (Typing) { Focused.Blur(); return; }
             if (sortInfo != null) { SorterInfo(k); return; }
-            if (sortOpen != NoRule) { BackToRules(); return; }
+            if (sortOpen != NoRule && k != null) { BackToRules(); return; }
             CloseSorter();
         }
 
@@ -909,7 +996,8 @@ namespace Factory
         }
 
         static (string kind, string icon, string text) StateOf(Sorter k) =>
-            k.off ? ("hm", "pause", "Parado")
+            k.held && !k.shut ? Waiting(k)
+            : k.off ? ("hm", "pause", "Parado")
             : k.Refusing != null ? ("no", "warn", "A peça não cabe")
             : k.Missing >= 0 ? ("no", "warn", "Falta um tapete")
             : k.Blocked >= 0 ? ("no", "warn", k.Refused != null ? "O tapete não serve" : $"Saída {Sorter.Sides[k.Blocked]} tapada")

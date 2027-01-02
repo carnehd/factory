@@ -27,6 +27,8 @@ namespace Factory
         public readonly Vector3[] seam = new Vector3[Joint.SeamPoints];
         public Vector3 middle;
         public Grip grip;
+        /// <summary>Onde entram os rebites, se for com eles que se fixa.</summary>
+        public Rivets rivets;
         Mesh marks;
         Material[] marksMats;
 
@@ -56,6 +58,8 @@ namespace Factory
         public float slide;
         /// <summary>Distância de cada dedo ao centro.</summary>
         public float left, right;
+        /// <summary>Na pinça macia, que tem quatro dedos: os da frente e os de trás.</summary>
+        public float near, ahead;
         /// <summary>Agarra pela frente e por trás, em vez de pelos lados.</summary>
         public bool front;
         /// <summary>De lado, agarra a meio da parte que fica de fora: distância ao centro da peça.</summary>
@@ -149,11 +153,16 @@ namespace Factory
             if (s.claw != Claw.Dedos)
             {
                 cannot = Claws.Refuses(r.second, s.claw, out bool front);
-                r.grip = Claws.Hold(r.second, front);
+                r.grip = Claws.Hold(r.second, s.claw, front);
                 hits = false;
                 if (cannot == null && Claws.Hits(a, r, s.claw)) cannot = "a garra bate na peça 1, que fica mais alta. Experimenta trocar as entradas.";
             }
             r.problem = Problem(a, r, s, n, touch, hits) ?? cannot;
+            if (r.problem == null && s.fixing == Fixing.Rebites)
+            {
+                r.rivets = Rivets.Find(a, r.second, r.at);
+                r.problem = r.rivets.problem;
+            }
             return r;
         }
 
@@ -315,7 +324,14 @@ namespace Factory
                         : "a peça 2 entra, mas não fica presa de todos os lados.";
                     break;
                 case Fixing.Solda:
-                    if (t.iron < MinContact && t.all >= MinContact) return "a solda só junta ferro com ferro.";
+                    if (t.iron < MinContact && t.all >= MinContact) return "a solda só junta metais iguais: ferro com ferro, alumínio com alumínio ou cobre com cobre.";
+                    break;
+                case Fixing.Rebites:
+                    if (s.face != JointFace.Topo) return "a rebitadora só trabalha com a peça 2 por cima da peça 1.";
+                    if (t.soft < MinContact && t.all >= MinContact) return "os rebites só juntam chapas de alumínio ou de cobre.";
+                    break;
+                case Fixing.Parafusos:
+                    if (t.firm < MinContact && t.all >= MinContact) return "os parafusos não entram no vidro. Usa cola ou encaixe.";
                     break;
                 case Fixing.Pregos:
                     if (t.wood < MinContact && t.all >= MinContact) return "os pregos só juntam madeira com madeira.";
@@ -350,7 +366,7 @@ namespace Factory
         }
 
         /// <summary>Até onde vai a peça para um lado, só entre estas duas alturas.</summary>
-        static float Reach(PartShape s, int axis, int side, float y0, float y1)
+        internal static float Reach(PartShape s, int axis, int side, float y0, float y1)
         {
             float best = -1;
             foreach (var p in s.polys)
@@ -416,7 +432,22 @@ namespace Factory
         public static Mesh MarksMesh(JointResult r, ToolStep s, out Material[] mats)
         {
             var k = new Kit();
-            if (s.fixing == Fixing.Pregos)
+            if (s.fixing == Fixing.Rebites)
+            {
+                for (int i = 0; r.rivets != null && i < r.rivets.at.Count; i++)
+                {
+                    Vector3 p = r.rivets.at[i] - r.mainCenter, q = p + Vector3.down * r.rivets.thick[i];
+                    k.Rod(p, p + Vector3.up * 0.0065f, 0.026f, 12, Pal.SteelLight);
+                    k.Rod(q, q + Vector3.down * 0.005f, 0.026f, 12, Pal.SteelLight);
+                }
+            }
+            else if (s.fixing == Fixing.Parafusos)
+                foreach (float u in Nails)
+                {
+                    Vector3 p = Along(r, s, u, out var d) - r.mainCenter;
+                    k.Rod(p, p + d * 0.005f, 0.02f, 10, Pal.SteelDark);
+                }
+            else if (s.fixing == Fixing.Pregos)
                 foreach (float u in Nails)
                 {
                     Vector3 p = Along(r, s, u, out var d) - r.mainCenter;
@@ -457,7 +488,7 @@ namespace Factory
 
         struct Touch
         {
-            public float all, iron, wood, glue, side;
+            public float all, iron, wood, glue, side, soft, firm;
             /// <summary>Soma das paredes laterais. Perto de zero quando se opõem, como num furo.</summary>
             public Vector3 push;
         }
@@ -489,11 +520,15 @@ namespace Factory
                     if (pa.substance == pb.substance && Metal(pa.substance)) t.iron += sum;
                     if (pa.substance == Substance.Madeira && pb.substance == Substance.Madeira) t.wood += sum;
                     if (!Metal(pa.substance) && !Metal(pb.substance)) t.glue += sum;
+                    if (Soft(pa.substance) && Soft(pb.substance)) t.soft += sum;
+                    if (pa.substance != Substance.Vidro && pb.substance != Substance.Vidro) t.firm += sum;
                 }
             return t;
         }
 
-        static bool Metal(Substance s) => s is Substance.Ferro or Substance.Alumínio;
+        /// <summary>Os metais macios, que um rebite aperta.</summary>
+        static bool Soft(Substance s) => s is Substance.Alumínio or Substance.Cobre;
+        static bool Metal(Substance s) => s is Substance.Ferro or Substance.Alumínio or Substance.Cobre;
 
         /// <summary>Parte da face <paramref name="b"/> que assenta na face <paramref name="a"/>.</summary>
         static Vector3[] Clip(Poly a, Poly b, V3d offset, out float area)

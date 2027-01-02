@@ -10,6 +10,10 @@ namespace Factory
         void PushOut(int slot, PartItem item);
         /// <summary>Porque é que o braço não chega para juntar estas duas peças, ou null.</summary>
         string TooFar(PartShape one, PartShape two) => null;
+        /// <summary>A cabine vai pintar: gasta a tinta que esta peça leva. Falso se não há tinta, e a peça espera.</summary>
+        bool Wet(PartShape done) => true;
+        /// <summary>O forno de plástico precisa de grão, em sacos. Com take gasta-o; sem ele, só pergunta se há que chegue e se a máquina pode começar.</summary>
+        bool Grain(float bags, bool take) => true;
     }
 
     /// <summary>
@@ -45,13 +49,20 @@ namespace Factory
         /// <summary>Só na cabine de pintura: a caixa, a pistola e as cortinas.</summary>
         readonly Booth booth;
         /// <summary>Só nas máquinas de vidro: a mesa, os dois braços e as saídas.</summary>
-        readonly GlassCell glass;
+        readonly IWorkCell glass;
+        internal PlasticCell Plastic => glass as PlasticCell;
+        /// <summary>Só na enroladora: o rolo de fio ao lado da mesa.</summary>
+        internal readonly WireStand wire;
+        /// <summary>A peça está na mesa, mas o rolo não tem fio que chegue.</summary>
+        internal bool NoWire { get; private set; }
         /// <summary>Um forno não tem braço.</summary>
         readonly RobotArm arm;
         /// <summary>Segundos que o braço demora a recolher, e há quanto tempo está a fazê-lo.</summary>
         const float RestTime = 0.45f;
         float resting = RestTime;
         int shown;
+        /// <summary>O passo em que vai. Para os ensaios.</summary>
+        internal int Step => step;
 
         /// <summary>Só nas máquinas de juntar: o trabalho com as duas peças.</summary>
         readonly Assembly assembly;
@@ -60,6 +71,11 @@ namespace Factory
         Vector3 secondFrom, secondShift;
         float secondT;
         JointResult joint;
+
+        /// <summary>Só numa máquina ao lado do tapete: a garra que vai buscar as peças a ele.</summary>
+        readonly Picker picker;
+        /// <summary>O passo em que o braço acabou, para os acessórios da mesa recolherem com ele.</summary>
+        int ended = -1;
 
         PartItem main;
         PartShape before;
@@ -94,23 +110,107 @@ namespace Factory
         // ---------- Manutenção ----------
 
         internal RobotArm Arm => arm;
+        /// <summary>Para os ensaios, que põem a primeira ponta onde querem.</summary>
+        internal (ToolVisual, RobotArm) Trial() => (tools[0], arm);
+        internal Transform Root => root.transform;
         /// <summary>As peças que estão agora na máquina.</summary>
         internal IEnumerable<PartItem> Inside { get { foreach (var p in new[] { main, second, carried, slots[0].item, slots[1].item, sand, stock }) if (p != null) yield return p; } }
         /// <summary>O braço não está a trabalhar nem segura nada.</summary>
-        bool Parked => !entering && carried == null && (AloneFirst != null || (main == null || step >= bp.steps.Count) && resting >= RestTime);
+        bool Parked => !entering && !(picker?.Busy ?? false) && carried == null && (AloneFirst != null || (main == null || step >= bp.steps.Count) && resting >= RestTime);
         /// <summary>Acaba já a peça que tem nas mãos, para o braço ficar livre.</summary>
         internal void Settle() { for (int i = 0; i < 4000 && !Parked; i++) Tick(0.02f); }
         /// <summary>Leva o braço, aos poucos, para onde se faz a manutenção. Antes chama-se Arm.Mark.</summary>
-        internal void Park(float k) => arm.Serving(() => { if (assembly != null) assembly.Rest(k); else if (tools.Count > 0) tools[shown].Serve(arm, k); });
+        internal void Park(float k) => arm.Serving(() => { if (assembly != null) { assembly.Rest(k); return; }
+            if (tools.Count == 0) return;
+            if (shown < 0) ShowTool(0);
+            tools[shown].Serve(arm, k);
+        });
         /// <summary>O braço volta ao sítio dele.</summary>
         internal void Unpark()
         {
             arm.Mark();
+            if (picker != null) End();
             if (AloneFirst != null) assembly.Rest(1); else resting = 0;
         }
 
         /// <summary>Monta ou tira a extensão do braço.</summary>
         public void Extend(bool on) => arm?.Extend(on);
+
+        // ---------- Óleo e câmara ----------
+
+        Machine owner;
+        ArmKit kit;
+        internal ArmKit Extras => kit;
+        /// <summary>O que trabalha agora, ou trabalhou por último, é de metal.</summary>
+        internal bool Metal { get; private set; }
+        /// <summary>A câmara já olhou para esta peça, e o que disse.</summary>
+        bool looked;
+        bool? verdict;
+
+        internal void Fit(Machine m)
+        {
+            kit?.Remove();
+            kit = null;
+            owner = m;
+            SetClamp(m.clamp && arm != null && m.ClampNo == null);
+            if (arm == null || !m.Oils && !m.Sees) return;
+            kit = new ArmKit(m, root.transform, arm.Hand);
+            if (shown >= 0 && shown < tools.Count) Wet(shown, false);
+        }
+        // ---------- Grampo ----------
+
+        ClampBody clamp;
+        internal bool Clamped => clamp != null;
+        internal ClampBody Clamp => clamp;
+        /// <summary>O que ele faz neste passo, com a peça que lá está, e a que distância do meio a aperta.</summary>
+        internal ClampGrip Gripping { get; private set; }
+        (float right, float left) gripAt;
+        readonly Dictionary<int, (PartShape of, ClampGrip grip, (float, float) at)> gripped = new Dictionary<int, (PartShape, ClampGrip, (float, float))>();
+
+        void SetClamp(bool on)
+        {
+            if (on == Clamped) return;
+            clamp?.Remove();
+            clamp = on ? new ClampBody(bp, root.transform) : null;
+            foreach (var t in tools) t.clamped = on;
+            gripped.Clear();
+            Gripping = ClampGrip.Aberto;
+            if (on && main != null && step < bp.steps.Count && !swapped) Take(step);
+        }
+
+        /// <summary>Vê se neste passo os mordentes podem apertar. Com peças iguais só faz as contas uma vez.</summary>
+        void Take(int i)
+        {
+            Gripping = ClampGrip.Aberto;
+            if (clamp == null || i >= bp.steps.Count || !Clamping.Works(bp.steps[i])) return;
+            if (!gripped.TryGetValue(i, out var g) || g.of != before) gripped[i] = g = (before, Clamping.Of(before, bp.steps[i]), Clamping.Faces(before));
+            (Gripping, gripAt) = (g.grip, g.at);
+        }
+
+        /// <summary>Aperta quando o braço vem a descer, e larga quando ele já subiu.</summary>
+        void Press(float u) => clamp?.Shut(gripAt, Gripping == ClampGrip.Aperta ? Mathf.SmoothStep(0, 1, u / 0.15f) * (1 - Mathf.SmoothStep(0, 1, (u - 0.8f) / 0.12f)) : 0);
+
+        void Wet(int i, bool cutting) => kit?.Pose(tools[i], root.transform.TransformPoint(tools[i].Work), cutting);
+
+        /// <summary>A câmara compara a peça acabada. Falso enquanto ela não pode sair.</summary>
+        bool Passes()
+        {
+            if (owner == null || !owner.Sees) return true;
+            if (!looked)
+            {
+                (looked, verdict) = (true, owner.Judge(main.Shape));
+                kit?.Look(true);
+                kit?.Say(verdict);
+                if (owner.off) return false;
+            }
+            kit?.Look(false);
+            owner.eyeStopped = false;
+            if (verdict != false || owner.eye != (int)EyeMode.Deita) return true;
+            Fx.Scrap(main, root.transform.TransformVector(new Vector3(0.8f, 0.5f, 0.3f)));
+            main = null;
+            Processed++;
+            return false;
+        }
 
         // ---------- Forno de passar ----------
 
@@ -190,7 +290,8 @@ namespace Factory
         internal (PartItem nearing, PartItem sand, PartItem[] glass, float hatch, float gate, PartItem stock) KilnState => (nearing, sand, new[] { swapped ? main : null, slots[0].item, left }, hatch, gate, stock);
         internal Oven Oven => tools.Count > 0 ? tools[0].oven : null;
 
-        public MachineCore(MachineBlueprint bp, Transform parent, IMachineHost host)
+        /// <param name="aside">Não está no tapete: o braço vai buscar as peças ao que passa atrás dela.</param>
+        public MachineCore(MachineBlueprint bp, Transform parent, IMachineHost host, bool aside = false)
         {
             this.bp = bp;
             through = bp.IsThrough;
@@ -201,11 +302,19 @@ namespace Factory
             arm = RobotArm.For(bp, root.transform);
             if (bp.IsBooth) booth = new Booth(bp, root.transform, arm);
             else if (bp.IsGlass) glass = new GlassCell(bp, root.transform, host);
+            else if (bp.IsPlastic) glass = new PlasticCell(bp, root.transform, host);
             else if (bp.IsAssembler) { assembly = new Assembly(bp.steps[0], root.transform, arm); assembly.Rest(1); }
             else foreach (var s in bp.steps) tools.Add(new ToolVisual(s, root.transform, bp.rawOf));
             foreach (var tv in tools) tv.Keep(root.transform, tools);
+            if (bp.Winds) { wire = new WireStand(root.transform); foreach (var tv in tools) tv.wire = wire; }
             ShowTool(0);
             if (tools.Count > 0) tools[0].Rest(arm, 1);
+            if (aside)
+            {
+                picker = new Picker(root.transform, arm);
+                ShowTool(-1);
+                picker.Rest(1);
+            }
             SetLamp(0);
             if (arm != null && booth == null && assembly == null) arm.CatchUp = CatchUp;
             Crowd.Pack(root.transform);
@@ -219,7 +328,8 @@ namespace Factory
             stale = false;
             // Uma só vez por imagem, por muitos passos que o jogo tenha dado.
             using var _ = arm.Now();
-            if (main != null && !entering && step < bp.steps.Count) TickStep(0); else TickRest(0);
+            if (picker != null && picker.Busy) picker.Pose();
+            else if (main != null && !entering && step < bp.steps.Count) TickStep(0); else TickRest(0);
         }
 
         /// <summary>As mangueiras só se fazem quando alguém as vê: para uma fotografia têm de estar já prontas.</summary>
@@ -263,6 +373,7 @@ namespace Factory
         {
             if (lit == on) return;
             lit = on;
+            wire?.Light(on);
             for (int i = 0; i < 3; i++) if (lamps[i].activeSelf != (i == on)) lamps[i].SetActive(i == on);
         }
 
@@ -270,7 +381,40 @@ namespace Factory
         void ShowTool(int active)
         {
             shown = active;
+            if (active < 0 || active >= tools.Count || tools[active].step.type != ToolType.Enrolar) wire?.Loose();
             for (int i = 0; i < tools.Count; i++) tools[i].root.SetActive(i == active);
+            picker?.Show(active < 0);
+        }
+
+        /// <summary>Ao lado do tapete, o braço troca logo para a garra e vai esperar por cima dele.</summary>
+        void End()
+        {
+            ended = shown;
+            ShowTool(-1);
+        }
+
+        // ---------- Ao lado do tapete ----------
+
+        internal Picker Picker => picker;
+        /// <summary>O braço está livre e a mesa vazia, ou quase: pode ir buscar outra peça.</summary>
+        internal bool Wants => picker != null && !picker.Busy && main == null && resting >= RestTime && (slots[0].item == null || slots[0].reserved);
+
+        /// <summary>A peça já lá não estava: a garra volta para cima.</summary>
+        internal void Miss() { arm.Mark(); ended = -1; resting = 0; }
+
+        /// <summary>A garra fechou-se na peça: ela sai do tapete e passa a ser desta máquina.</summary>
+        internal void Grab(PartItem item)
+        {
+            came[0] = item.Shape;
+            main = item;
+            item.t.SetParent(root.transform, true);
+            item.t.localScale = Vector3.one * S;
+            item.offset = Vector3.zero;
+            item.twist = 0;
+            entering = true;
+            t = 0;
+            step = 0;
+            picker.Take();
         }
 
         void TickRest(float dt)
@@ -278,8 +422,15 @@ namespace Factory
             if (resting >= RestTime) return;
             resting += dt;
             assembly?.Rest(resting >= RestTime ? 1 : Mathf.SmoothStep(0, 1, resting / RestTime) * 0.999f);
-            if (tools.Count == 0) return;
+            if (tools.Count == 0 && picker == null) return;
             if (resting < RestTime && arm != null && arm.Later) { stale = true; return; }
+            if (picker != null)
+            {
+                float k = resting >= RestTime ? 1 : Mathf.SmoothStep(0, 1, resting / RestTime);
+                if (ended >= 0) tools[ended].Rest(arm, k);
+                picker.Rest(k);
+                return;
+            }
             tools[shown].Rest(arm, Mathf.SmoothStep(0, 1, resting / RestTime));
             if (resting < RestTime || shown == 0) return;
             // Já recolhido, troca para a ponta do primeiro passo.
@@ -359,6 +510,7 @@ namespace Factory
             if (assembly.Refusing) carried = null;
             else
             {
+                Game.I.flow.Join(main, carried);
                 carried.Destroy();
                 carried = null;
                 main.SetShape(joint.main);
@@ -395,7 +547,7 @@ namespace Factory
 
         void Work(float dt)
         {
-            Blocked = Waiting = false;
+            Blocked = Waiting = NoWire = false;
             if (booth != null) { TickBooth(dt); return; }
             if (glass != null)
             {
@@ -415,7 +567,13 @@ namespace Factory
             TickSlot(1, dt);
             if (leaving != null) moved += Mathf.Min(slots[0].dist, slots[0].length);
             if (through) moved = Mathf.Max(moved, TickKiln(dt));
-            if (main != null)
+            if (picker != null && picker.Busy)
+            {
+                if (picker.Tick(dt * Pace)) { entering = false; BeginStep(0); }
+                else if (arm.Later) stale = true;
+                else picker.Pose();
+            }
+            else if (main != null)
             {
                 if (entering)
                 {
@@ -427,7 +585,7 @@ namespace Factory
                 }
                 else TickStep(dt * Pace);
             }
-            if (main == null || entering || step >= bp.steps.Count) TickRest(dt * Pace);
+            if ((main == null || entering || step >= bp.steps.Count) && !(picker != null && picker.Busy)) TickRest(dt * Pace);
             if (tools.Count > 0 && tools[0].oven != null && bp.IsFurnace)
             {
                 bool raw = main != null && main.Shape.substance == Substance.Areia, wrong = main != null && !raw && main.Shape.substance != Substance.Vidro;
@@ -457,11 +615,12 @@ namespace Factory
                 main.t.localRotation = Quaternion.identity;
                 if (go >= left && !booth.Busy)
                 {
-                    entering = false;
                     result = Processor.ApplyCached(main.Shape, bp.steps[0]);
-                    // Uma caixa de areia não se pinta: passa e segue.
+                    // Uma caixa de areia não se pinta: passa e segue. As outras esperam aqui, se a tinta tiver acabado.
                     swapped = result.missed;
-                    if (!swapped) booth.Begin(main);
+                    dry = !swapped && !host.Wet(result.main);
+                    entering = dry;
+                    if (!swapped && !dry) booth.Begin(main);
                 }
             }
             if (main != null && !entering)
@@ -483,8 +642,10 @@ namespace Factory
             if (main != null) booth.Pass(main);
             if (o.item != null) booth.Pass(o.item);
             booth.Tick(dt, moved);
-            SetLamp(Blocked ? 2 : main != null || booth.Busy ? 1 : 0);
+            SetLamp(Blocked || dry && entering ? 2 : main != null || booth.Busy ? 1 : 0);
         }
+        /// <summary>Só na cabine: a peça está à espera de tinta.</summary>
+        bool dry;
 
         /// <summary>Só na cabine de pintura: a peça seguinte já sai com a cor nova.</summary>
         public void Recolour(MachineBlueprint to)
@@ -505,9 +666,17 @@ namespace Factory
             live?.Leave();
             live = null;
             before = main.Shape;
-            if (i == 0) Skipped = null;
+            if (i == 0)
+            {
+                Skipped = null;
+                Metal = before.Has(Substance.Ferro) || before.Has(Substance.Alumínio) || before.Has(Substance.Cobre);
+                looked = false;
+                kit?.Say(null);
+            }
             arm?.Mark();
-            if (i >= bp.steps.Count) { resting = 0; return; }
+            Take(i);
+            Press(0);
+            if (i >= bp.steps.Count) { if (tools.Count > 0) Wet(tools.Count - 1, false); if (picker != null) End(); resting = 0; return; }
             if (assembly != null) return;
             result = Processor.ApplyCached(before, bp.steps[i]);
             if (result.missed && Measures.Tells(bp.steps[i])) Skipped ??= (bp.steps.Count > 1 ? $"No passo {i + 1}, " : "") + Measures.Why(before, bp.steps[i]);
@@ -516,13 +685,14 @@ namespace Factory
             ShowTool(i);
             // Encaixa já a ponta no braço: o passo pode ter de esperar pela saída.
             tools[i].Pose(before, 0, arm);
+            Wet(i, false);
         }
 
         void TickStep(float dt)
         {
             if (step >= bp.steps.Count)
             {
-                if (slots[0].item != null || through && gate < 1) return;
+                if (slots[0].item != null || through && gate < 1 || !Passes()) return;
                 made[0] = main.Shape;
                 Send(0, main, main.t.localPosition);
                 main = null;
@@ -534,16 +704,23 @@ namespace Factory
             var s = bp.steps[step];
             // Um corte espera que a sobra anterior liberte a saída.
             if (t == 0 && s.HasOffcut && !result.missed && s.offcut != Offcut.Lixo
-                && slots[s.offcut == Offcut.Saida1 ? 0 : 1].item != null) return;
+                && slots[Exit(s)].item != null) return;
+            if (t == 0 && s.type == ToolType.Enrolar && !result.missed && host != null && !host.Grain(Winding.Measure(before, s).reels, false)) { Blocked = NoWire = true; return; }
 
             // A peça só assenta depois de a sobra sair da célula.
             if (offcutSlot >= 0 && slots[offcutSlot].item != null) return;
 
-            t += dt / Tools.Duration(s, before.substance);
+            t += dt * (Gripping == ClampGrip.Aperta ? Balance.ClampSpeed : 1) / Tools.Duration(s, before.substance);
             float u = Mathf.Min(1, t), swap = ToolVisual.SwapAt(s.type);
             // Longe da vista só contam os momentos em que alguma coisa muda; o trabalho acaba à mesma hora.
             if (arm != null && arm.Later && t < 1 && (swapped || u < swap)) { stale = true; return; }
             tools[step].Pose(before, u, arm);
+            Press(u);
+            if (kit != null)
+            {
+                Wet(step, Metal && !result.missed && ArmKit.Cuts(s) && u > 0.16f && u < swap);
+                kit.Look(step == bp.steps.Count - 1 && u > swap);
+            }
             // As aparas saem da boca do furo enquanto a broca desce.
             if (s.type == ToolType.Broca && !result.missed && arm.Seen && tools[step].Chip(u))
                 Fx.Shavings(root.transform.TransformPoint(tools[step].Mouth), root.transform.TransformDirection(tools[step].Outward), s.diameter * 0.5f * S, Mats.ForTag(FaceTag.Cut, before.substance));
@@ -557,9 +734,11 @@ namespace Factory
                 main.t.localRotation = q;
                 if (u >= swap) Swap(s);
                 else if (s.Rubs) { if (!result.missed && arm.Seen && tools[step].Sanded(before, u) is PartShape smooth) main.Show(smooth); }
+                else if (s.type == ToolType.Enrolar) { if (!result.missed && arm.Seen) main.Show(tools[step].Wound(before, u)); }
+                else if (s.type == ToolType.Rebarbar) { if (!result.missed && arm.Seen && ToolVisual.Deburred(before, u) is PartShape clean) main.Show(clean); }
                 else if (live?.At(tools[step].Milled(u)) is PartShape now) main.Show(now);
             }
-            if (swapped && s.type == ToolType.Torno)
+            if (swapped && s.type is ToolType.Torno or ToolType.Enrolar && swapped)
             {
                 // No torno os braços pequenos ainda seguram a peça nova: são eles que a pousam.
                 tools[step].DeformPart(main, before, u, out var p, out var q);
@@ -607,6 +786,8 @@ namespace Factory
             g.Close(dust);
         }
 
+        int Exit(ToolStep s) => s.offcut == Offcut.Saida1 || bp.Winds ? 0 : 1;
+
         void Swap(ToolStep s)
         {
             swapped = true;
@@ -620,14 +801,16 @@ namespace Factory
             settleFrom = cuts || s.type == ToolType.Dobrar ? c + result.mainCenter * S : ToolVisual.Center(result.main);
             main.t.localPosition = settleFrom;
             if (result.missed) return;
+            if (s.type == ToolType.Enrolar) host?.Grain(Winding.Measure(before, s).reels, true);
             if (cuts && before.substance == Substance.Madeira || s.type == ToolType.Lixa) Dust(s.type == ToolType.Torno);
+            if (cuts && Metal) owner?.Spill();
             if (cuts) Fx.Chips(root.transform.TransformPoint(c + Processor.ToolPoint(before, s) * S), Mats.ForTag(FaceTag.Cut, before.substance));
             if (result.offcut == null) return;
             Vector3 at = c + result.offcutCenter * S;
             var off = new PartItem(result.offcut, root.transform) { share = main.share * result.offcut.volume / Mathf.Max(1e-6f, result.main.volume) };
             off.t.localPosition = at;
             if (s.offcut == Offcut.Lixo) Fx.Scrap(off, root.transform.TransformVector(s.Direction + Vector3.up * 0.4f));
-            else { made[step + 1] = off.Shape; Send(offcutSlot = s.offcut == Offcut.Saida1 ? 0 : 1, off, at); }
+            else { made[step + 1] = off.Shape; Send(offcutSlot = Exit(s), off, at); }
         }
 
         /// <summary>Onde a peça deixa a máquina pela frente. A cabine de pintura tem duas células de comprimento.</summary>
@@ -682,7 +865,8 @@ namespace Factory
             // O braço já leva a peça 2 e chegou outra: para nenhuma se perder, as primeiras gravam-se já juntas.
             bool rush = carried != null && second != null, joins = rush && !assembly.Refusing && joint.main != null;
             if (main != null)
-                to.Add(entering ? new Moving { item = main, a = -1, x = t }
+                to.Add(picker != null && entering ? new Moving { item = main, a = 0 }
+                    : entering ? new Moving { item = main, a = -1, x = t }
                     : booth != null ? new Moving { item = main, a = swapped ? 1 : 0, at = main.t.localPosition }
                     : joins ? new Moving { item = main, shape = joint.main, a = 1 }
                     : new Moving { item = main, a = swapped ? step + 1 : step });
@@ -795,6 +979,7 @@ namespace Factory
                 g2.Close(holder);
                 return cell;
             }
+            if (bp.IsPlastic) return PlasticCell.Body(bp, parent);
             if (bp.IsFurnace) return Oven.Body(bp, parent);
             var root = new GameObject((bp.IsAssembler ? "Montagem " : "Máquina ") + bp.name);
             root.transform.SetParent(parent, false);
@@ -821,6 +1006,7 @@ namespace Factory
         public static GameObject Lamp(MachineBlueprint bp, Transform root, int which)
         {
             if (bp.IsThrough) return Oven.Lamp(root, which);
+            if (bp.IsPlastic) return PlasticCell.Lamp(root, which);
             if (!lampMesh[which])
             {
                 int c = which == 0 ? Pal.GlowGreen : which == 1 ? Pal.GlowWarm : Pal.GlowRed;

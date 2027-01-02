@@ -24,7 +24,11 @@ namespace Factory
         public readonly List<Vector2Int> cells = new List<Vector2Int>();
         public bool removed;
         /// <summary>Está numa zona desligada: não anda nem recebe peças.</summary>
-        public bool off;
+        public bool off { get => shut || held; set => shut = value; }
+        /// <summary>A zona está desligada; e está à espera de um sinal (ver Gate).</summary>
+        internal bool shut, held;
+        /// <summary>De que sinais precisa para trabalhar, ou null.</summary>
+        internal Gate gate;
         /// <summary>Tem uma peça a meio de passar para outro lado. Acaba de a passar antes de parar, para não tapar quem está ligado.</summary>
         public virtual bool Leaving => false;
         public virtual bool Removable => true;
@@ -98,8 +102,10 @@ namespace Factory
         public static Vector2Int Ground(Vector2Int c) => new Vector2Int(c.x - Deck(c) * Stride, c.y);
         /// <summary>A mesma célula, tantas alturas acima.</summary>
         public static Vector2Int Up(Vector2Int c, int decks) => new Vector2Int(c.x + decks * Stride, c.y);
-        /// <summary>Até que altura cabem tapetes aqui: com um andar por cima só dá uma.</summary>
-        public static int Highest(Vector2Int c) => land.Contains(Ground(c) + new Vector2Int(0, Stride)) ? 1 : Decks;
+        /// <summary>Com um andar por cima, as alturas em que ainda passa uma peça por cima do tapete.</summary>
+        const int UnderFloor = (int)((Lift.LevelHeight - 0.14f - BeltPath.Top - DeckClear) / DeckHeight);
+        /// <summary>Até que altura cabem tapetes aqui.</summary>
+        public static int Highest(Vector2Int c) => land.Contains(Ground(c) + new Vector2Int(0, Stride)) ? UnderFloor : Decks;
 
         /// <summary>Cada piso de cima tem a sua camada, para a câmara o poder esconder.</summary>
         public static int Layer(int level) => level == 0 ? 0 : 7 + level;
@@ -283,7 +289,7 @@ namespace Factory
         {
             var g = Ground(c);
             int deck = Deck(c);
-            return deck > Highest(c) ? Highest(c) < Decks ? "Com um andar por cima, o tapete só sobe uma altura." : $"O tapete sobe no máximo {Decks} alturas."
+            return deck > Highest(c) ? Highest(c) < Decks ? $"Com um andar por cima, o tapete sobe no máximo {UnderFloor} alturas." : $"O tapete sobe no máximo {Decks} alturas."
                 : Over(g) is Crossover { Hops: true } hop ? deck < hop.decks ? null : $"Aqui o mini elevador passa à altura {hop.decks}. O tapete tem de ir mais abaixo."
                 : this[g] != null && !(this[g] is Belt) || Over(g) != null ? "Um tapete alto só passa por cima de outros tapetes."
                 : deck > 1 && tubes.ContainsKey(g) ? "Aqui passam tubos de tinta no teto. O tapete só pode subir uma altura." : null;
@@ -323,6 +329,9 @@ namespace Factory
 
         /// <summary>Muda sempre que se põe, tira ou muda alguma coisa de sítio.</summary>
         public int Version { get; private set; }
+
+        /// <summary>Mudou o que se prende às coisas, e não elas.</summary>
+        internal void Touch() => Version++;
 
         /// <summary>Muda de sítio uma coisa que continua a mesma.</summary>
         public void Shift(Entity e, System.Action move)
@@ -365,7 +374,7 @@ namespace Factory
         public readonly Transform t;
         /// <summary>Desvio em relação ao meio do tapete, ao sair de uma máquina. Desaparece no tapete seguinte.</summary>
         public Vector3 offset;
-        /// <summary>Graus a que ficou virada ao sair de um canto que não a roda. O tapete seguinte endireita-a.</summary>
+        /// <summary>Graus a que está virada em relação ao sentido em que anda. O tapete seguinte endireita-a.</summary>
         public float twist;
         readonly MeshFilter filter;
         readonly MeshRenderer renderer;
@@ -395,12 +404,46 @@ namespace Factory
         public bool Hot => Heat > Balance.Hot;
         public float ColdIn => Hot ? Balance.Cooling * Mathf.Log((Heat - 20) / (Balance.Hot - 20)) : 0;
 
+        // ---------- Tinta ----------
+
+        double dryAt = Never;
+        int shine;
+        /// <summary>Acabada de pintar. Seca sozinha, e mais depressa no túnel de secagem.</summary>
+        public void Wetten()
+        {
+            if (!Mats.Painted(Shape)) return;
+            dryAt = Now + Balance.DrySeconds;
+            if (!damp.Contains(this)) damp.Add(this);
+            Damp();
+        }
+        public bool Wet => dryAt > Now;
+        /// <summary>Segundos que a tinta ainda leva a secar ao ar.</summary>
+        public float DryIn => Wet ? (float)(dryAt - Now) : 0;
+        /// <summary>Seca como se tivessem passado mais estes segundos.</summary>
+        public void Dry(float seconds) { if (Wet) dryAt -= seconds; }
+        void Damp()
+        {
+            int now = Mathf.CeilToInt(DryIn / Balance.DrySeconds * 4);
+            if (now == shine) return;
+            shine = now;
+            renderer.sharedMaterials = now > 0 ? Mats.Wet(Shape, Mathf.Min(4, now)) : Mats.ForShape(Shape);
+        }
+        /// <summary>As que ainda estão molhadas: vão ficando baças.</summary>
+        static readonly List<PartItem> damp = new List<PartItem>();
+
         /// <summary>As que ainda estão em brasa: só essas mudam de cor.</summary>
         static readonly List<PartItem> warm = new List<PartItem>();
-        static void Glow(PartItem p) => RealFurnace.Warm(p, Mathf.InverseLerp(Balance.Hot, Balance.OvenHeat, p.Heat));
+        static void Glow(PartItem p) { if (p.Shape.Has(Substance.Plástico)) Plastic.Warm(p); else Ember(p); }
+        static void Ember(PartItem p) => RealFurnace.Warm(p, Mathf.InverseLerp(Balance.Hot, Balance.OvenHeat, p.Heat));
         /// <summary>Acerta a cor das peças quentes. Uma já fria volta à cor dela e sai da lista.</summary>
         public static void Glow()
         {
+            for (int i = damp.Count - 1; i >= 0; i--)
+            {
+                var p = damp[i];
+                if (p.t) p.Damp();
+                if (!p.t || !p.Wet) damp.RemoveAt(i);
+            }
             for (int i = warm.Count - 1; i >= 0; i--)
             {
                 var p = warm[i];
@@ -414,6 +457,9 @@ namespace Factory
 
         /// <summary>Quanto é da peça de areia, ou da chapa, de que saiu: 1 é a peça inteira. É o que conta para a reciclar.</summary>
         public float share = 1;
+        /// <summary>As partes de um pedido para que foi largada, um bit por parte, e que pedido era (ver OrderFlow).</summary>
+        internal int asks;
+        internal Order asksOf;
 
         public PartItem(PartShape shape, Transform parent)
         {
@@ -427,6 +473,7 @@ namespace Factory
             // Cada peça sai de outro sítio do tronco, para não haver duas iguais.
             renderer.SetShaderUserValue(++made % 1000 + 1);
             SetShape(shape);
+            PieceShade.Add(this);
         }
 
         /// <summary>Meia peça no sentido em que anda e de lado.</summary>
@@ -455,7 +502,7 @@ namespace Factory
             Shape = s;
             seen = null;
             filter.sharedMesh = s.Mesh;
-            renderer.sharedMaterials = Mats.ForShape(s);
+            renderer.sharedMaterials = shine > 0 ? Mats.Wet(s, Mathf.Min(4, shine)) : Mats.ForShape(s);
         }
 
         /// <summary>A mesma peça, virada estes graus à volta do eixo de pé. As marcas da solda e dos pregos rodam com ela.</summary>
@@ -466,6 +513,14 @@ namespace Factory
             SetShape(s);
             marks = kept;
             if (kept) kept.transform.localRotation = Quaternion.Euler(0, degrees, 0) * kept.transform.localRotation;
+        }
+
+        /// <summary>A forma passa a ter estes quartos de volta já feitos, e o desvio fica sem eles: no mundo a peça não se mexe.</summary>
+        public void Settle(int quarters)
+        {
+            if ((quarters & 3) == 0) return;
+            Turn(Processor.QuarterTurn(Shape, quarters), quarters * 90);
+            twist = Mathf.DeltaAngle(0, twist - quarters * 90);
         }
 
         PartShape seen;
@@ -492,6 +547,7 @@ namespace Factory
         public void Destroy()
         {
             if (!t) return;
+            if (asks != 0) Game.I.flow.Drop(this);
             // As malhas das peças são partilhadas; sai de dentro da máquina antes de ela ser apagada.
             t.SetParent(null, false);
             Object.Destroy(t.gameObject);

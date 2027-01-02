@@ -73,7 +73,7 @@ namespace Factory
         Matrix4x4 markFrom = Matrix4x4.identity;
 
         /// <summary>Um passo que corta, ou a peça por cortar.</summary>
-        internal bool Marking => IsOpen && !Testing && !Sketching && Draft != null && !Draft.IsAssembler && !Draft.IsBooth && !Draft.IsFurnace
+        internal bool Marking => IsOpen && !Testing && !Sketching && Draft != null && !Draft.IsAssembler && !Draft.IsBooth && !Draft.IsFurnace && !Draft.IsPlastic
             && (Selected < 0 || Selected < chain.Count && Selected < Draft.steps.Count && Draft.steps[Selected] is var s && !s.Marks && s.type is ToolType.Lamina or ToolType.Fresa or ToolType.Broca);
         /// <summary>Com formas pousadas, as duas metades de um corte ficam encostadas, para o contorno bater certo.</summary>
         bool Together => marks.Count > 0 && Marking;

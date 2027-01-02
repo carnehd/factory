@@ -606,11 +606,12 @@ namespace Factory
         // ---------- Corpo da máquina ----------
 
         /// <summary>Pedestal, mesa com tela de lâminas e a caleira dos cabos entre os dois.</summary>
-        internal static void Body(Link k, bool outlet)
+        /// <param name="clamp">Leva o grampo: fica sem a régua onde a peça encosta.</param>
+        internal static void Body(Link k, bool outlet, bool clamp = false)
         {
             RealSaw.Pedestal(k);
             // As peças do jogo chegam a ter 60 cm: a guia fica mais para fora, e não há guia onde as sobras saem.
-            RealSaw.Table(k, 0.428f, outlet ? 0 : 0.33f);
+            RealSaw.Table(k, 0.428f, outlet || clamp ? 0 : 0.33f);
             RealTread.Fixed(k, 0.424f);
             if (outlet)
             {

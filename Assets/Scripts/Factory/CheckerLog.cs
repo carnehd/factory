@@ -179,7 +179,8 @@ namespace Factory
                     case Inspector v: c = v.OutCell; break;
                     case Crossover x: c = x.Through(c, dir); break;
                     case Delivery _: return LineEnd.Camiões;
-                    case Bin _: return LineEnd.Triturador;
+                    case Bin or Skip: return LineEnd.Triturador;
+                    case Packing _: return LineEnd.Camiões;
                     default: return LineEnd.NãoSeSabe;
                 }
             }
@@ -206,11 +207,14 @@ namespace Factory
                     case Crossover x: c = x.Through(c, dir); break;
                     case Delivery _: return "Acaba nos camiões";
                     case Bin _: return "Acaba no lixo";
+                    case Skip _: return "Vai para a sucata";
+                    case Packing _: return "Vai para a embalagem";
+                    case OffcutRack _: return "Vai para a estante de sobras";
                     case BufferRack _: return "Vai para o pulmão";
                     case Checker _: return "Vai para o controlo";
                     case Sorter _: return "Vai para outro separador";
                     case LiftStation _: return "Vai para o elevador";
-                    case GlassPlant g: return g.Cools ? "Vai arrefecer" : "Vai para reciclar";
+                    case GlassPlant g: return g.Dries ? "Vai secar" : g.Cools ? "Vai arrefecer" : "Vai para reciclar";
                     case Machine m: return m.bp.IsBooth ? "Vai para a pintura" : "Vai para " + m.bp.name;
                     default: return "";
                 }

@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="pt-PT">
+<head>
+<meta charset="utf-8">
+<title>Imagens do Factory</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@700&family=Barlow:wght@400;600&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#17191a);--ink:light-dark(#17191a,#f1efec);--soft:light-dark(#5b5f61,#a9adae);--card:light-dark(#e6e4e0,#24282a);--field:#f0681f}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:16px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Barlow,"Segoe UI",sans-serif;overflow-x:clip}
+h1,h2{font-family:"Barlow Condensed","Arial Narrow",sans-serif;font-weight:700;line-height:1.05;margin:0}
+.capa{display:block;width:100%;height:clamp(220px,48vh,520px);object-fit:cover;object-position:50% 60%;background:var(--card)}
+header{background:var(--field);color:#17120e}
+.faixa{padding:clamp(18px,3vw,32px) max(16px,calc((100vw - 1240px)/2))}
+h1{font-size:clamp(36px,6vw,52px)}
+header p{margin:6px 0 0;max-width:70ch;font-size:17px}
+nav{background:var(--bg);border-bottom:1px solid var(--card);z-index:2}
+nav div{display:flex;gap:8px;overflow-x:auto;scrollbar-width:thin;padding:10px max(16px,calc((100vw - 1240px)/2))}
+nav a{flex:none;display:flex;align-items:center;min-height:44px;padding:0 14px;border-radius:4px;background:var(--card);color:var(--ink);text-decoration:none;font-weight:600}
+nav a:hover{background:var(--field);color:#17120e}
+main{padding:0 max(16px,calc((100vw - 1240px)/2)) 56px}
+section{padding-top:36px}
+h2{font-size:32px;margin-bottom:14px}
+.grelha{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,270px),1fr));gap:18px 14px}
+.grelha button{display:block;width:100%;padding:0;border:0;background:none;color:inherit;font:inherit;font-weight:600;text-align:start;cursor:zoom-in}
+.grelha img{display:block;width:100%;aspect-ratio:3/2;object-fit:cover;background:var(--card);border-radius:4px;margin-bottom:6px}
+.grelha .larga{aspect-ratio:16/9}.grelha .toda{object-fit:contain;background:#1d2126}
+.grelha button:hover img{outline:3px solid var(--field)}
+:focus-visible{outline:3px solid var(--field);outline-offset:3px}
+dialog{width:100%;height:100%;max-width:none;max-height:none;margin:0;padding:0;border:0;background:#101213;color:#f1efec}
+dialog[open]{display:grid;grid-template-rows:minmax(0,1fr) auto}
+.fita{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;scrollbar-width:none}
+.fita img{flex:0 0 100%;width:100%;height:100%;object-fit:contain;scroll-snap-align:center;scroll-snap-stop:always}
+.barra{display:flex;align-items:center;gap:8px;padding:10px 16px}
+.barra p{flex:1;margin:0;font-weight:600}.barra small{display:block;font-size:14px;font-weight:400;color:#a9adae}
+.barra button{min-height:44px;min-width:44px;padding:0 14px;border:0;border-radius:4px;background:#2b3033;color:#f1efec;font:600 16px Barlow,"Segoe UI",sans-serif;cursor:pointer}
+.barra button:hover{background:var(--field);color:#17120e}
+@media(max-width:600px){.grelha{grid-template-columns:repeat(2,minmax(0,1fr));gap:14px 10px}.grelha button{font-size:15px;line-height:1.3}.barra button{padding:0 10px}}
+@media(min-width:900px){nav{position:sticky;top:0}html{scroll-padding-top:72px}}
+</style>
+</head>
+<body>
+<!-- Esta página é a versão oficial deste documento desde 29 de dezembro de 2026. Muda-se aqui, neste ficheiro. -->
+<a href="index.html" style="display:inline-block;padding:10px 16px;font-weight:600;color:inherit">← Todos os documentos</a>
+<header>
+<img class="capa" src="imagens/galeria/fabrica-exterior.jpg" alt="A fábrica vista de fora, ao fim do dia">
+<div class="faixa"><h1>Imagens do Factory</h1><p>As <span id="total">108</span> imagens criadas para o jogo, por tema. Carrega numa para a veres em grande.</p></div>
+</header>
+<nav aria-label="Temas"><div id="temas"></div></nav>
+<main id="tudo"></main>
+<dialog id="ver" aria-label="Imagem em grande">
+<div class="fita" id="fita" tabindex="-1"></div>
+<div class="barra"><p><span id="nome"></span><small id="conta"></small></p><button id="antes" aria-label="Imagem anterior">Anterior</button><button id="depois" aria-label="Imagem seguinte">Seguinte</button><button id="fechar">Fechar</button></div>
+</dialog>
+<script>
+{
+const G=[
+['fabrica','A fábrica',[['fabrica-exterior','A fábrica vista de fora'],['fabrica-terreno','O terreno à volta da fábrica'],['fabrica-terreno-em-3d','O terreno da fábrica em 3D'],['andar-1-bracos','Andar a pé, com os braços à vista']]],
+['maquinas','Máquinas',[['braco-3-niveis','Braço: três níveis de melhoria'],['maquina-1-braco-robo','Braço de corte'],['maquina-2-broca','Broca'],['maquina-3-torno','Torno'],['maquina-4-prensa','Prensa'],['maquina-5-rotador','Rotador']]],
+['tapetes','Tapetes',[['tapete-1-simples','Simples'],['tapete-2-borracha','Tela de borracha'],['tapete-3-rolos','Rolos de aço'],['tapete-4-roldanas','Roldanas'],['tapete-5-laminas','Lâminas de aço'],['tapete-6-malha','Malha de arame'],['tapete-7-modular','Modular azul'],['tapete-8-curva','Curva'],['tapete-9-elevacao','Canto com elevação'],['tapete-10-prato','Prato giratório'],['tapete-11-esferas','Mesa de esferas'],['tapete-12-desviador','Desviador'],['tapete-13-ponte','Ponte']]],
+['estacoes','Estações',[['estacao-5-entrada','Entrada'],['estacao-2-controlo','Controlo'],['inspecao-1-ecra','Inspeção com ecrã'],['estacao-1-entregas','Entregas']]],
+['estantes','Estantes',[['estante-1-materia-prima','Matéria-prima'],['estante-2-pecas','Peças'],['estante-3-madeira','Madeira'],['estante-4-ferro','Ferro'],['estante-5-aluminio','Alumínio'],['estante-6-areia','Areia'],['estante-7-cobre','Cobre'],['estante-8-plastico','Plástico'],['estante-9-tinta','Tinta']]],
+['empilhadoras','Empilhadoras',[['empilhadora-1-condutor','Com condutor'],['empilhadora-2-automatica','Automática'],['empilhadora-3-retratil','Retrátil'],['empilhadora-4-corredor','De corredor estreito'],['empilhadora-5-rasteira','Rasteira'],['empilhadora-6-bidoes','De bidões']]],
+['elevadores','Elevadores',[['elevador-1-mesa','Mesa elevatória'],['elevador-2-garfos','De garfos'],['elevador-3-espiral','Espiral'],['elevador-4-rampa','Rampa']]],
+['fornos','Fornos de vidro',[['forno-1-tunel','De túnel'],['forno-2-eletrico','Elétrico'],['forno-3-cuba','De cuba']]],
+['pintura','Pintura',[['tinta-1-tanques','Tanques'],['tinta-2-misturadora','Misturadora'],['tinta-3-robo','Cabine com robô']]],
+['pre','Pré-processamento',[['preprocessamento-1-serra-barras','Serra de barras'],['preprocessamento-2-guilhotina','Guilhotina'],['preprocessamento-3-serracao','Serração'],['preprocessamento-4-desenrolador','Desenrolador de chapa'],['preprocessamento-5-moinho','Moinho de plástico'],['preprocessamento-6-mesa-vidro','Mesa de corte de vidro'],['preprocessamento-7-mesa-rolos','Mesa de rolos'],['preprocessamento-8-ponte-rolante','Ponte rolante'],['preprocessamento-9-estante-bracos','Estante de braços']]],
+['falta','Máquinas por fazer',[['falta-01-forno-de-plastico','Forno de plástico'],['falta-02-enroladora','Enroladora de fio'],['falta-03-rebitadora','Rebitadora'],['falta-04-rebarbadora','Rebarbadora'],['falta-05-aparafusadora','Aparafusadora'],['falta-06-tunel-de-secagem','Túnel de secagem'],['falta-07-valvula','Válvula dos tubos'],['falta-08-contentor-de-sucata','Contentor de sucata'],['falta-09-estante-de-sobras','Estante de sobras'],['falta-10-sensor-laser','Laser que deteta peças'],['falta-11-contador','Contador'],['falta-12-camara','Câmara'],['falta-13-leitor-de-pedidos','Leitor de pedidos'],['falta-14-semaforo-e-sirene','Semáforo com sirene'],['falta-15-botao','Botão'],['falta-16-oleo-de-corte','Óleo de corte'],['falta-17-grampo-de-fixacao','Grampo de fixação'],['falta-18-camara-no-braco','Câmara no braço'],['falta-19-pinca-macia','Pinça macia'],['empacotadora-1','Embalagem em caixas'],['obra-7-braco-montagem','Braço de montagem']]],
+['obra','Peças gigantes',[['obra-1-calandra','Calandra'],['obra-2-molde','Molde'],['obra-3-berco','Berço de rolos'],['obra-4-ponte','Ponte rolante'],['obra-5-robo-carris','Robô em carris'],['obra-6-portao-camiao','Saída no camião']]],
+['garagem','Trabalho manual',[['manual-1-serrote','Serrote'],['manual-2-berbequim','Berbequim de coluna'],['manual-3-torno','Torno de pedal'],['manual-4-prensa','Prensa manual'],['manual-5-plaina','Plaina e formão'],['manual-6-martelo','Martelo, cola e grampos'],['manual-7-pintura','Pintura à mão'],['manual-8-carrinho','Carrinho de mão']]],
+['manutencao','Manutenção',[['manutencao-1-braco-aberto','Braço aberto'],['manutencao-2-tirar-porca','Tirar as porcas'],['manutencao-3-pecas-bancada','Peças na bancada']]],
+['chao','Chão e paredes',[['chao-1-betao-gasto','Betão gasto'],['chao-2-betao-polido','Betão polido'],['chao-3-resina-cinza','Resina cinzenta'],['chao-4-resina-verde','Resina verde'],['parede-1-paineis','Parede de painéis'],['parede-2-chapa','Parede de chapa'],['parede-3-tijolo','Parede de tijolo'],['parede-4-betao','Parede de betão'],['parede-5-blocos','Parede de blocos'],['parede-6-cassetes','Parede de cassetes']]],
+['decoracao','Decoração',[['decoracao-1-extintor','Extintor'],['decoracao-2-quadro','Quadro elétrico'],['decoracao-3-calhas','Calhas e condutas'],['decoracao-4-protecoes','Proteções']]],
+['pecas','Peças e encomendas',[['lampiao','Lampião'],['mesa-de-cafe','Mesa de café'],['passos-flor','Desenhar a flor da Base'],['objetos','Primeiros objetos']],'toda'],
+['menus','Menus',[['menus-A-inicio','Estilo A: início'],['menus-A-jogo','Estilo A: jogo'],['menus-B-inicio','Estilo B: início'],['menus-B-jogo','Estilo B: jogo'],['menus-C-inicio','Estilo C: início'],['menus-C-jogo','Estilo C: jogo'],['menus-C-1-jogo','Estilo C: jogo, segunda versão'],['menus-C-2-maquinas','Estilo C: máquinas'],['menus-C-3-adicionar-maquina','Estilo C: adicionar máquina'],['menus-C-4-editar-maquina','Estilo C: editar máquina'],['menus-C-5-material','Estilo C: material'],['menus-C-6-pedidos','Estilo C: pedidos'],['menus-C-7-melhorias','Estilo C: melhorias'],['menus-C-8-contas','Estilo C: contas']],'larga']];
+const $=i=>document.getElementById(i),L=[];
+$('temas').innerHTML=G.map(g=>`<a href="#${g[0]}">${g[1]}</a>`).join('');
+$('tudo').innerHTML=G.map(g=>`<section id="${g[0]}"><h2>${g[1]}</h2><div class="grelha">${g[2].map(([f,n])=>{L.push([f,n,g[1]]);return `<button data-i="${L.length-1}"><img class="${g[3]||''}" loading="lazy" decoding="async" src="imagens/galeria/${f}.jpg" alt="">${n}</button>`}).join('')}</div></section>`).join('');
+$('total').textContent=L.length;
+$('fita').innerHTML=L.map(([f,n])=>`<img loading="lazy" data-f="${f}" alt="${n}">`).join('');
+const fita=$('fita'),ver=$('ver'),imgs=fita.children;let a=0;
+const mostra=i=>{a=i;for(const k of[i,i+1,i-1]){const m=imgs[k];if(m&&!m.src)m.src=`imagens/galeria/${m.dataset.f}.jpg`}$('nome').textContent=L[i][1];$('conta').textContent=`${L[i][2]} · ${i+1} de ${L.length}`;$('antes').disabled=!i;$('depois').disabled=i===L.length-1};
+const vai=i=>{if(i<0||i>=L.length)return;mostra(i);fita.scrollTo({left:i*fita.clientWidth,behavior:'instant'})};
+$('tudo').onclick=e=>{const b=e.target.closest('button');if(b){ver.showModal();vai(+b.dataset.i)}};
+fita.onscroll=()=>{const i=Math.round(fita.scrollLeft/fita.clientWidth);if(ver.open&&i!==a&&L[i])mostra(i)};
+$('antes').onclick=()=>vai(a-1);$('depois').onclick=()=>vai(a+1);$('fechar').onclick=()=>ver.close();
+ver.onkeydown=e=>{const d={ArrowLeft:-1,ArrowRight:1}[e.key];if(d){e.preventDefault();vai(a+d)}};
+ver.onclose=()=>document.querySelector(`[data-i="${a}"]`)?.focus();
+addEventListener('resize',()=>{if(ver.open)vai(a)});
+}
+</script>
+</body>
+</html>

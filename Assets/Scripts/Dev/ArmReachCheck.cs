@@ -223,6 +223,7 @@ namespace Factory
             yield return Until(() => all[1].Refusing != null, 90);
             g.rig.LookAt(new Vector3(6, 0.9f, 11.5f), 7, -30, 28);
             g.hud.ShowCard(all[1]);
+            g.hud.Details = true;
             yield return Wait(0.8f);
             Shot("alcance_detalhes");
             yield return Wait(0.2f);
@@ -231,6 +232,7 @@ namespace Factory
             yield return ClickUi("about-extend");
             yield return Wait(0.5f);
             Check(all[1].Extended && !Seen(Root.Q("about-extend")), "um clique compra-a");
+            g.hud.Open(Hud.Window.None);
             yield return Until(() => all[1].Made > 1, 60);
             Check(all[1].Made > 1, "e a máquina arranca");
             g.hud.ShowCard(null);

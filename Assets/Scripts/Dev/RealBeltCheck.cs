@@ -422,6 +422,110 @@ namespace Factory.Dev
             if (!b.Reflected) Fail("o metal ficou sem o reflexo do pavilhão");
             if (folder != null) Directory.CreateDirectory(folder);
 
+            if (Array.IndexOf(Environment.GetCommandLineArgs(), "-so-decoracao") >= 0)
+            {
+                yield return DecorCheck.Run(b, folder, Fail);
+                Debug.Log($"[Tapete] Só decoração: {(wrong == 0 ? "passou" : "FALHOU")}, {wrong} erros");
+                Application.Quit();
+                yield break;
+            }
+
+            if (Array.IndexOf(Environment.GetCommandLineArgs(), "-so-esticar") >= 0)
+            {
+                yield return StretchCheck.Run(Fail);
+                Debug.Log($"[Tapete] Só esticar: {(wrong == 0 ? "passou" : "FALHOU")}, {wrong} erros");
+                Application.Quit();
+                yield break;
+            }
+
+            if (Array.IndexOf(Environment.GetCommandLineArgs(), "-so-fora") >= 0)
+            {
+                yield return OutsideCheck.Run(b, folder, Fail);
+                Debug.Log($"[Tapete] Só fora: {(wrong == 0 ? "passou" : "FALHOU")}, {wrong} erros");
+                Application.Quit();
+                yield break;
+            }
+
+            if (Array.IndexOf(Environment.GetCommandLineArgs(), "-so-rodar") >= 0)
+            {
+                yield return RotateCheck.Run(b, folder, Fail);
+                Debug.Log($"[Tapete] Só rodar: {(wrong == 0 ? "passou" : "FALHOU")}, {wrong} erros");
+                Application.Quit();
+                yield break;
+            }
+
+            if (Array.IndexOf(Environment.GetCommandLineArgs(), "-so-vidro") >= 0)
+            {
+                yield return GlassCheck.Run(b, folder, Fail);
+                Debug.Log($"[Tapete] Só vidro: {(wrong == 0 ? "passou" : "FALHOU")}, {wrong} erros");
+                Application.Quit();
+                yield break;
+            }
+
+            if (Array.IndexOf(Environment.GetCommandLineArgs(), "-so-visao") >= 0)
+            {
+                yield return VisionCheck.Run(b, folder, Fail);
+                Debug.Log($"[Tapete] Só inspeção nova: {(wrong == 0 ? "passou" : "FALHOU")}, {wrong} erros");
+                Application.Quit();
+                yield break;
+            }
+
+            if (Array.IndexOf(Environment.GetCommandLineArgs(), "-so-prep") >= 0)
+            {
+                yield return PrepCheck.Run(b, folder, Fail);
+                Debug.Log($"[Tapete] Só pré-processamento: {(wrong == 0 ? "passou" : "FALHOU")}, {wrong} erros");
+                Application.Quit();
+                yield break;
+            }
+
+            if (Array.IndexOf(Environment.GetCommandLineArgs(), "-so-garagem") >= 0)
+            {
+                yield return GarageCheck.Run(b, folder, Fail);
+                Debug.Log($"[Tapete] Só garagem: {(wrong == 0 ? "passou" : "FALHOU")}, {wrong} erros");
+                Application.Quit();
+                yield break;
+            }
+
+            if (Array.IndexOf(Environment.GetCommandLineArgs(), "-so-cruzar") >= 0)
+            {
+                yield return CrossCheck.Run(b, folder, Fail);
+                Debug.Log($"[Tapete] Só cruzar: {(wrong == 0 ? "passou" : "FALHOU")}, {wrong} erros");
+                Application.Quit();
+                yield break;
+            }
+
+            if (Array.IndexOf(Environment.GetCommandLineArgs(), "-so-alcance") >= 0)
+            {
+                yield return ReachCheck.Run(b, folder, Fail);
+                Debug.Log($"[Tapete] Só alcance: {(wrong == 0 ? "passou" : "FALHOU")}, {wrong} erros");
+                Application.Quit();
+                yield break;
+            }
+
+            if (Array.IndexOf(Environment.GetCommandLineArgs(), "-so-brocas") >= 0)
+            {
+                yield return DrillCheck.Run(b, folder, Fail);
+                Debug.Log($"[Tapete] Só brocas: {(wrong == 0 ? "passou" : "FALHOU")}, {wrong} erros");
+                Application.Quit();
+                yield break;
+            }
+
+            if (Array.IndexOf(Environment.GetCommandLineArgs(), "-so-manutencao") >= 0)
+            {
+                yield return ServiceCheck.Run(b, folder, Fail);
+                Debug.Log($"[Tapete] Só manutenção: {(wrong == 0 ? "passou" : "FALHOU")}, {wrong} erros");
+                Application.Quit();
+                yield break;
+            }
+
+            if (Array.IndexOf(Environment.GetCommandLineArgs(), "-so-luz") >= 0)
+            {
+                yield return LightCheck.Run(b, folder, Fail);
+                Debug.Log($"[Tapete] Só luz: {(wrong == 0 ? "passou" : "FALHOU")}, {wrong} erros");
+                Application.Quit();
+                yield break;
+            }
+
             var all = new System.Collections.Generic.List<MeshRenderer>();
             foreach (var t in new[] { b.Store.t, b.Entry.t, b.Truck.t, b.Rack.t, b.Belt.t, b.After.t, b.Last.t, b.Booth.t, b.Mixer.t, b.Tanks.t, b.Saw.t, b.Control.t, b.Exits[0].t, b.Exits[1].t, b.Exits[2].t, b.Bake.Entry.t, b.Bake.Exit.t }) all.AddRange(t.GetComponentsInChildren<MeshRenderer>(true));
             foreach (var r in all)

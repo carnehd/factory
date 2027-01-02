@@ -35,21 +35,21 @@ namespace Factory.Dev
             // Três bombas, três cores, uma cabine: seguem a par, viram juntos e cada um entra na sua entrada.
             var m = G.PlaceMachine(MachineBlueprint.Booth(0), C(14, 8), 2);
             var pumps = new[] { G.PlacePump(0, C(2, 3), 0), G.PlacePump(1, C(2, 4), 0), G.PlacePump(2, C(2, 5), 0) };
-            // Virada para -Z: a frente é (14, 7), com a esquerda em (15, 7) e a conduta em (15, 8).
-            Check(Tubes.InletCell(m, 0) == C(14, 7) && Tubes.InletCell(m, 1) == C(15, 7) && Tubes.InletCell(m, 2) == C(14, 8), "a cabine está virada para onde se quer");
+            // Virada para -Z: a frente é (14, 7) e (15, 7).
+            Check(m.cells.Contains(C(14, 7)) && m.cells.Contains(C(15, 7)), "a cabine está virada para onde se quer");
             int money = G.Money;
             var ways = new[]
             {
                 Way(C(2, 3), C(3, 3), C(3, 4), C(14, 4), C(14, 7)),
-                Way(C(2, 4), C(14, 4), C(14, 7), C(15, 7)),
-                Way(C(2, 5), C(3, 5), C(3, 4), C(14, 4), C(14, 8))
+                Way(C(2, 4), C(14, 4), C(14, 7)),
+                Way(C(2, 5), C(3, 5), C(3, 4), C(14, 4), C(14, 7))
             };
             string[] no = new string[3];
             for (int i = 0; i < 3; i++) { no[i] = tubes.Refuse(ways[i], hard); G.PlaceTube(ways[i], hard); }
             yield return Run(6);
             Check(no.All(n => n == null), "três tubos cabem na mesma célula: " + string.Join(" / ", no.Where(n => n != null)));
             Check(money - G.Money == ways.Sum(w => w.Length) * 8, $"cada um paga as suas células ({money - G.Money} €)");
-            Check(m.Piped == 3 && string.Join(" ", m.Inks) == "0 1 2", "cada um entra na sua entrada, com a sua cor: " + string.Join(" ", m.Inks));
+            Check(m.Piped == 3 && Colours(m) == "0 1 2", "cada um entra na sua entrada, com a sua cor: " + Colours(m));
             Check(tubes.All(C(8, 4)).Count == 3 && Lanes(C(8, 4), 1) == "0 1 2" && Lanes(C(10, 4), 3) == "0 1 2", "vão a par, sem trocar de ordem: " + Lanes(C(8, 4), 1));
             Check(Lanes(C(14, 6), 0) == "2 1 0", "e viram juntos: " + Lanes(C(14, 6), 0));
             Check(tubes.Touching().Count == 0, "nenhum toca noutro: " + string.Join(" ", tubes.Touching()));
@@ -72,7 +72,7 @@ namespace Factory.Dev
             int cost = G.FlushCost(pumps[1], 5);
             Check(cost == Mathf.CeilToInt(middle.Count * 0.5f) && G.InkPump(pumps[1], 5), $"mudar a cor de uma bomba só perde a tinta do tubo dela ({cost} €)");
             yield return Run(6);
-            Check(string.Join(" ", m.Inks) == "0 5 2", "e os outros ficam na mesma: " + string.Join(" ", m.Inks));
+            Check(Colours(m) == "0 2 5", "e os outros ficam na mesma: " + Colours(m));
             money = G.Money;
             Check(G.CutTubes(middle) == middle.Count * 4 && m.Piped == 2 && tubes.All(C(8, 4)).Count == 2, "apagar o do meio deixa os outros dois");
             Check(G.PlaceTube(ways[1], soft), "o de plástico volta a caber entre os dois de aço");
@@ -112,11 +112,11 @@ namespace Factory.Dev
             {
                 int fine = 0, tried = 0;
                 for (int d = 0; d < 4; d++)
-                for (int n = 0; n < 3; n++)
+                for (int n = 0; n < 4; n++)
                 {
                     Clean();
                     var b = G.PlaceMachine(MachineBlueprint.Booth(0), C(14, 8), rot);
-                    var door = Tubes.InletCell(b, n) + Dir.Cell(d);
+                    var door = b.cells[n] + Dir.Cell(d);
                     if (b.cells.Contains(door)) continue;
                     tried++;
                     var far = door + Dir.Cell(d) * 3;
@@ -129,7 +129,7 @@ namespace Factory.Dev
                     var ok = false;
                     string last = "";
                     // O jogo tenta as entradas até achar as que não obrigam a cruzar.
-                    foreach (var order in new[] { "012", "021", "102", "120", "201", "210" })
+                    foreach (var order in new[] { "012" })
                     {
                         int put = 0;
                         for (int s = -1; s <= 1; s++)
@@ -139,7 +139,7 @@ namespace Factory.Dev
                             if (s != 0) head.Add(far - Dir.Cell(d));
                             head.Add(far - Dir.Cell(d) * 2);
                             head.Add(door);
-                            var rest = tubes.Route(head, Tubes.InletCell(b, order[s + 1] - '0'));
+                            var rest = tubes.Route(head, b.cells[n]);
                             if (rest != null && tubes.Refuse(head.Concat(rest).ToArray(), hard) == null && G.PlaceTube(head.Concat(rest).ToArray(), hard)) put++; else break;
                         }
                         last += $" {order}: {put}, {b.Piped}, tocam-se {string.Join(" ", tubes.Touching())};";
@@ -149,11 +149,11 @@ namespace Factory.Dev
                     if (ok) fine++;
                     else Debug.Log($"[Jogo] cabine para {rot}: não chegam três juntos à entrada {n} pelo lado {d}:{last}");
                 }
-                Check(fine == tried && tried == 6, $"virada para {rot}, os três chegam juntos à cabine por qualquer lado ({fine} de {tried})");
+                Check(fine == tried && tried == 8, $"virada para {rot}, os três chegam juntos à cabine por qualquer lado ({fine} de {tried})");
             }
 
             // Muitos tubos ao calhas: nunca se tocam, e mexer num não muda os outros.
-            var rnd = new System.Random(4);
+            var rnd = new System.Random(int.TryParse(System.Environment.GetEnvironmentVariable("FSEED"), out int seed) ? seed : 4);
             int laid = 0, crowded = 0, touching = 0, broken = 0, longest = 0;
             float slow = 0, judge = 0, lay = 0;
             string why = "", where = "";
@@ -170,7 +170,7 @@ namespace Factory.Dev
                     int legs = rnd.Next(1, 4);
                     for (int l = 0; l < legs; l++)
                     {
-                        var to = l == legs - 1 && rnd.Next(3) == 0 && Cabin is Machine b ? Tubes.InletCell(b, rnd.Next(3)) : C(rnd.Next(4, 20), rnd.Next(2, 13));
+                        var to = l == legs - 1 && rnd.Next(3) == 0 && Cabin is Machine b ? b.cells[rnd.Next(4)] : C(rnd.Next(4, 20), rnd.Next(2, 13));
                         var clock = System.Diagnostics.Stopwatch.StartNew();
                         var way = tubes.Route(path, to);
                         slow = Mathf.Max(slow, (float)clock.Elapsed.TotalMilliseconds);
@@ -192,8 +192,8 @@ namespace Factory.Dev
                     laid++;
                     longest = Mathf.Max(longest, path.Count);
                     if (alone && Nets(others) != before) { broken++; why = $"jogo {game}, tubo {i}: mudou outro, {string.Join(" ", path)}, ao lado {tubes.Beside(path, hard)}"; }
-                    if (tubes.Touching() is { Count: > 0 } bad) { if (touching++ == 0) where = $"jogo {game}, tubo {i}: tocam-se em {bad[0]}: {string.Join(" / ", tubes.All(bad[0]).Select(t => $"{t.links}:{t.Lane(0)},{t.Lane(1)},{t.Lane(2)},{t.Lane(3)}"))}{(tubes.Inlet(bad[0]) is Machine z ? " cabine " + z.rot : "")}"; }
-                    if (G.grid.tubes.Values.Any(t => t.Count > 3)) broken++;
+                    if (tubes.Touching() is { Count: > 0 } bad) { if (touching++ == 0) where = $"por {string.Join(" ", path)}, sem cabine {Cabin == null || !Cabin.cells.Contains(bad[0])}; jogo {game}, tubo {i}: tocam-se em {bad[0]}: {string.Join(" / ", tubes.All(bad[0]).Select(t => $"{t.links}:{t.Lane(0)},{t.Lane(1)},{t.Lane(2)},{t.Lane(3)}"))}{(tubes.Inlet(bad[0]) is Machine z ? " cabine " + z.rot : "")}"; }
+                    if (G.grid.tubes.Any(t => t.Value.Count > tubes.Most(t.Key))) { if (broken++ == 0) why = $"jogo {game}, tubo {i}: tubos a mais numa célula"; }
                     if (rnd.Next(5) == 0)
                     {
                         var all = G.grid.tubes.Values.SelectMany(t => t).ToList();

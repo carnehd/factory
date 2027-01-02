@@ -12,13 +12,22 @@ namespace Factory
         /// <summary>Peças em cada carga, que é o que uma empilhadora leva de uma vez.</summary>
         public const int LoadSize = 6;
         public static readonly int[] Amounts = { 6, 12, 18, 24, 36, 48 };
-        public static readonly Substance[] Materials = { Substance.Madeira, Substance.Ferro, Substance.Alumínio, Substance.Vidro, Substance.Areia };
+        public static readonly Substance[] Materials = { Substance.Madeira, Substance.Ferro, Substance.Alumínio, Substance.Cobre, Substance.Plástico, Substance.Vidro, Substance.Areia };
+        /// <summary>Os que podem andar num tapete tal como chegam: o grão de plástico vai direto para a máquina.</summary>
+        public static readonly Substance[] OnBelts = System.Array.FindAll(Materials, m => m != Substance.Plástico);
         public static readonly RawForm[] Forms = { RawForm.Cubo, RawForm.Cilindro, RawForm.Barra, RawForm.Varão, RawForm.Rolo, RawForm.Tábua, RawForm.Chapa };
-        static readonly RawForm[] onlySheets = { RawForm.Chapa };
-        /// <summary>As formas em que se compra cada material. O vidro só vem em chapas: as outras fazem-se no forno.</summary>
-        public static RawForm[] FormsOf(Substance m) => m == Substance.Vidro ? onlySheets : Forms;
+        static readonly RawForm[] onlySheets = { RawForm.Chapa }, onlyGrain = { RawForm.Cubo }, copper = { RawForm.Varão, RawForm.Chapa, RawForm.Rolo }, copperParts = { RawForm.Varão, RawForm.Chapa };
+        /// <summary>As formas em que se compra cada material. O vidro só vem em chapas: as outras fazem-se no forno. O cobre não vem em cubos.</summary>
+        public static RawForm[] FormsOf(Substance m) => m switch { Substance.Vidro => onlySheets, Substance.Cobre => copper, Substance.Areia or Substance.Plástico => onlyGrain, _ => Forms };
+        /// <summary>Destas, as que se trabalham numa máquina e andam num tapete: o fio e o grão ficam de fora.</summary>
+        public static RawForm[] PartsOf(Substance m) => m == Substance.Cobre ? copperParts : FormsOf(m);
+        /// <summary>Só se compra de uma maneira: não há forma a escolher.</summary>
+        public static bool Single(Substance m) => FormsOf(m).Length == 1;
         /// <summary>Esta forma neste material ou, se não se vender assim, a que se vende.</summary>
-        public static RawKind Kind(RawForm f, Substance m) => m == Substance.Areia ? RawKind.Sand : new RawKind(m == Substance.Vidro ? RawForm.Chapa : f, m);
+        public static RawKind Kind(RawForm f, Substance m) => Fit(f, m, FormsOf(m));
+        /// <summary>O mesmo, mas só com o que anda num tapete.</summary>
+        public static RawKind Part(RawForm f, Substance m) => Fit(f, m, PartsOf(m));
+        static RawKind Fit(RawForm f, Substance m, RawForm[] of) => new RawKind(System.Array.IndexOf(of, f) >= 0 ? f : of[0], m);
 
         /// <summary>Portão na parede da frente e corredor lá fora, ao longo das cargas.</summary>
         public const int GateWest = -9, GateEast = -7, LaneSouth = -5;
@@ -40,6 +49,22 @@ namespace Factory
         /// <summary>As máquinas de reciclar vidro: deixam caixas de areia para arrumar.</summary>
         public readonly List<GlassPlant> crushers = new List<GlassPlant>();
 
+        /// <summary>As máquinas do fim da linha.</summary>
+        public readonly List<Gear> gears = new List<Gear>();
+        /// <summary>A empilhadora consegue chegar ao que esta máquina tem para levar?</summary>
+        public bool Reaches(Gear g) => Reached.Contains(g.Stand) && Reached.Contains(g.Before);
+        /// <summary>O que está mais perto e que esta empilhadora pode ir buscar para levar para fora, ou null.</summary>
+        public Gear NextHaul(Forklift who)
+        {
+            Gear best = null;
+            foreach (var g in gears)
+            {
+                if (!g.Waiting || g.fetcher != null && g.fetcher != who || !Reaches(g) || !who.Serves(g.Stand) || !who.Serves(GateInside)) continue;
+                if (best == null || (g.StandWorld - who.Position).sqrMagnitude < (best.StandWorld - who.Position).sqrMagnitude) best = g;
+            }
+            return best;
+        }
+
         /// <summary>A empilhadora consegue chegar à caixa desta máquina?</summary>
         public bool Reaches(GlassPlant p) => Reached.Contains(p.Stand) && Reached.Contains(p.BoxCell) && Reached.Contains(p.cell + Dir.Cell(p.rot) * 3);
 
@@ -54,6 +79,21 @@ namespace Factory
             }
             return best;
         }
+        /// <summary>Os depósitos das máquinas que a empilhadora enche.</summary>
+        public readonly List<Supply> supplies = new List<Supply>();
+        public bool Reaches(Supply s) => s.Near(Reached.Contains);
+        /// <summary>O depósito mais vazio que esta empilhadora pode encher agora, com este número de sacos ou menos, ou null.</summary>
+        public Supply NextSupply(Forklift who, float low)
+        {
+            Supply best = null;
+            foreach (var s in supplies)
+            {
+                if (!s.Hungry(Mathf.Min(low, s.low)) || s.fetcher != null && s.fetcher != who || !Reaches(s) || !who.Serves(s.Stand) || StockOf(s.kind, who.Position, who) == null) continue;
+                if (best == null || s.Stock < best.Stock) best = s;
+            }
+            return best;
+        }
+
         /// <summary>O que o jogador quer na primeira entrada.</summary>
         public RawKind Wanted { get => docks[0].Wanted; set => docks[0].Wanted = value; }
         /// <summary>Carga lá fora que não tem estante onde caiba.</summary>
@@ -321,6 +361,35 @@ namespace Factory
         /// <summary>Porque é que a estante não pode ficar aqui, ou null se pode.</summary>
         public string Refuse(Vector2Int origin, int rot)
         {
+            if (NoShelf(origin, rot) is string no) return no;
+            // Todas as estantes têm de continuar ao alcance das empilhadoras.
+            extra.UnionWith(Shelf.Footprint(origin, rot));
+            var now = Flood();
+            bool open = now.Contains(Shelf.Stand(origin, rot)) && StillOpen(now);
+            extra.Clear();
+            return open ? null : "Aqui fechava o caminho até outra estante.";
+        }
+
+        /// <summary>
+        /// Porque é que estas estantes e entradas não podem ficar aqui todas ao mesmo tempo, ou null. ovals são as células dos tapetes ovais
+        /// que vêm com elas.
+        /// </summary>
+        public string RefuseAll(List<(Vector2Int at, int rot)> racks, List<(Vector2Int at, int rot, bool open)> tables, HashSet<Vector2Int> ovals)
+        {
+            foreach (var (at, rot) in racks) if (NoShelf(at, rot) is string no) return no;
+            foreach (var (at, rot, open) in tables) if (NoTable(at, rot, open, ovals) is string no) return no;
+            extra.UnionWith(ovals);
+            foreach (var (at, rot) in racks) extra.UnionWith(Shelf.Footprint(at, rot));
+            foreach (var (at, rot, _) in tables) extra.UnionWith(Dock.Footprint(at, rot));
+            var now = Flood();
+            bool clear = racks.TrueForAll(r => now.Contains(Shelf.Stand(r.at, r.rot))) && tables.TrueForAll(t => now.Contains(Dock.StandAt(t.at, t.rot))) && StillOpen(now);
+            extra.Clear();
+            return clear ? null : "Aqui as empilhadoras ficavam sem caminho.";
+        }
+
+        /// <summary>O mesmo que Refuse, sem ver o caminho.</summary>
+        string NoShelf(Vector2Int origin, int rot)
+        {
             var cells = Shelf.Footprint(origin, rot);
             if (cells.Exists(c => !FactoryGrid.InStore(c))) return "As estantes ficam na zona delas, dentro da linha azul. Aumenta-a em Espaço.";
             if (cells.Exists(Taken)) return "Já lá está uma estante.";
@@ -328,13 +397,7 @@ namespace Factory
             var aisle = Shelf.Aisle(origin, rot);
             if (aisle.Exists(c => !FactoryGrid.InStore(c) || Taken(c))) return "Falta espaço à frente: a empilhadora precisa de 3 células livres.";
             foreach (var s in shelves) if (s != moving && Shelf.Aisle(s.origin, s.rot).Exists(cells.Contains)) return "Aqui tapava a frente de outra estante.";
-            if (cells.Exists(c => trucks.Exists(f => f.Uses(c)))) return "Vem aí uma empilhadora. Espera que ela passe.";
-            // Todas as estantes têm de continuar ao alcance das empilhadoras.
-            foreach (var c in cells) extra.Add(c);
-            var now = Flood();
-            bool open = now.Contains(Shelf.Stand(origin, rot)) && StillOpen(now);
-            extra.Clear();
-            return open ? null : "Aqui fechava o caminho até outra estante.";
+            return cells.Exists(c => trucks.Exists(f => f.Uses(c))) ? "Vem aí uma empilhadora. Espera que ela passe." : null;
         }
 
         /// <summary>Porque é que a zona das estantes não pode ficar sem estas células, ou null se pode.</summary>
@@ -387,18 +450,24 @@ namespace Factory
 
         string NoDock(Vector2Int cell, int rot, bool open)
         {
-            if (FactoryGrid.Level(cell) != 0) return "As entradas ficam só no rés do chão.";
-            var cells = Dock.Footprint(cell, rot);
-            if (cells.Exists(c => !FactoryGrid.Inside(c) || Taken(c))) return $"Aqui não cabe. A {(open ? "área de carga" : "entrada")} ocupa 3 por 2 células livres.";
-            if (open && !(grid[cell + Dir.Cell(rot)] is Oval o && o.Fits(cell + Dir.Cell(rot), rot))) return "Encosta a área de carga a um lado direito de um tapete oval.";
-            if (!FactoryGrid.Inside(cell + Dir.Cell(rot))) return "À frente tem de haver lugar para um tapete.";
-            if (Dock.Aisle(cell, rot).Exists(c => !Walk(c))) return "Falta espaço atrás: a empilhadora precisa de 3 por 3 células livres.";
-            if (cells.Exists(KeepClearOfOthers)) return "Aqui tapava o caminho até outra entrada.";
-            if (cells.Exists(c => trucks.Exists(f => f.Uses(c)))) return "Vem aí uma empilhadora. Espera que ela passe.";
-            extra.UnionWith(cells);
+            if (NoTable(cell, rot, open) is string no) return no;
+            extra.UnionWith(Dock.Footprint(cell, rot));
             var now = Flood();
             if (!now.Contains(Dock.StandAt(cell, rot))) return "Daqui ao armazém não há caminho livre para a empilhadora.";
             return StillOpen(now) ? null : "Aqui fechava o caminho até outra entrada.";
+        }
+
+        /// <summary>O mesmo, sem ver o caminho. ovals são as células de tapetes ovais que ainda não estão postos.</summary>
+        string NoTable(Vector2Int cell, int rot, bool open, HashSet<Vector2Int> ovals = null)
+        {
+            if (FactoryGrid.Level(cell) != 0) return "As entradas ficam só no rés do chão.";
+            var cells = Dock.Footprint(cell, rot);
+            if (cells.Exists(c => !FactoryGrid.Inside(c) || Taken(c))) return $"Aqui não cabe. A {(open ? "área de carga" : "entrada")} ocupa 3 por 2 células livres.";
+            if (open && ovals?.Contains(cell + Dir.Cell(rot)) != true && !(grid[cell + Dir.Cell(rot)] is Oval o && o.Fits(cell + Dir.Cell(rot), rot))) return "Encosta a área de carga a um lado direito de um tapete oval.";
+            if (!FactoryGrid.Inside(cell + Dir.Cell(rot))) return "À frente tem de haver lugar para um tapete.";
+            if (Dock.Aisle(cell, rot).Exists(c => !Walk(c))) return "Falta espaço atrás: a empilhadora precisa de 3 por 3 células livres.";
+            if (cells.Exists(KeepClearOfOthers)) return "Aqui tapava o caminho até outra entrada.";
+            return cells.Exists(c => trucks.Exists(f => f.Uses(c))) ? "Vem aí uma empilhadora. Espera que ela passe." : null;
         }
 
         /// <summary>Porque é que uma coisa grande não pode ficar nestas células, por causa das empilhadoras, ou null.</summary>
@@ -628,6 +697,7 @@ namespace Factory
         {
             var ends = new List<Vector2Int> { GateInside };
             foreach (var d in docks) if (Reaches(d)) ends.Add(d.Stand);
+            foreach (var s in supplies) if (Reaches(s)) ends.Add(s.Stand);
             foreach (var end in ends)
             {
                 var back = new Dictionary<Vector2Int, (Vector2Int from, int way)> { [end] = (end, -1) };

@@ -14,7 +14,7 @@ namespace Factory
         public static void Set(bool on)
         {
             float hz = (float)Screen.currentResolution.refreshRateRatio.value;
-            QualitySettings.vSyncCount = 0;
+            QualitySettings.vSyncCount = on && Setup.Sync ? 1 : 0;
             Application.targetFrameRate = !on ? -1 : hz < 30 ? Fps : Mathf.Min(Fps, Mathf.RoundToInt(hz));
         }
 

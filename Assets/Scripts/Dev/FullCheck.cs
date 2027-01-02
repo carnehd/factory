@@ -355,7 +355,7 @@ namespace Factory.Dev
                 Debug.Log($"[Cheia] {Time.realtimeSinceStartup - from:0} s, {(g.Steps - steps) / 50f:0} s de jogo: {machines.Sum(m => m.Made)} trabalhos feitos, {machines.Count(m => m.Core.Skipped != null)} a queixar-se, {g.grid.entities.OfType<Belt>().Sum(b => b.on.Count)} peças nos tapetes, {g.grid.entities.OfType<Bin>().Sum(b => b.Gone)} chegaram ao fim, {g.warehouse.docks.Sum(d => d.Sent)} entraram, {g.warehouse.docks.Count(d => !g.warehouse.Reaches(d))} entradas sem caminho");
             }
             foreach (var why in machines.Where(m => m.Core.Skipped != null).GroupBy(m => m.bp.name + ": " + m.Core.Skipped).Take(12)) Debug.Log("[Cheia] " + why.Count() + " × " + why.Key);
-            Debug.Log($"[Cheia] {machines.Count} máquinas, {g.grid.entities.OfType<Belt>().Count()} tapetes");
+            Debug.Log($"[Cheia] {machines.Count} máquinas ({machines.Count(m => m.Clamps)} com grampo, {machines.Count(m => m.Oils)} com óleo, {machines.Count(m => m.Sees)} com câmara, {g.grid.entities.OfType<Gear>().Count()} do fim da linha), {g.grid.entities.OfType<Belt>().Count()} tapetes");
             if (Array.IndexOf(args, "-onde") >= 0) { yield return Where(g, machines); Application.Quit(0); yield break; }
             if (!Application.isBatchMode)
             {

@@ -159,7 +159,7 @@ namespace Factory
             {
                 title = Title, hint = "Sete peças, de todos os materiais. Faz cada uma na sua máquina, pinta a base de verde e a tampa de vermelho, e junta-as pela ordem da lista.",
                 raw = all[0].raw, quantity = 1, price = 1500, join = Fix(Fixing.Solda), target = last.joint.main, lastHint = last.how,
-                parts = parts.ToArray(), partNames = all.ConvertAll(p => p.name).ToArray(), partRaws = all.ConvertAll(p => p.raw).ToArray(), partHints = all.ConvertAll(p => p.how).ToArray(),
+                parts = parts.ToArray(), partNames = all.ConvertAll(p => p.name).ToArray(), partRaws = all.ConvertAll(p => p.raw).ToArray(), partHints = all.ConvertAll(p => p.how).ToArray(), partTools = all.ConvertAll(p => p.steps).ToArray(),
                 stages = steps.ConvertAll(s => s.joint.main).ToArray(), stageNames = steps.ConvertAll(s => s.name).ToArray(), stageHints = steps.ConvertAll(s => s.how).ToArray()
             };
         }

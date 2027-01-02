@@ -24,7 +24,7 @@ namespace Factory.Dev
             var tank = G.PlaceVat(VatKind.Depósito, C(12, 11), 0);
             Check(mix != null && tank != null && money - G.Money == 600 && mix.cells.Count == 2 && !G.grid.Free(C(9, 11)) && tank.cells.Count == 1, $"misturadora 400 € em 2 células, depósito 200 € em 1 ({money - G.Money} €)");
             Check(G.PlaceVat(VatKind.Misturadora, C(7, 11), 0) == null && G.PlaceVat(VatKind.Depósito, C(9, 11), 0) == null, "não cabem uma por cima da outra");
-            Check(G.hud.WalkState(mix) == "Escolhe a cor" && G.hud.WalkState(tank) == "Vazio", "acabadas de pôr: " + G.hud.WalkState(mix) + "; " + G.hud.WalkState(tank));
+            Check(G.hud.WalkState(mix) == "Escolhe a cor" && G.hud.WalkState(tank) == "Vazio: escolhe a cor", "acabadas de pôr: " + G.hud.WalkState(mix) + "; " + G.hud.WalkState(tank));
 
             // Tubos.
             Pump red = G.PlacePump(0, C(5, 11), 0), yellow = G.PlacePump(2, C(5, 13), 0), blue = G.PlacePump(1, C(5, 9), 0);

@@ -1178,6 +1178,10 @@ namespace Factory.EditorTools
             RealWalls();
             RealForklifts();
             RealFurnaces();
+            Decor();
+            Bits();
+            // Cópias com fotografia dos que ainda eram desenhados; só o mapa de testes as usa.
+            RealPhotoSkins.Make();
         }
 
         /// <summary>
@@ -1997,6 +2001,121 @@ namespace Factory.EditorTools
             t.Set(relief: 0.3f, dirt: 0.1f, wear: 0.15f, uneven: 0.3f);
             t.SetColor("_BaseColor", new Color(0.72f, 0.715f, 0.7f));
             EditorUtility.SetDirty(t);
+        }
+
+        /// <summary>Decoração: folha dos sinais, placa furada, e as marcas de pneus e de óleo no chão.</summary>
+        static void Decor()
+        {
+            Texture2D Map(string name) => AssetDatabase.LoadAssetAtPath<Texture2D>($"Assets/Art/Textures/{name}.png");
+            var paint = Map("PhotoPaintDetail") ? Map("PhotoPaintDetail") : Map("PaintDetail");
+            if (File.Exists("Fotos/sinais.png"))
+            {
+                const string path = "Assets/Art/Textures/RealSigns.png";
+                File.Copy("Fotos/sinais.png", path, true);
+                AssetDatabase.ImportAsset(path);
+                var imp = (TextureImporter)AssetImporter.GetAtPath(path);
+                imp.filterMode = FilterMode.Trilinear;
+                imp.anisoLevel = 8;
+                imp.alphaIsTransparency = true;
+                imp.wrapMode = TextureWrapMode.Clamp;
+                imp.SaveAndReimport();
+                var s = Coat("RealSigns", Map("RealSigns"), paint, 0.9f, 0.62f, 0);
+                s.Set(relief: 0.2f, dirt: 0.14f, wear: 0, uneven: 0.2f);
+                s.SetFloat("_Cutout", 0.5f);
+                EditorUtility.SetDirty(s);
+            }
+            // Oito furos de lado em 304 milímetros. Cada um tem a borda de baixo clara, que é onde a chapa apanha a luz.
+            var holes = Texture("RealPeg", 1024, 1024, false, (x, y) =>
+            {
+                float u = (x % 128 + 0.5f) / 128 - 0.5f, v = (y % 128 + 0.5f) / 128 - 0.5f, r = Mathf.Sqrt(u * u + v * v);
+                float hole = 1 - Ramp(0.168f, 0.184f, r), lip = Ramp(0.15f, 0.184f, r) * (1 - Ramp(0.19f, 0.215f, r)) * Mathf.Clamp01(-v * 5);
+                float k = Mathf.Lerp(0.9f + lip * 0.1f, 0.035f + 0.1f * Mathf.Clamp01(-v * 4) * Ramp(0.1f, 0.17f, r), hole);
+                return new Color(k, k, k, 1);
+            });
+            var m = Coat("RealPeg", holes, paint, 0.7f, 0.6f, 0);
+            m.Set(relief: 0.25f, dirt: 0.12f, wear: 0.4f, uneven: 0.2f);
+            m.SetTextureScale("_BaseMap", Vector2.one / 0.304f);
+            m.SetColor("_BaseColor", new Color(0.25f, 0.33f, 0.4f));
+            EditorUtility.SetDirty(m);
+
+            // Rasto de borracha: um metro de comprido em v, a largura do pneu em u.
+            var tyre = Texture("RealTyre", 256, 1024, false, (x, y) =>
+            {
+                float u = (x + 0.5f) / 256, v = (y + 0.5f) / 1024, side = Mathf.Abs(u - 0.5f) * 2;
+                // Blocos em espinha, com a ranhura do meio e a borda que carrega mais.
+                float lug = Mathf.Repeat(v * 22 + side * 1.5f + (u > 0.5f ? 0.5f : 0), 1);
+                float tread = Mathf.Lerp(0.5f, 1, Ramp(0, 0.1f, lug) * (1 - Ramp(0.7f, 0.82f, lug)));
+                float edge = 1 - Ramp(0.82f, 0.99f, side + (Cloud(u, v, 24, 3, 971) - 0.5f) * 0.22f);
+                float worn = Ramp(0.22f, 0.72f, Cloud(u, v, 5, 5, 972)), grain = Ramp(0.28f, 0.62f, Cloud(u, v, 90, 2, 973));
+                float streak = 0.6f + 0.4f * Cloud(u, 0.5f, 40, 2, 974);
+                float a = edge * tread * streak * (0.3f + worn * 0.7f) * (0.45f + grain * 0.55f) * (0.8f + 0.2f * Ramp(0.4f, 0.8f, side)) * (side < 0.05f ? 0.5f : 1);
+                return new Color(0.085f, 0.082f, 0.08f, a * 0.86f);
+            });
+            // Óleo: à esquerda o velho, que entrou no betão; à direita o fresco, com as cores na borda.
+            var oil = Texture("RealOil", 1024, 512, false, (x, y) =>
+            {
+                bool fresh = x >= 512;
+                float u = (x % 512 + 0.5f) / 512, v = (y + 0.5f) / 512, dx = u - 0.5f, dy = v - 0.5f;
+                int seed = fresh ? 981 : 991;
+                float r = Mathf.Sqrt(dx * dx + dy * dy) * 2 + (Cloud(u, v, fresh ? 4 : 3, fresh ? 3 : 5, seed) - 0.5f) * (fresh ? 0.95f : 0.7f);
+                if (!fresh)
+                {
+                    float body = 1 - Ramp(0.3f, 0.74f, r), halo = 1 - Ramp(0.55f, 0.86f, r), rim = Ramp(0.4f, 0.52f, r) * (1 - Ramp(0.52f, 0.68f, r));
+                    float a = halo * 0.3f + body * 0.6f + rim * 0.2f;
+                    a *= 0.62f + 0.5f * Cloud(u, v, 14, 4, 993);
+                    a *= 1 - Ramp(0.84f, 0.98f, Mathf.Max(Mathf.Abs(dx), Mathf.Abs(dy)) * 2);
+                    return new Color(0.16f, 0.135f, 0.11f, Mathf.Clamp01(a));
+                }
+                float pool = 1 - Ramp(0.44f, 0.465f, r), film = Ramp(0.36f, 0.45f, r) * (1 - Ramp(0.5f, 0.66f, r));
+                var rainbow = Color.HSVToRGB(Mathf.Repeat(r * 5.5f + Cloud(u, v, 6, 2, 985) * 0.4f, 1), 0.5f, 0.5f);
+                var c = Color.Lerp(new Color(0.045f, 0.036f, 0.028f), rainbow, film * 0.75f);
+                c.a = Mathf.Max(pool * 0.93f, film * 0.5f) * (1 - Ramp(0.88f, 0.99f, Mathf.Max(Mathf.Abs(dx), Mathf.Abs(dy)) * 2));
+                return c;
+            });
+            foreach (var (name, map) in new[] { ("RealTyre", tyre), ("RealOil", oil) })
+            {
+                m = Make(name, Own("Mark"));
+                m.SetTexture("_BaseMap", map);
+                m.SetFloat("_Smoothness", name == "RealTyre" ? 0.34f : 0.42f);
+                EditorUtility.SetDirty(m);
+            }
+            foreach (string name in new[] { "RealTyre", "RealOil" })
+            {
+                var imp = (TextureImporter)AssetImporter.GetAtPath($"Assets/Art/Textures/{name}.png");
+                imp.alphaIsTransparency = true;
+                if (name == "RealOil") imp.wrapMode = TextureWrapMode.Clamp;
+                imp.SaveAndReimport();
+            }
+        }
+
+        /// <summary>Brocas: aço escurecido, com o brilho da retificação nas pontas, nas guias e nos dentes.</summary>
+        static void Bits()
+        {
+            var detail = AssetDatabase.LoadAssetAtPath<Texture2D>("Assets/Art/Textures/SteelDetail.png");
+            var dark = Coat("RealBitDark", null, detail, 6, 0.8f, 0.9f);
+            dark.Set(relief: 0.15f, dirt: 0.04f, wear: 0.15f, uneven: 0.2f);
+            dark.SetColor("_BaseColor", new Color(0.3f, 0.3f, 0.32f));
+            EditorUtility.SetDirty(dark);
+            var ground = Coat("RealBitGround", null, detail, 8, 0.86f, 1);
+            ground.Set(relief: 0.12f, dirt: 0.02f, wear: 0.05f, uneven: 0.15f);
+            ground.SetColor("_BaseColor", new Color(0.8f, 0.79f, 0.77f));
+            EditorUtility.SetDirty(ground);
+        }
+
+        /// <summary>Só as brocas e o executável.</summary>
+        public static void BitsAndBuild()
+        {
+            Bits();
+            AssetDatabase.SaveAssets();
+            BuildWindows();
+        }
+
+        /// <summary>Só a decoração e o executável.</summary>
+        public static void DecorAndBuild()
+        {
+            Decor();
+            AssetDatabase.SaveAssets();
+            BuildWindows();
         }
 
         /// <summary>Só os tapetes de rolos, roldanas, lâminas, malha e elos, e o executável.</summary>

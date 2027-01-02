@@ -44,30 +44,5 @@ namespace Factory
             options.Add(Ui.Text($"Medidas em cm. Ocupa {s.CellsLong} × {s.CellsWide} células e custa {Ui.Euro(BufferRack.Price(s))}. Leva {BufferRack.CountOf(s, PartShape.Raw(new RawKind(RawForm.Cubo, Substance.Madeira)))} cubos inteiros{own}. Aceita um só tipo de peça de cada vez.", "value", "wrap"));
             if (s.Floors > 1) options.Add(Ui.Text("Com esta altura passa para o andar de cima, se o houver: lá também precisa do lugar livre.", "muted", "wrap"));
         }
-
-        void RackStrip(VisualElement row, BufferRack r)
-        {
-            var box = Boxed(row, "O que faz às peças");
-            for (int i = 0; i < BufferRack.Modes.Length; i++)
-            {
-                var m = (RackMode)i;
-                var b = Ui.Button(BufferRack.Modes[i], () => { r.Set(m); RefreshStrip(); }, "text", "tall");
-                b.name = "rack-mode-" + i;
-                b.EnableInClassList("on", r.Mode == m);
-                box.Add(b);
-            }
-            row.Add(Ui.Text(r.Mode switch
-            {
-                RackMode.Guardar => "Guarda as peças do tipo da primeira, até encher. As outras seguem em frente.",
-                RackMode.Devolver => "Devolve o que tem, uma a uma. O que chega segue em frente.",
-                _ => "Guarda quando a linha à frente está parada e devolve quando há lugar. Só um tipo de peça de cada vez."
-            }, "muted", "strip-say"));
-        }
-
-        Item RackItem(BufferRack r) => new Item
-        {
-            id = "placed-rack-" + game.grid.entities.OfType<BufferRack>().ToList().IndexOf(r), name = NameOf(r), pic = thumbs.Buffer(), state = () => StateOf(r), click = () => GoTo(r), on = shown == r,
-            sheet = to => Cells(to, ("shelf", "guardadas", () => r.Kept.ToString()), ("box", "cabem", () => r.Room.ToString()), ("bolt", "luz por dia", () => LightOf(r)))
-        };
     }
 }

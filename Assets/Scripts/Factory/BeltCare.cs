@@ -113,7 +113,7 @@ namespace Factory
             if (l.Slow && !l.Matched && !l.told) { l.told = true; game.hud.Toast($"Um elevador leva menos peças do que o tapete lhe entrega. Clica nele e depois em \"Acertar\".", true); }
             int cause = (l.Pace > Balance.GreenPace ? FastPace : 0) | (l.jam >= JamAfter ? Jammed : 0);
             bool busy = l.Carrying > 0;
-            if (busy) l.wear = Mathf.Min(1, l.wear + days / Balance.BeltLife * Balance.PaceWear(l.Pace) * ((cause & Jammed) != 0 ? Balance.JamWear : 1));
+            if (busy) l.wear = Mathf.Min(1, l.wear + days / Balance.BeltLife * Levels.Wear(Levels.Now) * Balance.PaceWear(l.Pace) * ((cause & Jammed) != 0 ? Balance.JamWear : 1));
             if (Auto && Balance.WearState(l.wear) > 0) l.wear = 0;
             int state = Balance.WearState(l.wear);
             float due = state == 3 ? Balance.BreakVeryWorn : Balance.BreakWorn, had = l.fault;

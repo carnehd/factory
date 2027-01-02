@@ -339,7 +339,7 @@ namespace Factory
         /// <summary>Segundos desde que acabou a última tarefa.</summary>
         float rested;
         /// <summary>O que está a fazer, para quem joga.</summary>
-        public string Doing => Serving != null ? (load != null ? "Abastece a " : "Busca material para a ") + store.NameOf(Serving).ToLower() : clearing != null ? "Vai buscar areia reciclada" : fetching && load == null ? "Vai ao pátio" : load != null ? "Arruma " + RawLoad.Title(load.kind, load.count).ToLower() : "À espera";
+        public string Doing => Serving != null ? (load != null ? "Abastece a " : "Busca material para a ") + store.NameOf(Serving).ToLower() : pouring != null ? pouring.Single ? load == null ? "Vai buscar um rolo de fio" : "Leva fio à enroladora" : load == null ? "Vai buscar grão de plástico" : "Leva grão ao forno de plástico" : clearing != null ? "Vai buscar areia reciclada" : hauling != null ? (load == null ? "Vai buscar " : "Leva ") + (hauling is Packing ? "uma palete de caixas" : "a sucata") : fetching && load == null ? "Vai ao pátio" : load != null ? "Arruma " + RawLoad.Title(load.kind, load.count).ToLower() : "À espera";
         /// <summary>O mesmo, a contar com o jogador.</summary>
         public string State => Manual ? "Conduzes tu" : Still ? "Parada" : Doing;
 
@@ -400,37 +400,94 @@ namespace Factory
             fetching = entered = false;
             while (true)
             {
-                var (dock, from, bay, sand) = Choose();
-                idle = dock == null && bay < 0 && sand == null;
+                var (dock, from, bay, sand, haul, pour) = Choose();
+                idle = dock == null && bay < 0 && sand == null && haul == null && pour == null;
                 if (dock != null) foreach (var _ in Feed(dock, from)) yield return true;
                 else if (bay >= 0) foreach (var _ in Receive(bay)) yield return true;
                 else if (sand != null) foreach (var _ in Clear(sand)) yield return true;
+                else if (haul != null) foreach (var _ in Haul(haul)) yield return true;
+                else if (pour != null) foreach (var _ in Fill(pour)) yield return true;
                 else foreach (var _ in Rest()) yield return true;
                 idle = false;
                 Serving = null;
                 Using = null;
                 fetching = entered = false;
-                if (dock != null || bay >= 0 || sand != null) (rested, claimed) = (0, null);
+                if (dock != null || bay >= 0 || sand != null || haul != null || pour != null) (rested, claimed) = (0, null);
                 else { idle = Works && (t.localPosition - Place).sqrMagnitude < 9; yield return true; }
             }
         }
 
-        public bool Busy => Serving != null || clearing != null || fetching || load != null || Still;
+        public bool Busy => Serving != null || clearing != null || hauling != null || pouring != null || fetching || load != null || Still;
         /// <summary>Já andam tantas quantas o armazém aguenta sem se estorvarem? As outras esperam estacionadas.</summary>
         bool Enough { get { if (store.trucks.Count < 3) return false; int n = 0; foreach (var o in store.trucks) if (o != this && o.Busy) n++; return n >= store.Useful; } }
 
-        (Dock dock, Shelf from, int bay, GlassPlant sand) Choose()
+        (Dock dock, Shelf from, int bay, GlassPlant sand, Gear haul, Supply pour) Choose()
         {
-            if (!Works || Enough) return (null, null, -1, null);
+            if (!Works || Enough) return (null, null, -1, null, null, null);
             // Com a mesa quase vazia a linha vai parar: é o primeiro de tudo.
-            if (Dock(Warehouse.LoadSize / 2, out var dock, out var from)) return (dock, from, -1, null);
+            if (Dock(Warehouse.LoadSize / 2, out var dock, out var from)) return (dock, from, -1, null, null, null);
+            if (Dry(2) is Supply empty) return (null, null, -1, null, null, empty);
             int bay = store.NextBay(out var homeless, this);
             Homeless = homeless;
-            if (bay >= 0 && !YardFull && store.yard.LoadAt(bay).kind is var k && !Hers(store.yard.BayWorld(bay), o => o.Works && store.Links(o, k))) return (null, null, bay, null);
+            if (bay >= 0 && !YardFull && store.yard.LoadAt(bay).kind is var k && !Hers(store.yard.BayWorld(bay), o => o.Works && store.Links(o, k))) return (null, null, bay, null, null, null);
             // Uma caixa de areia por levar pára a máquina de reciclar.
-            if (store.NextBox(this) is GlassPlant p && !Hers(p.StandWorld, o => o.Works && store.NextBox(o) == p)) return (null, null, -1, p);
-            if (Dock(Warehouse.LoadSize, out dock, out from)) return (dock, from, -1, null);
-            return (null, null, -1, null);
+            if (store.NextBox(this) is GlassPlant p && !Hers(p.StandWorld, o => o.Works && store.NextBox(o) == p)) return (null, null, -1, p, null, null);
+            // Um contentor cheio pára as sobras, e com elas a linha.
+            if (store.NextHaul(this) is Gear g && !Hers(g.StandWorld, o => o.Works && store.NextHaul(o) == g)) return (null, null, -1, null, g, null);
+            if (Dock(Warehouse.LoadSize, out dock, out from)) return (dock, from, -1, null, null, null);
+            return (null, null, -1, null, null, Dry(Warehouse.LoadSize * 2));
+        }
+
+        /// <summary>Um depósito de grão com este número de sacos ou menos, que nenhuma outra possa encher mais depressa.</summary>
+        Supply Dry(int low) => store.NextSupply(this, low) is Supply s && !Hers(s.StandWorld, o => o.Works && store.NextSupply(o, low) == s) ? s : null;
+
+        /// <summary>O depósito que está a encher.</summary>
+        Supply pouring;
+
+        /// <summary>De uma estante para o depósito de uma máquina: levanta os sacos acima da boca e despeja-os.</summary>
+        IEnumerable<bool> Fill(Supply to)
+        {
+            pouring = to;
+            to.fetcher = this;
+            var from = store.StockOf(to.kind, t.localPosition, this);
+            int slot = from.Ready(to.kind);
+            Using = from;
+            Keep(from, slot);
+            Vector3 at = from.SlotWorld(slot);
+            foreach (var _ in Go(Before(from, slot))) yield return true;
+            if (!from.removed) foreach (var _ in PickUp(at, from.Facing, () => from.removed ? null : to.Single ? from.TakeOne(slot) : from.Take(slot))) yield return true;
+            Using = null;
+            bool Right() => load != null && !to.Gone && !to.owner.shut && to.Takes(1) && store.Reaches(to);
+            if (Right()) foreach (var _ in Go(to.StandWorld, () => !Right())) yield return true;
+            if (Right())
+            {
+                Vector3 stand = t.localPosition;
+                working = true;
+                foreach (var _ in Turn(to.Facing)) yield return true;
+                foreach (var _ in Reaching(1)) yield return true;
+                foreach (var _ in Lift(to.Over)) yield return true;
+                if (Right()) foreach (var _ in Drive(to.Edge - Dir.World(Mathf.RoundToInt(to.Facing / 90)) * (plate + Arm * arm + load.Width))) yield return true;
+                if (Right())
+                {
+                    for (float w = 0; w < 0.8f; w += dt) yield return true;
+                    if (Right())
+                    {
+                        int over = to.Pour(load.count);
+                        if (over > 0) store.Store(load.kind, over);
+                        load.Destroy();
+                        load = null;
+                        Release();
+                        Fed++;
+                    }
+                }
+                foreach (var _ in Drive(stand)) yield return true;
+                foreach (var _ in Lift(Travel)) yield return true;
+                foreach (var _ in Reaching(0)) yield return true;
+                working = false;
+            }
+            if (load == null) Release();
+            LetGo();
+            foreach (var _ in PutAway()) yield return true;
         }
 
         bool Dock(int low, out Dock dock, out Shelf from)
@@ -482,6 +539,64 @@ namespace Factory
         {
             if (clearing != null && clearing.fetcher == this) clearing.fetcher = null;
             clearing = null;
+            if (pouring != null && pouring.fetcher == this) pouring.fetcher = null;
+            pouring = null;
+            if (hauling is Gear g) Abandon(g);
+        }
+
+        /// <summary>A máquina de onde vai buscar uma coisa para levar para fora.</summary>
+        Gear hauling;
+        /// <summary>Deixa de tratar desta máquina. O que ia nos garfos volta para o sítio.</summary>
+        internal void Abandon(Gear g)
+        {
+            if (hauling != g) return;
+            hauling = null;
+            if (g.fetcher == this) g.fetcher = null;
+            if (load is not { thing: not null }) return;
+            load = null;
+            if (!g.removed) g.Back();
+        }
+
+        /// <summary>Leva para fora o que esta máquina tem pronto, e traz de volta o que for para voltar.</summary>
+        IEnumerable<bool> Haul(Gear g)
+        {
+            hauling = g;
+            g.fetcher = this;
+            bool Gone() => hauling != g || !g.Waiting;
+            bool Lost() => hauling != g || load == null;
+            foreach (var _ in Go(g.StandWorld, Gone)) yield return true;
+            if (!Gone()) foreach (var _ in PickUp(g.LoadWorld, g.Facing, () => Gone() ? null : g.TakeAway())) yield return true;
+            if (!Lost())
+            {
+                fetching = true;
+                foreach (var _ in Queue()) yield return true;
+                if (!Lost()) foreach (var _ in Go(new Vector3(store.yard.BayWorld(0).x, 0, Warehouse.LaneSouth), Lost)) yield return true;
+                if (!Lost())
+                {
+                    g.Sold();
+                    if (!g.Returns) { load = null; LetGo(); }
+                }
+                for (float w = 0; w < 1.2f; w += dt) yield return true;
+                foreach (var _ in Go(store.Queue(this))) yield return true;
+                fetching = entered = false;
+            }
+            if (!Lost()) foreach (var _ in Go(g.StandWorld, Lost)) yield return true;
+            if (!Lost())
+            {
+                Vector3 stand = t.localPosition, at = g.LoadWorld;
+                working = true;
+                foreach (var _ in Turn(g.Facing)) yield return true;
+                foreach (var _ in Reaching(1)) yield return true;
+                foreach (var _ in Lift(at.y + Up)) yield return true;
+                if (!Lost()) foreach (var _ in Drive(Reach(at, load))) yield return true;
+                foreach (var _ in Lift(at.y + Low)) yield return true;
+                if (!Lost()) { load = null; g.Back(); }
+                foreach (var _ in Drive(stand)) yield return true;
+                foreach (var _ in Lift(Travel)) yield return true;
+                foreach (var _ in Reaching(0)) yield return true;
+                working = false;
+            }
+            LetGo();
         }
 
         /// <summary>Da máquina de reciclar vidro para uma estante de areia.</summary>
@@ -676,7 +791,7 @@ namespace Factory
                 // Já é da empilhadora. Se a estante for apagada agora, a carga não pode ir com ela.
                 load.t.SetParent(t.parent, true);
                 foreach (var _ in Drive(Reach(at, load))) yield return true;
-                load.t.SetParent(forks, true);
+                load?.t.SetParent(forks, true);
             }
             foreach (var _ in Lift(at.y + Up)) yield return true;
             foreach (var _ in Drive(stand)) yield return true;
@@ -795,7 +910,7 @@ namespace Factory
             if ((t.localPosition - place).sqrMagnitude < 0.1f) yield break;
             foreach (var o in store.trucks)
                 if (o != this && ((o.t.localPosition - place).magnitude < (store.trucks.Count > 2 ? 2 : 3.5f) || Crosses(o.Ahead(), place, 2.5f))) yield break;
-            foreach (var _ in Go(place, () => Choose() is var c && (c.dock != null || c.bay >= 0 || c.sand != null))) yield return true;
+            foreach (var _ in Go(place, () => Choose() is var c && (c.dock != null || c.bay >= 0 || c.sand != null || c.haul != null || c.pour != null))) yield return true;
         }
 
         /// <summary>Encosta num sítio fora do caminho da outra.</summary>

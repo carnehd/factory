@@ -1,0 +1,993 @@
+<!DOCTYPE html>
+<html lang="pt-PT">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Factory: prompts e resultados</title>
+<link rel="stylesheet" href="estilo.css">
+</head>
+<body>
+<!-- Esta página é a versão oficial deste documento desde 29 de dezembro de 2026. Muda-se aqui, neste ficheiro. -->
+<nav class="indice" id="indice"><a class="voltar" href="index.html">Todos os documentos</a></nav>
+<main>
+<h1 id="factory-prompts-e-resultados">Factory: prompts e resultados</h1>
+<p><time datetime="2026-12-27">27 de dezembro de 2026</time></p>
+<p>Cada tarefa entregue fica aqui com duas coisas: o prompt que a pediria de uma só vez e o resultado que esse prompt deu.</p>
+<h2 id="como-funciona">Como funciona</h2>
+<p>Regra dada pelo Helder a 27 de dezembro de 2026, para todas as sessões do jogo:</p>
+<blockquote><p>“sempre que terminarem uma tarefa quero que coloquem num doc central, uma prompt que permita fazer o pedido que eles fizerem [...] quando essa tarefa e entrege, mesmo depois de varias iteraçoes, quero um prmpt com o que eu deveria ter dito no inicio para chegar ao resultado final.”</p></blockquote>
+<ul>
+<li><strong>Quando:</strong> no fim de cada tarefa entregue, mesmo que tenha levado várias voltas e correções.</li>
+<li><strong>Quem:</strong> a sessão que fez a tarefa. Não precisa de pedir autorização para escrever aqui, e pode fazê-lo no fim, em segundo plano.</li>
+<li><strong>Onde:</strong> no fim da secção Entradas, por ordem de data. A mais recente fica em baixo.</li>
+<li><strong>O que não se faz:</strong> mudar ou apagar as entradas das outras sessões.</li>
+</ul>
+<h2 id="formato-de-cada-entrada">Formato de cada entrada</h2>
+<ol>
+<li><strong>Título:</strong> a data, o nome da sessão e a tarefa em poucas palavras.</li>
+<li><strong>Prompt:</strong> o que o Helder deveria ter dito no início para chegar ao resultado final. Junta o pedido original e tudo o que ele corrigiu ou decidiu pelo caminho, escrito como um só pedido, completo e pronto a copiar. Fica num bloco de código.</li>
+<li><strong>Resultado:</strong> o que ficou feito e onde está (comando para abrir, ficheiro ou ligação), em que estado ficou (por aprovar, aprovado, no jogo principal) e o que não foi testado.</li>
+<li><strong>Imagem:</strong> sempre que for possível, uma imagem do resultado final, no fim da entrada. Pedida pelo Helder a 27 de dezembro: “e se possovel adicioanr uma imagem do resultado finaçl”.</li>
+</ol>
+<h2 id="entradas">Entradas</h2>
+<h3 id="26-dez-2026-marta-imagem-de-um-objeto-só-com-formas">26 dez 2026 · Marta · Imagem de um objeto só com formas</h3>
+<p><strong>Prompt</strong></p>
+<pre><code class="language-text">Cria uma imagem realista de um objeto complexo feito só de formas básicas:
+cubos, blocos, cilindros, cones, esferas, cunhas, anéis e discos.
+Cerca de 13 peças, encaixadas umas nas outras, algumas a atravessar furos de outras.
+Mistura vários materiais e cores: madeira natural, madeira pintada de vermelho,
+azul, amarelo e verde, ferro, alumínio, cobre, vidro e plástico branco.
+Não deve parecer um objeto real (nem móvel, nem brinquedo, nem máquina).
+Vista de três quartos, em cima de uma bancada, com uma fábrica clara ao fundo.
+Sem pessoas, texto ou marcas. Guarda-a na pasta Conceitos e mostra-ma.</code></pre>
+<p><strong>Resultado</strong></p>
+<p>Imagem guardada em <code>C:\claude\factory\Conceitos\objeto-formas-1.png</code>, com 1536 × 1024. Mostra uma base de madeira com um cilindro vermelho, um cone azul, um anel de alumínio, um cubo de ferro com uma esfera de vidro, um disco de cobre, cunhas amarela e branca e um varão de aço.</p>
+<p>Serviu de modelo ao pedido “Torre de formas”, que o Rui pôs no jogo principal a 26 de dezembro. Gastou créditos de IA do Figma.</p>
+<p><a class="foto" href="imagens/prompts/001-objeto-complexo-feito-so-de-formas-basicas-em-vari.jpg"><img src="imagens/prompts/001-objeto-complexo-feito-so-de-formas-basicas-em-vari.jpg" alt="Objeto complexo feito só de formas básicas, em várias cores e materiais" width="1536" height="1024" loading="lazy"></a></p>
+<h3 id="27-dez-2026-nuno-rodar-peças-com-setas-no-mapa-de-testes">27 dez 2026 · Nuno · Rodar peças com setas, no mapa de testes</h3>
+<p><strong>Prompt</strong></p>
+<pre><code class="language-text">No mapa de testes, não no jogo, cria uma zona nova para rodar peças com setas.
+- À volta da peça quero ver setas em todas as direções. Clico numa seta e vejo a peça a rodar para esse lado.
+- Tem de dar para rodar em qualquer eixo: tombar para a frente e para trás, tombar para os lados e girar como um prato. São seis setas.
+- As setas ficam todas paradas no sítio, as amarelas de girar também: não rodam com a peça nem andam atrás da vista.
+- Usa a máquina de rodar, o braço e a garra do jogo, como na imagem Conceitos/rodar-pecas-pedido.webp, com o bloco furado de 56 × 49 × 40 cm. Dá-me mais três peças para escolher: tábua, barra e varão.
+- Cada clique roda 90°. As setas são em 3D à volta da peça. O braço e a garra acompanham a rotação e as setas escondem-se enquanto a garra trabalha.
+- Uma cor por eixo: azul tomba ao comprido da linha, verde tomba para o braço ou para fora, amarelo gira.
+- A peça nunca pode entrar na mesa nem saltar enquanto roda, mesmo as compridas.
+- Num painel, mostra as medidas em centímetros e os passos de rodar que ficavam na máquina, com &quot;Desfazer&quot; e &quot;Recomeçar&quot;.
+- Abre sozinha com um comando e também por um botão &quot;Rodar&quot; no mapa de testes. Não toques na Oficina nem no Jogo-a, e não faças commit.
+- Quando eu disser que está bom, pede ao Rui para a pôr no jogo.</code></pre>
+<p><strong>Resultado</strong></p>
+<p>A zona “Rodar peças” existe no mapa de testes e abre com <code>&amp; &quot;C:\claude\factory\Build\Rodar\Factory.exe&quot; -tapete-real -rodar</code>.</p>
+<ul>
+<li><strong>O que faz:</strong> seis setas paradas à volta da peça; cada clique roda 90° num dos três eixos, com a máquina, o braço e a garra do jogo. O painel mostra as medidas em centímetros, os passos, “Desfazer”, “Recomeçar” e quatro peças.</li>
+<li><strong>Estado:</strong> experimentada por ele a 27 de dezembro. Pediu as setas amarelas paradas, o que ficou feito, e pediu para o Rui a pôr no jogo; o pedido seguiu pela Marta. Ainda não está no jogo. Sem commit.</li>
+<li><strong>Ensaio automático:</strong> passou sem erros. Foram 24 voltas (seis setas com quatro peças), cada uma no eixo certo, sem entrar na mesa e sem saltar no fim.</li>
+<li><strong>Não testado:</strong> o rato verdadeiro (seta a acender, arrastar a vista, roda), porque o ensaio clica por código; as outras zonas do mapa de testes. As empilhadoras e o andar a pé atravessam a máquina nova.</li>
+<li><strong>Por resolver no jogo:</strong> a peça comprida entra 5 a 6 cm na mesa a meio da volta. Aqui está contornado; no jogo falta corrigir. Falta também decidir como as setas convivem com as opções de hoje da Oficina (Girar, Para a frente, Para o lado e os ângulos).</li>
+<li><strong>Ficheiros:</strong> <code>Assets/Scripts/UI/RotateBench.cs</code> e <code>Assets/Scripts/Dev/RotateCheck.cs</code>; nota <code>rodar-com-setas.md</code> na pasta partilhada.</li>
+</ul>
+<p><a class="foto" href="imagens/prompts/002-zona-rodar-pecas-no-mapa-de-testes-bloco-furado-na.jpg"><img src="imagens/prompts/002-zona-rodar-pecas-no-mapa-de-testes-bloco-furado-na.jpg" alt="Zona Rodar peças no mapa de testes: bloco furado na mesa de rolos com seis setas à volta e o painel à direita" width="1600" height="900" loading="lazy"></a></p>
+<h3 id="27-dez-2026-rui-tapetes-em-altura-e-pontes">27 dez 2026 · Rui · Tapetes em altura e pontes</h3>
+<p><strong>Prompt</strong></p>
+<pre><code class="language-text">Enquanto desenho tapetes, quero carregar numa tecla e começar logo a subir a partir desse ponto, até à altura da ponte. Cada vez que carrego sobe mais uma altura, até 3, e outra tecla desce. Mantém o desenho em linha reta ou em L e a mesma liberdade em qualquer altura: os tapetes passam por cima ou por baixo uns dos outros, e os que estão no chão só por baixo. Todos os tipos de tapete têm de funcionar em altura.
+Tem de fazer sentido no mundo real: rampas a sério e pernas que chegam sempre ao chão, com a base mais larga e mais reforço quanto mais alto for o tapete.
+Corrige também a ponte dos cruzamentos: o tapete tem de assentar nas pernas e a animação tem de andar. Ao clicar num cruzamento quero um botão «Ponte» que a põe logo ali.
+Faz primeiro numa versão à parte com uma cópia da minha fábrica. Passa para o jogo principal quando eu disser.</code></pre>
+<p><strong>Resultado</strong></p>
+<p>Está no jogo principal (<code>Build/Jogo-a</code>) desde 27 de dezembro. Ao desenhar tapetes, E sobe e Q desce, até 3 alturas. Cada altura precisa de 3 células livres em linha para a rampa. As pernas alargam e ganham escoras com a altura. O botão «Ponte» aparece no menu do cruzamento.</p>
+<p>O preço por célula e por altura (+10 €) é provisório. Não foi testado: muitos tapetes em altura ao mesmo tempo (imagens por segundo) e empilhadoras a passar junto às pernas largas.</p>
+<p><a class="foto" href="imagens/prompts/003-tapetes-de-varios-tipos-a-subir-a-varias-alturas-c.jpg"><img src="imagens/prompts/003-tapetes-de-varios-tipos-a-subir-a-varias-alturas-c.jpg" alt="Tapetes de vários tipos a subir a várias alturas, com as pernas até ao chão" width="1390" height="782" loading="lazy"></a></p>
+<h3 id="27-dez-2026-rui-rodar-peças-com-setas-na-oficina">27 dez 2026 · Rui · Rodar peças com setas na Oficina</h3>
+<p><strong>Prompt</strong></p>
+<pre><code class="language-text">No passo Rodar da Oficina, quero ver setas à volta da peça, em todas as direções, para clicar e ver a peça a rodar em qualquer eixo. As setas ficam todas paradas, também as amarelas: não rodam com a peça. Cada clique roda 90° e mostra a garra a fazer a volta, sem a peça entrar na mesa.
+Mantém no ecrã a caixa onde se escreve o ângulo e as opções que já existem.
+Faz primeiro no mapa de testes. Quando eu disser, põe na Oficina do jogo, e depois no jogo principal.</code></pre>
+<p><strong>Resultado</strong></p>
+<p>Está no jogo principal (<code>Build/Jogo-a</code>) desde 27 de dezembro. Há seis setas: azul tomba para a frente ou para trás, verde para os lados e amarelo gira. Cliques seguidos na mesma cor somam-se no mesmo passo; outra cor cria um passo novo. A caixa do ângulo e os botões −90°, 90° e 180° continuam lá. A garra deixou de meter peças compridas na mesa, na Oficina e na fábrica.</p>
+<p>Escolhido pelo Rui: o passo Rodar começa em 0°, à espera do primeiro clique. Não foi testado com peças de vidro.</p>
+<p><a class="foto" href="imagens/prompts/004-a-oficina-no-passo-rodar-com-as-setas-a-volta-de-u.jpg"><img src="imagens/prompts/004-a-oficina-no-passo-rodar-com-as-setas-a-volta-de-u.jpg" alt="A Oficina no passo Rodar, com as setas à volta de uma tábua de pé e a caixa do ângulo" width="1156" height="650" loading="lazy"></a></p>
+<h3 id="27-dez-2026-tiago-página-do-armazém">27 dez 2026 · Tiago · Página do Armazém</h3>
+<p><strong>Prompt</strong></p>
+<pre><code class="language-text">Desenha a página do Armazém, o cartão 3 do menu de baixo, no estilo do documento &quot;Factory: páginas e funcionalidades&quot;. Quero-a a funcionar com cliques, para a experimentar, só como desenho e fora do jogo.
+Quatro separadores:
+- O que há: tudo o que está guardado, com desenho e quantidade. O que está a acabar vem primeiro, com aviso vermelho. Posso ver só material, só peças ou só sobras, encomendar e ir à estante.
+- Estantes: escolho o material e a forma e ponho no chão. Junta aqui uma estante para peças e sobras, e o pulmão com as medidas à escolha.
+- Entradas: as que já tenho e uma nova.
+- Empilhadoras: todos os tipos, com uma frase sobre cada um.
+Ao clicar no chão, um painel simples para cada coisa:
+- Estante: quanto tem, para que entrada vai, quando se encomenda sozinha, e Encomendar, Mover e Apagar. Avisa se eu for perder material.
+- Empilhadora: o que está a fazer, e Conduzir, Trajeto e Tirar.
+- Pulmão: quantas peças tem, o que lhes faz, e Desligar, Mover e Apagar.
+Mostra pouca informação e números grandes. Usa os preços e as regras do jogo. Tira o botão &quot;Ver por dentro&quot;: ao abrir o Armazém, as estantes ficam logo à vista.
+Mostra-me antes. Quando eu aprovar, junta ao documento com imagens, marcado &quot;Por aprovar&quot;. Não peças nada para o jogo.</code></pre>
+<p><strong>Resultado</strong></p>
+<p>Página desenhada e aprovada para entrar no documento “Factory: páginas e funcionalidades”, onde está como “Por aprovar: Armazém”, a seguir aos Tapetes, com nove imagens.</p>
+<p>Para experimentar:</p>
+<pre><code class="language-powershell">start &quot;C:\claude\factory\Conceitos\ux\doc\armazem.html&quot;</code></pre>
+<ul>
+<li><strong>Testado:</strong> cerca de 3 200 cliques automáticos, em três tamanhos de ecrã, sem falhas.</li>
+<li><strong>Não testado:</strong> no jogo. É só um desenho e nada foi pedido para o jogo.</li>
+<li><strong>Novo para o jogo:</strong> a estante de peças e sobras, que ainda não existe.</li>
+</ul>
+<p><a class="foto" href="imagens/prompts/005-pagina-do-armazem-separador-o-que-ha-com-o-materia.jpg"><img src="imagens/prompts/005-pagina-do-armazem-separador-o-que-ha-com-o-materia.jpg" alt="Página do Armazém, separador O que há, com o material e as peças guardadas" width="1920" height="1080" loading="lazy"></a></p>
+<h3 id="27-dez-2026-miguel-imagens-das-máquinas-das-obras-gigantes">27 dez 2026 · Miguel · Imagens das máquinas das obras gigantes</h3>
+<p><strong>Prompt</strong></p>
+<pre><code class="language-text">Diz-me que máquinas do plano ainda não têm modelo 3D. Das que são para as obras gigantes e os grandes projetos (molde grande, berço, robô em carris e braço de montagem), mostra-me aqui as imagens. Se alguma ainda não tiver imagem, faz uma realista, no mesmo estilo das outras.</code></pre>
+<p><strong>Resultado</strong></p>
+<p>Quatro imagens, na pasta <code>C:\claude\factory\Conceitos</code>:</p>
+<ul>
+<li>Molde grande: <code>obra-2-molde.jpg</code> (já existia)</li>
+<li>Berço: <code>obra-3-berco.jpg</code> (já existia)</li>
+<li>Robô em carris: <code>obra-5-robo-carris.jpg</code> (já existia)</li>
+<li>Braço de montagem: <code>obra-7-braco-montagem.png</code> (nova, feita no Figma, por aprovar)</li>
+</ul>
+<p>A lista das máquinas sem modelo foi dada na conversa: 10 máquinas do plano. Nenhum modelo 3D destas quatro foi começado. Em baixo está a imagem nova, do braço de montagem.</p>
+<p><a class="foto" href="imagens/prompts/006-braco-de-montagem-amarelo-a-pousar-uma-peca-num-fo.jpg"><img src="imagens/prompts/006-braco-de-montagem-amarelo-a-pousar-uma-peca-num-fo.jpg" alt="Braço de montagem amarelo a pousar uma peça num foguetão" width="1536" height="1024" loading="lazy"></a></p>
+<h3 id="27-dez-2026-rui-mais-zoom-no-jogo">27 dez 2026 · Rui · Mais zoom no jogo</h3>
+<p><strong>Prompt</strong></p>
+<pre><code class="language-text">Quero poder aproximar mais a câmara no jogo, na fábrica e na Oficina, até ver os pormenores das máquinas e das peças. De longe fica tudo como está. Faz primeiro na versão à parte e passa para o jogo principal quando eu disser.</code></pre>
+<p><strong>Resultado</strong></p>
+<p>Está no jogo principal (<code>Build/Jogo-a</code>) desde 27 de dezembro. A câmara chega a 1,8 m na fábrica (antes 7 m) e a 1,4 m na Oficina (antes 3 m).</p>
+<p>Escolhido pelo Rui: de perto, na fábrica, a roda do rato aproxima para onde está o cursor. Não foi testado nos andares de cima nem junto aos tapetes à altura 3. Muito perto, a câmara pode atravessar um braço ou uma peça alta.</p>
+<p><a class="foto" href="imagens/prompts/007-a-fabrica-vista-de-muito-perto-com-os-rolos-da-mes.jpg"><img src="imagens/prompts/007-a-fabrica-vista-de-muito-perto-com-os-rolos-da-mes.jpg" alt="A fábrica vista de muito perto, com os rolos da mesa e a base do braço" width="1600" height="900" loading="lazy"></a></p>
+<h3 id="27-dez-2026-rui-chão-reforçado">27 dez 2026 · Rui · Chão reforçado</h3>
+<p><strong>Prompt</strong></p>
+<pre><code class="language-text">No jogo, muda o nome do chão «Chapa de aço» para «Chão reforçado», em todos os sítios onde se lê: na lista de chãos e nos avisos do forno. É só o nome, para ser realista: num andar de cima, o que aguenta o peso é o reforço por baixo. A regra, o preço e o aspeto ficam iguais.</code></pre>
+<p><strong>Resultado</strong></p>
+<p>Está no jogo principal (<code>Build/Jogo-a</code>) desde 27 de dezembro. O nome novo lê-se em Espaço, na lista de chãos, e nos avisos do forno nos níveis de cima. O chão continua a custar 14 € por célula, e os jogos guardados não mudam.</p>
+<p>Os avisos do forno foram trocados no texto, mas não foram vistos no ecrã.</p>
+<p><a class="foto" href="imagens/prompts/008-a-barra-do-chao-escolhido-com-o-nome-chao-reforcad.jpg"><img src="imagens/prompts/008-a-barra-do-chao-escolhido-com-o-nome-chao-reforcad.jpg" alt="A barra do chão escolhido, com o nome Chão reforçado" width="1600" height="900" loading="lazy"></a></p>
+<h3 id="27-dez-2026-miguel-molde-gigante-em-3d">27 dez 2026 · Miguel · Molde gigante em 3D</h3>
+<p><strong>Prompt</strong></p>
+<pre><code class="language-text">Cria em 3D o molde gigante, a partir da imagem obra-2-molde.jpg: uma prensa de quatro colunas que fecha duas metades de um molde, enche-o de plástico e larga a peça num tapete largo, de 3 células. Tem de deixar passar peças até 3 x 2 m. Põe ao lado o depósito do grão, a máquina que derrete o plástico e o comando. Quero vê-lo a trabalhar na janela dos modelos, com um botão para trocar a peça: asa de avioneta, nariz de foguetão e barco. Não o ponhas no jogo sem eu aprovar.</code></pre>
+<p><strong>Resultado</strong></p>
+<p>Feito na janela dos modelos, por aprovar e fora do jogo.</p>
+<ul>
+<li>Ocupa 5 x 3 células e tem 2,37 m de altura.</li>
+<li>Fecha, enche, arrefece e abre. Cinco tiras de borracha levantam a peça e levam-na para o tapete.</li>
+<li>Três peças à escolha: asa, nariz de foguetão e barco.</li>
+<li>Uma peça de 3 x 2 m sai sem tocar em nada. Altura máxima da peça: cerca de 60 cm.</li>
+<li>Ainda não estão feitas as peças ocas nem a empilhadora a despejar os sacos.</li>
+</ul>
+<p>Modelo: <code>C:\claude\factory-modelos\Codigo\Modelos\RealBigMold.cs</code>. Imagem: <code>C:\claude\factory-modelos\Ensaio\molde+nariz\molde-nariz-todo.png</code> (o envio para este documento foi recusado).</p>
+<h3 id="27-dez-2026-tiago-fila-e-página-das-máquinas">27 dez 2026 · Tiago · Fila e página das Máquinas</h3>
+<p><strong>Prompt</strong></p>
+<pre><code class="language-text">Refaz a página Máquinas, o cartão 1 do menu de baixo, no estilo do documento &quot;Factory: páginas e funcionalidades&quot;. Quero-a a funcionar com cliques, só como desenho e fora do jogo.
+A fila por cima do menu tem só:
+- Criar máquina, sempre em primeiro.
+- As minhas máquinas favoritas. Um clique e a máquina fica na mão.
+- Ver todas, sempre no fim.
+Por cima da fila ficam os filtros:
+- Favoritas, com um filtro por material (madeira, ferro, alumínio e vidro) que filtra só as favoritas.
+- Categorias de máquinas que já vêm com o jogo e que eu não criei: Pintura, Vidro, Controlo e Apoio. Põe lá todas as que o jogo já tem, incluindo a misturadora, o depósito e os tubos.
+Ver todas abre uma página com todas as máquinas, as minhas e as do jogo:
+- Pesquisa pelo nome, filtro por material e separadores por categoria.
+- Uma estrela em cada máquina, para a pôr ou tirar das favoritas. As favoritas só se escolhem aqui.
+- Ao escolher uma máquina: preço, quantas estão no chão, e Pôr no chão, Editar, Copiar e Apagar. As do jogo não se editam nem se apagam.
+Usa os preços e os textos do jogo. Mostra-me antes. Quando eu aprovar, troca a secção Máquinas do documento por esta. Não peças nada para o jogo.</code></pre>
+<p><strong>Resultado</strong></p>
+<p>Página desenhada e aprovada. No documento “Factory: páginas e funcionalidades”, a secção Máquinas foi trocada por esta, com cinco imagens. “Pôr na fábrica” ficou como estava.</p>
+<p>Para experimentar:</p>
+<pre><code class="language-powershell">start &quot;C:\claude\factory\Conceitos\ux\doc\maquinas.html&quot;</code></pre>
+<ul>
+<li><strong>Testado:</strong> cerca de 2 100 ações automáticas, em três tamanhos de ecrã, sem falhas.</li>
+<li><strong>Não testado:</strong> no jogo. É só um desenho e nada foi pedido para o jogo.</li>
+<li><strong>Novo para o jogo:</strong> as favoritas e as categorias.</li>
+</ul>
+<p><a class="foto" href="imagens/prompts/009-fila-das-maquinas-com-criar-maquina-seis-favoritas.jpg"><img src="imagens/prompts/009-fila-das-maquinas-com-criar-maquina-seis-favoritas.jpg" alt="Fila das máquinas, com Criar máquina, seis favoritas, Ver todas e os filtros por cima" width="1920" height="1080" loading="lazy"></a></p>
+<p><a class="foto" href="imagens/prompts/010-pagina-com-todas-as-maquinas-com-pesquisa-filtros.jpg"><img src="imagens/prompts/010-pagina-com-todas-as-maquinas-com-pesquisa-filtros.jpg" alt="Página com todas as máquinas, com pesquisa, filtros e estrelas" width="1920" height="1080" loading="lazy"></a></p>
+<h3 id="27-dez-2026-tiago-página-do-espaço">27 dez 2026 · Tiago · Página do Espaço</h3>
+<p><strong>Prompt</strong></p>
+<pre><code class="language-text">Desenha a página do Espaço, o cartão 4 do menu de baixo, no estilo do documento &quot;Factory: páginas e funcionalidades&quot;. Quero-a a funcionar com cliques, para a experimentar, só como desenho e fora do jogo.
+Quatro separadores:
+- Aumentar: um cartão para a fábrica, outro para as estantes e um para cada nível de cima. Arrasto a área nova no chão e vejo o preço antes de comprar. Também dá para diminuir.
+- Chão: os seis tipos, com a vantagem e o preço de cada um. A chapa de aço chama-se &quot;Chão reforçado&quot;. Pinto uma área a arrastar.
+- Zonas: as que já tenho e uma nova. Arrasto no chão e escrevo logo o nome.
+- Marcas: faixas, setas, números, símbolos e placas, com cores, e uma forma de as apagar.
+Ao clicar numa zona, um painel simples: peças de hoje, luz de hoje, tempo parada, a cor, e Desligar, Mover e Apagar. Mover leva as máquinas. Apagar deixa as máquinas ficar.
+Mostra pouca informação e números grandes. Usa os preços e as regras do jogo. As paredes ficam de fora por agora.
+Mostra-me antes. Quando eu aprovar, junta ao documento com imagens, marcado &quot;Por aprovar&quot;. Não peças nada para o jogo.</code></pre>
+<p><strong>Resultado</strong></p>
+<p>Página desenhada e aprovada para entrar no documento “Factory: páginas e funcionalidades”, onde está como “Por aprovar: Espaço”, a seguir ao Armazém, com oito imagens.</p>
+<p>Para experimentar:</p>
+<pre><code class="language-powershell">start &quot;C:\claude\factory\Conceitos\ux\doc\espaco.html&quot;</code></pre>
+<ul>
+<li><strong>Testado:</strong> cerca de 3 000 ações automáticas, em três tamanhos de ecrã, sem falhas.</li>
+<li><strong>Não testado:</strong> no jogo. É só um desenho e nada foi pedido para o jogo.</li>
+<li><strong>Por fazer:</strong> as paredes à escolha. Já estão no jogo, no menu, e falta decidir se passam para esta página.</li>
+</ul>
+<p><a class="foto" href="imagens/prompts/011-pagina-do-espaco-separador-aumentar-com-a-fabrica.jpg"><img src="imagens/prompts/011-pagina-do-espaco-separador-aumentar-com-a-fabrica.jpg" alt="Página do Espaço, separador Aumentar, com a fábrica, as estantes e os níveis de cima" width="1920" height="1080" loading="lazy"></a></p>
+<h3 id="27-dez-2026-rui-formas-dos-pedidos-para-guiar-o-corte">27 dez 2026 · Rui · Formas dos pedidos para guiar o corte</h3>
+<p><strong>Prompt</strong></p>
+<pre><code class="language-text">Na Oficina, em qualquer ferramenta que corte e em qualquer material, quero uma opção para pousar em cima de uma face da peça a forma de qualquer pedido, em tamanho real, com uma linha fina e precisa, encostada à face, que não engrosse quando me aproximo. Quero poder pousar várias, por exemplo um triângulo e um quadrado, arrastá-las, rodá-las e mudá-las de face, e ver se cabem na peça que tenho. Depois faço eu o corte a partir daí: é só uma ajuda, não corta sozinha nem muda as regras do corte. Faz primeiro na versão à parte.</code></pre>
+<p><strong>Resultado</strong></p>
+<p>Está na versão à parte (<code>Build/Correcoes</code>) e, desde 27 de dezembro, no jogo principal. Na Oficina há o botão «Formas dos pedidos», à direita. Pousam-se até 6 formas; cada uma diz se cabe, se sai da peça ou se está por cima de outra. Vale na lâmina, na fresa, na broca, no jato de água e na broca de diamante.</p>
+<p>Escolhido pelo Rui:</p>
+<ul>
+<li>Com o quadro aberto mexe-se nas formas; fechado, faz-se o corte e elas ficam a guiar.</li>
+<li>Ao arrastar o corte, ele encosta às bordas das formas.</li>
+<li>As formas lembram-se por máquina enquanto o jogo está aberto, mas não ficam gravadas.</li>
+</ul>
+<p>Não foi testado em ecrãs mais pequenos do que 1600 × 900, nem em faces curvas.</p>
+<p><a class="foto" href="imagens/prompts/012-a-oficina-com-um-quadrado-e-um-triangulo-em-linha.jpg"><img src="imagens/prompts/012-a-oficina-com-um-quadrado-e-um-triangulo-em-linha.jpg" alt="A Oficina com um quadrado e um triângulo em linha fina pousados em cima da peça, e a lista das formas à direita" width="1600" height="900" loading="lazy"></a></p>
+<h3 id="27-dez-2026-tiago-contas-e-menu-de-jogo">27 dez 2026 · Tiago · Contas e menu de jogo</h3>
+<p><strong>Prompt</strong></p>
+<pre><code class="language-text">Desenha a página das Contas e o menu de jogo, no estilo do documento &quot;Factory: páginas e funcionalidades&quot;. Quero-os a funcionar com cliques, para os experimentar, só como desenho e fora do jogo.
+Contas, com três separadores:
+- Hoje: o lucro em grande, o que vou pagar no fim do dia e o lucro que se espera amanhã. Ao lado, as vendas, o material, a luz, a água, a manutenção, a renda e as obras, cada uma com o valor e uma barra.
+- Dias: um gráfico com o que entrou e saiu em cada dia, e as contas do dia que eu escolher.
+- Produtos: o que cada peça rendeu, da que rende mais para a que rende menos.
+Se a fábrica estiver em dívida, diz quanto falta e o que posso fazer.
+Menu de jogo, igual ao menu inicial:
+- Continuar, Guardar, Carregar, Definições, Andar a pé, Ajuda, Menu inicial e Sair do jogo.
+- Carregar mostra os jogos guardados com o dia, a data e o dinheiro.
+- Antes de sair, pergunta uma vez. Se não conseguir guardar, avisa e diz o que perco.
+Mostra pouca informação e números grandes. Usa as regras do jogo. Mostra-me antes. Quando eu aprovar, junta os dois ao documento com imagens, marcados &quot;Por aprovar&quot;. Não peças nada para o jogo.</code></pre>
+<p><strong>Resultado</strong></p>
+<p>Dois desenhos feitos e aprovados para entrar no documento “Factory: páginas e funcionalidades”, onde estão como “Por aprovar: Contas” e “Por aprovar: menu de jogo”, a seguir ao Espaço, com sete imagens.</p>
+<p>Para experimentar:</p>
+<pre><code class="language-powershell">start &quot;C:\claude\factory\Conceitos\ux\doc\contas.html&quot;</code></pre>
+<pre><code class="language-powershell">start &quot;C:\claude\factory\Conceitos\ux\doc\menu-jogo.html&quot;</code></pre>
+<ul>
+<li><strong>Testado:</strong> cerca de 2 300 ações automáticas, em três tamanhos de ecrã, sem falhas.</li>
+<li><strong>Não testado:</strong> no jogo. São só desenhos e nada foi pedido para o jogo.</li>
+<li><strong>Novo para o jogo:</strong> a fábrica parar enquanto o menu está aberto.</li>
+<li><strong>Por fazer:</strong> a Ajuda, que o menu abre, ainda não tem desenho.</li>
+</ul>
+<p><a class="foto" href="imagens/prompts/013-contas-separador-hoje-com-o-lucro-do-dia-e-o-que-e.jpg"><img src="imagens/prompts/013-contas-separador-hoje-com-o-lucro-do-dia-e-o-que-e.jpg" alt="Contas, separador Hoje, com o lucro do dia e o que entrou e saiu" width="1920" height="1080" loading="lazy"></a></p>
+<p><a class="foto" href="imagens/prompts/014-menu-de-jogo-com-o-nome-da-fabrica-e-oito-botoes.jpg"><img src="imagens/prompts/014-menu-de-jogo-com-o-nome-da-fabrica-e-oito-botoes.jpg" alt="Menu de jogo, com o nome da fábrica e oito botões" width="1920" height="1080" loading="lazy"></a></p>
+<h3 id="27-dez-2026-miguel-berço-das-obras-gigantes-em-3d">27 dez 2026 · Miguel · Berço das obras gigantes em 3D</h3>
+<p><strong>Prompt</strong></p>
+<pre><code class="language-text">Cria em 3D o berço das obras gigantes, a partir da imagem obra-3-berco.jpg: um anel de aço em cima de dois rolos com motor, que segura a peça e a roda. Há um por cada 3 m. O mesmo berço tem de servir para todas as obras, e o anel tem de abrir em cima para a peça entrar e sair. Mostra uma fila a trabalhar na janela dos modelos, com um botão para trocar a obra: pá de turbina de 24 m, foguetão de 18 m e avião de 14 m. Não o ponhas no jogo sem eu aprovar.</code></pre>
+<p><strong>Resultado</strong></p>
+<p>Feito na janela dos modelos, por aprovar e fora do jogo.</p>
+<ul>
+<li>Cada berço ocupa 3 x 1 células. Com o anel aberto, precisa das 5 células de largura da zona.</li>
+<li>Leva peças até 2,05 m de largo. Só muda o encaixe de dentro, que tem a forma da peça.</li>
+<li>Roda a obra um quarto de volta de cada vez, abre para ela sair e recebe a seguinte, troço a troço.</li>
+<li>Três obras à escolha: pá de turbina (8 berços), foguetão (6) e avião (5).</li>
+<li>A viga que traz os troços é só da demonstração. No jogo é a ponte rolante.</li>
+</ul>
+<p>Modelo: <code>C:/claude/factory-modelos/Codigo/Modelos/RealCradle.cs</code>. Imagem: <code>C:/claude/factory-modelos/Ensaio/berco/berco-todo.png</code> (esta sessão não pode anexar ficheiros dessa pasta).</p>
+<h3 id="27-dez-2026-tiago-setas-e-formas-no-desenho-da-oficina">27 dez 2026 · Tiago · Setas e formas no desenho da Oficina</h3>
+<p><strong>Prompt</strong></p>
+<pre><code class="language-text">Acerta o desenho da Oficina para mostrar onde ficam e como se usam duas novidades que já estão na Oficina do jogo: o rodar com setas e as &quot;Formas dos pedidos&quot;. Não mudes o que elas fazem nem as outras partes da Oficina.
+Rodar com setas:
+- Seis setas paradas à volta da peça, 90 graus por clique, para rodar em qualquer eixo.
+- As opções antigas do Rodar ficam todas, incluindo a caixa onde escrevo o ângulo.
+Formas dos pedidos:
+- Um botão que só aparece quando estou a cortar e abre um quadro à direita.
+- Pouso na peça a forma de qualquer pedido, em tamanho real, até 6, com linhas finas. Posso arrastar, rodar, mudar de face e trocar o lado do pedido.
+- Cada uma diz se cabe. Com o quadro fechado, ficam a guiar o corte.
+- Mostra-as também no ecrã onde se desenha com a fresa.
+Quero experimentar com cliques. Avisa o Rui, que vai pôr a Oficina nova no jogo.</code></pre>
+<p><strong>Resultado</strong></p>
+<p>Desenho acertado, por aprovar. Ainda não entrou no documento “Factory: páginas e funcionalidades”. O Rui foi avisado.</p>
+<p>Para experimentar a Oficina:</p>
+<pre><code class="language-powershell">start &quot;C:\claude\factory\Conceitos\ux\doc\oficina.html&quot;</code></pre>
+<p>Para ver as formas no ecrã da fresa, com o botão “Com formas pousadas”:</p>
+<pre><code class="language-powershell">start &quot;C:\claude\factory\Conceitos\ux\doc\fresa.html&quot;</code></pre>
+<ul>
+<li><strong>Testado:</strong> cerca de 1 800 ações automáticas na Oficina, em três tamanhos de ecrã, sem falhas. Na fresa, só que as formas não mudam o corte.</li>
+<li><strong>Não testado:</strong> no jogo. É só um desenho.</li>
+<li><strong>Escolhido pelo Tiago:</strong> as formas em cartões com desenho, em vez de uma lista, e o quadro por cima do canto da peça final.</li>
+<li><strong>Fora do desenho:</strong> os botões rápidos de −90°, 90° e 180°, o jato de água e a broca de diamante. Continuam no jogo.</li>
+</ul>
+<p><a class="foto" href="imagens/prompts/015-oficina-com-seis-setas-a-volta-da-peca-e-a-caixa-d.jpg"><img src="imagens/prompts/015-oficina-com-seis-setas-a-volta-da-peca-e-a-caixa-d.jpg" alt="Oficina com seis setas à volta da peça e a caixa do ângulo" width="1920" height="1080" loading="lazy"></a></p>
+<p><a class="foto" href="imagens/prompts/016-oficina-com-duas-formas-pousadas-na-peca-e-o-quadr.jpg"><img src="imagens/prompts/016-oficina-com-duas-formas-pousadas-na-peca-e-o-quadr.jpg" alt="Oficina com duas formas pousadas na peça e o quadro das formas à direita" width="1920" height="1080" loading="lazy"></a></p>
+<h3 id="27-dez-2026-rui-fila-e-página-das-máquinas">27 dez 2026 · Rui · Fila e página das Máquinas</h3>
+<p><strong>Prompt</strong></p>
+<pre><code class="language-text">Põe no jogo a fila e a página &quot;Ver todas&quot; das Máquinas, iguais ao desenho do Tiago (Conceitos/ux/doc/maquinas.html).
+Fila: cartões grandes com a peça que a máquina faz, o nome e o preço. Primeiro &quot;Criar máquina&quot;, no fim &quot;Ver todas&quot;. Por cima, as categorias Favoritas, Pintura, Vidro, Controlo e Apoio, e nas Favoritas também o material.
+Página: categorias, procurar pelo nome, material, folhas de 12 cartões, estrela para as favoritas e, à direita, a máquina escolhida com Pôr no chão, Favorita, Editar, Copiar e Apagar.
+Tudo o que a lista antiga fazia tem de continuar a dar. Põe primeiro na versão das correções.</code></pre>
+<p><strong>Resultado</strong></p>
+<p>A fila e a página novas estão na versão das correções (Build/Correcoes), ainda não no jogo principal. As favoritas ficam gravadas em cada jogo; da primeira vez são as máquinas mais usadas. O rato com uma máquina na mão mostra o nome, o preço e porque não cabe. Ensaiado com o rato: a fila, a página, apagar e anular, o ecrã todo, tubos, mesa giratória, lixo, inspeção, pulmão e tinta. Não ensaiado: listas com centenas de máquinas.</p>
+<p><a class="foto" href="imagens/prompts/017-a-pagina-das-maquinas.png"><img src="imagens/prompts/017-a-pagina-das-maquinas.png" alt="A página das Máquinas" width="1600" height="900" loading="lazy"></a></p>
+<h3 id="27-dez-2026-marta-sala-dos-agentes-em-3d">27 dez 2026 · Marta · Sala dos agentes em 3D</h3>
+<p><strong>Prompt</strong></p>
+<pre><code class="language-text">Cria uma página nova, fora do jogo, que mostre todos os agentes e a tarefa em que cada um está. Quero uma sala em 3D com um boneco animado por agente, cada um na sua secretária: a teclar quando trabalha, de pé a acenar quando espera por mim, encostado a dormir quando está parado. Por cima de cada boneco, o nome e a tarefa. Ao lado, uma lista com o estado, a tarefa, desde quando e a última entrega de cada um. A página deve mudar sozinha enquanto está aberta, sem fechar e abrir. És tu, Marta, que a manténs atualizada sempre que tiveres notícias de um agente.</code></pre>
+<p><strong>Resultado</strong></p>
+<p>Página “Sala dos agentes”, privada dele: https://claude.ai/artifact/Mz2nWjcArGaZnzKDqjRuco. Doze bonecos, um por agente, com três animações (a trabalhar, à espera dele, parado), o resumo em cima e a lista ao lado. Roda-se com o rato e clica-se num boneco para ver os pormenores. A Marta atualiza os dados a cada notícia e a página aberta muda sozinha. Experimentada numa cópia local com dados de exemplo; a página verdadeira a ler os dados não foi vista pela Marta, porque pede a conta dele. Ficheiro: <code>C:\claude\factory\Conceitos\agentes\index.html</code>.</p>
+<p><a class="foto" href="imagens/prompts/018-a-sala-dos-agentes-doze-secretarias-com-bonecos-ro.jpg"><img src="imagens/prompts/018-a-sala-dos-agentes-doze-secretarias-com-bonecos-ro.jpg" alt="A sala dos agentes: doze secretárias com bonecos, rótulos com o nome e a tarefa, e a lista ao lado" width="1211" height="908" loading="lazy"></a></p>
+<h3 id="27-dez-2026-rui-oficina-nova">27 dez 2026 · Rui · Oficina nova</h3>
+<p><strong>Prompt</strong></p>
+<pre><code class="language-text">Põe no jogo a Oficina nova, igual às páginas do Tiago (oficina.html, fresa.html e procurar.html), sem perder nada do que a Oficina já faz. Em baixo fica uma barra com o material, os passos e o botão Juntar, e à direita Testar e Colocar. O que escolho abre um painel por cima da barra: material e forma, ferramentas, e as opções do passo com as principais à vista e as outras em Mais. De outra máquina tem pesquisa pelo nome e filtro por material. Em cima à direita fica o pedido ao lado da minha peça, com a semelhança, o tempo e o preço. Uma máquina leva até 14 passos, em duas filas. Tudo em centímetros. Mantém as setas de rodar e as Formas dos pedidos. Faz primeiro no jogo com correções, para eu experimentar.</code></pre>
+<p><strong>Resultado</strong></p>
+<p>A Oficina tem o desenho novo em todos os ecrãs: material, ferramentas, opções, pesquisa de peças, máquina de juntar, forno, vidro, pintura, teste, pergunta ao guardar e ecrã de desenho da fresa. O limite passou de 10 para 14 passos. Está em Build/Correcoes, à espera de aprovação para o jogo principal. Saíram o cobre e o plástico, que só tinham cadeado, e o X de cada passo passou a um caixote do lixo no painel. Não foi testada noutros tamanhos de janela além de 1600 × 900.</p>
+<p><a class="foto" href="imagens/prompts/019-oficina-nova-com-um-furo-escolhido.png"><img src="imagens/prompts/019-oficina-nova-com-um-furo-escolhido.png" alt="Oficina nova com um furo escolhido" width="1600" height="900" loading="lazy"></a></p>
+<h3 id="27-dez-2026-rui-menus-a-metade-do-tamanho-e-favoritas">27 dez 2026 · Rui · Menus a metade do tamanho e favoritas</h3>
+<p><strong>Prompt</strong></p>
+<pre><code class="language-text">Os menus novos da Oficina e das Máquinas tapam o ecrã. Põe-nos a metade do tamanho, com as letras ainda legíveis, para eu ver a fábrica e a máquina que estou a fazer. Os passos ficam todos numa só fila. As teclas W, A, S e D só mexem a câmara e nunca escrevem no nome da máquina. Um clique na estrela liga ou desliga a favorita uma só vez, mesmo que o rato trema, e a fila mostra até 12 favoritas sem mudar de página.</code></pre>
+<p><strong>Resultado</strong></p>
+<p>A Oficina, o ecrã de desenho, a fila e a página das Máquinas estão a metade do tamanho. Os 14 passos cabem numa fila. As teclas da câmara deixaram de saltar para caixas de texto em todo o jogo. Dois cliques separados por menos de 60 milésimos contam como um. A fila mostra até 12 favoritas. Está em Build/Correcoes, à espera de aprovação para o jogo principal. Só foi testado numa janela de 1600 × 900.</p>
+<p><a class="foto" href="imagens/prompts/020-oficina-com-os-menus-a-metade-do-tamanho.jpg"><img src="imagens/prompts/020-oficina-com-os-menus-a-metade-do-tamanho.jpg" alt="Oficina com os menus a metade do tamanho" width="1156" height="650" loading="lazy"></a></p>
+<h3 id="27-dez-2026-rui-letra-maior-página-grande-e-apagar-máquinas">27 dez 2026 · Rui · Letra maior, página grande e apagar máquinas</h3>
+<p><strong>Prompt</strong></p>
+<pre><code class="language-text">Nos menus novos (fila e página das Máquinas, e Oficina), nenhum texto pode ser mais pequeno do que os nomes da barra de baixo. Mantém os menus compactos e alarga só o que for preciso para nada ficar cortado. A página das Máquinas pode encher o espaço entre os cartões de cima e a barra de baixo, com mais máquinas à vista. Quero também um botão para apagar máquinas: escolher várias com um clique em cada, ou apagar todas, sempre com pergunta antes e com Anular depois. As que já estão no chão da fábrica não saem. Faz primeiro no jogo com correções.</code></pre>
+<p><strong>Resultado</strong></p>
+<p>A letra mínima nos menus novos passou a 16, igual à da barra de baixo. A página das Máquinas mostra 32 de cada vez (8 × 4) em vez de 12. O botão Apagar máquinas deixa escolher várias ou apagar todas, pergunta antes, e Anular põe-nas de volta nos mesmos lugares. Está em <code>Build/Correcoes</code>, ainda não no jogo principal. Ensaiado com o rato: a página das Máquinas e a Oficina (medidas, juntar peças, desenho, rodar, guia de corte). Por fazer: os cartões de cima e as janelas antigas ainda têm letra mais pequena.</p>
+<p><a class="foto" href="imagens/prompts/021-pagina-das-maquinas-com-duas-escolhidas-para-apaga.png"><img src="imagens/prompts/021-pagina-das-maquinas-com-duas-escolhidas-para-apaga.png" alt="Página das Máquinas com duas escolhidas para apagar" width="1600" height="900" loading="lazy"></a></p>
+<h3 id="27-dez-2026-rui-opções-da-oficina-por-áreas">27 dez 2026 · Rui · Opções da Oficina por áreas</h3>
+<p><strong>Prompt</strong></p>
+<pre><code class="language-text">Na Oficina, arruma as opções de cada ferramenta por áreas com nome (Corte, Forma do corte, Medidas, Posição, Lado da peça, Ponta, Passo), lado a lado, em caixas alinhadas e no máximo com três linhas. Na fresa podem ocupar a largura toda do ecrã. Antes de mexer no código mostra-me imagens com duas ou três arrumações para eu escolher. Todo o texto do jogo, também nas janelas antigas, deve ter pelo menos o tamanho do texto da barra de baixo. Põe primeiro no jogo com correções.</code></pre>
+<p><strong>Resultado</strong></p>
+<p>As opções de todas as ferramentas ficam em caixas por área; as da fresa enchem a largura do ecrã. Abrem com tudo à vista, e o botão Menos deixa só as principais; o jogo lembra-se da escolha até fechar. Letra mínima de 16 nas janelas antigas, no ecrã de desenho e no cartão do pedido. A lista das peças do pedido ficou mais larga, com cada nome numa só linha. Está no jogo com correções; ainda não passou para o jogo principal. Ensaiado com o rato em todas as ferramentas, no desenho, na página das Máquinas e no pedido; não se ensaiou a fábrica a trabalhar, que não mudou.</p>
+<p><a class="foto" href="imagens/prompts/022-opcoes-da-fresa-arrumadas-por-areas-a-toda-a-largu.png"><img src="imagens/prompts/022-opcoes-da-fresa-arrumadas-por-areas-a-toda-a-largu.png" alt="Opções da fresa arrumadas por áreas, a toda a largura do ecrã" width="1600" height="900" loading="lazy"></a></p>
+<h3 id="27-dez-2026-rui-aspeto-novo-da-oficina-lista-à-esquerda-e-medidas-no-canto">27 dez 2026 · Rui · Aspeto novo da Oficina: lista à esquerda e medidas no canto</h3>
+<p><strong>Prompt</strong></p>
+<pre><code class="language-text">Quero um aspeto novo para as opções da Oficina, em todas as ferramentas. Mostra-me primeiro imagens e só mexe no código depois de eu escolher.
+Do lado esquerdo, por baixo do nome da máquina, uma lista na vertical com uma linha por área (Corte, Forma do corte, Lado da peça, Ponta, Sobra…). Cada linha mostra o que está escolhido e, ao clicar, as escolhas abrem ao lado e ficam abertas até eu clicar outra vez.
+As dimensões ficam do lado direito, na vertical, encostadas ao canto de baixo, por cima de Testar e Colocar: nome, −, valor e +.
+Por cima do passo escolhido, dois botões: Duplicar e Remover.
+O painel largo de baixo desaparece. Nenhuma opção se pode perder e nada pode tapar o resto do ecrã.</code></pre>
+<p><strong>Resultado</strong></p>
+<p>A Oficina tem a lista das áreas à esquerda, que abre ao lado, as medidas no canto de baixo à direita e Duplicar e Remover por cima do passo. Vale para todas as ferramentas, a montagem, o forno, a cabine de pintura e as máquinas de vidro. O botão Mais/Menos saiu, porque já não há opções escondidas. O quadro de desenho do torno e do forno fica por baixo da lista, e as listas “O pedido” e “Formas dos pedidos” param por cima das medidas.</p>
+<p>Está no jogo principal. Foram ensaiadas só a Oficina e o que lhe está ligado, não o jogo todo.</p>
+<p><a class="foto" href="imagens/prompts/023-oficina-com-a-lista-a-esquerda-as-escolhas-da-pont.png"><img src="imagens/prompts/023-oficina-com-a-lista-a-esquerda-as-escolhas-da-pont.png" alt="Oficina com a lista à esquerda, as escolhas da ponta abertas ao lado e as medidas no canto de baixo à direita" width="1600" height="900" loading="lazy"></a></p>
+<h3 id="27-dez-2026-rui-eixos-x-y-e-z-e-ícones-em-cima-da-máquina">27 dez 2026 · Rui · Eixos X, Y e Z e ícones em cima da máquina</h3>
+<p><strong>Prompt</strong></p>
+<pre><code class="language-text">Na Oficina, quero mexer nos acessórios em cima da própria máquina. As posições passam a chamar-se X, Y e Z, com os três eixos desenhados na máquina a sair do sítio onde o acessório trabalha: X vermelho (Lado), Y verde (Altura), Z azul (Fundo), e as mesmas letras e cores nos números do canto. Ao pé do acessório põe ícones redondos: Mover (puxar uma seta muda só esse eixo, a bola do meio move livre), Rodar (argolas à volta) e Medidas (quadrados amarelos para largura, comprimento e fundura). Cada acessório mostra só os ícones que fazem sentido nele. O número que está a mudar fica realçado à direita, e escrever o número também mexe o desenho. Mostra-me primeiro imagens; depois põe no jogo com correções.</code></pre>
+<p><strong>Resultado</strong></p>
+<p>Está no jogo principal. Mover, rodar e medidas: fresa, gravar, broca e jato de água. Mover e rodar: lâmina e juntar. Mover e medidas: broca de diamante. Rodar e medidas: dobrar. Só medidas: torno, prensa e forno. Lixar, polir e pintar não têm ícones, porque trabalham a peça toda. Os passos são de 1 cm e de 5 graus; com Shift são mais finos. Na broca e na fresa, o eixo por onde a ponta entra aparece apagado, porque aí manda a fundura. Ensaiado com o rato em lâmina, broca, fresa, torno, prensa, dobrar, juntar, forno, jato e broca de diamante; não foi ensaiado no gravar.</p>
+<p><a class="foto" href="imagens/prompts/024-quatro-ecras-da-oficina-setas-x-y-e-z-na-lamina-ar.jpg"><img src="imagens/prompts/024-quatro-ecras-da-oficina-setas-x-y-e-z-na-lamina-ar.jpg" alt="Quatro ecrãs da Oficina: setas X, Y e Z na lâmina, argolas e quadrados na broca, setas na fresa" width="2000" height="1125" loading="lazy"></a></p>
+<h3 id="28-dez-2026-rui-andar-com-a-vista-na-oficina-e-botão-repor">28 dez 2026 · Rui · Andar com a vista na Oficina e botão Repor</h3>
+<p><strong>Prompt</strong></p>
+<pre><code class="language-text">Na Oficina, quero andar com a câmara com as teclas A, S, D e W, como já se faz na fábrica: W e S em frente e atrás, A e D para os lados. A máquina não pode sair do ecrã, e as teclas não mexem na vista quando estou a escrever nem com o Ctrl carregado. Quero também um botão Repor, ao lado do voltar atrás, que tira todas as alterações de uma vez: passos, medidas, cor e nome ficam como estavam quando abri a máquina ou a guardei pela última vez. O voltar atrás traz as alterações de volta. Põe no jogo com correções.</code></pre>
+<p><strong>Resultado</strong></p>
+<p>Está no jogo principal. As quatro teclas andam com a vista na fábrica e na Oficina, e abrir uma máquina volta a pô-la ao meio. O Repor só acende quando há alterações; numa máquina nova, deixa-a vazia; Ctrl+Z desfaz o Repor. Ensaiado com teclado e rato; o Repor não foi ensaiado com o rato nas máquinas de vidro, na de juntar e na cabine de pintura.</p>
+<p><a class="foto" href="imagens/prompts/025-a-oficina-antes-e-depois-de-clicar-em-repor.png"><img src="imagens/prompts/025-a-oficina-antes-e-depois-de-clicar-em-repor.png" alt="A Oficina antes e depois de clicar em Repor" width="839" height="472" loading="lazy"></a></p>
+<h3 id="28-dez-2026-miguel-garra-de-três-dedos-em-3d">28 dez 2026 · Miguel · Garra de três dedos em 3D</h3>
+<p><strong>Prompt</strong></p>
+<pre><code class="language-text">Cria em 3D um acessório realista para o braço do robô: uma garra mecânica para morder objetos. Tem de agarrar peças de qualquer formato e material, desde peças pequenas até 1 m de largura. Usa três dedos articulados com borracha por dentro, um de um lado e dois do outro, em carros que correm numa calha por baixo do punho, com cilindros e mangueiras de ar à vista. As ventosas ficam noutro acessório, só para vidro. Mostra a garra a trabalhar na janela dos modelos: um braço passa peças de um tapete para o outro (bloco de ferro, tubo, caixa de 1 m, estrela, barril e uma peça pequena), e a garra fecha-se sozinha à medida de cada uma. Confirma por contas que os três dedos encostam, que nada se atravessa e que o braço normal chega. Não ponhas no jogo sem eu aprovar.</code></pre>
+<p><strong>Resultado</strong></p>
+<p>Garra de três dedos feita, na janela dos modelos, por aprovar e fora do jogo. Agarra caixas de 2 cm a 1 m e peças redondas a partir de 5 cm. Funciona no braço normal, com o tapete na célula ao lado, em peças até 73 cm de altura. Pesa 51 650 triângulos de perto e 3 960 ao longe. Imagem do resultado: <code>C:\claude\factory\Conceitos\garra-5-em-3d.png</code>.</p>
+<h3 id="28-dez-2026-miguel-coroa-de-360-graus-na-garra">28 dez 2026 · Miguel · Coroa de 360 graus na garra</h3>
+<p><strong>Prompt</strong></p>
+<pre><code class="language-text">Faz com que a garra de três dedos agarre peças em qualquer direção, de forma realista. Põe entre o punho e a calha uma coroa com motor que rode a garra 360 graus (meia volta para cada lado, para não torcer as mangueiras) e deixa o braço deitar a garra para agarrar de lado. A garra deve escolher sozinha o melhor ângulo para cada peça. Na janela dos modelos, mostra peças que chegam tortas ao tapete e saem direitas, a caixa de 1 m agarrada pelo lado comprido, e um tubo que é posto de pé num suporte e depois agarrado de lado. Confirma por contas que a coroa dá a volta toda sem bater no braço, que os três dedos encostam e que nada se atravessa. Não ponhas no jogo sem eu aprovar.</code></pre>
+<p><strong>Resultado</strong></p>
+<p>Coroa feita, na janela dos modelos, por aprovar e fora do jogo. A garra roda 360 graus por cima do tapete sem bater no braço, escolhe o ângulo sozinha e agarra de cima ou de lado. Por baixo não chega: o braço pousa a peça e volta a agarrá-la. O braço normal pega em peças até 69 cm de altura (eram 73 cm sem a coroa). Imagem do resultado: <code>C:\claude\factory\Conceitos\garra-6-coroa.png</code>.</p>
+<h3 id="28-dez-2026-rui-cor-da-segunda-peça">28 dez 2026 · Rui · Cor da segunda peça</h3>
+<p><strong>Prompt</strong></p>
+<pre><code class="language-text">Na Oficina, quando uma operação faz duas peças e as duas saem pela mesma saída, a peça criada fica verde e a outra fica num verde mais escuro, também nas medidas. Se saírem por saídas diferentes, cada uma continua com a cor da seta da saída dela. Põe primeiro no jogo com correções.</code></pre>
+<p><strong>Resultado</strong></p>
+<p>A peça criada fica verde e a outra, pela mesma saída, verde-escura, com as medidas no mesmo tom. Com a sobra na Saída 2 continua laranja. No jato de água, a peça cortada fica clara e o resto da chapa escuro. Está em Build/Correcoes, ainda não no jogo principal. Ensaiado com o rato na lâmina e no jato; a broca e o recorte da fresa usam a mesma regra, mas não foram vistos um a um.</p>
+<p><a class="foto" href="imagens/prompts/026-cortes-com-as-duas-pecas-pela-mesma-saida-em-verde.jpg"><img src="imagens/prompts/026-cortes-com-as-duas-pecas-pela-mesma-saida-em-verde.jpg" alt="Cortes com as duas peças pela mesma saída, em verde claro e escuro" width="1812" height="1019" loading="lazy"></a></p>
+<h3 id="28-dez-2026-rui-botão-guardar-forma">28 dez 2026 · Rui · Botão Guardar forma</h3>
+<p><strong>Prompt</strong></p>
+<pre><code class="language-text">Na Oficina, ao lado de Duplicar e Remover, quero um botão Guardar forma. Guarda, com um nome, a forma que sai do passo escolhido; se o passo faz duas peças, escolho qual. A lista de formas que se usa como matéria-prima ou na máquina de juntar mostra só as formas que guardei, e não as que as máquinas fazem. Quero poder apagar formas da lista. Põe primeiro no jogo com correções.</code></pre>
+<p><strong>Resultado</strong></p>
+<p>O botão pede o nome e guarda a forma; num passo com duas peças escolhe-se Peça ou Sobra. A lista passou a chamar-se Formas guardadas e só mostra essas, com procura, filtro por material e um caixote para apagar. Cada forma é uma cópia: mudar ou apagar a máquina de origem não a altera. As máquinas já desenhadas continuam como estavam. Está em Build/Correcoes, ainda não no jogo principal. Ensaiado com o rato numa máquina de braço e na de juntar; não foi experimentado no forno, nas máquinas de vidro nem na cabine de pintura.</p>
+<p><a class="foto" href="imagens/prompts/027-botao-guardar-forma-nome-escolha-da-sobra-e-lista.jpg"><img src="imagens/prompts/027-botao-guardar-forma-nome-escolha-da-sobra-e-lista.jpg" alt="Botão Guardar forma, nome, escolha da sobra e lista das formas guardadas" width="1794" height="1009" loading="lazy"></a></p>
+<h3 id="28-dez-2026-rui-barra-de-cima-maior">28 dez 2026 · Rui · Barra de cima maior</h3>
+<p><strong>Prompt</strong></p>
+<pre><code class="language-text">No ecrã de jogo, a barra de cima (dinheiro, pedido, dia, velocidade, FPS e roda dentada) e os avisos estão pequenos ao lado dos cartões de baixo. Aumenta-os cerca de um terço, caixas, letra e ícones, e desce as páginas que abrem por baixo para nada ficar tapado. Põe primeiro no jogo com correções.</code></pre>
+<p><strong>Resultado</strong></p>
+<p>A barra de cima passou de 47 para 62 de altura, com letra, ícones e botões um terço maiores; a letra dos avisos subiu um quarto. As páginas e colunas abrem um pouco mais abaixo e as mensagens do meio deixam de tapar os avisos. Está em Build/Correcoes, ainda não no jogo principal. Ensaiado com o rato no ecrã de jogo e na página das Máquinas, a 1600 × 900.</p>
+<p><a class="foto" href="imagens/prompts/028-ecra-de-jogo-com-a-barra-de-cima-e-os-avisos-maior.jpg"><img src="imagens/prompts/028-ecra-de-jogo-com-a-barra-de-cima-e-os-avisos-maior.jpg" alt="Ecrã de jogo com a barra de cima e os avisos maiores" width="1440" height="810" loading="lazy"></a></p>
+<h3 id="28-dez-2026-rui-botões-do-passo-só-com-ícones">28 dez 2026 · Rui · Botões do passo só com ícones</h3>
+<p><strong>Prompt</strong></p>
+<pre><code class="language-text">Na Oficina, os botões por cima do passo (Duplicar, Remover e Guardar forma) ficam só com o ícone, um pouco maiores, centrados com o passo escolhido e sem o fundo escuro por trás. O Remover fica vermelho. O nome aparece ao passar o rato. Mostra-me primeiro uma imagem e, depois de eu aprovar, põe no jogo com correções.</code></pre>
+<p><strong>Resultado</strong></p>
+<p>Três botões soltos, só com ícone, a meio do passo escolhido, com o Remover a vermelho. A caixa para escrever o nome da forma abre também centrada e mantém o fundo, para se ler. Está em Build/Correcoes, ainda não no jogo principal. Ensaiado com o rato numa máquina de braço e na de juntar; na cabine de pintura não foi visto.</p>
+<p><a class="foto" href="imagens/prompts/029-botoes-do-passo-so-com-icones-centrados-e-a-caixa.jpg"><img src="imagens/prompts/029-botoes-do-passo-so-com-icones-centrados-e-a-caixa.jpg" alt="Botões do passo só com ícones, centrados, e a caixa do nome da forma" width="1788" height="1006" loading="lazy"></a></p>
+<h3 id="28-dez-2026-tiago-pedidos-aceites-no-canto-do-ecrã">28 dez 2026 · Tiago · Pedidos aceites no canto do ecrã</h3>
+<p><strong>Prompt</strong></p>
+<pre><code class="language-text">Desenha um quadro simples no canto superior direito do ecrã de jogo com os pedidos aceites, no estilo do documento &quot;Factory: páginas e funcionalidades&quot;. Quero-o a funcionar com cliques, só como desenho e fora do jogo.
+Logo à vista, só o importante: a peça de cada pedido, quantas já entreguei e os componentes com a conta de cada um. Um aviso se faltar alguma coisa.
+O que for detalhe só aparece depois de clicar num botão do pedido: quanto paga, quanto falta ganhar, o material e os botões para ver as medidas, ver ou desenhar a máquina e encomendar.
+Deve dar para esconder o quadro. Mostra-me antes. Quando eu aprovar, junta-o ao documento com imagens.</code></pre>
+<p><strong>Resultado</strong></p>
+<p>Quadro desenhado e aprovado. Está no documento “Factory: páginas e funcionalidades”, no fim dos Pedidos, com duas imagens.</p>
+<p>Para experimentar:</p>
+<pre><code class="language-powershell">start &quot;C:\claude\factory\Conceitos\ux\doc\pedidos-canto.html&quot;</code></pre>
+<ul>
+<li><strong>Testado:</strong> abrir, fechar e esconder em sete situações, em três tamanhos de ecrã, sem falhas.</li>
+<li><strong>Não testado:</strong> no jogo. É só um desenho e nada foi pedido para o jogo.</li>
+<li><strong>Por decidir:</strong> tirar ou não o cartão do pedido atual, em cima ao centro, que passa a repetir a mesma informação.</li>
+</ul>
+<p><a class="foto" href="imagens/prompts/030-ecra-de-jogo-com-os-pedidos-aceites-no-canto-e-os.jpg"><img src="imagens/prompts/030-ecra-de-jogo-com-os-pedidos-aceites-no-canto-e-os.jpg" alt="Ecrã de jogo com os pedidos aceites no canto e os detalhes de um deles abertos" width="1568" height="882" loading="lazy"></a></p>
+<h3 id="28-dez-2026-rui-saliência-na-fresa">28 dez 2026 · Rui · Saliência na fresa</h3>
+<p><strong>Prompt</strong></p>
+<pre><code class="language-text">Na fresa, junta um modo chamado Saliência, ao lado de Rasgo, Caixa e Recorte. É o contrário da Caixa: escava tudo o que fica fora do caminho, até à fundura escolhida, e deixa a forma de pé. Serve para círculo, retângulo e desenho. Com as mesmas medidas e a mesma ponta, a peça saliente tem de entrar no furo feito com a Caixa e encaixar na máquina de juntar. Quero ver o robô a escavar à volta. Põe primeiro no jogo com correções.</code></pre>
+<p><strong>Resultado</strong></p>
+<p>Modo novo no Corte da fresa. O que fica de pé é exatamente o que a Caixa tirava, por isso entra até ao fundo e encaixa. Faz-se só com a ponta direita e não se repete à volta; para várias saliências, desenha-se uma linha fechada para cada uma. Antes de juntar, a peça saliente tem de ser virada ao contrário. Está em Build/Correcoes, ainda não no jogo principal. Ensaiado com nove formas (círculos, retângulos e desenhos, com pontas de 5, 10 e 20 cm), só em madeira.</p>
+<p><a class="foto" href="imagens/prompts/031-saliencia-na-fresa-a-opcao-o-robo-a-escavar-a-volt.jpg"><img src="imagens/prompts/031-saliencia-na-fresa-a-opcao-o-robo-a-escavar-a-volt.jpg" alt="Saliência na fresa: a opção, o robô a escavar à volta do círculo e uma forma desenhada" width="1810" height="1018" loading="lazy"></a></p>
+<h3 id="28-dez-2026-rui-cartões-das-formas-guardadas">28 dez 2026 · Rui · Cartões das formas guardadas</h3>
+<p><strong>Prompt</strong></p>
+<pre><code class="language-text">Na lista Formas guardadas da Oficina, muda o cartão: imagem da peça maior em cima, nome e dimensões em baixo, ao centro, e o caixote no canto de cima à direita. Fica como os cartões da página das Máquinas. Um nome comprido parte-se em duas linhas. Mostra-me primeiro uma imagem e, depois de eu aprovar, põe no jogo com correções.</code></pre>
+<p><strong>Resultado</strong></p>
+<p>Cartões altos, seis por página, com a peça grande em cima e o nome e as medidas em baixo. A escolhida fica a amarelo. Com mais de seis formas, a roda do rato ou as setas mudam de página. Está em Build/Correcoes, ainda não no jogo principal. Ensaiado com o rato, com duas e com dezasseis formas.</p>
+<p><a class="foto" href="imagens/prompts/032-lista-das-formas-guardadas-com-os-cartoes-novos.jpg"><img src="imagens/prompts/032-lista-das-formas-guardadas-com-os-cartoes-novos.jpg" alt="Lista das formas guardadas com os cartões novos" width="1796" height="1010" loading="lazy"></a></p>
+<h3 id="28-dez-2026-rui-menu-de-jogo">28 dez 2026 · Rui · Menu de jogo</h3>
+<p><strong>Prompt</strong></p>
+<pre><code class="language-text">Implementa o menu de jogo que está no documento dos menus: abre com Esc ou na roda dentada e tem o aspeto do menu inicial. Em cima fica o nome da fábrica, o dia e quando foi guardada. Botões: Continuar, Guardar, Carregar, Definições, Andar a pé, Ajuda, Menu inicial e Sair do jogo. A fábrica para enquanto o menu está aberto. Antes de sair pergunta uma vez e, se não conseguir guardar, avisa a vermelho. Não percas nada do menu antigo. Põe primeiro no jogo com correções, com cópias de todos os meus jogos para eu experimentar o Carregar.</code></pre>
+<p><strong>Resultado</strong></p>
+<p>Menu novo no lugar do antigo. As Definições têm o que já existia: reflexos, sombras, paredes, comandos e tipos de tapete. Som, resolução e língua ainda não existem no jogo. Começar uma fábrica nova passou para Menu inicial, Novo jogo. Está no jogo principal, sem commit. Ensaiado com o rato, incluindo quando não consegue guardar; o botão dos tipos de tapete não foi ensaiado.</p>
+<p><a class="foto" href="imagens/prompts/033-menu-de-jogo-definicoes-carregar-e-a-pergunta-ante.jpg"><img src="imagens/prompts/033-menu-de-jogo-definicoes-carregar-e-a-pergunta-ante.jpg" alt="Menu de jogo, Definições, Carregar e a pergunta antes de sair sem guardar" width="2000" height="1125" loading="lazy"></a></p>
+<h3 id="28-dez-2026-rui-percentagem-certa-na-semelhança-com-o-pedido">28 dez 2026 · Rui · Percentagem certa na semelhança com o pedido</h3>
+<p><strong>Prompt</strong></p>
+<pre><code class="language-text">Na Oficina, a minha Coluna tem as mesmas medidas da do pedido (22 × 22 × 60 cm) e só dá 86%. Descobre porquê e corrige a conta da semelhança: a percentagem tem de ser a verdadeira em qualquer peça, também nas pequenas e nas finas, e um milímetro só pode contar um milímetro. Confirma que os pedidos do jogo e as minhas máquinas continuam a ser aceites. Põe primeiro no jogo com correções.</code></pre>
+<p><strong>Resultado</strong></p>
+<p>O jogo comparava as peças em pontos afastados 2,5 cm. Agora mede o volume que as duas têm em comum. A Coluna passou de 86,7% para 99,2%, e a Base e o Bloco continuam aceites. Uma peça com erro grande, que antes passava por sorte, deixa de passar: uma coluna de 20 cm dava 100% e agora dá 84%. Está em Build/Correcoes, ainda não no jogo principal. Ensaiado com colunas de vários tamanhos, chapas finas, as peças da torre e os pedidos do jogo.</p>
+<h3 id="28-dez-2026-rui-pulmão-com-monitor-luz-no-topo-e-peças-atravessadas">28 dez 2026 · Rui · Pulmão com monitor, luz no topo e peças atravessadas</h3>
+<p><strong>Prompt</strong></p>
+<pre><code class="language-text">Muda o modelo do pulmão: põe um monitor grande nas duas paredes, com a percentagem ocupada e uma barra, que se leia de longe. No topo quero uma luz verde enquanto há lugar e vermelha quando está cheio. Corrige também as peças que chegam atravessadas, da saída do lado de uma máquina: hoje ficam presas em cima do tapete do pulmão. A mesa tem de as virar e arrumar com as outras. Em Só guardar, não avises que falta um tapete à saída enquanto houver lugar. Põe primeiro no jogo com correções.</code></pre>
+<p><strong>Resultado</strong></p>
+<p>O monitor está nas duas paredes e a barra passa a laranja aos 80% e a vermelho aos 100%. A luz do topo fica vermelha quando o pulmão enche. As peças atravessadas são viradas na mesa e arrumadas: numa cópia do jogo dele, um pulmão parado em 190 de 196 encheu até 196. O aviso do tapete à saída só aparece, em Só guardar, quando está cheio. Está em Build/Correcoes, ainda não no jogo principal. Não se viu a luz num pulmão que passa para o andar de cima.</p>
+<p><a class="foto" href="imagens/prompts/034-pulmao-cheio-com-o-monitor-a-100-e-a-luz-vermelha.jpg"><img src="imagens/prompts/034-pulmao-cheio-com-o-monitor-a-100-e-a-luz-vermelha.jpg" alt="Pulmão cheio, com o monitor a 100% e a luz vermelha no topo" width="1600" height="900" loading="lazy"></a></p>
+<h3 id="28-dez-2026-miguel-pulmão-fechado-em-3d">28 dez 2026 · Miguel · Pulmão fechado em 3D</h3>
+<p><strong>Prompt</strong></p>
+<pre><code class="language-text">Cria em 3D um pulmão completamente fechado, leve, igual à imagem Conceitos/pulmao-fechado.jpg. As peças não se veem nem existem lá dentro: o pulmão só as conta. Aceita um só tipo de peça. Um tapete de rolos passa à frente; à esquerda, um empurrador tira a peça do tapete e mete-a por uma portinhola com cortina; à direita, ela volta a sair por outra portinhola igual. Põe um ecrã com o contador (quantas tem / quantas cabem), uma montra iluminada com a peça que aceita e uma luz em cima. Chapa cinzenta com cantos amarelos. O comprimento, a largura e a altura devem poder mudar, e as portinholas têm de deixar passar as peças do jogo. Mostra-o a trabalhar na janela dos modelos, a guardar cerca de 30 peças por minuto e a devolvê-las. Não ponhas no jogo sem eu aprovar.</code></pre>
+<p><strong>Resultado</strong></p>
+<p>Pulmão fechado feito, na janela dos modelos, por aprovar e fora do jogo. Guarda 35 peças por minuto e devolve 33. Tem 13 mil triângulos de perto, contra 122 mil do pulmão de quatro prateleiras.</p>
+<p><a class="foto" href="imagens/prompts/035-pulmao-fechado-em-3d-com-o-empurrador-a-esquerda-o.jpg"><img src="imagens/prompts/035-pulmao-fechado-em-3d-com-o-empurrador-a-esquerda-o.jpg" alt="Pulmão fechado em 3D, com o empurrador à esquerda, o contador e a montra" width="1600" height="900" loading="lazy"></a></p>
+<h3 id="28-dez-2026-rui-pulmão-fechado-no-jogo">28 dez 2026 · Rui · Pulmão fechado no jogo</h3>
+<p><strong>Prompt</strong></p>
+<pre><code class="language-text">Troca o pulmão do jogo pelo pulmão fechado do Miguel, para pesar menos. É uma caixa sem janelas: um empurrador mete as peças e lá dentro não há peças, só a conta. Aceita um só tipo, o da primeira que entra, até ficar vazio. As de outro tipo, e todas quando está cheio, seguem em frente no tapete. No ecrã quero a percentagem, quantas tem e quantas cabem, e no topo uma luz verde que fica vermelha quando enche. Os pulmões que já tenho trocam no mesmo sítio, sem perder peças. Põe primeiro no jogo com correções.</code></pre>
+<p><strong>Resultado</strong></p>
+<p>O pulmão antigo saiu e os que já existem trocam no próprio lugar. Numa cópia do jogo dele, os cinco pulmões abriram com as 1014 peças que tinham guardadas. Com eles cheios, há 130 coisas a desenhar em vez de 2042. Guarda 32 peças por minuto e devolve 25 a 30. A mesma peça atravessada conta como igual e sai virada como as outras. A altura mínima passou para 210 cm. Está em Build/Correcoes, ainda não no jogo principal. Não se viu um pulmão alto a passar para o andar de cima.</p>
+<p><a class="foto" href="imagens/prompts/036-pulmao-fechado-e-cheio-com-100-no-ecra-e-a-luz-ver.jpg"><img src="imagens/prompts/036-pulmao-fechado-e-cheio-com-100-no-ecra-e-a-luz-ver.jpg" alt="Pulmão fechado e cheio, com 100% no ecrã e a luz vermelha" width="1600" height="900" loading="lazy"></a></p>
+<h3 id="28-dez-2026-rui-arrastar-o-corte-sem-prender">28 dez 2026 · Rui · Arrastar o corte sem prender</h3>
+<p><strong>Prompt</strong></p>
+<pre><code class="language-text">Na Oficina, ao arrastar as setas para mover ou inclinar o corte, o jogo prende. Quero que o corte siga o rato sem atraso, mesmo com pedidos de muitas peças como a Torre de formas. A percentagem pode acertar um instante depois, mas tem de dar o mesmo resultado. Põe primeiro no jogo com correções.</code></pre>
+<p><strong>Resultado</strong></p>
+<p>A cada movimento o jogo comparava o corte com todas as peças do pedido antes de desenhar a imagem seguinte. Agora essa conta faz-se à parte, e a percentagem e o aviso de o braço não chegar acertam quando o rato pára um instante. Num ensaio com a torre, inclinar o corte passou de 258 para 11 ms por imagem. Em 25 cortes, a peça mais parecida foi sempre a mesma que a medir todas. Está em Build/Correcoes, ainda não no jogo principal.</p>
+<p><a class="foto" href="imagens/prompts/037-o-corte-a-ser-inclinado-na-oficina-com-a-torre-de.jpg"><img src="imagens/prompts/037-o-corte-a-ser-inclinado-na-oficina-com-a-torre-de.jpg" alt="O corte a ser inclinado na Oficina, com a Torre de formas como pedido" width="1156" height="650" loading="lazy"></a></p>
+<h3 id="28-dez-2026-rui-losangos-ao-clicar-numa-máquina">28 dez 2026 · Rui · Losangos ao clicar numa máquina</h3>
+<p><strong>Prompt</strong></p>
+<pre><code class="language-text">Aplica no jogo o aspeto novo ao clicar numa máquina, como está no documento &quot;Factory: páginas e funcionalidades&quot;, nas partes &quot;Clicar numa máquina&quot; e &quot;Mais opções em círculo&quot;.
+Quero losangos em círculo à volta da máquina, com o ícone na metade de cima e o nome na de baixo. O que está debaixo do rato fica amarelo. Editar fica sempre em cima, e depois, no sentido do relógio: Duplicar, Vender, Reparar, Melhorar, Parar, Mover e Detalhes.
+Não se perde nenhuma função que o jogo já tem: Reparar abre o desgaste do braço, Melhorar abre a extensão do braço, e a página da esquerda só abre em Detalhes. O nome e o estado da máquina ficam por baixo dos losangos. As máquinas sem braço não mostram Reparar nem Melhorar. Os tapetes e as estantes ficam como estão.
+Faz primeiro no jogo com correções. Só passa para o principal quando eu disser.</code></pre>
+<p><strong>Resultado</strong></p>
+<p>Ao clicar numa máquina aparecem até oito losangos à volta dela, desenhados como no documento. Vale para as máquinas da Oficina e para as que já vêm com o jogo, cada uma com os botões que tem. Os tapetes, as estantes, as entradas, os elevadores, as empilhadoras e as zonas mantêm os botões redondos.</p>
+<p>Está no jogo principal. Ensaiado com o rato: os oito losangos, a página dos Detalhes, o pulmão, a cabine, a máquina de rodar, a inspeção, o controlo, o lixo e andar a pé. Não foi visto noutros tamanhos de ecrã.</p>
+<p><a class="foto" href="imagens/prompts/038-oito-losangos-a-volta-de-uma-maquina-de-corte-com.jpg"><img src="imagens/prompts/038-oito-losangos-a-volta-de-uma-maquina-de-corte-com.jpg" alt="Oito losangos à volta de uma máquina de corte, com Melhorar a amarelo" width="1600" height="900" loading="lazy"></a></p>
+<h3 id="28-dez-2026-rui-painel-ao-selecionar-várias-coisas">28 dez 2026 · Rui · Painel ao selecionar várias coisas</h3>
+<p><strong>Prompt</strong></p>
+<pre><code class="language-text">Implementa no jogo a página &quot;selecionar várias coisas&quot; do documento Factory: páginas e funcionalidades, com o aspeto das imagens. Ao arrastar no chão ou juntar com Shift, abre um painel à esquerda com: quantas coisas há de cada tipo, as peças que lá estão agora (imagem, nome e quantidade) e os botões Duplicar, Mover, Agrupar e Apagar. Os grupos passam a aceitar máquinas e tudo o resto, não só tapetes: um clique numa coisa do grupo escolhe todas, o nome muda no lápis e Separar desfaz o grupo. Duplicar deixa uma cópia na mão, sem peças, com o preço ao lado e o chão verde onde cabe e vermelho onde não cabe; só se paga ao pousar. Não percas nada do que já existia (parar, guardar, reparar, tipo e nível dos tapetes). Põe primeiro no jogo com correções.</code></pre>
+<p><strong>Resultado</strong></p>
+<p>O painel, os grupos com máquinas e a cópia com preço estão no jogo com correções; ainda não estão no jogo principal. Com um grupo já escolhido, um segundo clique escolhe só essa coisa. Carregar num tipo, por exemplo Tapetes, deixa só esse escolhido. Parar, Guardar e Detalhes ficaram numa linha pequena do painel. As estantes e as entradas não se duplicam nem se movem em conjunto.</p>
+<p>Ensaiado: selecionar, agrupar, mudar o nome, separar, duplicar, pagar, mover, apagar, gravar e voltar a abrir. Não ensaiado: duplicar elevadores, pulmões, controlos e máquinas de vidro.</p>
+<p><a class="foto" href="imagens/prompts/039-painel-de-um-grupo-com-uma-maquina-e-cinco-tapetes.jpg"><img src="imagens/prompts/039-painel-de-um-grupo-com-uma-maquina-e-cinco-tapetes.jpg" alt="Painel de um grupo com uma máquina e cinco tapetes" width="1600" height="900" loading="lazy"></a></p>
+<h3 id="28-dez-2026-rui-estantes-sem-fim">28 dez 2026 · Rui · Estantes sem fim</h3>
+<p><strong>Prompt</strong></p>
+<pre><code class="language-text">Para eu poder testar sem encomendar material, põe no armazém uma estante por cada material (madeira, ferro, alumínio, vidro e areia) que nunca acaba. Cada uma dá qualquer forma do seu material. Aparecem sozinhas ao abrir um jogo, novo ou já começado, num sítio livre da zona das estantes, e as minhas estantes ficam como estão. Se eu apagar uma, não volta. Nos menus deve ler-se &quot;Sem fim&quot; em vez de uma quantidade. Põe primeiro no jogo com correções.</code></pre>
+<p><strong>Resultado</strong></p>
+<p>Cinco estantes sem fim, no jogo principal. A empilhadora leva de lá a forma que a entrada pedir, e a carga volta a aparecer 5 segundos depois. O que se encomendar também se arruma lá. Se alguma não couber, o jogo avisa e tenta outra vez da próxima vez que abrir.</p>
+<p>Ensaiado: os cinco materiais, oito cargas seguidas, gravar e voltar a abrir, continuar pelo menu, apagar, e uma cópia do jogo atual. Não ensaiado: mudá-las de sítio e conduzir a empilhadora à mão até elas.</p>
+<p><a class="foto" href="imagens/prompts/040-a-entrada-com-os-cinco-materiais-marcados-sem-fim.jpg"><img src="imagens/prompts/040-a-entrada-com-os-cinco-materiais-marcados-sem-fim.jpg" alt="A entrada com os cinco materiais marcados Sem fim" width="1600" height="900" loading="lazy"></a></p>
+<h3 id="28-dez-2026-rui-as-peças-a-meio-ficam-gravadas">28 dez 2026 · Rui · As peças a meio ficam gravadas</h3>
+<p><strong>Prompt</strong></p>
+<pre><code class="language-text">Ao gravar o jogo, guarda também todas as peças que vão a meio: nos tapetes, dentro das máquinas e nos elevadores. Ao abrir, cada uma volta ao sítio onde ia, com a forma, a temperatura e a cor que tinha. Uma máquina que estava a trabalhar numa peça recomeça só o passo em que ia. Os jogos gravados antes têm de continuar a abrir. Mede se gravar se nota numa fábrica cheia. Põe primeiro no jogo com correções.</code></pre>
+<p><strong>Resultado</strong></p>
+<p>As peças voltam ao sítio nos tapetes, máquinas, fornos, cabines de pintura, máquinas de vidro, mesa giratória, inspeção, controlo, cruzamentos, pontes e nos quatro elevadores. Ensaiado em 17 fábricas de experiência e numa cópia do jogo 3: grava, fecha, abre, e a produção continua ao mesmo ritmo. Com 1035 peças a meio, juntá-las demora cerca de 2 ms.</p>
+<p>Está no jogo principal. As marcas de solda, pregos e cola em peças já juntas não voltam, e o desenho da madeira pode mudar. As empilhadoras continuam a partir do lugar delas. Não foi ensaiado com o rato, a sair e entrar pelo menu.</p>
+<p><a class="foto" href="imagens/prompts/041-antes-de-fechar-a-esquerda-e-depois-de-abrir-a-dir.jpg"><img src="imagens/prompts/041-antes-de-fechar-a-esquerda-e-depois-de-abrir-a-dir.jpg" alt="Antes de fechar, à esquerda, e depois de abrir, à direita: o controlo e os elevadores" width="1445" height="813" loading="lazy"></a></p>
+<h3 id="imagem-de-um-tapete-a-passar-por-cima-de-outro-marta-28-de-dezembro">Imagem de um tapete a passar por cima de outro (Marta, 28 de dezembro)</h3>
+<p><strong>Prompt:</strong> Cria uma imagem realista de dois tapetes que se cruzam numa fábrica, um por cima do outro. O de cima sobe numa rampa suave, passa a direito e volta a descer, e deve ver-se inteiro. As pernas ficam dos dois lados do tapete de baixo, nunca em cima dele, e há espaço livre para as peças passarem. Põe guardas dos lados, uma chapa por baixo da passagem e os motores à vista. Sem pessoas, textos nem marcas.</p>
+<p><strong>Resultado:</strong> Uma imagem de referência, guardada em <code>Conceitos/cruzamento-tapetes.jpg</code>. Nada mudou no jogo.</p>
+<p><a class="foto" href="imagens/prompts/042-um-tapete-com-paineis-passa-em-ponte-por-cima-de-o.jpg"><img src="imagens/prompts/042-um-tapete-com-paineis-passa-em-ponte-por-cima-de-o.jpg" alt="Um tapete com painéis passa em ponte por cima de outro tapete com blocos de madeira" width="1536" height="1024" loading="lazy"></a></p>
+<h3 id="28-dez-2026-rui-mini-elevador-para-cruzar-tapetes-em-3-células">28 dez 2026 · Rui · Mini elevador para cruzar tapetes em 3 células</h3>
+<p><strong>Prompt</strong></p>
+<pre><code class="language-text">Quero um novo cruzamento que passe as peças por cima de outro tapete e ocupe só 3 células a direito, com a do meio para o tapete de baixo. Uma mesa sobe a peça, um tapete curto passa-a por cima e outra mesa desce-a. Usa as mesmas alturas dos tapetes elevados, de 1 a 3, e tem de funcionar também por cima de tapetes elevados. Aspeto realista, com tela lisa e fechada e pontas finas, para passarem peças pequenas. Faz primeiro uma imagem; depois de eu aprovar, põe no jogo com correções, com preço, mudar a altura, mover, copiar, apagar e gravar.</code></pre>
+<p><strong>Resultado</strong></p>
+<p>Mini elevador na faixa dos tapetes e no botão que aparece ao clicar num cruzamento. Custa 260 €, mais 80 € por cada altura acima da primeira. E e Q mudam a altura antes de o pôr, e o botão Altura muda-a depois. Passam cerca de 20 peças por minuto à altura 1, 16 à altura 2 e 10 à altura 3. Leva peças até cerca de 137 cm de comprido, 110 cm de largo e 133 cm de alto; a mais pequena ensaiada tinha 15 cm.</p>
+<p>Está em Build/Correcoes, por aprovar; não está no jogo principal. Ensaiado nos quatro sentidos e nas três alturas, com a saída tapada, a copiar a linha, a gravar com peças a meio e com o rato. Não foi ensaiado com muitos ao mesmo tempo nem no jogo gravado do Helder.</p>
+<p><a class="foto" href="imagens/prompts/043-mini-elevador-a-trabalhar-por-cima-de-um-tapete-e.jpg"><img src="imagens/prompts/043-mini-elevador-a-trabalhar-por-cima-de-um-tapete-e.jpg" alt="Mini elevador a trabalhar por cima de um tapete e de um tapete elevado" width="1445" height="813" loading="lazy"></a></p>
+<h3 id="28-dez-2026-rui-losangos-em-tudo-máquina-no-lugar-do-tapete-e-lâminas-de-aço">28 dez 2026 · Rui · Losangos em tudo, máquina no lugar do tapete e lâminas de aço</h3>
+<p><strong>Prompt</strong></p>
+<pre><code class="language-text">Faz três alterações no Jogo com correções. 1) Ao selecionar tapetes, cruzamentos, entradas, saídas e empilhadoras, os botões à volta passam a ser os mesmos losangos das máquinas, sem perder nenhuma função. 2) Ao colocar ou mudar uma máquina para uma célula com tapete, ela substitui o tapete: o dinheiro do tapete volta e a linha continua ligada. 3) As mesas de todas as máquinas deixam de ter rolos e passam a ter uma tela de lâminas de aço fechada, como o tapete Lâminas de aço, para as peças pequenas não caírem. As lâminas andam e param com a peça, e o jogo não pode ficar mais lento.</code></pre>
+<p><strong>Resultado</strong></p>
+<p>Está no Jogo com correções, por passar ao principal. Os losangos servem para tudo o que se seleciona. Uma máquina posta em cima de um tapete no chão fica no lugar dele; tapetes em altura, rampas, pontes e mini elevador continuam a não deixar. Corte, montagem, inspeção, controlo, mesa giratória e a entrada do jato de água têm lâminas de aço. O pulmão ficou com rolos e chapa entre eles, porque à saída sobem três tiras; as saídas do vidro ficaram com o tapete azul. Com 1000 máquinas: 41 FPS antes, 42 depois. Não foi testado numa fábrica grande já gravada.</p>
+<p><a class="foto" href="imagens/prompts/044-mesas-com-laminas-de-aco-no-corte-na-mesa-giratori.jpg"><img src="imagens/prompts/044-mesas-com-laminas-de-aco-no-corte-na-mesa-giratori.jpg" alt="Mesas com lâminas de aço no corte, na mesa giratória, na inspeção e no controlo" width="1532" height="862" loading="lazy"></a></p>
+<h3 id="28-dez-2026-nuno-mapa-novo-para-afinar-a-luz-com-uma-linha-de-montagem-completa">28 dez 2026 · Nuno · Mapa novo para afinar a luz, com uma linha de montagem completa</h3>
+<p><strong>Prompt</strong></p>
+<pre><code class="language-text">Faz um mapa de testes novo, à parte do antigo, que abre sozinho com uma opção própria, para eu afinar a luminosidade.
+Lá dentro quero uma linha de montagem só, em ziguezague, que passa por todos os tipos de tapete (simples, tela de borracha, rolos de aço, roldanas, lâminas de aço, malha de arame e modular azul) e que tem uma máquina de cada tipo: os braços todos (cortar, furar, torno, fresa, prensa, dobrar, lixar, polir, rodar), os dois fornos de vidro, arrefecer e reciclar vidro, jato de água, broca de diamante, cabine de pintura com misturadora, depósito e bomba, máquina de montar, mesa rotativa, inspeção, pulmão, controlo final, lixo, entrada e entrega, os quatro cruzamentos e os quatro elevadores, com um troço de tapete no andar de cima.
+Ao fundo põe o armazém, com estantes carregadas com todas as matérias-primas, e uma empilhadora.
+São os modelos do jogo, parados; só os tapetes andam, com peças em cima. Nada trabalha.
+No ecrã não quero nenhuma caixa nem botão: só a caixa de configurar a luz, sempre aberta, com as mesmas barras e as mesmas afinações guardadas do mapa de testes antigo.
+O mapa antigo fica como está. Não mexas no jogo principal. No fim ensaia sem eu ver e dá-me o comando de uma linha para abrir.</code></pre>
+<p><strong>Resultado</strong></p>
+<ul>
+<li>Mapa novo em <code>Build/MapaLuz</code>, que abre com <code>&amp; &quot;C:\claude\factory\Build\MapaLuz\Factory.exe&quot; -mapa-luz</code>. O mapa de testes antigo (<code>-tapete-real</code>) não mudou.</li>
+<li>Pavilhão de 40 × 48 m feito à medida do que lá está: 40 troços de tapete (138 m, os sete tipos), 37 máquinas e estações diferentes, e o armazém com onze estantes ao fundo. 56 peças andam nos tapetes.</li>
+<li>No ecrã só a caixa «Configurar a luz», com as onze barras e o botão Repor. Usa o mesmo ficheiro de afinações do mapa antigo.</li>
+<li>Código em ficheiros próprios: <code>Assets/Scripts/UI/LineMap.cs</code>, <code>Assets/Scripts/UI/LineShow.cs</code> e o ensaio <code>Assets/Scripts/Dev/LineMapCheck.cs</code>; em <code>Game.cs</code> só a opção de abrir.</li>
+<li>Ensaio automático passou com 0 erros, a 114 imagens por segundo (<code>Logs/linha2.log</code>, imagens em <code>Logs/linha2/</code>).</li>
+<li>Não ensaiado: mexer nas barras com o rato a sério, guardar a afinação em disco (o ensaio corre sem gravar), e a vista de todos os ângulos. As máquinas não trabalham nem há tubos de tinta, de propósito. Sem commit.</li>
+</ul>
+<p><a class="foto" href="imagens/prompts/045-mapa-da-luz-a-linha-de-montagem-com-todos-os-tapet.jpg"><img src="imagens/prompts/045-mapa-da-luz-a-linha-de-montagem-com-todos-os-tapet.jpg" alt="Mapa da luz: a linha de montagem com todos os tapetes e máquinas, o armazém ao fundo e a caixa de configurar a luz" width="1412" height="794" loading="lazy"></a></p>
+<h3 id="28-dez-2026-nuno-mapa-de-testes-novo-no-lugar-do-antigo-sombras-sem-preto-e-luz-como-a-fotografia">28 dez 2026 · Nuno · Mapa de testes novo no lugar do antigo, sombras sem preto e luz como a fotografia</h3>
+<p><strong>Prompt</strong></p>
+<pre><code class="language-text">O mapa da linha de montagem passa a ser o mapa de testes: o comando do mapa de testes abre-o a ele. Não apagues o antigo, que tem as zonas aprovadas; fica a abrir com uma opção própria e os ensaios dele continuam a funcionar.
+No mapa novo as sombras estão muito escuras e nas zonas mais escuras há ruído: por baixo dos tapetes o chão fica preto, com manchas castanhas. Descobre a causa em vez de mexer só nas barras, e corrige só neste mapa.
+Quero que o mapa tenha o aspeto desta fotografia (um braço amarelo num pavilhão claro, com mesa de rolos e tapetes): sombras claras e esbatidas, muita luz espalhada, cinzentos claros e um pouco frios. Põe essa afinação num botão da caixa da luz, sem apagar a afinação que eu já guardei.
+O que na fotografia não se resolve com a luz (textura dos materiais, chão, paredes) diz-me com opções, não faças.</code></pre>
+<p><strong>Resultado</strong></p>
+<ul>
+<li>O mapa de testes é agora o da linha: <code>&amp; &quot;C:\claude\factory\Build\MapaTestes\Factory.exe&quot; -tapete-real</code>. O antigo abre com <code>-mapa-antigo</code>, e também com <code>-tapete-real</code> junto de uma zona dele (<code>-rodar</code>, <code>-vidro</code>…) ou de um ensaio dele.</li>
+<li>Causa do preto e das manchas: a conta do reflexo do chão (<code>Floor.shader</code>) tirava o reflexo genérico da sala por inteiro, mesmo onde ele já vinha reduzido pela sombra dos cantos; dava menos que zero. Corrigido atrás de um interruptor (<code>_FloorFair</code>) que só este mapa liga: o chão do jogo fica igual até ele aprovar.</li>
+<li>Botão novo «Como a fotografia» na caixa da luz, ao lado do Repor: luz geral 80%, sol 60%, candeeiros 65%, sombras 75%, escuro nos cantos 125% com 45 cm, reflexo do chão 40%, cor −5 (fria). Escolhida em três rondas de imagens de ensaio.</li>
+<li>Também: sombras do sol mais esbatidas e escuro dos cantos com mais amostras (sem custo medido).</li>
+<li>Ensaio do mapa novo passou com 0 erros, a cerca de 110 imagens por segundo (<code>Logs/linha9.log</code>).</li>
+<li>Por resolver: o ensaio da zona Rodar no mapa antigo falha com 3 erros (a peça entra até 3,7 cm na mesa). Já falhava antes destas mudanças e vem de alterações de 28 de dezembro em <code>PartShape.cs</code> e <code>ToolVisual.cs</code>, de outra sessão.</li>
+<li>Não feito, à espera de decisão dele: textura dos materiais, chão mais claro, paredes claras com janelas. Não ensaiado: as barras com o rato a sério. Sem commit.</li>
+</ul>
+<p><a class="foto" href="imagens/prompts/046-mapa-de-testes-com-a-luz-como-a-fotografia-um-brac.jpg"><img src="imagens/prompts/046-mapa-de-testes-com-a-luz-como-a-fotografia-um-brac.jpg" alt="Mapa de testes com a luz «Como a fotografia»: um braço com tapetes, sombras claras e sem preto por baixo" width="1600" height="900" loading="lazy"></a></p>
+<h3 id="28-dez-2026-nuno-chão-claro-lâmpadas-compridas-no-teto-e-sombras-na-vertical-no-mapa-de-testes">28 dez 2026 · Nuno · Chão claro, lâmpadas compridas no teto e sombras na vertical, no mapa de testes</h3>
+<p><strong>Prompt</strong></p>
+<pre><code class="language-text">No mapa de testes, para ficar com o aspeto da fotografia do braço amarelo:
+1. Chão mais claro e mais liso, como betão polido claro. Põe isso numa barra da caixa da luz, de 0 a 100%, para eu escolher quanto; a zero é o chão de sempre.
+2. Estou a ver as sombras na diagonal. Numa fábrica o teto tem a fonte de luz, com lâmpadas compridas: põe filas de lâmpadas compridas acesas no teto e faz as sombras caírem na vertical, por baixo das coisas.
+3. Acerta o botão «Como a fotografia» para o chão claro e para a luz a vir de cima.
+Só neste mapa; o jogo fica como está. Não apagues a afinação que tenho guardada.</code></pre>
+<p><strong>Resultado</strong></p>
+<ul>
+<li>Barra nova «Chão claro e liso» (0 a 100%): aproxima a cor do betão de um cinzento claro e tira relevo, pneus, óleo e manchas largas. Feita com uma cor nova no material do chão (<code>_Plain</code> em <code>Floor.shader</code>), que a zero não muda nada: o chão do jogo fica igual.</li>
+<li>Filas de lâmpadas compridas (2,4 m) penduradas a 5,5 m, acesas; veem-se de dentro, com o teto, e espelhadas no chão. Com a câmara por cima não se desenham, para não taparem a fábrica.</li>
+<li>A luz que faz sombra vem agora de cima, quase a pique, e os seis focos deixaram de fazer sombra: as sombras ficam por baixo das coisas. As duas barras chamam-se neste mapa «Lâmpadas do teto: luz com sombra» e «Lâmpadas do teto: luz à volta».</li>
+<li>Botão «Como a fotografia»: luz geral 65%, luz com sombra 45%, luz à volta 75%, sombras 80%, escuro nos cantos 125% com 45 cm, reflexo do chão 60%, chão claro 70%, cor −5.</li>
+<li>Ensaio passou com 0 erros (<code>Logs/linha13.log</code>). Abre com <code>&amp; &quot;C:\claude\factory\Build\MapaTestes\Factory.exe&quot; -tapete-real</code>.</li>
+<li>Não feito: paredes claras com janelas e textura dos materiais. Não ensaiado: as barras com o rato a sério; a rapidez foi medida com outra janela do jogo aberta (50 a 68 imagens por segundo; sozinho andava a 110 antes das lâmpadas). Sem commit.</li>
+</ul>
+<p><a class="foto" href="imagens/prompts/047-mapa-de-testes-com-o-chao-claro-a-luz-a-vir-de-cim.jpg"><img src="imagens/prompts/047-mapa-de-testes-com-o-chao-claro-a-luz-a-vir-de-cim.jpg" alt="Mapa de testes com o chão claro, a luz a vir de cima e as sombras por baixo das coisas" width="1600" height="900" loading="lazy"></a></p>
+<h3 id="29-dez-2026-nuno-metais-sem-branco-visto-de-cima-e-barras-de-brilho-dos-metais-e-da-tinta">29 dez 2026 · Nuno · Metais sem branco visto de cima, e barras de brilho dos metais e da tinta</h3>
+<p><strong>Prompt</strong></p>
+<pre><code class="language-text">No mapa de testes, com a luz a vir de cima, os metais têm reflexo de mais: ficam muito brancos em alguns ângulos. Descobre de onde vem o branco antes de mexer (desliga uma luz de cada vez e fotografa de vários ângulos) e corrige a causa, sem tirar o reflexo das lâmpadas compridas. Junta à caixa da luz duas barras, «Brilho dos metais» e «Brilho da tinta», em que 100% é o material como está. Só neste mapa; o jogo fica igual.</code></pre>
+<p><strong>Resultado</strong></p>
+<ul>
+<li>Causa: não eram os metais. A luz que faz sombra passou a vir a pique, e quem olha de cima via cada face virada para cima a espelhar essa luz: metais brancos, borracha dos tapetes cinzenta e uma mancha branca no chão. Com essa luz desligada o branco desaparecia todo; com os focos ou o reflexo da sala desligados, não.</li>
+<li>Correção: neste mapa tira-se o clarão direto da luz de cima (<code>_SunMatte</code> em <code>FactoryPasses.hlsl</code>, ligado por <code>LightBench</code> só quando a luz vem de cima). O reflexo das lâmpadas continua, porque vem da fotografia da sala. A zero, como o jogo o tem, nada muda.</li>
+<li>Barras novas «Brilho dos metais» (20 a 130%) e «Brilho da tinta» (40 a 120%); a 100% os materiais ficam como são. O chão não entra: tem as barras dele. A caixa passou a ter 14 barras e cabe no ecrã (330 × 875).</li>
+<li>Os materiais já tinham tinta com brilho, metal escovado, lascas e sujidade; não foi preciso fazer texturas novas.</li>
+<li>Ensaio passou com 0 erros (<code>Logs/linha15.log</code>), 78 a 102 imagens por segundo com o mapa sozinho. Abre com <code>&amp; &quot;C:\claude\factory\Build\MapaTestes\Factory.exe&quot; -tapete-real</code>.</li>
+<li>Não ensaiado: as barras com o rato a sério. Sem commit. No jogo, se a luz de cima for para lá, o branco aparece também; o Rui foi avisado.</li>
+</ul>
+<p><a class="foto" href="imagens/prompts/048-os-mesmos-tapetes-vistos-de-cima-como-estavam-com.jpg"><img src="imagens/prompts/048-os-mesmos-tapetes-vistos-de-cima-como-estavam-com.jpg" alt="Os mesmos tapetes vistos de cima: como estavam, com o clarão reduzido, sem clarão, e sem clarão com menos brilho nos metais" width="1600" height="1152" loading="lazy"></a></p>
+<h3 id="imagem-da-fábrica-inicial-vazia-e-decorada-marta-29-de-dezembro">Imagem da fábrica inicial, vazia e decorada (Marta, 29 de dezembro)</h3>
+<p><strong>Prompt:</strong> Cria uma imagem realista de como seria o mapa inicial do jogo: uma fábrica pequena sem máquinas, vista de cima e de um canto, como no jogo. O meio do chão fica todo livre. À direita, uma zona de armazém com estantes quase vazias, uma empilhadora e uma barreira amarela. Ao fundo, à esquerda, um escritório pequeno envidraçado no segundo andar, com escada, e por baixo uma bancada com ferramentas e cacifos. Encosta o resto da decoração às paredes: portão, porta de saída, extintores, quadro elétrico, caixotes do lixo, escadote e paletes. Luz do dia espalhada, paredes claras e chão de betão claro e brilhante. Sem pessoas, textos nem marcas.</p>
+<p><strong>Resultado:</strong> Uma imagem de referência, guardada em <code>Conceitos/fabrica-inicial.jpg</code>. Nada mudou no jogo.</p>
+<p><a class="foto" href="imagens/prompts/049-fabrica-vazia-com-chao-claro-escritorio-no-segundo.jpg"><img src="imagens/prompts/049-fabrica-vazia-com-chao-claro-escritorio-no-segundo.jpg" alt="Fábrica vazia com chão claro, escritório no segundo andar à esquerda e armazém com estantes à direita" width="1536" height="1024" loading="lazy"></a></p>
+<h3 id="29-dez-2026-rui-luz-e-chão-do-mapa-de-testes-no-jogo-principal">29 dez 2026 · Rui · Luz e chão do mapa de testes no jogo principal</h3>
+<p><strong>Prompt</strong></p>
+<pre><code class="language-text">Põe no jogo principal a luz e o chão que estão agora no mapa de testes, com os números que lá deixei guardados (os de &quot;Como a fotografia&quot;). A luz vem do teto, com lâmpadas compridas, e as sombras caem na vertical, claras e sem ruído. O chão de betão fica mais claro e liso, mas mantém os pisos que eu já comprei. A Oficina e as imagens dos menus ficam com a luz que tinham. Mede os FPS com 1000 máquinas antes e depois.</code></pre>
+<p><strong>Resultado</strong></p>
+<p>No jogo principal, sem commit. A fábrica tem a luz do teto, com lâmpadas compridas que se veem ao andar a pé, sombras a pique e chão claro. A madeira e as chapas guardam a cor delas. As paredes deixaram de fazer sombra, porque com a luz a pique ficavam riscadas com triângulos. Com 1000 máquinas mediram-se 35 FPS antes e 34 a 35 depois, com o mapa de testes aberto ao mesmo tempo. Passaram os ensaios da luz, guardar, espaço, mini elevador, menu e andar a pé. Não se testou o resto do jogo.</p>
+<p><a class="foto" href="imagens/prompts/050-quatro-vistas-da-fabrica-com-a-luz-nova-de-cima-um.jpg"><img src="imagens/prompts/050-quatro-vistas-da-fabrica-com-a-luz-nova-de-cima-um.jpg" alt="Quatro vistas da fábrica com a luz nova: de cima, uma máquina de corte, o chão polido e uma vista rente ao chão" width="1812" height="1019" loading="lazy"></a></p>
+<h3 id="29-dez-2026-nuno-fotografias-de-materiais-verdadeiros-nos-que-eram-desenhados-por-código">29 dez 2026 · Nuno · Fotografias de materiais verdadeiros nos que eram desenhados por código</h3>
+<p><strong>Prompt</strong></p>
+<pre><code class="language-text">No mapa de testes há materiais desenhados por código: a borracha dos tapetes, o galvanizado, o ferro fundido, o preto das estruturas, os plásticos e as mangueiras. Tenta obter texturas reais para eles: podes descarregar fotografias de uso livre da mesma biblioteca das de 20 de dezembro (ambientCG, CC0), para a pasta Fotos. Aplica-as só no mapa de testes, sem mexer nos materiais do jogo, com um botão na caixa da luz para ligar e desligar e comparar. Diz-me com franqueza se se nota a diferença.</code></pre>
+<p><strong>Resultado</strong></p>
+<ul>
+<li>Descarregadas seis fotografias de ambientCG.com (CC0, 1K-JPG, 37 MB): Rubber004, Metal032, Metal046A, Metal027, Plastic012A e Concrete016. Na pasta <code>Fotos/</code> ficaram a cor, o relevo e o brilho de cada uma; o <code>LEIA-ME.txt</code> diz a origem.</li>
+<li>14 materiais com fotografia: borracha, mangueiras, galvanizado, ferro fundido, chumaceiras, preto das estruturas, leito dos tapetes, plásticos, tinta das estantes e dos bidões, e as duas telas de borracha (com o grão da borracha por cima do desenho delas). <code>Assets/Editor/RealPhotoSkins.cs</code> faz as cópias em <code>Resources/MatsPhoto</code>; <code>Assets/Scripts/UI/PhotoSkins.cs</code> aplica-as só no mapa de testes.</li>
+<li>Botão novo na caixa da luz: «Fotografias: sim / não».</li>
+<li>Com franqueza: quase não se nota. As imagens de perto com e sem fotografia são praticamente iguais, porque da fotografia só entra o relevo fino e o brilho irregular; a cor continua a ser a do material. Para se notar é preciso usar também as manchas de cor das fotografias, o que ficou por decidir.</li>
+<li>Ficaram de fora o chão (tem textura própria, com juntas; a fotografia do betão já está descarregada) e o tecido (não se vê no mapa).</li>
+<li>Ensaio passou com 0 erros (<code>Logs/linha16.log</code>), 81 a 112 imagens por segundo. O passo das fotografias não corre ao compilar: <code>Unity -batchmode -quit -executeMethod Factory.EditorTools.RealPhotoSkins.Make</code>. As cópias entram em todas as compilações, embora só o mapa de testes as use. Sem commit.</li>
+<li>Não ensaiado: o botão com o rato a sério.</li>
+</ul>
+<p><a class="foto" href="imagens/prompts/051-o-mesmo-tapete-de-perto-com-os-materiais-desenhado.jpg"><img src="imagens/prompts/051-o-mesmo-tapete-de-perto-com-os-materiais-desenhado.jpg" alt="O mesmo tapete de perto, com os materiais desenhados e com as fotografias: quase iguais" width="1600" height="576" loading="lazy"></a></p>
+<h3 id="29-dez-2026-miguel-mapa-3d-da-fábrica-inicial-vazia">29 dez 2026 · Miguel · Mapa 3D da fábrica inicial vazia</h3>
+<p><strong>Prompt</strong></p>
+<pre><code class="language-text">Cria um mapa 3D com o aspeto da imagem Conceitos/fabrica-inicial.jpg: a fábrica inicial vazia, por dentro, com decoração de uma fábrica real. O meio do chão fica todo livre para as máquinas. À direita, um armazém com estantes azuis e laranja quase vazias, uma empilhadora e uma barreira amarela com uma abertura. Ao fundo, à esquerda, um escritório pequeno envidraçado no segundo andar, numa plataforma de aço com escada e corrimão amarelo, e por baixo cacifos e uma bancada com painel de ferramentas. Encostado às paredes: portão de enrolar com pilaretes, porta de saída, extintores, boca de incêndio, quadro elétrico, relógio, caixotes, escadote, carrinho de ferramentas e paletes. Paredes claras com janelas altas, treliças, condutas e candeeiros no teto, pilares com proteção amarela e preta, chão de betão claro que reflete as janelas, luz do dia espalhada e sombras claras. Usa medidas em células de 1 m. A câmara abre na mesma vista da imagem, e dá para rodar, aproximar e ver de cima. Faz um mapa à parte e não o ponhas no jogo sem eu aprovar.</code></pre>
+<p><strong>Resultado</strong></p>
+<p>Mapa feito, à parte e por aprovar, fora do jogo. A sala tem 24 x 20 m e o meio livre 17,7 x 14,9 m. Abre na vista da imagem e tem um botão para ver de cima. Corre a cerca de 117 imagens por segundo, ainda sem máquinas.</p>
+<p><a class="foto" href="imagens/prompts/052-fabrica-inicial-vazia-em-3d-na-mesma-vista-da-imag.jpg"><img src="imagens/prompts/052-fabrica-inicial-vazia-em-3d-na-mesma-vista-da-imag.jpg" alt="Fábrica inicial vazia em 3D, na mesma vista da imagem de referência" width="1536" height="1024" loading="lazy"></a></p>
+<h3>29 dez 2026 · Marta · Documentos dentro do projeto</h3>
+<p><strong>Prompt</strong></p>
+<pre><code>Cria uma página HTML para cada documento do jogo (menus, plano, fases, prompts, imagens, mapa dos objetos, economia, trailer, sala dos agentes e notas), com todo o texto e todas as imagens, numa pasta do projeto, e uma página que os liste a todos. A partir de agora são estas páginas que valem: todas as sessões leem e mudam estes ficheiros, sempre em dia, e não os do claude.ai. Quando eu escrever "doc" ou "docs", lista-as com um botão para abrir cada uma no browser. Faz commit e push só dessas páginas, e avisa-me antes se o repositório for público.</code></pre>
+<p><strong>Resultado</strong></p>
+<p>Dez páginas em <code>C:\claude\factory\Documentos</code>, com <code>index.html</code> a listá-las. O texto dos seis documentos escritos foi comparado e ficou igual. As 158 imagens dos menus e dos prompts e as 108 da galeria abrem todas; ficaram mais leves, por isso algumas um pouco menos nítidas. A Sala dos agentes lê agora um ficheiro do projeto. Falta o envio para o GitHub: o repositório é público e a decisão é dele.</p>
+<h3>29 dez 2026 · Rui · Página nova dos Tapetes</h3>
+<p><strong>Prompt</strong></p>
+<pre><code>Faz no jogo com correções a página dos Tapetes como está no documento "Factory: páginas e funcionalidades". Quatro separadores: Tapetes, Cantos, Cruzar (com o Mini elevador) e Elevadores. Os cartões têm a mesma medida e a mesma letra dos cartões das máquinas. Por cima dos cartões, uma explicação curta, a velocidade em células por segundo, a largura e um botão Pôr no chão. Ao clicar numa linha ou num elevador, abre à esquerda um painel com os números, o ritmo, a resistência e a largura, sem percentagens, e ficam os losangos à volta. Não percas nenhuma função que já existe.</code></pre>
+<p><strong>Resultado</strong></p>
+<p>A tecla 2 abre a página nova. O que se escolhe fica logo na mão, e a fila fecha-se quando o rato sai dela ou em Pôr no chão. Ao arrastar, o chão fica verde onde cabe, e aparecem o número de tapetes e o preço. O painel de uma linha tem Linha toda ou Só este, ritmo, resistência, largura, Tipo, Manutenção e Mover. O do elevador tem peças por minuto e o que faz cada nível.</p>
+<p>No jogo principal desde 29 de dezembro, sem commit: <code>C:\claude\factory\Build\Jogo principal.cmd</code>. Passaram os ensaios da página, das linhas, dos grupos, dos cruzamentos, das alturas e dos elevadores. Não foi testado o resto do jogo.</p>
+<a class="foto" href="imagens/prompts/2026-12-29-rui-tapetes.jpg"><img src="imagens/prompts/2026-12-29-rui-tapetes.jpg" alt="Página dos Tapetes, separador Tapetes, com as Lâminas escolhidas" loading="lazy"></a>
+<h3>29 dez 2026 · Miguel · Separador a funcionar em 3D, com a lista no ecrã</h3>
+<p><strong>Prompt</strong></p>
+<pre><code>Quero ver em 3D, a funcionar, a máquina que manda as peças para tapetes diferentes conforme o tipo. Usa o separador já aprovado, tal como está, num mapa só dele. Põe dois seguidos, para haver cinco destinos, cada um com o seu tapete, um número e uma cor. Mete peças misturadas, com modelos, materiais e cores diferentes, e uma errada. No ecrã quero uma lista curta com uma linha por tipo de peça, onde escolho com um clique para que destino vai e vejo logo a diferença, e quantas já chegaram a cada um. Confirma que nenhuma vai para a saída errada e que a linha não encrava, seja qual for a lista. Não ponhas no jogo.</code></pre>
+<p><strong>Resultado</strong></p>
+<p>Mapa à parte na janela dos modelos, por aprovar e fora do jogo. Abre com <code>Start-Process &quot;C:\claude\factory-modelos\Build\Modelos.exe&quot; -ArgumentList &quot;-separador&quot;</code>. Sete tipos de peça, cinco destinos e cerca de 34 peças por minuto. Conferido com 13 listas diferentes, incluindo todas as peças para a mesma saída e a lista a mudar a toda a hora: nenhuma peça na saída errada, nenhuma a tocar noutra e nunca mais de 4 segundos sem chegar uma. Não testado: na fábrica, com as peças do jogo e com um tapete de saída cheio.</p>
+<a class="foto" href="imagens/prompts/2026-12-29-miguel-separador.jpg"><img src="imagens/prompts/2026-12-29-miguel-separador.jpg" alt="Dois separadores seguidos com cinco túneis numerados e a lista das peças no ecrã" loading="lazy"></a>
+<h3>29 dez 2026 · Miguel · Menu de regras do separador, com SE, E, OU e NÃO</h3>
+<p><strong>Prompt</strong></p>
+<pre><code>No mapa do separador, quero clicar na máquina e abrir um menu para escolher para onde vão as peças. As regras devem ter lógica: SE, E, OU e NÃO, e um SENÃO para o que sobra. Cada condição pode ser sobre a forma, a cor, o item criado, o material, o peso ou o estado (certa ou errada). Vale a primeira regra que der certo, e posso criar, apagar e mudar a ordem das regras. Cada uma das duas máquinas tem as suas. Por baixo de cada regra mostra as peças que ela apanha, para eu ver logo se está bem. As saídas têm o número e a cor do tapete. Põe peças variadas, com pesos verdadeiros. Confirma que a lógica está certa e que a linha não encrava com regras ao calhas. Não ponhas no jogo.</code></pre>
+<p><strong>Resultado</strong></p>
+<p>No mapa do separador, por aprovar e fora do jogo. Abre com <code>Start-Process &quot;C:\claude\factory-modelos\Build\Modelos.exe&quot; -ArgumentList &quot;-separador&quot;</code> e o menu aparece ao clicar numa das máquinas. Substitui a lista de números da entrada anterior. São dez tipos de peça e seis coisas que se podem perguntar. Mil conjuntos de regras ao calhas deram o mesmo que uma conta feita à parte; com nove deles a correr na linha, nenhuma peça foi para a saída errada. Os cliques foram experimentados na janela com um rato simulado. Não testado: com as peças que se desenham na Oficina. As regras não ficam guardadas ao fechar a janela.</p>
+<a class="foto" href="imagens/prompts/2026-12-29-miguel-separador-regras.jpg"><img src="imagens/prompts/2026-12-29-miguel-separador-regras.jpg" alt="Menu do segundo separador com duas regras, condições com E, OU e NÃO, e as peças que cada regra apanha" loading="lazy"></a>
+<h3>29 dez 2026 · Tiago · Menu do separador</h3>
+<p><strong>Prompt</strong></p>
+<pre><code>Desenha o menu que abre ao clicar no separador, no estilo dos menus atuais do jogo, a funcionar com cliques e fora do jogo. Quero escolher para onde vai cada peça (esquerda, em frente ou direita) com regras que usem E, OU e NÃO, por peça criada, forma, cor, material, peso e estado. Cada regra lê-se como uma frase curta, e os detalhes só aparecem ao clicar nela. Vale a primeira regra que der certo, e no fim há O resto. Mostra para onde vai cada peça e por que regra. Uma regra simples tem de se fazer em três cliques. Se faltar um tapete numa saída, avisa. Mostra-me antes. Quando eu aprovar, junta-o ao documento e pede ao Rui para pôr no jogo o menu e o modelo 3D.</code></pre>
+<p><strong>Resultado</strong></p>
+<p>Desenho aprovado e junto ao documento dos menus, na secção Separador. Abre com <code>start "C:\claude\factory\Conceitos\ux\doc\separador.html"</code>. Experimentado com mais de 700 cliques ao calhas em cada um de três tamanhos de ecrã: nada saiu do sítio e as regras deram sempre o mesmo que uma conta feita à parte. O menu e o modelo 3D foram pedidos ao Rui a 29 de dezembro; quando esta entrada foi escrita ainda não estavam no jogo. Por decidir: o preço da máquina e quando abre.</p>
+<a class="foto" href="imagens/prompts/2026-12-29-tiago-separador.jpg"><img src="imagens/prompts/2026-12-29-tiago-separador.jpg" alt="Menu do separador com uma regra aberta e a escolha das cores à direita" loading="lazy"></a>
+<h3>29 dez 2026 · Rui · Separador no jogo</h3>
+<p><strong>Prompt</strong></p>
+<pre><code>Põe no jogo com correções o separador que o Miguel já fez, sem mudar o modelo: 2 x 1 células, câmara e três saídas. Ao clicar na máquina abre o menu aprovado do Tiago, igual ao desenho do documento dos menus. A máquina manda mesmo cada peça para a saída que as regras dizem: vale a primeira que der certo, e o resto sai por onde eu escolher. As condições são por peça criada, forma, cor, material, peso e estado, com E, OU e NÃO, e só mostram o que existe nas minhas peças. Se faltar o tapete de uma saída em uso, para e avisa. As regras guardam-se com o jogo, e vão com a máquina quando a mudo de sítio. Escolhe tu o preço e diz-me qual é.</code></pre>
+<p><strong>Resultado</strong></p>
+<p>Está em Máquinas, no separador Controlo, por 400 € e aberto desde o início. Passa cerca de 100 peças por minuto. A maior peça que cabe tem 143 cm de lado. No jogo principal desde 29 de dezembro, sem commit: <code>C:\claude\factory\Build\Jogo principal.cmd</code>. Passaram os ensaios das regras, das três saídas nos quatro sentidos, da saída sem tapete, de dois separadores encostados, de guardar e abrir e do menu com o rato, mais os do Controlo, das linhas guardadas e de pôr máquinas em cima de tapetes. Não foi testado o resto do jogo.</p>
+<a class="foto" href="imagens/prompts/2026-12-29-rui-separador.jpg"><img src="imagens/prompts/2026-12-29-rui-separador.jpg" alt="Menu do separador no jogo, com três regras, as três saídas e as peças" loading="lazy"></a>
+<h3>29 dez 2026 · Rui · Mudar o texto das placas</h3>
+<p><strong>Prompt</strong></p>
+<pre><code>Quero mudar o texto das placas de pé que já estão no chão da fábrica. Um clique na placa escolhe-a e mostra os losangos Editar e Apagar. Em Editar mudo o texto e a cor, e a placa muda enquanto escrevo. Não se paga outra vez, e o texto novo fica guardado com o jogo.</code></pre>
+<p><strong>Resultado</strong></p>
+<p>No jogo principal desde 29 de dezembro, sem commit: <code>C:\claude\factory\Build\Jogo principal.cmd</code>. O texto leva até 24 letras, e Enter fecha. Passaram os ensaios das placas com o rato e das zonas e marcações. Escrever com o teclado a sério não foi testado. Não foi testado o resto do jogo.</p>
+<a class="foto" href="imagens/prompts/2026-12-29-rui-placas.jpg"><img src="imagens/prompts/2026-12-29-rui-placas.jpg" alt="Placa escolhida, com Editar e Apagar à volta e o texto e as cores em baixo" loading="lazy"></a>
+<h3>29 dez 2026 · Rui · Tapete oval para as empilhadoras</h3>
+<p><strong>Prompt</strong></p>
+<pre><code>Quero um tapete novo em forma oval, de placas de metal em meia-lua, para abastecer várias linhas de montagem. Ao longo dele encostam-se áreas de carga só com rolos, sem barras: a empilhadora pousa a carga na que estiver vazia, e cada área aceita qualquer material. As peças entram no oval e dão a volta. Ao encostar um tapete normal ao oval, em qualquer sítio, faço uma saída. Clico na saída e escolho que materiais saem por ali, ou tudo o resto. Uma placa mostra o material, e um empurrador amarelo tira a peça. Avisa quando um material não tem saída. Mostra primeiro uma imagem, e depois põe no jogo com correções.</code></pre>
+<p><strong>Resultado</strong></p>
+<p>Está em Tapetes, no separador Oval, no jogo principal: <code>C:\claude\factory\Build\Jogo principal.cmd</code>. O oval tem de 6 a 30 células de comprimento e custa 400 € mais 40 € por célula; cada área de carga custa 150 €. Com uma empilhadora a abastecer e quatro materiais, saíram cerca de 20 peças por minuto. Passaram os ensaios do oval, com e sem rato, e os das entradas, empilhadoras, trajetos, tapetes, separador, placas, contas e jogos guardados. Não foi testado o resto do jogo.</p>
+<a class="foto" href="imagens/prompts/2026-12-29-rui-tapete-oval.jpg"><img src="imagens/prompts/2026-12-29-rui-tapete-oval.jpg" alt="Tapete oval no jogo, com áreas de carga à esquerda, peças às voltas e saídas à direita" loading="lazy"></a>
+<h3>29 dez 2026 · Rui · Teto da fábrica</h3>
+<p><strong>Prompt</strong></p>
+<pre><code>O teto da fábrica tem de ser como numa fábrica a sério, para quem anda a pé e para a câmara baixa: cobertura de chapa ondulada com faixas translúcidas, madres e treliças de aço, lâmpadas compridas em calha, condutas redondas de insuflação e de extração de ar com grelhas, bocas e ventilador, extratores de cobertura a rodar, tubos de cor em suportes (água, ar comprimido, gás), calha de cabos e rede de incêndio com aspersores. Acompanha o tamanho e a forma da fábrica, e por baixo dos pisos de cima faz-se um teto baixo de chapa com vigas, réguas de luz e tubos. A conduta das cabines de pintura continua até ao teto. De cima não se vê nem pesa, e a luz e os reflexos aprovados ficam iguais. Primeiro no jogo com correções.</code></pre>
+<p><strong>Resultado</strong></p>
+<p>Está no jogo principal: <code>C:\claude\factory\Build\Jogo principal.cmd</code>. Vê-se a andar a pé (Menu, Andar a pé) e com a câmara baixa dentro da fábrica; de cima continua escondido. Na fábrica maior (100 por 100) custa cerca de 2 ms por imagem a quem anda a pé.</p>
+<a class="foto" href="imagens/prompts/2026-12-29-rui-teto-da-fabrica.jpg"><img src="imagens/prompts/2026-12-29-rui-teto-da-fabrica.jpg" alt="Teto da fábrica visto a pé: chapa, treliças, lâmpadas, condutas de ar, tubos de cor e rede de incêndio" loading="lazy"></a>
+<h3>29 dez 2026 · Rui · Remover um andar</h3>
+<p><strong>Prompt</strong></p>
+<pre><code>Quero um botão para remover um andar de cima inteiro, ao lado dos botões dos níveis e também em Espaço. Ao clicar, o andar fica marcado e só sai depois de eu confirmar. Se tiver coisas lá, ou outro andar por cima, diz porquê e não deixa.</code></pre>
+<p><strong>Resultado</strong></p>
+<p>Está no jogo principal: <code>C:\claude\factory\Build\Jogo principal.cmd</code>. O caixote aparece ao lado dos níveis quando se está num andar de cima. O dinheiro não volta.</p>
+<a class="foto" href="imagens/prompts/2026-12-29-rui-remover-andar.jpg"><img src="imagens/prompts/2026-12-29-rui-remover-andar.jpg" alt="Andar de cima marcado a verde, com Cancelar e Tirar" loading="lazy"></a>
+<h3>29 dez 2026 · Miguel · Imagem do terreno à volta da fábrica</h3>
+<p><strong>Prompt</strong></p>
+<pre><code>Dá-me uma imagem realista do que há à volta da fábrica, vista de cima e de canto, com o terreno todo à vista. Na entrada do terreno, cancelas e um posto de segurança. De um lado, o estacionamento dos funcionários, com painéis solares por cima dos carros. Do outro, a zona onde os camiões descarregam, com uma grua que tira a carga do camião e a põe numa área marcada no chão. Jardim à volta da fábrica e decoração realista: postes de eletricidade, candeeiros, vedação, contentores. A fábrica é a mesma da imagem do exterior, escura, com painéis solares no telhado. Sem marcas nem pessoas.</code></pre>
+<p><strong>Resultado</strong></p>
+<p>Uma imagem de referência, guardada em <code>Conceitos/fabrica-terreno.png</code> (e em JPEG, com o mesmo nome). Tem tudo o que foi pedido e ainda carregadores de carros elétricos, um posto de transformação, bicicletas e uma empilhadora. Feita no Figma, com créditos de IA. É só uma imagem: nada mudou no jogo nem nos modelos.</p>
+<a class="foto" href="imagens/prompts/2026-12-29-miguel-terreno-da-fabrica.jpg"><img src="imagens/prompts/2026-12-29-miguel-terreno-da-fabrica.jpg" alt="A fábrica vista de cima, com a entrada com cancelas, o estacionamento com painéis solares, o pátio dos camiões com a grua e o jardim" loading="lazy"></a>
+<h3>29 dez 2026 · Miguel · Mapa do terreno à volta da fábrica</h3>
+<p><strong>Prompt</strong></p>
+<pre><code>Faz em 3D, num mapa à parte, o terreno à volta da fábrica, com base na imagem Conceitos/fabrica-terreno.png e com o máximo de realismo. Entrada com portão de correr, duas cancelas e posto de segurança; estacionamento dos funcionários com coberturas de painéis solares e carros; pátio dos camiões com um camião de estrado e uma grua de pórtico amarela em carris, a trabalhar, que tira a carga do camião e a pousa numa zona marcada no chão; jardim com relva, sebes, árvores e canteiros; postes com fios ao longo da estrada, candeeiros, contentores, posto de transformação e painéis no telhado. O terreno atrás e à esquerda da fábrica, que marquei a vermelho, fica livre: é para lá que o armazém cresce. No chão usa fotografias a sério de alcatrão, relva, betão e calçada, e desenha os painéis solares célula a célula. Céu, sol com sombras e neblina ao longe. Fica fora do jogo até eu aprovar.</code></pre>
+<p><strong>Resultado</strong></p>
+<p>Um mapa novo em 3D, fora do jogo: <code>C:\claude\factory-modelos\Build\Modelos.exe -terreno</code>. Tem tudo o que a imagem tem, e o terreno marcado a vermelho ficou só relva (2205 m², com um botão que mostra o contorno). A grua descarrega os quatro molhos de aço do camião e volta a carregá-los, sem parar. Correu a cerca de 130 imagens por segundo a 1600x900, com 740 mil triângulos. O ensaio passou: fotografias no programa, zona de crescer livre, nada a atravessar nada e a grua sem saltos. O que ficou diferente da imagem: as árvores e os carros são mais simples do que numa fotografia, o estacionamento pequeno de trás não existe (é zona de crescer) e não há pessoas. Depois de ele dizer que a estrada parecia a mesma textura repetida e pedir desgaste real em cada faixa, a estrada ganhou rodados gastos nas duas vias, pingos de óleo a meio de cada via, fendas e juntas tapadas a alcatrão, remendos, bermas de gravilha e tinta lascada nas riscas; nada disto se repete ao longo da estrada. A seguir pediu riscas com desgaste mais realista e sem cantos perfeitos, e bordas do alcatrão irregulares, com terra e erva: a tinta das riscas come-se agora aos troços e ao grão, com bordos e pontas irregulares e as fendas a atravessá-la; o alcatrão acaba aos altos e baixos, com uma faixa de terra por onde a erva entra aos tufos, e os cantos da entrada ficaram redondos. Com isto passou de 130 para cerca de 90 imagens por segundo. Não testado: dentro do jogo.</p>
+<a class="foto" href="imagens/prompts/2026-12-29-miguel-mapa-do-terreno.jpg"><img src="imagens/prompts/2026-12-29-miguel-mapa-do-terreno.jpg" alt="O terreno da fábrica em 3D: entrada com cancelas, estacionamento com painéis solares, pátio com camião e grua amarela, jardim e a estrada" loading="lazy"></a>
+<h3>29 dez 2026 · Rui · Sombra das peças nos tapetes</h3>
+<p><strong>Prompt</strong></p>
+<pre><code>As peças em cima dos tapetes têm uma faixa preta em baixo e manchas escuras no tapete, que mudam com o ângulo. Quero uma sombra como a de um pavilhão com lâmpadas no teto: macia, clara, igual a toda a volta da peça e mais larga nas peças altas. Descobre a causa antes de mexer, não pode piscar nem baixar as imagens por segundo, e mostra-me o antes e o depois no jogo com correções.</code></pre>
+<p><strong>Resultado</strong></p>
+<p>Está no jogo principal: <code>C:\claude\factory\Build\Jogo principal.cmd</code>. A faixa preta vinha do escuro dos cantos, que só vê o que está no ecrã: ficou três vezes mais fraco, em toda a fábrica. A sombra das peças passou a sair da forma da base delas. Os lados da madeira também deixaram de ter dentes escuros.</p>
+<a class="foto" href="imagens/prompts/2026-12-29-rui-sombras-das-pecas.jpg"><img src="imagens/prompts/2026-12-29-rui-sombras-das-pecas.jpg" alt="Antes e depois: a faixa preta em baixo das peças deu lugar a uma sombra macia à volta delas" loading="lazy"></a>
+<h3>29 dez 2026 · Rui · Máquina ao lado do tapete</h3>
+<p><strong>Prompt</strong></p>
+<pre><code>Quero poder pôr uma máquina de braço entre dois tapetes paralelos. O braço tira a peça do tapete de trás enquanto ele anda, sem o parar, trabalha-a na mesa ao lado do robô e põe o resultado no tapete da frente. As peças que não tirar, ou que não lhe servem, seguem caminho. Tem de funcionar nos quatro sentidos e com qualquer tapete, e quero escolher isso ao pôr a máquina e também numa que já lá está. Primeiro no jogo com correções.</code></pre>
+<p><strong>Resultado</strong></p>
+<p>Está no jogo principal: <code>C:\claude\factory\Build\Jogo principal.cmd</code>. Ao pôr uma máquina de um braço, a tecla E passa-a para o lado do tapete; numa que já lá está, é o botão Ao lado (ou Na linha, para voltar). O tapete de trás não para por causa dela. Se o da frente encher, a máquina espera e o de trás continua.</p>
+<a class="foto" href="imagens/prompts/2026-12-29-rui-maquina-ao-lado.jpg"><img src="imagens/prompts/2026-12-29-rui-maquina-ao-lado.jpg" alt="O braço agarra um cubo no tapete de trás, puxa-o, pousa-o na mesa, e as peças feitas saem no tapete da frente" loading="lazy"></a>
+<h3>29 dez 2026 · Rui · Fonte de material para testes</h3>
+<p><strong>Prompt</strong></p>
+<pre><code>Quero uma máquina simples de uma célula, só para testes, que larga peças novas para o tapete da frente e nunca acaba. Ao clicar nela, abre um menu onde escolho o material, a forma e quantas peças larga por minuto. Não custa nada. Quando o tapete está cheio, espera. Quero um botão para a duplicar com tudo o que já escolhi. Põe no jogo principal.</code></pre>
+<p><strong>Resultado</strong></p>
+<p>Está no jogo principal: <code>C:\claude\factory\Build\Jogo principal.cmd</code>. Chama-se Fonte de material e está em Máquinas, no grupo do Lixo. Tem 5 materiais, as formas que cada um tem, e 6, 12, 20, 30 ou 60 peças por minuto. A peça sai de dentro de uma cabine com porta de enrolar. O botão Duplicar deixa na mão outra igual, e dá para pôr várias seguidas.</p>
+<a class="foto" href="imagens/prompts/2026-12-29-rui-fonte-de-material.jpg"><img src="imagens/prompts/2026-12-29-rui-fonte-de-material.jpg" alt="A fonte de material com o menu aberto, a porta a abrir, uma chapa a sair e o tapete com as peças" loading="lazy"></a>
+<h3>29 dez 2026 · Rui · Regras do separador a arrastar</h3>
+<p><strong>Prompt</strong></p>
+<pre><code>No separador, quero fazer regras de forma simples, sem abrir a página grande:
+- Clico numa peça que vem a chegar e arrasto-a até uma das três saídas. Não preciso de acertar em cheio. Vê-se uma seta com a cor da saída, e o tapete dela acende-se.
+- Ao largar abre um menu pequeno, &quot;O que vai para aqui?&quot;, com quatro opções de um clique: só esta peça, tudo deste material, todas desta forma, tudo o resto.
+- O que já vai para essa saída aparece escolhido no menu, e outro clique tira-o. Nada fica por cima das saídas.
+- Vale a última escolha: a mesma coisa nunca vai para dois lados.
+- Sem peças no tapete, arrasto da própria máquina e escolho uma das que já passaram.
+- A página das regras com E, OU, NÃO e peso continua igual.
+- A barra de espaço põe o jogo em pausa, e outra vez continua à mesma velocidade.
+Mostra-me primeiro uma imagem. Depois faz num mapa de testes à parte, já com quatro materiais a chegar ao separador.</code></pre>
+<p><strong>Resultado</strong></p>
+<p>Está no jogo principal desde 30 de dezembro. O mapa de testes abre-se com <code>C:\claude\factory\Build\Mapa do separador.cmd</code>. A primeira versão tinha letreiros nas saídas com o que lá ia. Tapavam-se uns aos outros e saíram. Em pausa também se arrasta e se escolhe. Na Oficina, o espaço continua a fazer o ensaio.</p>
+<a class="foto" href="imagens/prompts/2026-12-29-rui-separador-arrastar.jpg"><img src="imagens/prompts/2026-12-29-rui-separador-arrastar.jpg" alt="Arrastar um cubo de ferro para a saída da direita, o menu com quatro opções, o ferro já escolhido e a fábrica em pausa" loading="lazy"></a>
+<h3>30 dez 2026 · Rui · Ecrã nos tapetes</h3>
+<p><strong>Prompt</strong></p>
+<pre><code>Quero um acessório para os tapetes: um ecrã preso à berma, com dois postes, que mostra a velocidade do tapete e quantas peças passam por minuto.
+- Escolho-o na página dos Tapetes, num separador Acessórios, e ponho-o com um clique na célula do tapete. Também o posso pôr no painel que abre quando clico num tapete.
+- Lê-se dos dois lados. Fica do lado mais longe da câmara, para não tapar as peças, e a tecla R passa-o para o outro lado.
+- Outro clique tira-o e devolve o dinheiro.
+- Quando deixam de passar peças, o número desce até zero. Com o tapete parado, a velocidade é zero.
+- Guarda-se com a fábrica e vai com a linha quando a mudo de sítio.
+Põe primeiro no jogo com correções.</code></pre>
+<p><strong>Resultado</strong></p>
+<p>Está no jogo principal desde 30 de dezembro: <code>C:\claude\factory\Build\Jogo principal.cmd</code>. Custa 80 €. A barra em baixo do ecrã é verde a andar, amarela parado e vermelha avariado. Só fica em células planas e a direito, e dois ecrãs do mesmo lado precisam de uma célula entre eles. Conta as últimas 20 peças, em tempo do jogo.</p>
+<a class="foto" href="imagens/prompts/2026-12-30-rui-ecra-do-tapete.jpg"><img src="imagens/prompts/2026-12-30-rui-ecra-do-tapete.jpg" alt="O separador Acessórios, o ecrã na mão por cima de um tapete, três linhas com ecrãs e um deles visto de perto" loading="lazy"></a>
+<h3>30 dez 2026 · Rui · Cabine com 12 entradas e depósito que se gasta</h3>
+<p><strong>Prompt</strong></p>
+<pre><code>Quero melhorar a pintura.
+- A cabine passa a ter 12 entradas de tubo no teto, 3 em cada um dos quatro lados. O tubo entra pelo lado para onde aponto com o rato, pelo caminho mais curto, sem dar a volta à cabine.
+- O teto deixa de ser de vidro: passa a chapa pintada, com as entradas à vista e tampas nas que não têm tubo.
+- O depósito de tinta enche-se como a bomba: clico nele, escolho a cor e fica cheio. Também o posso encher a meio, e um tubo vindo de uma bomba enche-o sozinho.
+- A tinta gasta-se conforme a área que se pinta. Quando acaba, a cabine para e diz porquê.
+- O corpo do depósito é de vidro, com uma régua, para se ver o nível de qualquer lado.
+- As fábricas já guardadas têm de abrir com os mesmos tubos e a mesma cor escolhida.
+Põe primeiro no jogo com correções.</code></pre>
+<p><strong>Resultado</strong></p>
+<p>Está no jogo principal desde 30 de dezembro: <code>C:\claude\factory\Build\Jogo principal.cmd</code>. O depósito leva 100 litros, a 1 € cada. Um cubo de madeira grande gasta 0,9 litros, por isso um depósito cheio pinta cerca de 110 cubos. A bomba continua a dar tinta sem fim. Encher por um tubo é grátis e demora cerca de 50 segundos.</p>
+<a class="foto" href="imagens/prompts/2026-12-30-rui-pintura.jpg"><img src="imagens/prompts/2026-12-30-rui-pintura.jpg" alt="A cabine com doze tubos e o teto de chapa, a cabine vista de lado, depósitos com níveis diferentes e a faixa para encher" loading="lazy"></a>
+<h3>30 dez 2026 · Rui · Apagar tubos célula a célula e peças direitas nos cantos</h3>
+<p><strong>Prompt</strong></p>
+<pre><code>Duas correções.
+1. Ao apagar tubos de tinta, um clique apaga só a célula onde carrego. Com Shift, apaga o percurso todo. Antes de clicar quero ver a vermelho o que vai sair e quanto recebo.
+2. Nos cantos dos tapetes, a peça tem de sair virada conforme o tipo de canto. Na elevação e na mesa de esferas não roda: segue de lado, como vinha. Na curva, no prato e no braço roda com o caminho. Depois do canto não pode endireitar-se sozinha, e a máquina seguinte recebe-a na posição em que se vê.
+As fábricas já guardadas têm de abrir na mesma, mesmo com peças a meio de um canto.
+Põe primeiro no jogo com correções.</code></pre>
+<p><strong>Resultado</strong></p>
+<p>Aprovado e no jogo principal desde 30 de dezembro. O percurso, no Shift, vai até à ponta do tubo ou até ao próximo ramal.</p>
+<a class="foto" href="imagens/prompts/2026-12-30-rui-cantos-e-apagar-tubos.jpg"><img src="imagens/prompts/2026-12-30-rui-cantos-e-apagar-tubos.jpg" alt="Os cantos lado a lado com tábuas a passar, a elevação de perto com a tábua a sair de lado, e um tubo com uma célula e com o percurso marcados para apagar" loading="lazy"></a>
+<h3>30 dez 2026 · Rui · Mesa de rodas onde os tapetes se dividem</h3>
+<p><strong>Prompt</strong></p>
+<pre><code>Onde um tapete se divide ou se junta a outro, os rolos só andam para um lado, por isso não faz sentido a peça sair para a esquerda ou para a direita.
+Troca os rolos por uma mesa de rodas com motor, em que cada roda se vira por si para a saída da peça.
+- A peça segue em frente, para a esquerda ou para a direita sem parar, e vira com o caminho.
+- As rodas que têm a peça em cima apontam sempre para onde ela vai. As da saída viram-se antes de ela lá chegar.
+- Entre as rodas há uma chapa, para as peças pequenas não caírem.
+- As linhas que já existem têm de entregar as peças viradas como até agora.
+Põe primeiro no jogo com correções.</code></pre>
+<p><strong>Resultado</strong></p>
+<p>Está no jogo principal desde 30 de dezembro. São 16 rodas por célula, e serve para todos os tipos de tapete. A velocidade e a ordem das saídas ficaram iguais.</p>
+<a class="foto" href="imagens/prompts/2026-12-30-rui-mesa-de-rodas.jpg"><img src="imagens/prompts/2026-12-30-rui-mesa-de-rodas.jpg" alt="Mesas de rodas cor de laranja entre tapetes de borracha, simples e de rolos, com peças a sair para vários lados" loading="lazy"></a>
+<h3>30 dez 2026 · Rui · Copiar e colar o que está selecionado</h3>
+<p><strong>Prompt</strong></p>
+<pre><code>Quando tenho objetos selecionados, quero copiar com Ctrl+C e colar com Ctrl+V, e ter também os botões Copiar e Colar no painel.
+- Vale para tudo o que se seleciona: máquinas, tapetes, elevadores, bombas, depósitos, estantes, entradas e tapetes ovais.
+- A cópia leva as definições, mas não as peças nem a tinta que lá estavam.
+- Ctrl+V põe a cópia na mão, com o preço. Clique põe, R roda e Esc larga. Só se paga ao pôr.
+- Com Shift e clique, põe uma e fica outra na mão.
+- O que copiei fica guardado até copiar outra coisa.
+Põe primeiro no jogo com correções.</code></pre>
+<p><strong>Resultado</strong></p>
+<p>Está no jogo principal desde 30 de dezembro. O Duplicar passou a levar as mesmas coisas. Os tubos de tinta não vão na cópia: ligam-se outra vez.</p>
+<a class="foto" href="imagens/prompts/2026-12-30-rui-copiar-e-colar.jpg"><img src="imagens/prompts/2026-12-30-rui-copiar-e-colar.jpg" alt="O painel com Copiar e Colar, uma cópia na mão com o preço, duas cópias já postas e uma estante a ser colada" loading="lazy"></a>
+<h3>30 dez 2026 · Rui · Todos os menus novos do Tiago</h3>
+<p><strong>Prompt</strong></p>
+<pre><code>Implementa no jogo todos os menus do documento "Factory: páginas e funcionalidades", incluindo os que dizem Por aprovar.
+- Armazém, Espaço, Pedidos, Material, Entrada, Contas, Fábrica, Detalhes e Melhorar máquina, Melhorias, Peças, Controlo, Definições e Dificuldade.
+- Segue as imagens, com os cartões e a letra da página das Máquinas.
+- Não percas nenhuma função que já existe. Usa centímetros e palavras em vez de percentagens.
+- O que precisar de regras que ainda não há aparece fechado, e dizes-me o que falta.
+- As setas que abrem e fecham respondem logo ao clique, também num pedido com muitas peças.
+- As imagens dos cartões já estão prontas quando abro um menu ou mudo de separador.
+- Entrega por partes no jogo com correções, para eu ir testando.</code></pre>
+<p><strong>Resultado</strong></p>
+<p>Está no jogo principal desde 31 de dezembro. Há quatro dificuldades: Fácil, Normal, Difícil e Livre. As máquinas melhoram-se em velocidade, energia e manutenção. Faltam o multijogador, os sons, as encomendas soltas, os contratos, os requisitos das peças e as sobras. O quadro do pedido abre no próprio clique: antes demorava um quarto de segundo, e as imagens das peças mais outro tanto. As 183 imagens dos menus preparam-se sozinhas a partir do menu inicial, e as dos modelos grandes ficam guardadas em disco para as vezes seguintes.</p>
+<a class="foto" href="imagens/prompts/2026-12-30-rui-menus-do-tiago.jpg"><img src="imagens/prompts/2026-12-30-rui-menus-do-tiago.jpg" alt="Detalhes de uma máquina, a página das Peças, o Controlo e a escolha da dificuldade" loading="lazy"></a>
+<h3>31 dez 2026 · Rui · Cartões de adicionar vistos de perto, sem preço</h3>
+<p><strong>Prompt</strong></p>
+<pre><code>Nos cartões do que se pode adicionar não se percebe bem o que é cada coisa. Quero isto em todos: máquinas, tapetes, cantos, cruzamentos, elevadores, estantes, entradas, empilhadoras, espaço, chão e marcas.
+- A imagem enche o cartão até ao nome, com o zoom preciso para se ver o que se vai adicionar.
+- Nos tipos de tapete e no chão, mostra a superfície de perto. Nas máquinas, a parte que as distingue.
+- Tira o preço do cartão. Aparece na etiqueta ao passar o rato por cima.
+- O tamanho do cartão e da letra não muda.
+Põe primeiro no jogo com correções.</code></pre>
+<p><strong>Resultado</strong></p>
+<p>Está no jogo principal desde 31 de dezembro. Os cartões que mostram quantidades, como as cargas guardadas e os pedidos, e os do Material, onde se comparam preços para encomendar, ficaram como estavam.</p>
+<a class="foto" href="imagens/prompts/2026-12-31-rui-cartoes-de-adicionar.jpg"><img src="imagens/prompts/2026-12-31-rui-cartoes-de-adicionar.jpg" alt="Oito filas de cartões: pintura, cantos, cruzar, elevadores, estantes, empilhadoras, chão e marcas" loading="lazy"></a>
+<a class="foto" href="imagens/prompts/2026-12-31-rui-cartoes-dos-tapetes.jpg"><img src="imagens/prompts/2026-12-31-rui-cartoes-dos-tapetes.jpg" alt="Os sete cartões dos tapetes vistos de perto, com o preço das roldanas na etiqueta do rato" loading="lazy"></a>
+<h3>31 dez 2026 · Rui · Reflexos realistas no chão e no metal</h3>
+<p><strong>Prompt</strong></p>
+<pre><code>Há reflexos a mais no chão e no metal. Quero-os realistas, como numa fábrica a sério, e não que desapareçam.
+- Chão: o betão polido com um brilho suave e a resina acetinada. O reflexo nítido só junto à base das coisas e a desfazer-se com a altura. Nada de manchas brancas das claraboias, das lâmpadas ou das janelas.
+- Metal: brilho de metal escovado ou zincado, sem riscos brancos nos rolos nem pontos que cintilam ao longe.
+- O chão de chapa sem nuvens brancas.
+Mostra-me o antes e o depois dos mesmos ângulos, de cima e a pé, e põe primeiro no jogo com correções.</code></pre>
+<p><strong>Resultado</strong></p>
+<p>Está no jogo principal desde 31 de dezembro. O chão ficou acetinado: o reflexo nota-se junto à base das coisas e desfaz-se com a altura. As manchas brancas tinham três causas: as claraboias e as lâmpadas viam-se no chão como num espelho, o reflexo tinha o dobro da força de um chão a sério, e o clarão dos focos do teto batia no chão e fazia um risco branco em cada rolo. Vista de cima, a parte da resina cinza com manchas baixou de 29% para 8%. Os metais guardam o brilho escovado, sem o branco. As imagens por segundo ficaram iguais. O jogo com correções também deixou de apagar, ao abrir, uma fábrica que lá se tenha jogado depois da do jogo principal. Foram ensaiados só os reflexos e o que lhes está ligado, não o jogo todo.</p>
+<a class="foto" href="imagens/prompts/2026-12-31-rui-reflexos.jpg"><img src="imagens/prompts/2026-12-31-rui-reflexos.jpg" alt="Antes à esquerda e depois à direita: a fábrica de cima e a pé, com os reflexos do chão" loading="lazy"></a>
+<h3>31 dez 2026 · Rui · Telas de borracha em preto mate</h3>
+<p><strong>Prompt</strong></p>
+<pre><code>As telas de borracha dos tapetes, a lisa do Simples e a de espinhas da Tela de borracha, não devem ter brilho: quero-as em preto mate, como borracha a sério, sem as lâmpadas do teto as porem cinzentas. Tem de se continuar a ver o relevo e o uso. Nos cartões do menu tem de se distinguir bem uma da outra. Põe primeiro no jogo com correções.</code></pre>
+<p><strong>Resultado</strong></p>
+<p>Está no jogo principal. As telas ficaram pretas e sem brilho em todos os sítios onde aparecem: direitos, curvas, subidas, cruzamentos e pontas. A claridade da tela lisa baixou para menos de metade. Nos cartões do menu levam um pouco mais de luz, senão eram dois quadrados pretos iguais. Foram ensaiados os tapetes, os cartões e a mesa de rodas, não o jogo todo.</p>
+<a class="foto" href="imagens/prompts/2026-12-31-rui-borracha-mate.jpg"><img src="imagens/prompts/2026-12-31-rui-borracha-mate.jpg" alt="Antes à esquerda e depois à direita: a tela lisa e a tela de espinhas" loading="lazy"></a>
+<h3>31 dez 2026 · Marta · Imagens das máquinas que faltam</h3>
+<p><strong>Prompt</strong></p>
+<pre><code>Compara o plano com os modelos 3D e com o jogo principal, e lista as máquinas e os acessórios que ainda não têm modelo. Para cada um que não tenha imagem, cria uma fotografia realista no estilo das máquinas que já aprovei: armação amarela e preta, alumínio, pavilhão claro, sem pessoas, texto nem marcas. Junta-as à página das imagens e pede ao Miguel os modelos 3D a partir delas, por grupos, fora do jogo.</code></pre>
+<p><strong>Resultado</strong></p>
+<p>19 imagens novas em <code>Conceitos/em-falta</code> e na página das imagens, em "Máquinas por fazer". A embalagem, o robô em carris e o braço de montagem já tinham imagem. Os 22 modelos foram pedidos ao Miguel. As imagens estão por aprovar.</p>
+<p><a class="foto" href="imagens/prompts/2026-12-31-marta-maquinas-em-falta.jpg"><img src="imagens/prompts/2026-12-31-marta-maquinas-em-falta.jpg" alt="Forno de plástico, uma das 19 imagens"></a></p>
+<h3>31 dez 2026 · Miguel · Máquinas que faltavam, grupo A: forno de plástico e enroladora</h3>
+<p><strong>Prompt</strong></p>
+<pre><code>Faz os modelos 3D de duas máquinas do plano que ainda não têm modelo, com base nas imagens Conceitos/em-falta/01-forno-de-plastico.jpg e 02-enroladora.jpg, realistas, a mexer, sem marcas nem nomes, leves ao longe, e num mapa à parte, fora do jogo. Forno de plástico: o grão vem de um depósito ao lado, o molde abre em dois, a peça sai quente e cai no tapete; faz 1, 2 ou 4 peças de cada vez e quero ver os três moldes. Enroladora: a peça roda como no torno, com os braços pequenos que o jogo já tem, e o braço guia o fio de cobre de um batente ao outro, camada a camada; o rolo de cobre ocupa 1 célula ao lado. Escolhe as medidas que faltarem e diz quais usaste.</code></pre>
+<p><strong>Resultado</strong></p>
+<p>Dois modelos novos, aprovados a 31 de dezembro, fora do jogo: <code>C:\claude\factory-modelos\Build\Modelos.exe -novas</code>. O forno de plástico ocupa 3 x 1 células, com a peça a sair a meio do lado comprido, mais 1 célula para o depósito de grão, atrás. Fecha, abre, o extrator empurra as peças e elas caem no tapete, de 9 em 9 segundos; vai trocando entre os moldes de 1, 2 e 4 peças, que ficam sempre em fila ao longo do tapete. A enroladora usa a mesa e os braços do torno do jogo (2 x 1 células), com uma ponta nova que guia o fio, e o rolo de cobre com mastro numa célula do lado contrário ao braço; o fio vai do rolo à peça e a peça enche em três camadas. O ensaio passou: cabem nas células e debaixo do nível de cima, e pesam 67 mil e 101 mil triângulos de perto, 6 mil e 9 mil ao longe. Não foi experimentado dentro do jogo.</p>
+<a class="foto" href="imagens/prompts/2026-12-31-miguel-novas-grupo-a.jpg"><img src="imagens/prompts/2026-12-31-miguel-novas-grupo-a.jpg" alt="O forno de plástico, com quatro peças azuis no tapete, e a enroladora, com o braço a guiar o fio do rolo de cobre" loading="lazy"></a>
+<h3>31 dez 2026 · Rui · Quadro do pedido simples, com as peças em grande</h3>
+<p><strong>Prompt</strong></p>
+<pre><code>Quero o quadro do pedido, no canto direito, muito mais simples. Em cima só a imagem do pedido, o nome e quantos já estão. Por baixo, uma peça por linha, com a imagem a ocupar a largura toda e só o nome por baixo. Ao clicar numa peça vejo as medidas e posso rodá-la. Em baixo um só botão. Tira os avisos do lado direito: os problemas ficam só na Fábrica. Antes de alterar mostra-me imagens com duas ou três propostas. Põe primeiro no jogo com correções.</code></pre>
+<p><strong>Resultado</strong></p>
+<p>Está no jogo principal. De três propostas foi escolhida a B, uma peça por linha. Saíram do quadro os preços, o material, a lupa e o botão Medidas, que continuam na página Pedidos. Os avisos saíram, e com eles a opção de os desligar nas Definições. Foram ensaiados o quadro, o ecrã de jogo, os pedidos e o menu, não o jogo todo.</p>
+<a class="foto" href="imagens/prompts/2026-12-31-rui-quadro-do-pedido.jpg"><img src="imagens/prompts/2026-12-31-rui-quadro-do-pedido.jpg" alt="O quadro do pedido: a lista, uma peça aberta e a última aberta" loading="lazy"></a>
+<h3>31 dez 2026 · Miguel · Máquinas que faltavam, grupo B: laser, contador, câmara, leitor de pedidos, semáforo e botão</h3>
+<p><strong>Prompt</strong></p>
+<pre><code>Faz os modelos 3D das seis peças de automatização do plano que ainda não têm modelo, com base nas imagens Conceitos/em-falta/10 a 15, realistas, a mexer, sem marcas nem nomes, leves ao longe, e num mapa à parte, fora do jogo. Laser: diz se há uma peça à frente; o sensor e o refletor ficam mesmo em frente um do outro e o raio para na peça. Contador: conta as peças que passam, com mostrador de três algarismos e botão de pôr a zero. Câmara: mesmo por cima do meio do tapete, a olhar para baixo; usa a câmara e a coluna de luzes que o separador já tem. Leitor de pedidos: pedestal com ecrã e uma bandeja onde se lê a folha da encomenda. Semáforo com sirene: três luzes grandes, sirene e farol. Botão: liga ou desliga uma regra à mão. Mostra as três primeiras num tapete com peças a passar. Escolhe as medidas que faltarem e diz quais usaste.</code></pre>
+<p><strong>Resultado</strong></p>
+<p>Seis modelos novos, aprovados a 31 de dezembro, fora do jogo: <code>C:\claude\factory-modelos\Build\Modelos.exe -novas-b</code>. O laser, o contador e a câmara prendem-se ao lado do tapete e não ocupam célula; o leitor, o semáforo e o botão ocupam 1 célula no chão cada um. O raio do laser passa 7 cm acima do tapete, vai até ao refletor e para na peça quando ela passa; a luz do sensor acende. O contador mostra o número a 1,3 m de altura e soma uma peça de cada vez. A câmara é a do separador, à mesma altura, e o aro acende quando a peça está por baixo. No leitor, a folha pousa na bandeja, uma risca vermelha lê-a e a luz passa a verde. O semáforo (2,15 m) passa por verde, amarelo e vermelho, e no vermelho o farol roda. O botão desce ao carregar e acende. O ensaio passou; o mais pesado é a câmara, com 11 mil triângulos de perto e 800 ao longe. Não foi experimentado dentro do jogo.</p>
+<a class="foto" href="imagens/prompts/2026-12-31-miguel-novas-grupo-b.jpg"><img src="imagens/prompts/2026-12-31-miguel-novas-grupo-b.jpg" alt="Um tapete com o laser, o contador a marcar 121 e a câmara por cima de um cubo vermelho; ao lado, o leitor de pedidos, o semáforo e o botão" loading="lazy"></a>
+<h3>31 dez 2026 · Miguel · Máquinas que faltavam, grupo C: embalagem em caixas, contentor de sucata e estante de sobras</h3>
+<p><strong>Prompt</strong></p>
+<pre><code>Faz os modelos 3D das três peças do fim da linha que ainda não têm modelo, realistas, a mexer, sem marcas nem nomes, leves ao longe, e num mapa à parte, fora do jogo. Embalagem em caixas (imagem Conceitos/empacotadora-1.png), 2 x 2 células: as peças chegam num tapete, um braço de ventosas arruma-as numa caixa de cartão, a caixa fecha sozinha quando está cheia, leva fita-cola e fica à espera de ser levada. Contentor de sucata (imagem em-falta/08), 1 célula: o tapete acaba nele, leva 30 sobras de qualquer material, tem pés para a empilhadora e uma luz que avisa quando está cheio. Estante de sobras (imagem em-falta/09), 1 x 2 células: 12 sobras de um só material, de qualquer forma, com as cores das estantes do jogo. As medidas que faltarem escolhe tu e diz quais usaste. No fim dá-me o comando para abrir.</code></pre>
+<p><strong>Resultado</strong></p>
+<p>Três modelos novos, aprovados a 31 de dezembro, fora do jogo: <code>C:\claude\factory-modelos\Build\Modelos.exe -novas-c</code>. Na embalagem, as peças entram por um lado, num tapete; o braço de ventosas, dentro de uma armação amarela com vidros, pega numa de cada vez e arruma quatro por caixa, em duas camadas; as abas fecham, a caixa passa pela fita-cola e espera no fim dos rolos, no lado ao lado da entrada. A caixa nova sai já armada de um armário com as caixas espalmadas por cima. Caixa de 42 x 36 x 30 cm; fecha 5 caixas por minuto. Mostra uma caixa a encher de cada vez: o plano fala em três ao mesmo tempo, o que fica por decidir. O contentor de sucata tem 86 cm de largo, a frente a 40 cm de altura (abaixo do tapete, para as sobras caírem lá dentro) e o fundo a 72 cm; assenta em dois patins onde entram os garfos da empilhadora; a luz, num poste ao canto, passa a amarelo às 24 sobras e a vermelho às 30. A estante tem 2,05 m de alto e três andares de quatro caixas de chapa inclinadas, uma sobra por caixa. O ensaio passou: cabem nas células, a embalagem fecha as caixas, o contentor chega às 30 e a estante às 12. Não foi experimentado dentro do jogo.</p>
+<a class="foto" href="imagens/prompts/2026-12-31-miguel-novas-grupo-c.jpg"><img src="imagens/prompts/2026-12-31-miguel-novas-grupo-c.jpg" alt="A embalagem em caixas com o braço de ventosas e uma caixa fechada à espera; ao lado, o contentor de sucata amarelo com um tapete a acabar nele e a estante de sobras azul e laranja" loading="lazy"></a>
+<h3>31 dez 2026 · Miguel · Máquinas que faltavam, grupo D: túnel de secagem e válvula dos tubos</h3>
+<p><strong>Prompt</strong></p>
+<pre><code>Faz os modelos 3D das duas peças da tinta que ainda não têm modelo, com base nas imagens Conceitos/em-falta/06 e 07, realistas, a mexer, sem marcas nem nomes, leves ao longe, e num mapa à parte, fora do jogo. Túnel de secagem: o tapete passa por dentro; a peça entra molhada, a brilhar, e sai seca e baça; lâmpadas de calor, tiras de plástico nas bocas, ventoinhas e chaminé. Válvula dos tubos: fecha um ramal ou troca a cor; tem de bater certo com os tubos que o jogo já tem (mesma altura, mesma grossura, mesmas uniões). As medidas que faltarem escolhe tu e diz quais usaste. No fim dá-me o comando para abrir.</code></pre>
+<p><strong>Resultado</strong></p>
+<p>Dois modelos novos, aprovados a 31 de dezembro, fora do jogo: <code>C:\claude\factory-modelos\Build\Modelos.exe -novas-d</code>. O túnel ocupa 2 x 1 células, com o tapete do jogo a passar por dentro; a boca tem 80 cm de largo e 60 cm de alto, a caixa vai até 1,3 m e a chaminé até 2,4 m. Os cubos entram vermelhos a brilhar, levantam as tiras e saem baços. As tiras da saída ficam recuadas dentro do túnel, para nunca saírem da máquina. A válvula não ocupa chão: fica no tubo, a 2,28 m, pendurada da laje, com o motor virado para baixo; tem três bocas e as uniões são iguais às dos tubos do jogo. No exemplo passa o laranja, troca para o azul e depois fecha, e a seta por baixo mostra para onde está virada. O ensaio passou. Não foi experimentado dentro do jogo.</p>
+<a class="foto" href="imagens/prompts/2026-12-31-miguel-novas-grupo-d.jpg"><img src="imagens/prompts/2026-12-31-miguel-novas-grupo-d.jpg" alt="O túnel de secagem, com armação amarela, duas ventoinhas e chaminé, e um cubo vermelho a sair; ao lado, no ar, a válvula com três tubos de tinta" loading="lazy"></a>
+<h3>31 dez 2026 · Miguel · Máquinas que faltavam, grupo E: sete pontas e acessórios do braço</h3>
+<p><strong>Prompt</strong></p>
+<pre><code>Faz os modelos 3D das pontas e acessórios do braço que ainda não têm modelo, com base nas imagens Conceitos/em-falta/03, 04, 05, 16, 17, 18 e 19, realistas, a mexer, sem marcas nem nomes, leves ao longe, e num mapa à parte, fora do jogo. Pontas: rebitadora (junta alumínio e cobre com rebites), rebarbadora (tira as rebarbas do metal depois do laser ou da broca), aparafusadora (junta com parafusos, que chegam de um alimentador) e pinça macia (pega em vidro sem o partir). Acessórios: óleo de corte (depósito ao lado do braço, gasta-se aos poucos), grampo de fixação (debaixo do braço, segura a peça) e câmara no braço (vê se a peça está errada logo nessa máquina). Mostra cada um no braço do jogo, a trabalhar numa bancada. As medidas que faltarem escolhe tu e diz quais usaste. No fim dá-me o comando para abrir.</code></pre>
+<p><strong>Resultado</strong></p>
+<p>Sete modelos novos, aprovados a 31 de dezembro, fora do jogo: <code>C:\claude\factory-modelos\Build\Modelos.exe -novas-e</code>. Cada um está num braço do jogo, ao lado de uma bancada. A rebitadora tem um C de aço que entra pela beira da chapa (até 15 cm) e crava seis rebites. A rebarbadora dá a volta a um furo com a lima inclinada, com faíscas, e a rebarba vai desaparecendo. A aparafusadora mete quatro parafusos, que chegam por um tubo de uma taça ao lado. A pinça macia tem quatro dedos azuis de fole, de 18 cm, e leva uma jarra de vidro de um lado ao outro. O óleo de corte é um depósito de 28 x 38 cm no canto da célula do braço, com um vidro onde o nível desce, e um bico de gomos que molha a broca enquanto fura. O grampo assenta na mesa (30 x 86 cm): dois mordentes apertam a peça e dois calcadores rodam para cima dela antes de o braço furar. A câmara fica presa ao punho: depois de furar, a luz acende e um aviso fica verde, ou vermelho de três em três peças. As pontas e os acessórios não ocupam células. O ensaio passou. Não foi experimentado dentro do jogo.</p>
+<a class="foto" href="imagens/prompts/2026-12-31-miguel-novas-grupo-e.jpg"><img src="imagens/prompts/2026-12-31-miguel-novas-grupo-e.jpg" alt="Sete braços brancos em fila, cada um ao lado de uma bancada amarela: rebitadora, rebarbadora, aparafusadora, pinça macia, óleo de corte, grampo de fixação e câmara" loading="lazy"></a>
+<h3>31 dez 2026 · Miguel · Máquinas que faltavam, grupo F: braço de montagem e robô em carris</h3>
+<p><strong>Prompt</strong></p>
+<pre><code>Faz os modelos 3D das duas máquinas dos grandes projetos que ainda não têm modelo, com base nas imagens Conceitos/obra-7-braco-montagem.png e Conceitos/obra-5-robo-carris.jpg, realistas, a mexer, sem marcas nem nomes, leves ao longe, e num mapa à parte, fora do jogo. Braço de montagem: maior do que o do jogo, com alcance de 5 células, encaixa as peças do grande projeto uma a uma. Robô em carris: o braço que já existe em cima de um carro, que corre em carris ao lado da zona, ao longo da peça, com uma só ponta. Mostra os dois a trabalhar. As medidas que faltarem escolhe tu e diz quais usaste. No fim dá-me o comando para abrir.</code></pre>
+<p><strong>Resultado</strong></p>
+<p>Dois modelos novos, aprovados a 31 de dezembro, fora do jogo: <code>C:\claude\factory-modelos\Build\Modelos.exe -novas-f</code>. O braço de montagem é amarelo, com base de 2 x 2 células (pedestal e armário), ombro a 1,5 m e dois troços de 3 m: chega a 6 m do eixo, ou seja, a 5 células para lá da base. Tem uma garra de quatro ventosas e, na demonstração, vai buscar três troços a paletes e encaixa-os uns em cima dos outros a 5,5 m. Com o braço dobrado chega aos 5,3 m de altura, por isso só cabe onde não há andares por cima, como o plano já pede para a zona. O robô em carris ocupa 1 célula de largura e o comprimento que se quiser (aqui 8 m, feito de bocados de 1 m): um carro de 1,5 m leva o braço do jogo a 62 cm do chão, com armário, luzes e esteira de cabos que o acompanha, e corre ao longo de uma peça comprida a lixá-la, voltando depois ao princípio. O braço pode levar qualquer ponta; o disco de lixar é só para a demonstração. O ensaio passou. Não foi experimentado dentro do jogo.</p>
+<a class="foto" href="imagens/prompts/2026-12-31-miguel-novas-grupo-f.jpg"><img src="imagens/prompts/2026-12-31-miguel-novas-grupo-f.jpg" alt="Um braço amarelo grande a levar um troço branco para uma torre, e à frente um braço branco num carro sobre carris, a lixar uma peça comprida" loading="lazy"></a>
+<h3>31 dez 2026 · Rui · A peça final de cada máquina nas formas guardadas</h3>
+<p><strong>Prompt</strong></p>
+<pre><code>Na Oficina, a lista Formas guardadas passa a ter duas partes. Em Das máquinas aparece sozinha a peça final de cada máquina desta fábrica, com o nome da máquina: um cartão por peça diferente, que muda quando a máquina muda e sai quando ela sai. Em Guardadas por mim ficam as que guardo à mão com Guardar forma, como hoje, e as que já lá estão não se mexem. Uma peça já escolhida não muda sozinha: se a máquina de origem mudar, quero um aviso com Atualizar. Põe primeiro no jogo com correções.</code></pre>
+<p><strong>Resultado</strong></p>
+<p>Está no jogo principal desde 31 de dezembro. O aviso aparece em cima, ao meio, quando se abre a máquina que usa a peça, com Atualizar e Manter. São a mesma peça se tiverem a forma, as medidas, o material, a cor e o sítio de cada furo iguais. A cabine de pintura não entra, porque pinta a peça que lá chega. Foi ensaiado com cópias das 15 máquinas e das 29 formas do jogador.</p>
+<a class="foto" href="imagens/prompts/2026-12-31-rui-formas-das-maquinas.jpg"><img src="imagens/prompts/2026-12-31-rui-formas-das-maquinas.jpg" alt="As duas partes da lista de formas e o aviso com Atualizar e Manter" loading="lazy"></a>
+<h3>31 dez 2026 · Rui · Automatização: laser, contador, câmara, leitor de pedidos, semáforo e botão</h3>
+<p><strong>Prompt</strong></p>
+<pre><code>Põe no jogo com correções os seis modelos de automatização do Miguel, tal como estão, a funcionar com o separador que já existe. O laser, o contador e a câmara prendem-se a uma célula de tapete; o leitor de pedidos, o semáforo com sirene e o botão ficam no chão, em 1 célula. Cada um dá um sinal, ligado ou desligado: o laser com uma peça à frente, ou só se ela ficar parada uns segundos; o contador ao chegar a um número; a câmara quando a peça é a que procura, com a mesma página de regras do separador; o botão à mão. Todas as máquinas, e cada célula de tapete, têm um menu Automático onde escolho por que sinais esperam. As regras do separador passam a poder perguntar pelo pedido e pelos sinais. Com o leitor, as entradas e as fontes seguem o pedido: mudam de material sozinhas e largam só o que falta. O semáforo mostra o que eu escolher, e de origem fica vermelho quando há um problema. Tudo se guarda, copia, move e vende.</code></pre>
+<p><strong>Resultado</strong></p>
+<p>Está no jogo principal desde 1 de janeiro. Os três dos tapetes estão em Tapetes, Acessórios; os outros em Máquinas, Controlo. Preços postos pelo Rui, para corrigir a jogar: laser 60 €, contador 90 €, câmara 250 €, leitor 350 €, semáforo 100 €, botão 40 €. Não gastam luz. A sirene ainda não faz som. O leitor escolhe o material e a quantidade, mas ainda não troca o desenho de cada máquina conforme o pedido. O ecrã do leitor é o do modelo e não muda com o pedido.</p>
+<a class="foto" href="imagens/prompts/2026-12-31-rui-automatizacao.jpg"><img src="imagens/prompts/2026-12-31-rui-automatizacao.jpg" alt="Laser, contador e câmara num tapete, o menu Automático, a página da câmara e o separador com um sinal" loading="lazy"></a>
+<h3>31 dez 2026 · Miguel · Embalagem em caixas com o tapete a meio da célula</h3>
+<p><strong>Prompt</strong></p>
+<pre><code>Na embalagem em caixas (2 x 2 células), o tapete das peças entra 30 cm ao lado do meio da célula e no jogo fica desencontrado do tapete que lá chega. Faz uma segunda versão, com o mesmo aspeto, em que o tapete entra a meio de uma célula, sem a máquina sair das 2 x 2 e sem mexer na saída das caixas. Não mexas na versão aprovada: põe a nova ao lado, no mesmo mapa, para comparar, fora do jogo. Diz também se nesta máquina cabe uma caixa maior, para um cubo de 60 cm.</code></pre>
+<p><strong>Resultado</strong></p>
+<p>Versão nova ao lado da primeira, aprovada a 31 de dezembro: <code>C:\claude\factory-modelos\Build\Modelos.exe -novas-c</code>. O tapete passou para o meio da célula (30 cm para o lado do armário das caixas). A caixa enche no mesmo sítio, porque puxá-la também punha o armário 27 cm fora das 2 x 2; por isso o braço ganhou um troço atravessado e leva a peça 30 cm de lado antes de a levar até à caixa. A armação amarela alarga 24 cm para esse lado. Rolos, armário, fita-cola, comando, palete e saída das caixas ficam iguais, e continua a fechar 5 caixas por minuto. Caixa maior: não cabe; para um cubo de 60 cm eram precisos 2,1 m ao comprido dos rolos (há 1,94 m) e o braço passava dos 3,5 m de altura. Pedido do Rui, que está a pôr a máquina no jogo.</p>
+<a class="foto" href="imagens/prompts/2026-12-31-miguel-embalagem-tapete-a-meio.jpg"><img src="imagens/prompts/2026-12-31-miguel-embalagem-tapete-a-meio.jpg" alt="Duas embalagens em caixas vistas por trás: à esquerda a aprovada, ao centro a nova, com o tapete das peças mais chegado ao armário das caixas e a armação amarela mais larga" loading="lazy"></a>
+<h3>31 dez 2026 · Rui · Fim da linha: contentor de sucata e estante de sobras</h3>
+<p><strong>Prompt</strong></p>
+<pre><code>Põe no jogo com correções o contentor de sucata e a estante de sobras do Miguel, tal como estão, a funcionar. O contentor fica no fim de um tapete e leva 30 peças; cheio, ou quando eu mandar, a empilhadora leva-o para fora, recebo pelo material e ele volta vazio ao mesmo sítio. A estante recebe as sobras pelo tapete de trás, guarda 12 do mesmo material, e quando eu escolher devolve-as uma a uma ao tapete da frente. Cada uma tem o seu menu à direita e pode esperar por sinais. Tudo se guarda, copia, move e vende.</code></pre>
+<p><strong>Resultado</strong></p>
+<p>Está no jogo principal desde 1 de janeiro. Ficam em Máquinas, Apoio. Preços postos pelo Rui, para corrigir a jogar: contentor 60 €, estante 80 €; não gastam luz. As sobras chegam à estante por tapete: a empilhadora ainda não as leva para lá. A embalagem em caixas está feita e ensaiada, mas não aparece na lista até o modelo com o tapete a meio da célula ser aprovado. Na caixa cabem peças até 68 × 58 × 48 cm, o que só serve a 2 dos 23 pedidos de hoje.</p>
+<a class="foto" href="imagens/prompts/2026-12-31-rui-fim-da-linha.jpg"><img src="imagens/prompts/2026-12-31-rui-fim-da-linha.jpg" alt="Contentor de sucata com o menu, a empilhadora a levá-lo, e a estante de sobras a guardar e a devolver" loading="lazy"></a>
+<h3>31 dez 2026 · Miguel · Embalagem em caixas grande, de 3 x 2 células</h3>
+<p><strong>Prompt</strong></p>
+<pre><code>Faz o modelo 3D de uma segunda embalagem em caixas, a grande, de 3 x 2 células, da mesma família da pequena: armação amarela, armário das caixas, braço de ventosas, fita-cola e rolos; a caixa fecha sozinha e espera no fim. A caixa tem de levar pelo menos um cubo inteiro (60 cm) e o tapete das peças entra a meio de uma célula, para acertar com os do jogo. Pode não caber debaixo de um andar. Realista, a mexer, sem marcas nem nomes, leve ao longe, num mapa à parte, fora do jogo. Não mexas na pequena. Diz a maior peça que leva e a altura final.</code></pre>
+<p><strong>Resultado</strong></p>
+<p>Modelo novo, aprovado a 1 de janeiro: <code>C:\claude\factory-modelos\Build\Modelos.exe -novas-c</code> (é a da direita). Ocupa 3 x 2 células. O tapete entra a meio da célula do meio; o cubo para no fim do tapete, o braço de quatro ventosas grandes levanta-o, passa-o por cima da aba da caixa que fica deitada para esse lado e pousa-o lá dentro; as abas fecham, a caixa passa pela fita-cola e espera no fim dos rolos. A caixa nova sai armada do armário, com as abas quase de pé. Fecha 5 caixas por minuto, de um cubo cada. Medidas que escolhi: caixa de 66 x 66 x 65 cm por fora e 65 x 65 x 64 cm por dentro; a maior peça que leva tem 64 x 64 x 64 cm (no tamanho em que os modelos são desenhados). Altura: 2,29 m na armação e 3,13 m na ponta do mastro quando sobe, por isso não pode ter andar por cima. 48 034 triângulos de perto e 4 329 ao longe. A pequena não mudou.</p>
+<a class="foto" href="imagens/prompts/2026-12-31-miguel-embalagem-grande.jpg"><img src="imagens/prompts/2026-12-31-miguel-embalagem-grande.jpg" alt="A embalagem grande: dentro da armação amarela, o braço de ventosas leva um cubo vermelho por cima da aba deitada de uma caixa de cartão aberta; ao lado, o armário branco com as caixas espalmadas por cima" loading="lazy"></a>
+<h3>1 jan 2027 · Rui · Secagem da tinta, túnel de secagem e válvula dos tubos</h3>
+<p><strong>Prompt</strong></p>
+<pre><code>Põe no jogo com correções o túnel de secagem e a válvula do Miguel, tal como estão, a funcionar. A peça sai da cabine molhada e a brilhar e fica baça quando seca: 10 segundos ao ar, 2 no túnel. Se chegar molhada a outra máquina, espera à porta e nunca se estraga. A válvula põe-se com um clique num tubo de tinta: a direito abre e fecha, num ramal escolho no menu a cor que passa ou a cabine para onde vai. Testa só isto e o que pode ter mudado.</code></pre>
+<p><strong>Resultado</strong></p>
+<p>Está no jogo principal desde 1 de janeiro. Ficam em Máquinas, Pintura. Preços postos pelo Rui, para corrigir a jogar: túnel 250 € (o mesmo de arrefecer vidro), válvula 30 €. Ao trocar de cor na válvula perde-se a tinta que está no tubo, como ao mudar a cor de uma bomba. A válvula muda-se à mão: ainda não obedece aos sinais da automatização.</p>
+<a class="foto" href="imagens/prompts/2027-01-01-rui-secagem-e-valvula.jpg"><img src="imagens/prompts/2027-01-01-rui-secagem-e-valvula.jpg" alt="O túnel de secagem na linha de pintura, e a válvula num ramal de tubos a passar de azul para vermelho" loading="lazy"></a>
+<h3>1 jan 2027 · Marta · Skill para os objetos de decoração, testada com um lava-olhos</h3>
+<p><strong>Prompt</strong></p>
+<pre><code>Cria uma skill de projeto, em português, para fazer os modelos 3D dos objetos que só enfeitam a fábrica, com o método do Miguel. Cada objeto tem de fazer sentido na realidade: a estrutura e o funcionamento têm de ser possíveis. Depois de o criar, o agente analisa-o com sentido crítico e refaz o que for preciso. Testa-a com um só objeto, um lava-olhos de parede, numa cópia da oficina, corrige a skill com o que o teste mostrar e mostra-ma no fim. Nada entra no jogo.</code></pre>
+<p><strong>Resultado</strong></p>
+<p>A skill está em <code>.claude/skills/objetos-da-fabrica</code>. O Nuno fez com ela o lava-olhos, aprovado a 1 de janeiro: <code>C:\claude\factory-modelos-teste\Build\Modelos.exe -novas-g</code>. Tem 43 cm de largo, sai 38 cm da parede e pesa 4376 triângulos de perto e 333 ao longe. A análise crítica obrigou a refazer a válvula, a pá e o suporte. O teste mostrou erros e faltas na skill, já corrigidos.</p>
+<a class="foto" href="imagens/prompts/2027-01-01-marta-skill-lava-olhos.jpg"><img src="imagens/prompts/2027-01-01-marta-skill-lava-olhos.jpg" alt="Lava-olhos de parede em inox, com duas saídas de água de tampa amarela e uma pá verde com uma mão, do lado direito" loading="lazy"></a>
+<h3>1 jan 2027 · Marta · Skill para as texturas e o desgaste dos modelos</h3>
+<p><strong>Prompt</strong></p>
+<pre><code>Cria uma skill de projeto, em português, para pôr texturas realistas nos modelos 3D da fábrica. O desgaste desenha-se antes, em vários sítios onde a peça se gasta na vida real, com vários desenhos para cada sítio. No jogo, cada máquina mostra só alguns desses sítios, escolhidos ao acaso, para máquinas iguais ficarem gastas de maneira diferente. Faz também versões para ver ao longe, com as mesmas marcas grandes nos mesmos sítios. Sugere o resto do conteúdo e mostra-me.</code></pre>
+<p><strong>Resultado</strong></p>
+<p>A skill está em <code>.claude/skills/texturas-da-fabrica</code>. Tem regras, tabela dos sítios que se gastam, sorteio das marcas por máquina, três distâncias e análise crítica. O sorteio foi ensaiado só com contas: 1000 máquinas deram 1000 combinações diferentes, e nenhuma marca desaparece quando o desgaste aumenta. Ainda não foi usada num modelo.</p>
+<h3>1 jan 2027 · Miguel · Grampo de fixação de passagem</h3>
+<p><strong>Prompt</strong></p>
+<pre><code>Na mesa do braço do jogo as peças atravessam em cima do tapete, e o grampo de fixação aprovado fica no caminho: os cilindros tapam a entrada e a saída, e rodado um quarto de volta só deixa passar 50 cm, quando o cubo inteiro tem 60. Faz uma segunda versão do grampo para essa mesa: enquanto a peça entra e sai, nada pode ficar a menos de 31 cm do meio; depois aperta a peça, de um bloco pequeno a um cubo inteiro, para o braço trabalhar. Mesma família do outro (metal escuro, alumínio, cilindros de ar com mangueiras azuis), realista, a mexer, sem marcas nem nomes, leve ao longe. Não mexas no grampo aprovado: põe o novo ao lado, no mesmo mapa, fora do jogo.</code></pre>
+<p><strong>Resultado</strong></p>
+<p>Modelo novo, aprovado a 1 de janeiro: <code>C:\claude\factory-modelos\Build\Modelos.exe -novas-e</code> (é o da direita). São dois lados iguais, aparafusados aos lados da mesa; cada um tem um mordente de 26 cm de comprido e 10 cm de alto, que uma tesoura de duas voltas, puxada por um cilindro de ar, empurra para o meio. Aberto, fica tudo recolhido na beira da mesa e sobram 73 cm livres, por onde o cubo inteiro passa com folga. Aperta peças de 12 a 72 cm de largo, de qualquer altura e sempre ao centro, e fica só 11 cm acima do tapete. Na demonstração vem um bloco pequeno e depois um cubo inteiro: a peça para, os mordentes fecham, o braço fura, os mordentes abrem e a peça segue. Ao contrário do outro, não tem calcadores por cima. 8 288 triângulos de perto e 672 ao longe. O grampo aprovado não mudou. Pedido do Rui, que está a pôr os acessórios no jogo.</p>
+<a class="foto" href="imagens/prompts/2027-01-01-miguel-grampo-de-passagem.jpg"><img src="imagens/prompts/2027-01-01-miguel-grampo-de-passagem.jpg" alt="Um bloco de madeira em cima do tapete, apertado por dois mordentes que duas tesouras de alumínio empurram a partir dos lados da mesa, com o braço a furá-lo por cima" loading="lazy"></a>
+<h3>1 jan 2027 · Nuno · Cinco objetos de parede novos, ao lado dos quatro que já havia</h3>
+<p><strong>Prompt</strong></p>
+<pre><code>Com a skill objetos-da-fabrica, faz cinco objetos de parede só de decoração: caixa de primeiros socorros, altifalante, quadro de avisos com cartazes, planta de emergência, e radiador com grelhas de ar. Os sinais novos levam um verde mais claro, como os de segurança verdadeiros; o lava-olhos fica como está. Os cartazes e a planta são desenhos simples, sem marcas, fotografias nem nomes de empresas. Mostra-os numa só parede da fábrica com o lava-olhos, a boca de incêndio, o relógio e a placa de saída que já existem. Analisa os nove com sentido crítico: refaz o que estiver mal nos novos, e nos antigos diz-me só o que encontraste. Nada entra no jogo.</code></pre>
+<p><strong>Resultado</strong></p>
+<p>Os nove veem-se juntos com <code>C:\claude\factory-modelos\Build\Modelos.exe -novas-g</code>. Os cinco novos foram aprovados a 1 de janeiro e estão na oficina, fora do jogo. A análise obrigou a virar a planta, para a parede onde está ficar em cima no desenho, e a refazer o radiador, os cartazes e a planta vistos ao longe, que ficavam lisos ou vazios. Triângulos de perto e ao longe: primeiros socorros 774 e 54, altifalante 4072 e 296, quadro 1680 e 322, planta 442 e 228, radiador e grelhas 3900 e 384.</p>
+<p>O que a análise encontrou nos antigos, corrigido na entrada seguinte: o tubo da boca de incêndio sobe mais de 3 metros sem abraçadeiras e acaba sem ligar a nada; a seta da placa de saída aponta para a direita, com a porta mesmo por baixo; e os ponteiros do relógio estão de perfil e quase não se veem. Não foram vistos dentro do jogo.</p>
+<a class="foto" href="imagens/prompts/2027-01-01-nuno-objetos-de-parede.jpg"><img src="imagens/prompts/2027-01-01-nuno-objetos-de-parede.jpg" alt="Uma parede da fábrica com radiador e grelhas de ar, relógio, quadro de avisos, porta com placa de saída, planta de emergência, boca de incêndio, caixa de primeiros socorros, altifalante e lava-olhos" loading="lazy"></a>
+<h3>1 jan 2027 · Nuno · Relógio, boca de incêndio e placa de saída corrigidos</h3>
+<p><strong>Prompt</strong></p>
+<pre><code>Corrige três objetos de parede que já existem, só no que a análise encontrou. No relógio, ponteiros largos, que se vejam de frente, e um apoio que o segure à parede. Na boca de incêndio, abraçadeiras no tubo e o topo ligado a alguma coisa, suporte à vista na caixa, dobradiças na porta e os três raios do desenho com a mesma grossura. Na placa de saída, a seta aponta para a porta, que está por baixo, e a placa leva um cabo. Confirma que o mapa da fábrica vazia continua certo. Não mudes mais nada neles e nada entra no jogo.</code></pre>
+<p><strong>Resultado</strong></p>
+<p>Estão na oficina, fora do jogo e por aprovar: <code>C:\claude\factory-modelos\Build\Modelos.exe -novas-g</code>. O tubo da boca de incêndio leva três abraçadeiras e entra na parede a 4,85 m; a caixa assenta em duas calhas aparafusadas. A placa recebe a corrente por um tubo que desce da calha de aço. O apoio do relógio fica escondido atrás dele. Os mesmos três mudam no mapa da fábrica vazia (<code>-fabrica</code>), que passou no ensaio. Triângulos de perto e ao longe: relógio 788 e 364, boca de incêndio 3536 e 370, placa com a porta 1356 e 394. Não foram vistos dentro do jogo.</p>
+<a class="foto" href="imagens/prompts/2027-01-01-nuno-tres-corrigidos.jpg"><img src="imagens/prompts/2027-01-01-nuno-tres-corrigidos.jpg" alt="A parede com os nove objetos: o relógio com ponteiros bem visíveis, a placa de saída com a seta para baixo e a boca de incêndio com o tubo preso e a entrar na parede" loading="lazy"></a>
+<h3>1 jan 2027 · Rui · Rebites, parafusos, pinça macia, rebarbadora, óleo e câmara</h3>
+<p><strong>Prompt</strong></p>
+<pre><code>Põe no jogo com correções os acessórios do braço do Miguel, tal como estão, a funcionar. Na máquina de juntar: parafusos para madeira e metal, rebites só para chapas finas de alumínio, e uma pinça macia para vidro redondo. Na máquina de braço: uma rebarbadora que passa pela beira dos cortes em metal. Na página Melhorar de cada máquina: óleo de corte, que se gasta e poupa o braço no metal, e uma câmara que compara a peça acabada com a do desenho e avisa, pára ou deita fora.</code></pre>
+<p><strong>Resultado</strong></p>
+<p>Está no jogo principal desde 1 de janeiro. Preços postos pelo Rui, para corrigir a jogar: parafusos 60 €, rebites 90 €, pinça macia 70 €, rebarbadora 70 €, óleo 80 € e 2 € por litro, câmara 150 €. O grampo de fixação ficou de fora: o modelo tapa o caminho das peças na mesa.</p>
+<a class="foto" href="imagens/prompts/2027-01-01-rui-rebites-rebarbadora-oleo-camara.jpg"><img src="imagens/prompts/2027-01-01-rui-rebites-rebarbadora-oleo-camara.jpg" alt="Rebitadora, aparafusadora, rebarbadora a trabalhar e a página Melhorar com óleo e câmara" loading="lazy"></a>
+<h3>1 jan 2027 · Miguel · Grampo de fixação de passagem, corrigido</h3>
+<p><strong>Prompt</strong></p>
+<pre><code>No grampo de passagem aprovado, o cilindro puxa uma só das duas pontas da tesoura e nada obriga a outra a acompanhar: numa máquina verdadeira o mordente fugia para o lado. Faz uma versão corrigida ao lado, sem mexer na aprovada: liga as duas pontas para andarem sempre o mesmo, e guia o mordente para ficar a direito. Monta-a na mesa verdadeira do braço do jogo, e mostra de onde vem o ar. Tem de deixar o mesmo espaço livre e apertar as mesmas peças. Confirma com contas que a tesoura fica ao meio durante o movimento todo.</code></pre>
+<p><strong>Resultado</strong></p>
+<p>Aprovado a 1 de janeiro, no lugar do anterior, e ainda fora do jogo: <code>C:\claude\factory-modelos\Build\Modelos.exe -novas-e</code> (é o último da direita, na mesa escura; o anterior está logo ao lado). Entre as duas pontas de cada tesoura há agora uma roda dentada com duas réguas de dentes, e o mordente tem uma régua com rasgo que corre num perno da tesoura. Cada lado tem a sua válvula, e o ar e o fio descem pela perna da mesa até à tampa dos cabos do braço. Deixa os mesmos 73 cm livres e aperta as mesmas peças, de 12 a 72 cm. No ensaio a tesoura nunca sai do meio. A análise encontrou ainda que o apoio da versão aprovada foi desenhado para um tapete, e não para a mesa do braço: este assenta na aba da mesa do jogo. Com ele, a mesa fica sem a régua de encosto. Depois de aprovado foi aligeirado sem mudar o aspeto: de 16 316 para 9 966 triângulos de perto, e 1 056 ao longe. As imagens de antes e depois, comparadas ponto a ponto, não mostram diferença que se veja.</p>
+<a class="foto" href="imagens/prompts/2027-01-01-miguel-grampo-corrigido.jpg"><img src="imagens/prompts/2027-01-01-miguel-grampo-corrigido.jpg" alt="Uma tesoura de alumínio na beira da mesa escura, com uma roda dentada entre as duas pontas, a empurrar o mordente contra um bloco de madeira que o braço está a furar" loading="lazy"></a>
+<h3>1 jan 2027 · Nuno · Cantos da fábrica: seis objetos novos</h3>
+<p><strong>Prompt</strong></p>
+<pre><code>Faz, só de decoração, o que se arruma nos cantos e junto às paredes de uma fábrica: bidões em palete de retenção, cones e postes com corrente, armário de ferramentas, vassoura com balde e placa de chão molhado, porta-paletes manual e rolos de cabo. Tamanho real, sem marcas nem textos de empresas, baixos e encostados à parede, sem clique nem física. Antes de desenhar, pensa como cada um funciona a sério: a bacia tem de levar um bidão inteiro, os calços têm de travar a bobina. Faz análise crítica às imagens de frente, de lado, de cima e de longe, e refaz o que estiver mal. Mostra-os numa esquina, com a bancada, o carrinho, o escadote, os caixotes e as caixas que já existem na outra parede. Até 6000 triângulos de perto e 400 ao longe por objeto. Fora do jogo, por aprovar.</code></pre>
+<p><strong>Resultado</strong></p>
+<p>Aprovados a 1 de janeiro de 2027. Estão na oficina, fora do jogo: <code>C:\claude\factory-modelos\Build\Modelos.exe -novas-i</code>. A bacia dos bidões leva cerca de 245 litros e cada bidão 200. A análise apanhou e corrigiu: calços que cabiam entre os discos e não travavam a bobina, ferramentas que mal se viam atrás do vidro, caixas de parafusos sem boca, esfregona que parecia palha, espremedor a furar o balde e veio da madeira em raios. O carrinho que já existia serve para ferramentas e a bancada já tem torno: não foi preciso fazer outros.</p>
+<a class="foto" href="imagens/prompts/2027-01-01-nuno-cantos.jpg"><img src="imagens/prompts/2027-01-01-nuno-cantos.jpg" alt="Uma esquina da fábrica: à esquerda caixas, caixotes, escadote, carrinho e bancada; ao fundo bidões, cones, armário de ferramentas, limpeza, porta-paletes e rolos de cabo" loading="lazy"></a>
+<h3>1 jan 2027 · Nuno · Zona de descanso: quatro objetos novos</h3>
+<p><strong>Prompt</strong></p>
+<pre><code>Faz, só de decoração, a zona de descanso da fábrica: mesa de refeitório com dois bancos corridos, máquina de café de pé, bebedouro com garrafão, e capacetes e coletes pendurados. Tamanho real, sem marcas nem textos de empresas, sem clique nem física. A mesa não se pode confundir com a mesa de café que se fabrica no jogo. Antes de desenhar, pensa como cada um funciona: o copo fica debaixo do bico, a água desce do garrafão para as torneiras, o banco arruma-se entre as pernas da mesa, o cabide segura o capacete por dentro. Faz análise crítica às imagens de frente, de lado, de cima e de longe, e refaz o que estiver mal. Mostra-os numa esquina com os cacifos, a secretária, a estante e as plantas que já existem. Até 6000 triângulos de perto e 400 ao longe por objeto. Fora do jogo, por aprovar.</code></pre>
+<p><strong>Resultado</strong></p>
+<p>Aprovados a 1 de janeiro de 2027. Estão na oficina, fora do jogo: <code>C:\claude\factory-modelos\Build\Modelos.exe -novas-j</code>. A máquina de café tem 62 x 170 cm, com nicho, teclas, moedas e cesto dos copos ao lado; o bebedouro tem 1,34 m de alto. A análise apanhou e corrigiu: faixas dos coletes que furavam o tecido, capacetes achatados ao longe, chávena desenhada que se deformava ao longe e painel com metade vazia. Nos que já existiam, os dois ecrãs da secretária têm o pé do lado de quem está sentado: estão virados ao contrário. Ficou por corrigir.</p>
+<a class="foto" href="imagens/prompts/2027-01-01-nuno-descanso.jpg"><img src="imagens/prompts/2027-01-01-nuno-descanso.jpg" alt="Zona de descanso: capacetes e coletes pendurados, cacifos, mesa com bancos, máquina de café e bebedouro; à direita a secretária, a estante e as plantas" loading="lazy"></a>
+<h3>1 jan 2027 · Miguel · Decoração do teto e do chão pintado</h3>
+<p><strong>Prompt</strong></p>
+<pre><code>Faz, só de decoração, o que falta no teto e no chão da fábrica. Teto: tubos de ar comprimido com descidas e tomadas, uma ventoinha grande que roda devagar, e placas penduradas com o número da zona e um desenho do que lá se faz, sem palavras. Chão pintado: passadeira para peões, riscas amarelas e pretas, lugares das paletes e número da zona. A tinta fica rente ao chão, apagada e com marcas de uso, para não se confundir com a grelha nem com os avisos. Tamanho real, sem marcas. Cada tubo, cabo e varão tem de começar e acabar em alguma coisa, e a ventoinha tem de empurrar o ar para baixo sem bater em nada. Vê primeiro o que o jogo já tem. Faz análise crítica às imagens de frente, de perto, de baixo e de longe, e refaz o que estiver mal. Até 6000 triângulos de perto e 400 ao longe por objeto. Fora do jogo, por aprovar.</code></pre>
+<p><strong>Resultado</strong></p>
+<p>Sete objetos, aprovados a 1 de janeiro e fora do jogo: <code>C:\claude\factory-modelos\Build\Modelos.exe -novas-h</code>. As tomadas de ar ficam a 1,20 m e a torneira a 1,52 m. A ventoinha tem 3,60 m. As placas medem 1,10 x 0,62 m e leem-se dos dois lados. A passadeira serve um corredor de 3 m, e cada lugar de palete tem 1 x 1,40 m.</p>
+<p>A análise apanhou e corrigiu: o gancho da mangueira do pilar preso ao ar; a mangueira que não chegava à pistola; o cabo da ventoinha sem ligar a nada; a falta do cabo de segurança; as pás a rodar com o lado grosso para trás; os varões das placas presos ao vazio; as linhas de paragem da passadeira do lado esquerdo; e a tinta demasiado viva e com bordas tortas. O jogo já deixa o jogador pintar riscas e algarismos, por isso falta decidir se o chão entra como enfeite fixo ou como mais estilos dessas ferramentas.</p>
+<a class="foto" href="imagens/prompts/2027-01-01-miguel-decoracao-teto-e-chao.jpg"><img src="imagens/prompts/2027-01-01-miguel-decoracao-teto-e-chao.jpg" alt="Ao fundo, uma parede com tubo de ar comprimido azul e duas descidas, uma ventoinha grande de teto e quatro placas de zona; à frente, no chão, passadeira, fita amarela e preta, lugares de paletes e números dentro de anéis" loading="lazy"></a>
+<h3>1 jan 2027 · Rui · Forno de plástico</h3>
+<p><strong>Prompt</strong></p>
+<pre><code>Põe no jogo com correções o forno de plástico do Miguel, tal como está, a funcionar. A empilhadora enche o depósito com sacos de grão. Na Oficina escolho a forma do molde, se é cheia ou oca, a parede e quantas peças faz de cada vez (1, 2 ou 4). Cada peça gasta só o volume dela, demora mais a arrefecer se a parede for grossa, e o forno diz porquê quando o molde não a pode fazer. Junta também o cobre e o plástico aos materiais.</code></pre>
+<p><strong>Resultado</strong></p>
+<p>Está no jogo principal desde 1 de janeiro. Preços postos pelo Rui, para corrigir a jogar: forno 350 €, grão 6 € por saco, rolo de cobre 28 €, luz 60 € e água 10 € por dia. Limites: só no rés do chão, e uma empilhadora conduzida à mão ainda não enche o depósito.</p>
+<a class="foto" href="imagens/prompts/2027-01-01-rui-forno-de-plastico.jpg"><img src="imagens/prompts/2027-01-01-rui-forno-de-plastico.jpg" alt="Forno de plástico na Oficina, a ser enchido, a trabalhar e a página dele" loading="lazy"></a>
+<h3>1 jan 2027 · Rui · Enroladora de fio de cobre</h3>
+<p><strong>Prompt</strong></p>
+<pre><code>Põe no jogo com correções a enroladora do Miguel, tal como está, a funcionar como mais uma ferramenta do braço. A peça roda segura pelos braços do torno e o braço guia o fio, que se vê a crescer. Escolho a zona, as voltas (10 a 200) e a grossura do fio. A peça precisa de pontas mais largas, senão o fio escorrega, e com voltas a mais transborda: diz-me porquê. O rolo fica numa célula ao lado, gasta-se, e a empilhadora troca-o; sem fio a máquina espera.</code></pre>
+<p><strong>Resultado</strong></p>
+<p>Está no jogo principal desde 1 de janeiro. Enrolar custa 100 €, como no plano, e o rolo 28 €. Com o rolo ao lado, a máquina ocupa 3 células, só fica no rés do chão e não tem saída 2. O vidro não se enrola.</p>
+<a class="foto" href="imagens/prompts/2027-01-01-rui-enroladora.jpg"><img src="imagens/prompts/2027-01-01-rui-enroladora.jpg" alt="Enroladora na Oficina, a trabalhar, a receber o rolo e a página dela" loading="lazy"></a>
+<h3>1 jan 2027 · Rui · Embalagem pequena e embalagem grande</h3>
+<p><strong>Prompt</strong></p>
+<pre><code>Põe no jogo com correções as duas embalagens em caixas do Miguel, tal como estão, a funcionar: a pequena, de 2 x 2 células, com o tapete a meio da célula, e a grande, de 3 x 2. As peças entram pelo tapete, o braço de ventosas põe-nas na caixa, a caixa fecha sozinha e a empilhadora leva-a. Ficam em Máquinas, Apoio. Se uma peça não servir numa delas, a máquina diz porquê. Diz-me quantos pedidos cabem na grande e que preço puseste.</code></pre>
+<p><strong>Resultado</strong></p>
+<p>Estão no jogo principal desde 1 de janeiro. Preços postos pelo Rui, para corrigir a jogar: pequena 200 €, grande 450 €. Dos 23 pedidos, 19 cabem numa caixa grande; não cabem o foguetão inteiro, a cruz de ferro, o peão de xadrez e a torre de formas. A escotilha do foguetão é pequena para as ventosas da grande e vai para a pequena. Com cubos inteiros, um por caixa, quem manda no ritmo são as empilhadoras: com duas, cerca de 2 caixas por minuto.</p>
+<a class="foto" href="imagens/prompts/2027-01-01-rui-embalagens.jpg"><img src="imagens/prompts/2027-01-01-rui-embalagens.jpg" alt="A lista do Apoio com as duas embalagens, as opções da grande, e a grande a encaixotar cubos de madeira" loading="lazy"></a>
+<h3>1 jan 2027 · Rui · Grampo de fixação</h3>
+<p><strong>Prompt</strong></p>
+<pre><code>Põe no jogo com correções o grampo de fixação corrigido do Miguel, na mesa do braço, tal como está. Compra-se em Melhorar, como o óleo e a câmara. Com ele, cortar e furar ficam 25% mais rápidos e os cortes ficam como estão. Os mordentes apertam a peça enquanto o braço trabalha e nunca tocam na serra nem na broca. A mesa fica sem a régua de encosto. Onde não serve, como na mesa com saída de sobras, Melhorar diz porquê em vez de o vender.</code></pre>
+<p><strong>Resultado</strong></p>
+<p>Está no jogo principal desde 1 de janeiro. Preço posto pelo Rui: 120 €. Numa máquina com um corte e um furo poupa 0,3 segundos por peça. A serra e a broca foram medidas ponto a ponto contra os mordentes em 61 cortes e furos diferentes, e nunca lhes tocam. Outros 34, que lhe tocariam, são recusados com o motivo escrito.</p>
+<a class="foto" href="imagens/prompts/2027-01-01-rui-grampo.jpg"><img src="imagens/prompts/2027-01-01-rui-grampo.jpg" alt="O grampo na mesa com um cubo e com uma peça estreita, e as páginas Melhorar com ele comprado e com o motivo de não servir" loading="lazy"></a>
+<h3>1 jan 2027 · Rui · Embalagem com tamanho da caixa e palete</h3>
+<p><strong>Prompt</strong></p>
+<pre><code>Quero uma só máquina de embalagem, a de 3 × 2 células. No menu dela escolho o tamanho da caixa: comprimento, largura e altura, de 10 em 10 cm, entre 30 e 110. Enquanto se enche, a caixa fica parada e é o braço que se mexe. As caixas fechadas juntam-se numa palete ao lado da máquina, e eu escolho quantas leva cada palete. A empilhadora vai buscar a palete inteira. Faz primeiro no jogo com correções.</code></pre>
+<p><strong>Resultado</strong></p>
+<p>Uma embalagem de 450 € com dois braços: um enche a caixa parada, o outro empilha as fechadas na palete. A palete vazia seguinte vem de baixo dos rolos. A palete também vai quando acaba o pedido ou 2 minutos depois da última caixa. Está no jogo principal desde 1 de janeiro.</p>
+<a class="foto" href="imagens/prompts/2027-01-01-rui-embalagem-palete.jpg"><img src="imagens/prompts/2027-01-01-rui-embalagem-palete.jpg" alt="O menu com o tamanho da caixa, o braço a encher, a palete com duas caixas e a empilhadora a levá-la" width="1600" height="900" loading="lazy"></a>
+<h3>1 jan 2027 · Rui · Selecionar máquinas, tapetes ou objetos</h3>
+<p><strong>Prompt</strong></p>
+<pre><code>Quando seleciono uma área, quero quatro botões no cimo do painel: Tudo, Máquinas, Tapetes e Objetos. Objetos são as peças, seja matéria-prima ou peças já feitas. Ao escolher um, o painel e o chão mostram só isso, com um contorno amarelo em cada coisa. Nas peças, o contorno anda com elas e posso apagá-las. Faz primeiro no jogo com correções.</code></pre>
+<p><strong>Resultado</strong></p>
+<p>O painel Selecionado tem os quatro botões, e troca-se entre eles sem voltar a arrastar. Com Objetos vê-se a lista das peças da área, com a quantidade de cada uma, e pode ficar-se só com um tipo. Apagar tira as que estão nos tapetes. Está no jogo principal desde 1 de janeiro.</p>
+<a class="foto" href="imagens/prompts/2027-01-01-rui-maquinas-ou-objetos.jpg"><img src="imagens/prompts/2027-01-01-rui-maquinas-ou-objetos.jpg" alt="O painel com tudo escolhido, só com as máquinas, só com os tapetes e só com as peças" width="1600" height="900" loading="lazy"></a>
+<h3>1 jan 2027 · Sofia · Skill para criar e rever menus</h3>
+<p><strong>Prompt</strong></p>
+<pre><code>Cria uma skill para criar e rever menus do jogo. Antes de fazer, a skill manda procurar boas práticas e exemplos de menus em jogos de fábrica e automação. Os menus são simples, leves e com pouca informação. O que é preciso para jogar está logo à vista, e o resto fica numa dica, num popup ou atrás de um botão. Junta o que mais fizer sentido.</code></pre>
+<p><strong>Resultado</strong></p>
+<p>A skill <code>menus-da-fabrica</code>, em <code>.claude/skills</code>, divide a informação por três camadas: à vista (até 5 informações e 1 ação principal), ao passar o rato (uma frase) e ao clicar (popup ou página). Manda fazer 2 ou 3 pesquisas em jogos do género e copiar só os padrões, nunca o aspeto. Tem ainda regras de leveza para as 1000 máquinas, o estilo de Factory.uss, os casos difíceis (lista vazia, 200 itens, nomes compridos, 1280 × 720), a lista de revisão com perguntas de sim ou não e, para rever, problema, soluções e a recomendada.</p>
+<h3>2 jan 2027 · Rui · Lupa no quadro do pedido</h3>
+<p><strong>Prompt</strong></p>
+<pre><code>No quadro do pedido, à direita, quero um botão com uma lupa por cima da seta. Ao clicar, a peça do pedido abre em grande no centro do ecrã, e posso rodá-la e aproximá-la. Faz primeiro no jogo com correções.</code></pre>
+<p><strong>Resultado</strong></p>
+<p>A lupa abre a mesma janela que já havia na página Pedidos, com as medidas e os materiais. Um clique na imagem do quadro também a abre. Fecha com Esc, com o X ou com um clique fora. Está no jogo principal desde 2 de janeiro.</p>
+<a class="foto" href="imagens/prompts/2027-01-02-rui-lupa-no-quadro.jpg"><img src="imagens/prompts/2027-01-02-rui-lupa-no-quadro.jpg" alt="A peça do pedido em grande, com as medidas, e o quadro com a lupa à direita" width="1600" height="900" loading="lazy"></a>
+<h3>2 jan 2027 · Rui · Inspeção com elementos e régua</h3>
+<p><strong>Prompt</strong></p>
+<pre><code>Na máquina de inspeção, a peça deve aparecer no painel logo que entra, mesmo sem parar. Se for uma peça composta, quero um botão que a abra em grande e separe os elementos, com uma lista ao lado que diga as medidas e o material de cada um. Ao clicar num elemento, vejo só esse, com as medidas. Quero também um botão Medir: clico em dois pontos da peça e vejo a distância, com o rato a colar-se aos cantos e aos centros dos furos. Cada elemento tem um botão que me leva à máquina que criou aquela forma. Faz primeiro no jogo com correções.</code></pre>
+<p><strong>Resultado</strong></p>
+<p>O painel da inspeção tem os botões Elementos e Medir. A Torre de formas separa-se nos seus 14 elementos numerados. A régua dá a distância e quanto é em largura, comprimento e altura, sempre com a peça junta. O botão de cada elemento fecha a janela e mostra a máquina que o fez, mesmo que ele esteja rodado ou seja a sobra de um corte. A lupa dos pedidos ganhou o mesmo. Está no jogo principal desde 2 de janeiro.</p>
+<a class="foto" href="imagens/prompts/2027-01-02-rui-inspecao-elementos.jpg"><img src="imagens/prompts/2027-01-02-rui-inspecao-elementos.jpg" alt="A peça separada em elementos, um elemento sozinho, os botões para as máquinas e a máquina escolhida" width="1600" height="900" loading="lazy"></a>
+<h3>2 jan 2027 · Rui · Andares mais altos e com o fundo simples</h3>
+<p><strong>Prompt</strong></p>
+<pre><code>Quero cada andar da fábrica com 4 metros de altura, de chão a chão, e o lado de baixo de cada andar mais simples: um teto liso e claro, só com luzes, sem chapa às riscas, vigas nem tubos. Os elevadores, pilares, paredes, tubos e chaminés têm de acompanhar a altura nova, e as fábricas já gravadas têm de abrir na mesma. Faz primeiro no jogo com correções.</code></pre>
+<p><strong>Resultado</strong></p>
+<p>Os andares passaram de 2,5 para 4 metros e o fundo é liso, com réguas de luz. Os quatro elevadores, os pilares, as paredes e os tubos acompanham, e a chaminé da cabine de pintura vai até ao teto do andar. Com um andar por cima, os tapetes sobem duas alturas e a máquina de embalar já cabe. Está no jogo principal desde 2 de janeiro.</p>
+<a class="foto" href="imagens/prompts/2027-01-02-rui-andares-4-metros.jpg"><img src="imagens/prompts/2027-01-02-rui-andares-4-metros.jpg" alt="O teto liso de um andar, a cabine com a chaminé, os elevadores mais altos e o andar visto de cima" width="1600" height="900" loading="lazy"></a>
+<!-- NOVAS ENTRADAS: por cima desta linha -->
+</main>
+<script src="pagina.js"></script>
+</body>
+</html>

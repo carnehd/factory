@@ -104,7 +104,7 @@ namespace Factory
     }
 
     /// <summary>Uma peça em grande, com as medidas: arrasta-se para a rodar para qualquer lado, e a roda do rato aproxima-a.</summary>
-    public sealed class PieceView
+    public sealed partial class PieceView
     {
         public readonly VisualElement view;
         readonly DimSet dims = new DimSet(3);
@@ -124,7 +124,8 @@ namespace Factory
         public readonly float first;
 
         /// <param name="room">O nome do estúdio, longe da fábrica, onde a peça está.</param>
-        public PieceView(string name, string room, int width, int height, float first = 1)
+        /// <param name="wheel">A roda do rato aproxima a peça. Dentro de uma lista não: aí a roda faz andar a lista.</param>
+        public PieceView(string name, string room, int width, int height, float first = 1, bool wheel = true)
         {
             this.first = first;
             (this.room, this.width, this.height) = (room, width, height);
@@ -135,6 +136,7 @@ namespace Factory
             view.RegisterCallback<PointerDownEvent>(e =>
             {
                 grab = down = e.position;
+                Dragged = false;
                 view.CapturePointer(e.pointerId);
             });
             view.RegisterCallback<PointerMoveEvent>(e =>
@@ -142,22 +144,27 @@ namespace Factory
                 if (!(grab is Vector2 was)) return;
                 Vector2 by = (Vector2)e.position - was;
                 grab = e.position;
+                if (((Vector2)e.position - down).magnitude > 5) Dragged = true;
                 // Roda sempre para onde o rato vai, seja qual for a posição: dá a volta inteira em todas as direções.
                 turn = Quaternion.AngleAxis(-by.x * 0.6f, Vector3.up) * Quaternion.AngleAxis(-by.y * 0.6f, Vector3.right) * turn;
             });
             view.RegisterCallback<PointerUpEvent>(e =>
             {
                 // Só conta como duplo clique se não se arrastou: rodar duas vezes seguidas não volta ao princípio.
-                if (grab != null && e.clickCount == 2 && ((Vector2)e.position - down).magnitude < 4) Face();
+                bool still = grab != null && ((Vector2)e.position - down).magnitude < 4;
                 grab = null;
+                if (still && Examine) Clicked(e.localPosition);
+                else if (still && e.clickCount == 2) Face();
                 view.ReleasePointer(e.pointerId);
             });
             view.RegisterCallback<PointerCaptureOutEvent>(_ => grab = null);
-            view.RegisterCallback<WheelEvent>(e => { Closer(-Mathf.Sign(e.delta.y)); e.StopPropagation(); });
+            if (wheel) view.RegisterCallback<WheelEvent>(e => { Closer(-Mathf.Sign(e.delta.y)); e.StopPropagation(); });
             view.Add(dims.box);
             Face();
         }
 
+        /// <summary>Da última vez que se pegou nela, foi para a rodar e não só um clique.</summary>
+        public bool Dragged { get; set; }
         public float Zoom => zoom;
         public Quaternion Turn => turn;
 
@@ -188,6 +195,7 @@ namespace Factory
             }
             part.localRotation = turn;
             cam.transform.localPosition = Vector3.back * (Far / zoom);
+            if (Examine) { Look(s); return; }
             if (view.panel == null || !(view.layout.width > 1)) return;
             dims.Begin();
             dims.Add(part, s.size, Color.white, null, w => { var p = cam.WorldToViewportPoint(w); return new Vector2(p.x * view.layout.width, (1 - p.y) * view.layout.height); }, s.size.magnitude * 0.055f, true);

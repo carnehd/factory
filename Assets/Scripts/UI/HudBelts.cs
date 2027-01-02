@@ -13,7 +13,8 @@ namespace Factory
         {
             if (l.Exists(b => b.broken > 0)) return ("no", "warn", "Avariado");
             if (l.Exists(b => b.Refusing != null)) return ("no", "warn", "Peça que não serve");
-            if (l.TrueForAll(b => b.off)) return ("hm", "pause", "Desligado");
+            if (l.TrueForAll(b => b.shut)) return ("hm", "pause", "Desligado");
+            if (l.Find(b => b.held && !b.shut) is Belt stop) return Waiting(stop);
             int worst = l.Max(b => Balance.WearState(b.wear));
             return (worst < 2 ? "ok" : worst == 2 ? "hm" : "no", worst < 2 ? "check" : "warn", Balance.WearNames[worst]);
         }

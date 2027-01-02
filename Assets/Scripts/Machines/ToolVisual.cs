@@ -16,9 +16,11 @@ namespace Factory
 
         public readonly GameObject root;
         readonly Transform body, neck;
+        /// <summary>A ponta sem o que fica na mesa.</summary>
+        internal Transform TipBody => body;
         Transform spin, extra, rig;
         readonly Transform[] fingers = new Transform[2], heads = new Transform[2], jaws = new Transform[2];
-        readonly ToolStep step;
+        internal readonly ToolStep step;
         /// <summary>Motor da ponta, no espaço da ponta: é aí que o punho agarra, do lado que der mais jeito.</summary>
         Vector3 hub;
         float hubRadius;
@@ -60,6 +62,8 @@ namespace Factory
                     Wear(of == Substance.Vidro ? Point.Diamante : Point.Laser);
                     if (step.Turns) Turntable();
                     break;
+                case ToolType.Rebarbar: Wear(Point.Lima); break;
+                case ToolType.Enrolar: Wear(Point.Fio); Lathe(); break;
                 case ToolType.Dobrar:
                     Wear(Point.Prensa);
                     Block();
@@ -203,6 +207,10 @@ namespace Factory
         bool disc;
         float discR, chainL;
 
+        /// <summary>Com o grampo na mesa a serra de corrente começa encostada à peça, para não bater nele.</summary>
+        internal bool clamped;
+        /// <summary>Esta fundura de corte (metade dela) faz-se com um disco? E o raio dele.</summary>
+        internal static bool Round(float depth, out float r) { r = DiscFor(depth * 2); return depth * 2 <= DiscDepth; }
         static float DiscFor(float deep) => Mathf.Ceil((deep + 0.085f) / 0.02f) * 0.02f;
         static float ChainFor(float deep) => Mathf.Ceil((deep + 0.04f) / 0.05f) * 0.05f;
 
@@ -520,6 +528,7 @@ namespace Factory
                     Fit(depth);
                     Vector3 f = Vector3.Cross(side, n);
                     Vector3 at = c + n * Vector3.Dot(Processor.ToolPoint(shape, step) * S, n);
+                    cutAt = at + side * depth;
                     if (disc)
                     {
                         // O motor fica do lado da entrada ou do braço, longe da saída. O disco desce, corta de uma ponta à outra e sobe.
@@ -533,7 +542,7 @@ namespace Factory
                     {
                         // A corrente atravessa a peça toda e avança para a entrada: deixa a saída livre.
                         if (f.x * 0.3f + f.z > 0) { n = -n; f = -f; }
-                        float wide = Extent(f, e) + 0.09f;
+                        float wide = Extent(f, e) + (clamped ? Clamping.ChainFree : 0.09f);
                         rot = Quaternion.LookRotation(f, n);
                         pos = at + side * (depth + 0.03f + 0.15f * Ease(0.85f, 1, u)) + f * Mathf.Lerp(-wide, wide, Ease(Arrive, 0.8f, u));
                         spin.localPosition = new Vector3(working ? Mathf.Sin(Time.time * 70) * 0.006f : 0, 0, 0);
@@ -554,6 +563,7 @@ namespace Factory
                     // O motor para à face da peça: numa broca mais comprida do que o que se vê, a haste sai mais de dentro dele.
                     float head = Mathf.Max(end + shown, 0.005f - Processor.DrillGap * S);
                     DrillAt(head - end, length);
+                    above = head;
                     Mouth = c + (a - outward * Processor.DrillGap) * S;
                     Outward = outward;
                     // Um motor ao lado da peça sobe no fim, para ela poder sair.
@@ -613,6 +623,7 @@ namespace Factory
                     var spot = route.At(go, out float fly);
                     level = Mathf.Lerp(level, Mathf.Max(level, top + 0.03f / S), fly);
                     pos = c + f.At(spot, level) * S + outward * bitL;
+                    above = bitL;
                     // De lado, a ponta sobe no fim, para a peça poder sair.
                     pos += Vector3.up * ((1 - Mathf.Abs(outward.y)) * 0.6f * Ease(0.88f, 1, u));
                     if (step.Marks) Score(shape, f, copy, spot, go, level, top, c, rot, u > Start && u < MillEnd && fly < 0.01f && away <= 0 && a > 0.1f, ref pos);
@@ -665,6 +676,19 @@ namespace Factory
                     }
                     break;
                 }
+                case ToolType.Rebarbar:
+                {
+                    var k = Deburring.Path.For(shape).At(Deburring.Of(shape) == 1 ? Mathf.InverseLerp(SandStart, SandEnd, u) : 0);
+                    outward = k.normal;
+                    rot = Quaternion.FromToRotation(Vector3.up, outward);
+                    pos = c + k.at * S;
+                    if (working && k.on) spin.Rotate(0, 1900 * Time.deltaTime, 0, Space.Self);
+                    grit.localScale = k.on && u < SandEnd ? Vector3.one : Vector3.zero;
+                    break;
+                }
+                case ToolType.Enrolar:
+                    Wind(shape, u, out pos, out rot);
+                    break;
                 case ToolType.Dobrar:
                     Fold(shape, u, out pos, out rot);
                     break;
@@ -695,7 +719,7 @@ namespace Factory
         static readonly (float from, float to, float deep)[] Passes = { (0.22f, 0.37f, 0.45f), (0.38f, 0.53f, 0.8f), (0.55f, 0.72f, 1f) };
 
         /// <summary>No torno a peça roda sempre deitada: ao comprido, ou de frente para trás se for assim que está.</summary>
-        Vector3 Working => step.axis == 2 ? Vector3.forward : Vector3.right;
+        Vector3 Working => step.axis == 2 || step.type == ToolType.Enrolar ? Vector3.forward : Vector3.right;
 
         /// <summary>A forma com que a peça vai ser pousada no fim (a nova, depois da troca).</summary>
         PartShape landing;
@@ -711,7 +735,7 @@ namespace Factory
             float e1 = shape.size[(step.axis + 1) % 3] * 0.5f * S, e2 = shape.size[(step.axis + 2) % 3] * 0.5f * S;
             Vector3 high = new Vector3(0, BeltPath.Top + Mathf.Sqrt(e1 * e1 + e2 * e2) + 0.05f, 0);
             Vector3 ground = Vector3.Lerp(Center(shape), Center(landing ?? shape), Ease(0.6f, 0.74f, u));
-            float spin = 360 * 9 * Mathf.Clamp01((u - Passes[0].from + 0.02f) / (Passes[2].to + 0.02f - Passes[0].from + 0.02f));
+            float spin = step.type == ToolType.Enrolar ? 360 * Rounds * Done(u) : 360 * 9 * Mathf.Clamp01((u - Passes[0].from + 0.02f) / (Passes[2].to + 0.02f - Passes[0].from + 0.02f));
             return (Vector3.Lerp(ground, high, m), tilt, spin);
         }
 
@@ -758,14 +782,23 @@ namespace Factory
             Place(arm, arm.restAt - rot * mount, rot, k);
         }
 
+        /// <summary>Onde a ponta toca na peça, na máquina, e quanto isso fica abaixo da origem dela.</summary>
+        internal Vector3 Work { get; private set; }
+        internal Transform Body => body;
+        float above;
+        Vector3? cutAt;
+
         void Place(RobotArm arm, Vector3 pos, Quaternion rot, float k)
         {
             arm.Blend(mount, mountDir, k, ref pos, ref rot);
             body.localPosition = pos;
             body.localRotation = rot;
+            Work = cutAt ?? pos - rot * Vector3.up * above;
+            cutAt = null;
             if (plugged) arm.Reach(pos + rot * mount, rot * mountDir, pos + rot * plug, rot * plugDir);
             else arm.Reach(pos + rot * mount, rot * mountDir);
             arm.Carry(leads, leads == null ? default : pos + rot * cutter.localPosition, leads == null ? Quaternion.identity : rot * cutter.localRotation);
+            if (step.type == ToolType.Enrolar) Follow(pos, rot);
         }
 
         float Squash(PartShape shape) => Processor.Squash(shape, step);
@@ -871,6 +904,8 @@ namespace Factory
         Sanding.Rub rub;
         int rubbed = -1;
         Sanding.Key SandAt(PartShape shape, float u) => Sanding.Path.For(shape, step.faces, rub).At(sandIdle ? 0 : Mathf.InverseLerp(SandStart, SandEnd, u));
+        /// <summary>A peça já sem rebarba até onde a lima passou.</summary>
+        public static PartShape Deburred(PartShape shape, float u) => Deburring.Path.For(shape).Now(Mathf.InverseLerp(SandStart, SandEnd, u));
         /// <summary>A peça já lisa até onde a lixa passou.</summary>
         public PartShape Sanded(PartShape shape, float u) => Sanding.Path.For(shape, step.faces, rub).Now(Mathf.InverseLerp(SandStart, SandEnd, u));
         /// <summary>Se é altura de sair mais pó.</summary>
@@ -885,7 +920,7 @@ namespace Factory
         /// <summary>Momento do passo em que a forma muda.</summary>
         public static float SwapAt(ToolType t) => t switch
         {
-            ToolType.Lamina => 0.8f, ToolType.Fresa => MillEnd + 0.02f, ToolType.Broca => DrillEnd + 0.01f, ToolType.Rotador => 1f, ToolType.Torno => 0.55f, ToolType.Lixa or ToolType.Polir => SandEnd, ToolType.Dobrar => FoldEnd, _ => 0.5f
+            ToolType.Lamina => 0.8f, ToolType.Fresa => MillEnd + 0.02f, ToolType.Broca => DrillEnd + 0.01f, ToolType.Rotador => 1f, ToolType.Torno => 0.55f, ToolType.Enrolar => WindB + 0.005f, ToolType.Lixa or ToolType.Polir or ToolType.Rebarbar => SandEnd, ToolType.Dobrar => FoldEnd, _ => 0.5f
         };
 
         /// <summary>Anima a própria peça antes da troca: rodar ou esmagar.</summary>
@@ -898,7 +933,7 @@ namespace Factory
                 localPos += Carry(shape, u);
                 localRot = Quaternion.AngleAxis(step.angle * Turned(u), Axis(step.axis));
             }
-            else if (step.type == ToolType.Torno)
+            else if (step.type is ToolType.Torno or ToolType.Enrolar)
             {
                 landing = item.Shape;
                 var (at, tilt, spin) = Held(shape, u);

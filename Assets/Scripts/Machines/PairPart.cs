@@ -76,10 +76,26 @@ namespace Factory
         /// <summary>As duas peças de uma máquina de juntar em que ainda não se escolheu nenhuma: uma tábua e um cubo, de ferro se for para soldar.</summary>
         public static PairPart[] Plain(Fixing f)
         {
+            if (f == Fixing.Rebites)
+            {
+                // Duas chapas finas: a rebitadora não leva mais.
+                PairPart one = Generic(RawForm.Chapa, Substance.Alumínio), two = Generic(RawForm.Chapa, Substance.Alumínio);
+                (one.size, two.size) = (new Vector3(0.6f, 0.04f, 0.6f), new Vector3(0.6f, 0.04f, 0.3f));
+                return new[] { one, two };
+            }
             var m = f == Fixing.Solda ? Substance.Ferro : Substance.Madeira;
             return new[] { Generic(RawForm.Tábua, m), Generic(RawForm.Cubo, m) };
         }
 
+        /// <summary>Estes materiais vêm de um molde, e não de uma estante. Só o vidro também se compra em chapa.</summary>
+        internal static bool Moulded(Substance m) => m is Substance.Vidro or Substance.Plástico;
+        /// <summary>Esta máquina faz peças deste material a partir de areia ou de grão?</summary>
+        internal static bool Makes(MachineBlueprint b, Substance m) => b != null && (m == Substance.Plástico ? b.IsPlastic : m == Substance.Vidro && b.IsFurnace);
+        /// <summary>A peça que sai do molde desta máquina. Sem ela, ou se for doutro material, a de um molde simples.</summary>
+        internal static PartShape Cast(Substance m, MachineBlueprint oven) =>
+            Processor.ApplyCached(PartShape.Raw(m == Substance.Plástico ? RawKind.Grain : RawKind.Sand), MouldOf(m, oven)).main;
+        internal static ToolStep MouldOf(Substance m, MachineBlueprint oven) => Makes(oven, m) ? oven.steps[0] : m == Substance.Plástico ? plainCup : plainMold;
+        static readonly ToolStep plainCup = Plastic.Step();
         static readonly ToolStep plainMold = new ToolStep { type = ToolType.Molde, profile = TurnProfile.Cilindro };
         static readonly System.Collections.Generic.Dictionary<string, PartShape> finals = new System.Collections.Generic.Dictionary<string, PartShape>();
 
@@ -91,7 +107,7 @@ namespace Factory
         {
             if (b == null || deep > Deepest) return "";
             if (RealPiece.Is(b)) return b.id;
-            string k = $"{(int)b.rawForm}{(int)b.rawOf}" + (b.rawOf == Substance.Vidro ? b.glass == MachineBlueprint.Bought ? b.glass : library?.Find(b.glass)?.steps[0].Key() : "") + "/" + string.Join("/", b.steps.ConvertAll(s => s.Key()));
+            string k = $"{(int)b.rawForm}{(int)b.rawOf}" + (Moulded(b.rawOf) ? b.glass == MachineBlueprint.Bought ? b.glass : MouldOf(b.rawOf, library?.Find(b.glass)).Key() : "") + "/" + string.Join("/", b.steps.ConvertAll(s => s.Key()));
             if (library?.After(b) is MachineBlueprint before) k += "<" + FinalKey(before, library, deep + 1) + (b.afterOut > 0 ? "#" + b.afterOut : "") + ">";
             if (b.IsAssembler) foreach (var p in b.pair) k += "[" + p.Key() + (p.from == PairFrom.Máquina ? FinalKey(library?.Find(p.machine), library, deep + 1) : "") + "]";
             return k;
@@ -104,16 +120,16 @@ namespace Factory
         public static System.Collections.Generic.IEnumerable<int> Outs(MachineBlueprint b)
         {
             if (!b.Nests) yield return 0;
-            if (b.IsAssembler || b.IsFurnace || b.IsBooth) yield break;
+            if (b.IsAssembler || b.IsFurnace || b.IsPlastic || b.IsBooth) yield break;
             for (int i = 0; i < b.steps.Count; i++) if (b.steps[i].HasOffcut && b.steps[i].offcut != Offcut.Lixo) yield return i + 1;
             if (b.Nests && b.sheet != Offcut.Lixo) yield return 0;
         }
 
         /// <summary>A peça com que a máquina foi desenhada: o que entra no primeiro passo dela.</summary>
         public static PartShape Input(MachineBlueprint b, OrderBook orders, BlueprintLibrary library, int deep = 0) =>
-            b.IsFurnace ? PartShape.Raw(RawKind.Sand)
+            b.IsFurnace ? PartShape.Raw(RawKind.Sand) : b.IsPlastic ? PartShape.Raw(RawKind.Grain)
             : library?.After(b) is MachineBlueprint before && Final(before, orders, library, deep + 1, b.afterOut) is PartShape came ? came
-            : b.rawOf == Substance.Vidro && b.glass != MachineBlueprint.Bought ? Processor.ApplyCached(PartShape.Raw(RawKind.Sand), library?.Find(b.glass) is MachineBlueprint { IsFurnace: true } oven ? oven.steps[0] : plainMold).main
+            : Moulded(b.rawOf) && b.glass != MachineBlueprint.Bought ? Cast(b.rawOf, library?.Find(b.glass))
             : PartShape.Raw(new RawKind(b.rawForm, b.rawOf));
 
         /// <summary>A peça que sai no fim da máquina, feita com o que se escolheu quando ela foi desenhada. Null se ela não faz nenhuma.</summary>

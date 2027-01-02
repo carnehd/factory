@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+<html lang="pt-PT"><head><meta charset="utf-8">
+<title>Mapa dos objetos</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#15171b);--ink:light-dark(#1b1e24,#f0efec);--soft:light-dark(#5a5f69,#a9adb6);--line:light-dark(#d5d6d9,#3a3e46);--pane:light-dark(#f3f2ef,#1f2228);--hot:light-dark(#ff6a13,#f0600d);--on:#1d1109;--in:light-dark(#1f4fd8,#86a6ff);--onin:light-dark(#fff,#0d1530)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Barlow,"Segoe UI",sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Barlow Condensed","Arial Narrow",sans-serif;line-height:1.05;margin:0}
+button,select,input{font:inherit;color:inherit}button{cursor:pointer}
+:focus-visible{outline:3px solid var(--in);outline-offset:2px}
+.w{max-width:1320px;margin:auto;padding-inline:max(16px,2.5vw)}
+header{background:var(--hot);color:var(--on);padding-block:24px 18px}
+h1{font-size:clamp(34px,5vw,52px);font-weight:700}
+header p{margin:6px 0 16px;max-width:62ch}
+.f{display:flex;flex-wrap:wrap;gap:10px}
+.f input[type=search],.f select{height:44px;border:0;background:var(--bg);color:var(--ink);padding:0 12px;border-radius:6px;font-size:16px}
+.f input[type=search]{flex:1 1 220px}.f select{flex:0 1 190px}
+.f label{display:flex;align-items:center;gap:8px;min-height:44px;font-weight:600}.f label input{width:20px;height:20px;accent-color:#1d1109}
+#clear{height:44px;border:2px solid var(--on);background:none;color:var(--on);border-radius:6px;padding:0 14px;font-weight:600}
+.ms{background:var(--pane);border-bottom:1px solid var(--line)}
+#ms{display:flex;gap:6px;overflow-x:auto;padding-block:12px}
+#ms button{flex:1 0 88px;border:2px solid transparent;background:var(--bg);border-radius:6px;padding:8px 6px;display:grid;justify-items:center;gap:2px;font-size:13px;line-height:1.15;text-align:center;align-content:start}
+#ms b{font:700 22px/1 "Barlow Condensed","Arial Narrow",sans-serif}
+#ms .new{border:2px dashed var(--soft)}#ms button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+svg.i{width:26px;height:26px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex:none}
+main{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,430px);gap:32px;padding-block:24px 64px;align-items:start}
+#d{position:sticky;top:16px;background:var(--pane);border-radius:10px;padding:20px;max-height:calc(100dvh - 32px);overflow-y:auto}
+#d h2{font-size:38px;font-weight:700}#d h3{font-size:21px;font-weight:700;margin:18px 0 8px}
+.sub{color:var(--soft);margin:4px 0 0}
+#d svg.s{display:block;width:100%;height:190px;margin-top:10px}
+.cap{text-align:center;font-weight:600;margin:4px 0 0}.cap span{display:block;font-weight:400;color:var(--soft);font-size:14px}
+.r{display:flex;flex-wrap:wrap;gap:6px}
+.t{border:2px solid transparent;border-radius:6px;background:var(--bg);padding:6px 10px;min-height:44px;text-align:start;line-height:1.2}
+.t.in{background:var(--in);color:var(--onin)}.t.out{background:var(--hot);color:var(--on)}
+.t.p{background:none;color:var(--ink);border:2px dashed var(--soft)}.t.p.in{border-color:var(--in)}.t.p.out{border-color:var(--hot)}
+.t small{display:block;font-size:13px}
+.q{display:flex;align-items:center;gap:8px}
+.n{color:var(--soft);margin:6px 0 0;font-size:15px}
+section{margin-bottom:26px}section h2{font-size:28px;font-weight:700;display:flex;justify-content:space-between;align-items:baseline;border-bottom:2px solid var(--ink);padding-bottom:5px}
+section h2 span{font:500 14px Barlow,sans-serif;color:var(--soft)}
+.l{display:grid;grid-template-columns:104px minmax(0,1fr);gap:10px;padding:8px 0;border-bottom:1px solid var(--line)}
+.l>span{color:var(--soft);font-size:14px;padding-top:9px}
+.o{border:0;background:var(--pane);border-radius:6px;min-height:40px;padding:5px 11px;text-align:start;line-height:1.2}
+.o:hover,.t:hover{text-decoration:underline}
+.o.in{background:var(--in);color:var(--onin)}.o.out{background:var(--hot);color:var(--on)}.o.sel{background:var(--ink);color:var(--bg)}
+#c{margin:0 0 14px;color:var(--soft)}
+.k{display:flex;flex-wrap:wrap;gap:6px 18px;margin:0 0 6px;font-size:14px}.k span::before{content:"";display:inline-block;width:14px;height:14px;border-radius:3px;margin-inline-end:6px;vertical-align:-2px;background:var(--b)}
+@media(min-width:900px){#ms{display:grid;grid-template-columns:repeat(9,minmax(0,1fr));overflow:visible}#ms button{grid-template-columns:auto auto;justify-content:center;align-items:center;column-gap:8px}#ms button>:not(svg):not(b),#ms i{grid-column:1/-1}}
+@media(max-width:899px){main{grid-template-columns:minmax(0,1fr);gap:24px}#d{position:static;max-height:none;order:-1}}
+@media(max-width:480px){.l{grid-template-columns:minmax(0,1fr);gap:4px}.l>span{padding:0}.f select{flex:1 1 40%}}
+</style></head><body>
+<!-- Esta página é a versão oficial deste documento desde 29 de dezembro de 2026. Muda-se aqui, neste ficheiro. -->
+<a href="index.html" style="display:inline-block;padding:10px 16px;font-weight:600;color:inherit">← Todos os documentos</a>
+<header><div class="w"><h1>Mapa dos objetos</h1>
+<p>Clica num objeto para ver de que é feito, onde é usado e que máquinas precisa. Clica numa máquina para ver só os objetos que a usam.</p>
+<div class="f"><input type="search" id="q" placeholder="Procurar objeto" aria-label="Procurar objeto">
+<select id="fa" aria-label="Área"><option value="">Todas as áreas</option></select>
+<select id="fl" aria-label="Dificuldade"><option value="">Todos os níveis</option></select>
+<label><input type="checkbox" id="fu">Só os que entram noutros</label>
+<button id="clear">Limpar</button></div></div></header>
+<div class="ms"><div class="w" id="ms" role="group" aria-label="Máquinas"></div></div>
+<main class="w"><div><p id="c" aria-live="polite"></p>
+<p class="k"><span style="--b:var(--ink)">Escolhido</span><span style="--b:var(--in)">Entra no escolhido</span><span style="--b:var(--hot)">Leva o escolhido dentro</span></p>
+<div id="b"></div></div>
+<aside id="d" aria-label="Objeto escolhido"></aside></main>
+<script>{
+// Nome, área, dificuldade, tamanho em metros (comprimento, largura, altura), tapete em células, máquinas
+const O=[
+["Banco","Casa","Fácil",[1,0.4,0.5],"1","LBJ"],
+["Moldura","Casa","Fácil",[0.8,0.6,0.1],"1","LVJ"],
+["Prateleira","Casa","Fácil",[1,0.3,0.3],"1","LBJ"],
+["Cabide","Casa","Fácil",[1,0.2,0.2],"1","LBTJ"],
+["Castiçal","Casa","Fácil",[0.3,0.3,0.6],"1","TB"],
+["Janela","Casa","Médio",[1,0.2,1],"1","LFVJ"],
+["Mesa com tampo de vidro","Casa","Médio",[1.6,0.9,0.8],"2","LTVJ"],
+["Cadeira","Casa","Médio",[0.5,0.5,1],"1","LBJ"],
+["Candeeiro","Casa","Médio",[0.5,0.5,1],"1","TBVJ"],
+["Relógio de parede","Casa","Médio",[0.6,0.6,0.2],"1","TLVJ"],
+["Cómoda com gavetas","Casa","Difícil",[1.2,0.6,1],"1","LFTJ"],
+["Torneira","Casa","Difícil",[0.5,0.3,0.5],"1","TBDJ"],
+["Armário com portas de vidro","Casa","Difícil",[1,0.5,1.4],"1","LBFVJ"],
+["Fogão","Casa","Difícil",[0.8,0.8,1],"1","DFTBVJ"],
+["Cozinha completa","Casa","Grande projeto",[3,3,2.2],"Zona","LFJ"],
+["Campainha","Som e eletrónica","Fácil",[0.5,0.5,0.3],"1","LTEJN"],
+["Lanterna","Som e eletrónica","Fácil",[0.8,0.3,0.3],"1","TBVJN"],
+["Interruptor","Som e eletrónica","Fácil",[0.4,0.4,0.1],"1","MBJN"],
+["Tomada","Som e eletrónica","Fácil",[0.4,0.4,0.1],"1","MBPJN"],
+["Tambor","Som e eletrónica","Fácil",[0.8,0.8,0.6],"1","TBMJN"],
+["Coluna de som","Som e eletrónica","Médio",[0.6,0.5,1],"1","LFBMEJN"],
+["Ventoinha","Som e eletrónica","Médio",[0.7,0.4,1],"1","TMJN"],
+["Microfone","Som e eletrónica","Médio",[0.3,0.3,0.8],"1","TBEJN"],
+["Rádio","Som e eletrónica","Médio",[0.8,0.3,0.5],"1","MBTJN"],
+["Comando de consola","Som e eletrónica","Médio",[0.7,0.5,0.2],"1","MBJN"],
+["Gira-discos","Som e eletrónica","Difícil",[0.9,0.7,0.3],"1","LFTMJN"],
+["Guitarra elétrica","Som e eletrónica","Difícil",[1.2,0.4,0.1],"1","LFBEJN"],
+["Máquina fotográfica","Som e eletrónica","Difícil",[0.6,0.5,0.5],"1","MTVJN"],
+["Televisão","Som e eletrónica","Difícil",[1.2,0.3,0.8],"1","MVJN"],
+["Computador","Som e eletrónica","Grande projeto",[1.2,0.8,0.8],"1","DBMVJN"],
+["Pilha","Energia","Fácil",[0.3,0.3,0.6],"1","TPJN"],
+["Lâmpada","Energia","Fácil",[0.4,0.4,0.6],"1","VTEJ"],
+["Bobina","Energia","Fácil",[0.4,0.4,0.4],"1","TE"],
+["Roda de água","Energia","Fácil",[1.5,0.6,1.5],"2","LBTJ"],
+["Radiador","Energia","Fácil",[1,0.2,0.7],"1","PDJN"],
+["Motor elétrico","Energia","Médio",[0.7,0.5,0.5],"1","TBEJ"],
+["Painel solar","Energia","Médio",[1.2,0.9,0.1],"1","LVEJ"],
+["Bateria","Energia","Médio",[0.6,0.4,0.4],"1","MPJN"],
+["Bomba de água","Energia","Médio",[0.8,0.5,0.6],"1","TBFJN"],
+["Transformador","Energia","Médio",[0.9,0.7,0.9],"1","LEJN"],
+["Turbina eólica","Energia","Difícil",[1.2,0.5,1.5],"1","MTJN"],
+["Gerador","Energia","Difícil",[1.5,0.9,0.9],"2","TBFEJN"],
+["Caldeira","Energia","Difícil",[2,1.2,1.3],"2","CTBJN"],
+["Poste de alta tensão","Energia","Difícil",[0.8,0.8,1.5],"1","LBVJ"],
+["Central a vapor","Energia","Grande projeto",[8,6,3],"Zona","CTFJN"],
+["Skate","Transportes","Fácil",[0.8,0.3,0.2],"1","LFMTJN"],
+["Trotinete","Transportes","Fácil",[1,0.4,1],"1","DBTMJN"],
+["Carrinho de mão","Transportes","Fácil",[1.2,0.6,0.6],"1","DTMJN"],
+["Hélice","Transportes","Fácil",[1.2,0.2,0.2],"1","LFBN"],
+["Trem de aterragem","Transportes","Fácil",[1,0.6,0.6],"1","DTMJN"],
+["Bicicleta","Transportes","Médio",[1.7,0.5,1],"2","DTFMJN"],
+["Kart","Transportes","Médio",[1.8,1.2,0.6],"2","DTMJN"],
+["Barco à vela","Transportes","Médio",[2.5,1,1.5],"3","LFTMJN"],
+["Vagão","Transportes","Médio",[2.5,1,1.2],"3","LDTJN"],
+["Carroça","Transportes","Médio",[2,1.2,1.2],"2","LTBJ"],
+["Mota elétrica","Transportes","Difícil",[2,0.7,1.1],"2","DTBMJN"],
+["Automóvel clássico","Transportes","Difícil",[3,1.3,1.1],"3","GDTVJN"],
+["Locomotiva","Transportes","Difícil",[3,1,1.3],"3","CTLBJN"],
+["Helicóptero","Transportes","Difícil",[3,2,1.2],"3","GDTVJN"],
+["Avioneta","Transportes","Grande projeto",[4,6,1.5],"Zona","GDTFVJN"],
+["Engrenagem","Robótica","Fácil",[0.6,0.6,0.2],"1","LBF"],
+["Junta articulada","Robótica","Fácil",[0.5,0.4,0.5],"1","TBJ"],
+["Sensor","Robótica","Fácil",[0.4,0.4,0.3],"1","MVJN"],
+["Antena","Robótica","Fácil",[0.3,0.3,1.2],"1","TEJ"],
+["Roda com pneu","Robótica","Fácil",[0.6,0.6,0.3],"1","TBMJ"],
+["Garra","Robótica","Médio",[0.6,0.5,0.5],"1","LBFJ"],
+["Robô de brincar","Robótica","Médio",[0.5,0.4,0.8],"1","MTJN"],
+["Aspirador robô","Robótica","Médio",[0.8,0.8,0.3],"1","MTJN"],
+["Carro telecomandado","Robótica","Médio",[1,0.6,0.4],"1","MTJN"],
+["Balança digital","Robótica","Médio",[0.7,0.6,0.2],"1","PMVJ"],
+["Drone","Robótica","Difícil",[1.2,1.2,0.3],"2","MBJN"],
+["Robô com lagartas","Robótica","Difícil",[1.6,1,0.8],"2","DTMJN"],
+["Impressora 3D","Robótica","Difícil",[0.9,0.9,1],"1","LBTDJN"],
+["Empilhadora","Robótica","Difícil",[2,1,1.5],"2","DTBMJN"],
+["Braço robô","Robótica","Grande projeto",[2,2,2.5],"Zona","TBFJN"],
+["Luneta","Espaço","Fácil",[1.2,0.3,0.3],"1","CTVJ"],
+["Capacete","Espaço","Fácil",[0.5,0.5,0.5],"1","MVJN"],
+["Antena parabólica","Espaço","Fácil",[1.2,1.2,1.2],"2","MTJN"],
+["Depósito de combustível","Espaço","Fácil",[2,1,1],"2","CTJN"],
+["Painel solar espacial","Espaço","Fácil",[2,1,0.1],"2","LVEJ"],
+["Telescópio","Espaço","Médio",[2.5,1,1.2],"3","CTFVJN"],
+["Satélite","Espaço","Médio",[2,1,1],"2","DBMJN"],
+["Cápsula","Espaço","Médio",[1.8,1.8,1.5],"2","TBVJN"],
+["Propulsor","Espaço","Médio",[1.2,0.9,0.9],"1","TBDJ"],
+["Rádio espacial","Espaço","Médio",[0.8,0.4,0.4],"1","DBMJN"],
+["Rover","Espaço","Difícil",[3,1.8,1.2],"3","DBJN"],
+["Módulo lunar","Espaço","Difícil",[2,2,1.5],"3","DPVJN"],
+["Sonda","Espaço","Difícil",[2,1.5,1.2],"2","DBMJN"],
+["Braço da estação espacial","Espaço","Difícil",[2.5,0.4,0.6],"3","TBFJN"],
+["Foguetão","Espaço","Grande projeto",[3,3,7],"Zona","CTLFBJN"],
+["Meio bloco","Treino","Treino",0,"1","L"],["Bloco furado","Treino","Treino",0,"1","B"],["Peão de xadrez","Treino","Treino",0,"1","T"],["Cunha de ferro","Treino","Treino",0,"1","L"],["Roda com eixo","Treino","Treino",0,"1","TBJ"],["Jarra","Treino","Treino",0,"1","V"],["Bola laranja","Treino","Treino",0,"1","TN"],
+["Placa de circuito","Peças comuns","Peça comum",0,"1","LBEJ"],
+["Turbina eólica gigante","Obras gigantes","Obra gigante","3 pás de 24 m e torre de 24 m","Zona","GCJNWXRO"],["Foguetão grande","Obras gigantes","Obra gigante","18 m de comprimento, montado deitado","Zona","CTJNWXRO"],["Avião a jato","Obras gigantes","Obra gigante","14 m de comprimento e de asas","Zona","GCJNWXRO"]];
+// Máquinas: nome, existe no jogo (1) ou por criar (0), o que faz, ícone
+const M={J:["Juntar",1,"Encaixa peças umas nas outras","M3 8h7v8H3zM14 8h7v8h-7zM10 12h4"],
+T:["Torno",1,"Roda a peça e dá-lhe forma redonda","M3 7v10M3 12h4l2-4h6l2 4h4M9 8v8h6V8M7 12l2 4M17 12l-2 4"],
+N:["Tinta",1,"Pinta; abre depois da Casa","M4 10h9v10H4zM6 10V6h5v4M11 7h3M17 5h.01M20 4h.01M17 8h.01M20 9h.01"],
+B:["Broca",1,"Fura","M9 3h6v5H9zM10 8l4 3-4 3 4 3M12 17v4"],
+M:["Forno de plástico",0,"Molda caixas, rodas e formas curvas","M4 4h16v16H4zM8 10h8v6H8zM8 7h3"],
+L:["Lâmina",1,"Corta","M12 5a7 7 0 1 0 .01 0M12 12h.01M12 2v3M12 19v3M2 12h3M19 12h3"],
+V:["Forno de vidro",1,"Derrete areia e molda vidro","M4 4h16v16H4zM12 8c4 4 3 8 0 8s-4-4 0-8"],
+D:["Dobradora",0,"Dobra chapa e tubo","M4 20V10a6 6 0 0 1 6-6h10M9 20V11a2 2 0 0 1 2-2h9"],
+F:["Fresa",0,"Abre rasgos, encaixes e dentes","M10 3h4v7h-4zM9 10h6v4H9zM3 21v-4h6v2h6v-2h6v4z"],
+E:["Enroladora",0,"Enrola fio de cobre","M4 5v14M20 5v14M4 12h16M8 7l2 10M11 7l2 10M14 7l2 10"],
+C:["Calandra",0,"Enrola chapa em anéis e tubos","M8 14a3 3 0 1 0 .01 0M16 14a3 3 0 1 0 .01 0M12 5a3 3 0 1 0 .01 0M2 12c6 2 14 2 20-3"],
+P:["Prensa",1,"Achata e molda à força","M4 3h16v4H4zM12 7v5M7 12h10v3H7zM4 20h16"],
+G:["Molde grande",0,"Molda plástico até 3 × 2 m","M2 14h20v6H2zM2 10V5h20v5M5 14c3 4 11 4 14 0"],
+W:["Berço",0,"Segura e roda a peça comprida no chão","M3 20h18M6 20l2-5M18 20l-2-5M6 8c0 8 12 8 12 0"],
+X:["Ponte rolante",0,"Leva os troços por cima da zona","M3 4v16M21 4v16M3 6h18M12 6v6M9 16l3-4 3 4z"],
+R:["Robô em carris",0,"Corre ao longo da peça e trabalha-a","M3 20h18M8 20v-4h6v4M11 16V9l6-3v4"],
+O:["Portão grande e camião",0,"Saída das peças compridas","M3 20V5h18v15M7 20V9h10v11M7 13h10"]};
+// Onde é usado: peça, objeto que a leva, 1 = decidido e 0 = proposta, quantidade
+const U=`Janela>Cozinha completa>1|Janela>Locomotiva>1|Janela>Automóvel clássico>1|Janela>Avioneta>1|Janela>Foguetão>1|Cómoda com gavetas>Cozinha completa>1|Torneira>Cozinha completa>1|Fogão>Cozinha completa>1
+Motor elétrico>Ventoinha>1|Motor elétrico>Mota elétrica>1|Motor elétrico>Drone>1|Motor elétrico>Braço robô>1|Motor elétrico>Bomba de água>1|Motor elétrico>Aspirador robô>1|Motor elétrico>Avioneta>1
+Bateria>Mota elétrica>1|Bateria>Drone>1|Bateria>Rover>1|Bateria>Foguetão>1|Painel solar>Satélite>1|Painel solar>Sonda>1|Rádio>Automóvel clássico>1|Rádio>Satélite>1|Rádio>Cápsula>1|Rádio>Avioneta>1
+Computador>Braço robô>1|Computador>Foguetão>1|Roda com pneu>Bicicleta>1|Roda com pneu>Kart>1|Roda com pneu>Rover>1
+Hélice>Avioneta>1|Hélice>Helicóptero>1|Trem de aterragem>Avioneta>1|Trem de aterragem>Helicóptero>1|Trem de aterragem>Foguetão>1
+Placa de circuito>Rádio>1>1|Placa de circuito>Televisão>1>2|Placa de circuito>Computador>1>4|Placa de circuito>Comando de consola>1>1|Placa de circuito>Robô de brincar>1>1|Placa de circuito>Aspirador robô>1>1|Placa de circuito>Carro telecomandado>1>1|Placa de circuito>Balança digital>1>1|Placa de circuito>Satélite>1>1|Placa de circuito>Rádio espacial>1>1|Placa de circuito>Gira-discos>1>2|Placa de circuito>Máquina fotográfica>1>2|Placa de circuito>Drone>1>2|Placa de circuito>Robô com lagartas>1>2|Placa de circuito>Impressora 3D>1>2|Placa de circuito>Rover>1>2|Placa de circuito>Sonda>1>2
+Caldeira>Central a vapor>1>1|Bomba de água>Central a vapor>1>1|Gerador>Central a vapor>1>1|Transformador>Central a vapor>1>1|Radiador>Central a vapor>1>2
+Bobina>Motor elétrico>1|Bobina>Transformador>1|Bobina>Gerador>1|Televisão>Computador>1|Interruptor>Computador>1|Ventoinha>Computador>1|Pilha>Comando de consola>1
+Engrenagem>Garra>1|Engrenagem>Braço robô>1|Junta articulada>Braço robô>1|Garra>Braço robô>1|Sensor>Braço robô>1|Sensor>Aspirador robô>1|Sensor>Foguetão>1|Junta articulada>Braço da estação espacial>1|Antena>Carro telecomandado>1
+Antena parabólica>Sonda>1|Rádio espacial>Módulo lunar>1|Propulsor>Módulo lunar>1|Propulsor>Foguetão>1|Depósito de combustível>Foguetão>1|Cápsula>Foguetão>1`.split(/[|\n]/).map(x=>{const[a,b,d,n]=x.split('>');return{a,b,d:+d,n}});
+// Notas do plano que só dizem respeito a um objeto
+const N={"Cozinha completa":"Peça nova, só deste projeto: bancada.","Central a vapor":"Peças novas, só deste projeto: turbina a vapor e chaminé.","Computador":"Peças novas, só deste projeto: caixa e teclado (proposta).","Avioneta":"Peças novas, só deste projeto: fuselagem e asas (proposta).","Braço robô":"Peça nova, só deste projeto: base rotativa (proposta).","Foguetão":"Tem de levar um objeto de cada área. Peças novas: corpo e nariz (proposta).","Placa de circuito":"Placa de plástico com furos e uma bobina pequena. Os objetos médios levam 1, os difíceis 2 e o computador 4.","Bola laranja":"É a lição de pintura: abre ao acabar a área Casa."};
+const Z={"Cozinha completa":[5,5],"Avioneta":[6,8],"Foguetão":[5,5],"Central a vapor":[10,8],"Braço robô":[4,4]};
+const P={"Fácil":1,"Médio":2,"Difícil":3,"Grande projeto":4};
+const $=i=>document.getElementById(i),by={},slug=s=>s.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,'-'),num=n=>String(n).replace('.',',');
+const bySlug={};O.forEach(o=>{const x={n:o[0],a:o[1],l:o[2],s:o[3],t:o[4],m:[...o[5]]};by[x.n]=x;bySlug[slug(x.n)]=x});
+const all=Object.values(by),areas=[...new Set(all.map(x=>x.a))].sort((a,b)=>(b==='Treino')-(a==='Treino')),levels=[...new Set(all.map(x=>x.l))];
+const parts=n=>U.filter(u=>u.b===n),uses=n=>U.filter(u=>u.a===n);
+const icon=k=>`<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="${M[k][3]}"/></svg>`;
+let sel=by["Motor elétrico"],mach='';
+$('fa').innerHTML+=areas.map(a=>`<option>${a}</option>`).join('');$('fl').innerHTML+=levels.map(a=>`<option>${a}</option>`).join('');
+const cnt=k=>all.filter(x=>x.m.includes(k)).length,keys=Object.keys(M).sort((a,b)=>('WXRO'.includes(a)-'WXRO'.includes(b))||cnt(b)-cnt(a));
+$('ms').innerHTML=keys.map(k=>`<button data-m="${k}" class="${M[k][1]?'':'new'}" title="${M[k][2]}">${icon(k)}<b>${cnt(k)}</b><span>${M[k][0]}${M[k][1]?'':'<br>por criar'}</span></button>`).join('');
+// Todas as peças de dentro, e as peças dessas peças
+const deep=(n,seen=new Set())=>{parts(n).forEach(u=>{if(!seen.has(u.a)){seen.add(u.a);deep(u.a,seen)}});return seen};
+// Caixa à escala, em cima das células do tapete ou da zona
+const draw=x=>{const[L,W,H]=x.s,zone=x.t==='Zona',[gx,gy]=zone?Z[x.n]:[Math.ceil(L)+1,+x.t],top=zone?0:.45;
+ const p=(a,b,c)=>[(a-b)*.866,(a+b)*.5-c],q=l=>l.map(v=>p(...v).map(z=>z.toFixed(3)).join()).join(' '),poly=(l,f,e='')=>`<polygon points="${q(l)}" fill="${f}" ${e}/>`;
+ const x0=(gx-L)/2,y0=(gy-W)/2,x1=x0+L,y1=y0+W,h=top+H,ln='stroke="var(--soft)" stroke-width=".02"';let s='';
+ if(top)s+=poly([[0,gy,0],[gx,gy,0],[gx,gy,top],[0,gy,top]],'light-dark(#8b8f97,#4a4f59)')+poly([[gx,0,0],[gx,gy,0],[gx,gy,top],[gx,0,top]],'light-dark(#6f737b,#3a3e47)');
+ for(let i=0;i<gx;i++)for(let j=0;j<gy;j++)s+=poly([[i,j,top],[i+1,j,top],[i+1,j+1,top],[i,j+1,top]],'light-dark(#dcdbd7,#2c3038)',ln);
+ s+=poly([[x0,y1,top],[x1,y1,top],[x1,y1,h],[x0,y1,h]],'light-dark(#e8590a,#d4540a)')+poly([[x1,y0,top],[x1,y1,top],[x1,y1,h],[x1,y0,h]],'light-dark(#b84304,#a03c06)')+poly([[x0,y0,h],[x1,y0,h],[x1,y1,h],[x0,y1,h]],'light-dark(#ff8a42,#ff8a42)');
+ const[hx,hy]=p(gx+.7,0,0);s+=`<g fill="var(--ink)"><circle cx="${hx}" cy="${hy-1.6}" r=".15"/><rect x="${hx-.2}" y="${hy-1.42}" width=".4" height=".75" rx=".14"/><rect x="${hx-.16}" y="${hy-.75}" width=".14" height=".75"/><rect x="${hx+.02}" y="${hy-.75}" width=".14" height=".75"/></g>`;
+ const l=p(0,gy,0)[0]-.1,r=hx+.3,t=Math.min(p(x0,y0,h)[1],hy-1.8,p(0,0,top)[1])-.1,b=p(gx,gy,0)[1]+.1;
+ return`<svg class="s" viewBox="${l} ${t} ${r-l} ${b-t}" role="img" aria-label="${x.n} à escala, ao lado de uma pessoa de 1,75 metros">${s}</svg><p class="cap">${[L,W,H].map(num).join(' × ')} m<span>comprimento × largura × altura, com uma pessoa ao lado</span></p>`};
+const link=(u,n,c)=>`<button class="t ${c} ${u.d?'':'p'}" data-o="${slug(n)}">${u.n>1?u.n+' × ':''}${n}${u.d?'':'<small>proposta</small>'}</button>`;
+const mt=k=>`<button class="t q ${M[k][1]?'':'p'}" data-m="${k}" title="${M[k][2]}">${icon(k)}<span>${M[k][0]}${M[k][1]?'':'<small>por criar</small>'}</span></button>`;
+const detail=()=>{const x=sel,a=parts(x.n),b=uses(x.n),own=keys.filter(k=>x.m.includes(k)),extra=keys.filter(k=>!x.m.includes(k)&&[...deep(x.n)].some(n=>by[n].m.includes(k)));
+ const belt=x.t==='Zona'?'Montado no chão, na zona de montagem':'Tapete de '+x.t+(x.t==='1'?' célula':' células');
+ $('d').innerHTML=`<h2>${x.n}</h2><p class="sub">${x.a===x.l||x.l==='Peça comum'?x.a:x.a+', '+x.l.toLowerCase()}${P[x.l]?', '+P[x.l]+(P[x.l]>1?' pontos':' ponto'):''}. ${belt}.</p>
+${Array.isArray(x.s)?draw(x):`<p class="cap" style="text-align:start">${x.s||'Tamanho por definir'}</p>`}
+<h3>Onde é usado</h3>${b.length?`<div class="r">${b.map(u=>link(u,u.b,'out')).join('')}</div>`:'<p class="n">Não entra em nenhum outro objeto. Serve para vender.</p>'}
+<h3>O que leva dentro</h3>${a.length?`<div class="r">${a.map(u=>link(u,u.a,'in')).join('')}</div>`:'<p class="n">Nenhum outro objeto. Faz-se só com matéria-prima.</p>'}${N[x.n]?`<p class="n">${N[x.n]}</p>`:''}
+<h3>Máquinas que o fazem</h3><div class="r">${own.map(mt).join('')}</div>
+${extra.length?`<h3>E para as peças de dentro</h3><div class="r">${extra.map(mt).join('')}</div>`:''}`};
+const norm=s=>slug(s),board=()=>{const q=norm($('q').value.trim()).replace(/^-|-$/g,''),A=$('fa').value,L=$('fl').value,u=$('fu').checked;
+ const hit=all.filter(x=>(!q||slug(x.n).includes(q))&&(!A||x.a===A)&&(!L||x.l===L)&&(!mach||x.m.includes(mach))&&(!u||uses(x.n).length));
+ const ins=new Set(parts(sel.n).map(v=>v.a)),outs=new Set(uses(sel.n).map(v=>v.b));
+ $('c').textContent=(hit.length===all.length?'A mostrar tudo: '+all.length+' objetos':hit.length+(hit.length===1?' objeto':' objetos'))+(mach?'. Máquina: '+M[mach][0].toLowerCase()+' ('+M[mach][2].toLowerCase()+')':'')+'.';
+ $('b').innerHTML=areas.map(a=>{const l=hit.filter(x=>x.a===a);return l.length?`<section><h2>${a}<span>${l.length}</span></h2>${levels.map(v=>{const r=l.filter(x=>x.l===v);return r.length?`<div class="l"><span>${v}</span><div class="r">${r.map(x=>`<button class="o ${x===sel?'sel':ins.has(x.n)?'in':outs.has(x.n)?'out':''}" ${x===sel?'aria-current="true"':''} data-o="${slug(x.n)}">${x.n}</button>`).join('')}</div></div>`:''}).join('')}</section>`:''}).join('')||'<p>Nenhum objeto com estes filtros. Carrega em Limpar para voltar a ver todos.</p>';
+ $('ms').querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.m===mach))};
+const route=()=>{const x=bySlug[location.hash.slice(1)];if(x)sel=x;detail();board()};
+document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;
+ if(b.dataset.o){const s=b.dataset.o;sel=bySlug[s];location.hash=s;detail();board();$('d').scrollTop=0;if(matchMedia('(max-width:899px)').matches)$('d').scrollIntoView({block:'start'})}
+ else if(b.dataset.m){mach=mach===b.dataset.m?'':b.dataset.m;board()}
+ else if(b.id==='clear'){mach='';$('q').value=$('fa').value=$('fl').value='';$('fu').checked=false;board()}});
+['q','fa','fl','fu'].forEach(i=>$(i).addEventListener('input',board));addEventListener('hashchange',route);route();
+if(location.hostname==='localhost')window.T={all,U,M,by,parts,deep};
+}</script></body></html>

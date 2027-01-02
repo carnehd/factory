@@ -271,7 +271,9 @@ namespace Factory
             Shot("desgaste_detalhes");
             yield return Wait(0.2f);
             Check(Seen(Root.Q("about-care-auto")) && Seen(Root.Q("about-care-hand")), "os Detalhes mostram o desgaste e as duas manutenções");
+            g.hud.Open(Hud.Window.None);
             g.hud.ShowCard(all[2]);
+            g.hud.Details = true;
             yield return Wait(0.5f);
             int money = g.Money;
             yield return ClickUi("about-care-auto");
@@ -283,7 +285,9 @@ namespace Factory
             {
                 var m = all[which];
                 if (which == 3) m.SetWear(new[] { 0.95f, 0.95f, 0.95f });
+                g.hud.Open(Hud.Window.None);
                 g.hud.ShowCard(m);
+                g.hud.Details = true;
                 yield return Wait(0.5f);
                 yield return ClickUi("about-care-hand");
                 yield return Until(() => g.Serving && g.Service.Ready, 10);
@@ -340,7 +344,7 @@ namespace Factory
                 yield return ClickUi("service-leave");
                 yield return Until(() => !g.Serving, 40);
                 yield return Wait(1);
-                Check(!g.Serving && Seen(Root.Q("about")), $"{m.bp.name}: sair monta tudo e volta aos Detalhes");
+                Check(!g.Serving && g.hud.Details, $"{m.bp.name}: sair monta tudo e volta aos Detalhes");
                 int made = m.Made;
                 yield return Until(() => m.Made > made, 60);
                 Check(m.Made > made, "e a máquina volta a trabalhar");

@@ -29,9 +29,11 @@ namespace Factory
         MachineBlueprint afterFrom;
         /// <summary>Qual das peças que saem dela, como em PairPart.Outs.</summary>
         int afterOut;
-        RawKind Raw => material != Substance.Vidro ? new RawKind(form, material) : Sheet_ ? new RawKind(RawForm.Chapa, material) : RawKind.Sand;
+        RawKind Raw => material == Substance.Plástico ? RawKind.Grain : material != Substance.Vidro ? new RawKind(form, material) : Sheet_ ? new RawKind(RawForm.Chapa, material) : RawKind.Sand;
         /// <summary>O vidro é a chapa que se compra, e não o de um forno.</summary>
         bool Sheet_ => glassFrom == bought;
+        /// <summary>O material desta peça vem de um forno: o vidro que não se compra em chapa, e todo o plástico.</summary>
+        bool FromOven => material == Substance.Plástico || material == Substance.Vidro && !Sheet_;
         static readonly MachineBlueprint bought = new MachineBlueprint { id = MachineBlueprint.Bought, name = "Chapa comprada" };
         /// <summary>A máquina da fábrica de onde se abriu o desenho, para se poder mudar só essa.</summary>
         Machine from;
@@ -42,6 +44,9 @@ namespace Factory
         Booth cabin;
         /// <summary>O jato ou a broca de diamante: os dois braços, com a ponta no sítio do passo escolhido.</summary>
         GlassCell glassCell;
+        PlasticCell plasticCell;
+        /// <summary>O molde à vista ainda não é o desta peça: faz-se quando os números param de mexer.</summary>
+        float moldAt = -1;
         JointResult joint;
         /// <summary>As duas peças escolhidas para uma montagem.</summary>
         PartShape first, second;
@@ -109,17 +114,18 @@ namespace Factory
             redo.Clear();
             var order = game.orders.Current;
             var first = order.partRaws != null ? order.partRaws[Mathf.Max(0, part ?? 0)] : order.raw;
-            material = first.substance == Substance.Areia || Draft.IsFurnace ? Substance.Vidro : first.substance;
+            material = first.substance == Substance.Areia || Draft.IsFurnace ? Substance.Vidro : Draft.IsPlastic ? Substance.Plástico : first.substance;
             form = first.form;
             glassFrom = game.library.items.Find(b => b.IsFurnace);
             afterFrom = isNew ? null : game.library.After(bp);
             afterOut = afterFrom != null ? bp.afterOut : 0;
             // Num pedido com muitas peças, cada desenho abre com o material da peça que faz, e não com o da primeira.
-            if (!isNew && (order.stages != null || afterFrom != null || Draft.IsGlass) && Draft.Shapes)
+            if (!isNew && (order.stages != null || afterFrom != null || Draft.IsGlass || bp.rawOf is Substance.Cobre or Substance.Plástico) && Draft.Shapes)
             {
                 (form, material) = (bp.rawForm, bp.rawOf);
                 if (material == Substance.Vidro && bp.glass == MachineBlueprint.Bought) glassFrom = bought;
                 else if (material == Substance.Vidro && game.library.Find(bp.glass) is MachineBlueprint { IsFurnace: true } oven) glassFrom = oven;
+                else if (material == Substance.Plástico) glassFrom = game.library.Find(bp.glass) is MachineBlueprint { IsPlastic: true } melt ? melt : game.library.items.Find(b => b.IsPlastic);
             }
             opened = (form, material, glassFrom, afterFrom, afterOut);
             // Depois de opened: ao guardar, o desenho fica com a peça que lá chega, e a forma que ele faz fica certa para as outras máquinas.
@@ -169,7 +175,7 @@ namespace Factory
             if (Draft.steps.Count > 0) otherKinds[Draft.Kind] = Draft.steps;
             LeaveBooth();
             bool glassy = kind is MachineKind.Jato or MachineKind.Diamante;
-            Draft.cell = glassy ? kind : MachineKind.Braço;
+            Draft.cell = glassy || kind == MachineKind.Plastico ? kind : MachineKind.Braço;
             Draft.steps = otherKinds.TryGetValue(kind, out var kept) ? kept : new List<ToolStep>();
             if (kind == MachineKind.Pintura)
             {
@@ -186,6 +192,11 @@ namespace Factory
                 if (GlassCell.Refuses(TestPiece()) != null) (glassFrom, afterFrom) = (bought, null);
                 if (Draft.steps.Count == 0) InsertGlass();
                 game.rig.WorkshopRoom(6.4f);
+            }
+            else if (kind == MachineKind.Plastico)
+            {
+                (material, afterFrom) = (Substance.Plástico, null);
+                if (Draft.steps.Count == 0) Draft.steps.Add(Plastic.Step());
             }
             else if (Draft.steps.Count == 0 && kind != MachineKind.Braço) Draft.steps.Add(kind == MachineKind.Forno ? NewMold() : NewJoint());
             Selected = Draft.steps.Count - 1;
@@ -204,9 +215,9 @@ namespace Factory
         /// <summary>Com que peça se estava a desenhar quando se abriu. Uma máquina já guardada só muda a dela se o jogador escolher outra.</summary>
         (RawForm form, Substance of, MachineBlueprint glass, MachineBlueprint after, int which) opened;
 
-        PartShape TestPiece() => Draft.IsFurnace ? PartShape.Raw(RawKind.Sand)
+        PartShape TestPiece() => Draft.IsFurnace ? PartShape.Raw(RawKind.Sand) : Draft.IsPlastic ? PartShape.Raw(RawKind.Grain)
             : afterFrom != null && PairPart.Final(afterFrom, game.orders, game.library, 0, afterOut) is PartShape made ? made
-            : material == Substance.Vidro && !Sheet_ ? Processor.ApplyCached(PartShape.Raw(RawKind.Sand), glassFrom != null ? glassFrom.steps[0] : plainMold).main
+            : FromOven ? PairPart.Cast(material, glassFrom)
             : PartShape.Raw(Raw);
         static readonly ToolStep plainMold = NewMold();
 
@@ -291,9 +302,20 @@ namespace Factory
             return made ?? last;
         }
 
+        /// <summary>O fio entra já entre os batentes da peça. A máquina só tem um rolo: o fio é igual em todos os passos, e as sobras saem com a peça.</summary>
+        ToolStep Coil()
+        {
+            var s = Winding.Step(Selected >= 0 && Selected < chain.Count ? chain[Selected].result.main : TestPiece());
+            if (Draft.steps.Find(x => x.type == ToolType.Enrolar) is ToolStep other) s.faces = other.faces;
+            bool moved = false;
+            foreach (var x in Draft.steps) if (x.offcut == Offcut.Saida2) { x.offcut = Offcut.Saida1; moved |= x.HasOffcut; }
+            if (moved) game.hud.Toast("O rolo de fio fica no lugar da saída 2: as sobras passam a sair com a peça.", false);
+            return s;
+        }
+
         void Insert(ToolType type, bool mark = false)
         {
-            var s = mark ? Engraving.Step() : type == ToolType.Dobrar ? Bending.Step() : new ToolStep { type = type };
+            var s = type == ToolType.Enrolar ? Coil() : mark ? Engraving.Step() : type == ToolType.Dobrar ? Bending.Step() : new ToolStep { type = type };
             if (type == ToolType.Prensa) s.amount = 0.6f;
             // À espera do primeiro clique numa seta.
             if (type == ToolType.Rotador) s.angle = 0;
@@ -375,9 +397,11 @@ namespace Factory
 
         void ShowBody()
         {
-            if (Draft.IsFurnace != exitView) game.rig.FaceWorkshopExit(exitView = Draft.IsFurnace);
+            bool front = Draft.IsFurnace || Draft.IsPlastic;
+            if (front != exitView) game.rig.FaceWorkshopExit(exitView = front);
+            if (Draft.IsPlastic) game.rig.WorkshopRoom(6.8f);
             if (Draft.IsFurnace) game.rig.WorkshopRoom(8.4f);
-            string key = Draft.color + "|" + Draft.UsesSecondOutlet + "|" + Draft.Kind + (Draft.IsThrough ? "|passar" : "") + (Draft.IsAssembler ? "|" + Draft.steps[0].fixing + Draft.steps[0].claw : Draft.IsBooth ? "|" + Draft.steps[0].color : "") + (Draft.cell == MachineKind.Diamante ? string.Join(",", Draft.steps.ConvertAll(s => s.diameter)) : "");
+            string key = Draft.color + "|" + Draft.UsesSecondOutlet + "|" + Draft.Kind + (Draft.IsThrough ? "|passar" : "") + (Draft.Winds ? "|fio" : "") + (Draft.IsAssembler ? "|" + Draft.steps[0].fixing + Draft.steps[0].claw : Draft.IsBooth ? "|" + Draft.steps[0].color : "") + (Draft.cell == MachineKind.Diamante ? string.Join(",", Draft.steps.ConvertAll(s => s.diameter)) : "");
             if (key == bodyKey && body) return;
             bodyKey = key;
             ClearBody();
@@ -386,18 +410,26 @@ namespace Factory
             arm = RobotArm.For(Draft, body.transform);
             if (Draft.IsBooth) cabin = new Booth(Draft, body.transform, arm);
             if (Draft.IsGlass) glassCell = new GlassCell(Draft, body.transform, this);
+            if (Draft.IsPlastic) plasticCell = new PlasticCell(Draft, body.transform, this);
+            if (Draft.Winds) wireStand = new WireStand(body.transform);
             if (Draft.IsAssembler)
                 joiner = new Assembly(Draft.steps[0], body.transform, arm);
         }
 
+        /// <summary>O rolo de fio, se a máquina enrola.</summary>
+        WireStand wireStand;
+
         void ClearBody()
         {
+            wireStand = null;
             joiner?.Destroy();
             joiner = null;
             cabin?.Finish();
             cabin = null;
             glassCell?.Destroy();
             glassCell = null;
+            plasticCell?.Destroy();
+            plasticCell = null;
             if (body) Kit.DestroyTree(body);
             body = null;
         }
@@ -444,11 +476,11 @@ namespace Factory
         {
             var held = new List<ToolStep>();
             string key = "";
-            if (!Draft.IsAssembler && !Draft.IsFurnace && !Draft.IsGlass)
+            if (!Draft.IsAssembler && !Draft.IsFurnace && !Draft.IsGlass && !Draft.IsPlastic)
             {
-                var lathe = Draft.steps.Find(x => x.type == ToolType.Torno);
+                var lathe = Draft.steps.Find(x => x.type is ToolType.Torno or ToolType.Enrolar);
                 var mill = Draft.steps.Find(x => x.Turns);
-                if (lathe != null && showing?.type != ToolType.Torno) { held.Add(lathe); key += "torno"; }
+                if (lathe != null && showing?.type is not (ToolType.Torno or ToolType.Enrolar)) { held.Add(lathe); key += "torno"; }
                 if (mill != null && !(showing != null && showing.Turns)) { held.Add(mill); key += "mesa"; }
             }
             if (key == fixturesKey && (key == "") == (fixtures == null)) return;
@@ -494,11 +526,11 @@ namespace Factory
                 return;
             }
             string key = any ? $"{step.type}|{step.diameter}|{step.Cup}|{step.color}|{step.axis}|{step.Direction}|{step.Turns}|{step.form}|{step.through}|{Selected}" : "";
-            if (key != toolKey || step != shownStep || (tool == null) == (any && !Draft.IsGlass))
+            if (key != toolKey || step != shownStep || (tool == null) == (any && !Draft.IsGlass && !Draft.IsPlastic))
             {
                 shownStep = step;
                 if (tool != null) Kit.DestroyTree(tool.root);
-                tool = any && !Draft.IsGlass ? new ToolVisual(step, stage, TestPiece().substance) : null;
+                tool = any && !Draft.IsGlass && !Draft.IsPlastic ? new ToolVisual(step, stage, TestPiece().substance) : null;
                 toolKey = key;
             }
             if (main == null) main = new PartItem(TestPiece(), stage);
@@ -511,6 +543,7 @@ namespace Factory
                 main.SetShape(TestPiece());
                 main.t.localPosition = ToolVisual.Center(main.Shape);
                 if (offcut != null) offcut.t.gameObject.SetActive(false);
+                wireStand?.Loose();
                 arm?.Reach(arm.restAt, Vector3.up);
                 glassCell?.Pose(null, null);
                 return;
@@ -518,6 +551,8 @@ namespace Factory
             var (input, r) = chain[Selected];
             glassCell?.Pose(input, step);
             tool?.Changed();
+            if (tool != null) tool.wire = wireStand;
+            if (step.type != ToolType.Enrolar) wireStand?.Loose();
             Reach(input);
             tool?.Pose(input, 0, arm, false);
             sawFor = step.type == ToolType.Lamina ? input : null;
@@ -525,6 +560,14 @@ namespace Factory
             {
                 main.SetShape(r.main);
                 main.t.localPosition = ToolVisual.Center(r.main) + Vector3.forward;
+                if (Draft.IsPlastic)
+                {
+                    // O grão vem de cima, nos sacos: à vista fica só a peça que sai.
+                    main.t.gameObject.SetActive(!r.missed);
+                    if (offcut != null) offcut.t.gameObject.SetActive(false);
+                    moldAt = Time.unscaledTime + 0.3f;
+                    return;
+                }
                 if (offcut == null) offcut = new PartItem(input, stage);
                 offcut.t.gameObject.SetActive(true);
                 offcut.SetShape(input);
@@ -701,6 +744,11 @@ namespace Factory
                 sawAt = Time.unscaledTime + 0.05f;
                 if (!ToolVisual.Prepare(sawFor)) sawFor = null;
             }
+            if (moldAt > 0 && Time.unscaledTime > moldAt && !DraggingHandle && plasticCell != null)
+            {
+                moldAt = -1;
+                plasticCell.Fit(Draft.steps[0].Clone());
+            }
             if (Testing)
             {
                 float dt = Mathf.Min(Time.deltaTime, 0.05f) * rate;
@@ -835,10 +883,13 @@ namespace Factory
             ToolType.Fresa => (s.Marks ? "Gravar: " : "Fresa: ") + Mill.Name(s),
             ToolType.Torno => "Torno: " + s.profile.ToString().ToLower(),
             ToolType.Prensa => s.made.y > 0 ? "Prensa " + Measures.Cm(s.amount * s.made.y) : "Prensa",
+            ToolType.Molde when s.count > 0 => "Molde: " + s.profile.ToString().ToLower(),
             ToolType.Molde => "Forno: " + s.profile.ToString().ToLower(),
             ToolType.Junta => "Juntar: " + s.fixing.ToString().ToLower(),
             ToolType.Rotador => $"Rodar {s.angle:0}° {"XYZ"[s.axis]}",
             ToolType.Dobrar => $"Dobrar {s.angle:0}°",
+            ToolType.Rebarbar => "Rebarbar",
+            ToolType.Enrolar => $"Enrolar: {Winding.Turns(s)} voltas",
             ToolType.Polir => s.faces switch { 1 => "Polir: topo", 2 => "Polir: lados", _ => "Polir: tudo" },
             ToolType.Lixa => s.faces switch { 1 => "Lixa: topo", 2 => "Lixa: lados", _ => "Lixa: tudo" },
             _ => "Tinta: " + Paints.Name(s.color).ToLower()

@@ -16,7 +16,7 @@ namespace Factory
         /// <summary>No vidro, o feltro para faces direitas, e a almofada se alguma for curva. No metal, a roda de pano.</summary>
         public static Rub TipFor(PartShape shape, ToolStep s) => s.type == ToolType.Lixa ? Rub.Lixa : !shape.Has(Substance.Vidro) ? Rub.Pano
             : shape.bodies.Exists(b => b.substance == Substance.Vidro && b.polys.Exists(p => p.smooth && Picks(p, s.faces))) ? Rub.Almofada : Rub.Feltro;
-        static bool Works(Rub r, Substance m) => r switch { Rub.Lixa => m == Substance.Madeira, Rub.Pano => m is Substance.Ferro or Substance.Alumínio, _ => m == Substance.Vidro };
+        static bool Works(Rub r, Substance m) => r switch { Rub.Lixa => m == Substance.Madeira, Rub.Pano => m is Substance.Ferro or Substance.Alumínio or Substance.Cobre, _ => m == Substance.Vidro };
         static int TagOf(Rub r) => r == Rub.Lixa ? FaceTag.Sanded : FaceTag.Polished;
         /// <summary>Raio do que encosta, em unidades da peça, e as linhas que faz no máximo em cada face.</summary>
         static float PadOf(Rub r) => r switch { Rub.Lixa => Pad, Rub.Feltro => RealPolish.FeltR / PartItem.Scale, Rub.Almofada => 0.055f, _ => 0.06f };
@@ -26,7 +26,7 @@ namespace Factory
         public static bool Picks(Poly p, int faces) => faces == 0 || (faces == 1 ? Top(p) : System.Math.Abs(p.plane.n.y) <= 0.7);
         static bool Top(Poly p) => p.plane.n.y > 0.7;
         /// <summary>Material à vista. Onde há tinta, não se lixa nem se pule.</summary>
-        static bool Bare(Poly p) => p.tag is FaceTag.Raw or FaceTag.Cut or FaceTag.Bark;
+        static bool Bare(Poly p) => p.tag is FaceTag.Raw or FaceTag.Cut or FaceTag.Bark or FaceTag.Clean;
 
         public static StepResult Apply(PartShape shape, ToolStep s)
         {
@@ -48,7 +48,7 @@ namespace Factory
             if (s.type == ToolType.Polir)
             {
                 var rub = TipFor(p, s);
-                if (!p.bodies.Exists(b => Works(rub, b.substance))) return $"só se pule vidro, ferro e alumínio, e a peça é de {p.substance.ToString().ToLower()}";
+                if (!p.bodies.Exists(b => Works(rub, b.substance))) return $"só se pule vidro e metal, e a peça é de {p.substance.ToString().ToLower()}";
                 return p.bodies.Exists(b => Works(rub, b.substance) && b.polys.Exists(q => Picks(q, s.faces) && q.tag == FaceTag.Polished)) ? "a peça já está polida" : "a peça está tapada com tinta";
             }
             if (!p.Has(Substance.Madeira)) return $"a lixa só trabalha madeira e a peça é de {p.substance.ToString().ToLower()}";
@@ -84,6 +84,7 @@ namespace Factory
             if (Say(s) is string wood) all.Add(("sand", wood));
             int shine = Shine(s);
             if (shine > 0) all.Add(("polish", shine == 2 ? "Polida" : "Polida em parte"));
+            if (Deburring.Of(s) == 2) all.Add(("deburr", "Sem rebarba"));
             if (Engraving.On(s)) all.Add(("engrave", "Gravada"));
             if (Bending.Cracked(s)) all.Add(("warn", "Rachada"));
             return all;

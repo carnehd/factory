@@ -76,7 +76,7 @@ namespace Factory
                 // Nenhuma letra é mais pequena do que as dos cartões de baixo, nem fica cortada em altura.
                 bad.AddRange(Letters());
                 var boxes = new[] { "rail-accounts", "order-card", "side", "menu-open", "orders", "strip" }.Select(n => Root.Q(n)).Concat(Root.Query(className: "drawer").ToList()).Concat(Root.Query(className: "about").ToList())
-                    .Concat(Root.Query(className: "options").ToList()).Concat(Root.Query(className: "window").ToList()).Concat(Root.Query(className: "warn-card").ToList()).Concat(Root.Query(className: "menu").Where(m => m.ClassListContains("panel")).ToList()).Where(Seen).ToList();
+                    .Concat(Root.Query(className: "options").ToList()).Concat(Root.Query(className: "window").ToList()).Concat(Root.Query("board").ToList()).Concat(Root.Query(className: "menu").Where(m => m.ClassListContains("panel")).ToList()).Where(Seen).ToList();
                 foreach (var b in boxes)
                 {
                     var r = b.worldBound;
@@ -106,7 +106,7 @@ namespace Factory
             yield return Wait(0.3f);
 
             // Cada cartão, com o rato e com a tecla.
-            string[] first = { "open-workshop", "belt-0", "rail-material", "mode-space" };
+            string[] first = { "open-workshop", "belt-0", "store-tab-0", "space-tab-0" };
             for (int i = 0; i < 4; i++)
             {
                 yield return Clean();
@@ -132,7 +132,7 @@ namespace Factory
             yield return Clean();
             yield return Click(ScreenOf(Root.Q("bar-orders")));
             yield return Wait(0.4f);
-            Check(hud.OrdersOpen && On("bar-orders"), "5 Pedidos abre a coluna");
+            Check(hud.OrdersOpen && On("bar-orders"), "5 Pedidos abre a fila");
             Fits("Pedidos aberto");
             log.Add($"      tapado com Pedidos aberto: {Covered():0.0} %");
             Shot("ecra_pedidos");
@@ -145,7 +145,6 @@ namespace Factory
             yield return ClickUi("order-card");
             hud.Toast("Mensagem de ensaio, com os pedidos abertos.", false);
             yield return Wait(0.3f);
-            Check(!Root.Query(className: "warn-card").ToList().Where(Seen).Any(c => c.worldBound.Overlaps(Root.Q(className: "toast").worldBound)), "com os pedidos abertos, a mensagem não tapa os avisos");
             Shot("ecra_mensagem");
             yield return Wait(0.3f);
             yield return Wait(0.3f);
@@ -267,18 +266,15 @@ namespace Factory
                     if (g.PlaceDock(new RawKind(Warehouse.Forms[made % 7], Warehouse.Materials[made % 3]), new Vector2Int(x, z), 1) != null) made++;
             foreach (var k in kinds) if (g.warehouse.FindSpot(out var spot, out int rot) && g.PlaceShelf(k, spot, rot) != null) n0++;
             yield return Wait(0.8f);
-            int cards0 = Root.Query(className: "warn-card").ToList().Count(Seen);
-            var column = Root.Query(className: "warn-card").ToList().Where(Seen).Select(c => c.worldBound).ToList();
-            int warned = column.Count - (Seen(Root.Q("alert-more")) ? 1 : 0);
-            Check(warned == 4 && Seen(Root.Q("alert-more")) && column.All(c => c.xMin > all.width * 0.75f && c.xMax <= all.width && c.yMin >= Of("side").yMax - 1) && column.Zip(column.Skip(1), (a, b) => b.yMin >= a.yMax).All(o => o), $"{warned} avisos em coluna à direita, por baixo do relógio, e o botão com os outros ({n0} estantes vazias)");
+            Check(!Root.Query(className: "warn-card").ToList().Any(Seen) && int.TryParse(Root.Q<Label>(className: "alert").text, out int told) && told > 4, $"não há avisos à direita, e o cartão Mais conta os problemas: {Root.Q<Label>(className: "alert").text} ({n0} estantes vazias)");
             Fits("com avisos");
-            log.Add($"      tapado com {cards0} avisos: {Covered():0.0} %");
-            Shot("ecra_avisos");
+            log.Add($"      tapado com muitos problemas: {Covered():0.0} %");
+            Shot("ecra_problemas");
             yield return Wait(0.3f);
             hud.Toast("Mensagem de ensaio, para ver onde cai.", false);
             yield return Wait(0.3f);
             var note = Root.Q(className: "toast").worldBound;
-            Check(note.yMin >= Of("order-card").yMax - 0.5f && !Root.Query(className: "warn-card").ToList().Where(Seen).Any(c => c.worldBound.Overlaps(note)), "a mensagem cai por baixo do pedido, sem tapar os avisos");
+            Check(note.yMin >= Of("order-card").yMax - 0.5f && !Root.Q("board").worldBound.Overlaps(note), "a mensagem cai por baixo do pedido, sem tapar o quadro");
             yield return Hit(Key.F);
             Fits("avisos e Fábrica");
             var arm = g.grid.entities.OfType<Machine>().FirstOrDefault();
@@ -295,11 +291,11 @@ namespace Factory
                 Shot("ecra_detalhes");
                 yield return Wait(0.3f);
                 hud.OpenOrders(0);
-                hud.ShowCard(arm);
                 yield return Wait(0.5f);
-                Fits("Pedidos e detalhes");
-                Shot("ecra_pedidos_detalhes");
+                Fits("um pedido aberto");
+                Shot("ecra_pedido_aberto");
                 yield return Wait(0.3f);
+                hud.CloseOrders();
             }
             var dock = g.grid.entities.OfType<Dock>().FirstOrDefault();
             if (dock != null)

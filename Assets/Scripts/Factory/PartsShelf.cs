@@ -56,6 +56,12 @@ namespace Factory
         static float StepX(int step) => step == 0 ? -0.42f : 0.42f;
         static float StepY(int step) => step == 0 ? 0.6f : 1.2f;
 
+        /// <summary>Cada peça guardada, quantas há e a forma dela.</summary>
+        public IEnumerable<(string part, int count, PartShape shape)> All()
+        {
+            foreach (var s in stock) if (s.Value.Count > 0) yield return (s.Key, s.Value.Count, s.Value[0]);
+        }
+
         public int Count(string part) => stock.TryGetValue(part, out var l) ? l.Count : 0;
 
         public void Add(Order o, PartShape shape)

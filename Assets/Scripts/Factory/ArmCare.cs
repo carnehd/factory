@@ -18,7 +18,7 @@ namespace Factory
                 if (!(e is Machine { HasArm: true } m) || m.off || !Accounts.Working(m)) continue;
                 bool had = Balance.WearState(m.Wear) == 3;
                 // O chão de resina cinza poupa na manutenção das máquinas: aqui, no desgaste.
-                float part = days * (float)Balance.Floors[g.floors[m.cells[0]]].upkeep;
+                float part = days * (float)Balance.Floors[g.floors[m.cells[0]]].upkeep * m.Strain;
                 for (int z = 0; z < m.wear.Length; z++) m.wear[z] = Mathf.Min(1, m.wear[z] + part / Balance.ArmLife[z]);
                 if (!had && Balance.WearState(m.Wear) == 3) g.hud.Toast($"O braço de «{m.bp.name}» está muito gasto e trabalha a {Mathf.RoundToInt(Balance.WearSpeed(3) * 100)}% da velocidade.", true);
             }

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.UIElements;
+using H = Factory.Hud;
 
 namespace Factory
 {
@@ -122,7 +123,7 @@ namespace Factory
             var all = new List<(RawKind kind, int count)>();
             foreach (var s in game.warehouse.shelves)
             {
-                if (s.Count == 0) continue;
+                if (s.Count == 0 || s.kind.Bulk) continue;
                 int i = all.FindIndex(x => x.kind == s.kind);
                 if (i < 0) all.Add((s.kind, s.Count)); else all[i] = (s.kind, all[i].count + s.Count);
             }
@@ -132,7 +133,17 @@ namespace Factory
         }
 
         /// <summary>Uma peça que se pode pôr a entrar: uma forma guardada, ou a que chega mesmo à máquina na fábrica.</summary>
-        sealed class Out { public MachineBlueprint bp; public PartShape made; public string id, pic; }
+        sealed class Out
+        {
+            public MachineBlueprint bp;
+            public PartShape made;
+            public string id, pic;
+            /// <summary>As máquinas da fábrica que a fazem, ou null numa que se guardou à mão.</summary>
+            public List<MachineBlueprint> by;
+            public string Name => by == null || by.Count == 1 ? bp.name : $"{bp.name} e mais {by.Count - 1}";
+            /// <summary>Procura-se pelo nome de qualquer uma delas.</summary>
+            public string Names => by == null ? bp.name : string.Join(" ", by.ConvertAll(b => b.name));
+        }
 
         /// <summary>As máquinas da fábrica com o desenho aberto, ou só aquela em que se clicou.</summary>
         List<Machine> Standing => from != null && game.grid.entities.Contains(from) ? new List<Machine> { from }
@@ -171,6 +182,8 @@ namespace Factory
                 if (Draft.pair.Count != 2) return;
                 for (int i = 0; i < 2; i++)
                 {
+                    // A que se escolheu de uma máquina e já não é a que ela faz: o jogador é que decide se a troca.
+                    if (Moved(Draft.pair[i])) continue;
                     var real = Arriving(i);
                     if (real.Count == 0 || real.Exists(x => RealPiece.Alike(x.made, PairPart.Turned(Flat(Draft.pair[i]) ?? x.made, Draft.pair[i].turn)) && Flat(Draft.pair[i]) != null)) continue;
                     var first = real.Find(x => x.made.substance == Draft.pair[i].material);
@@ -178,17 +191,94 @@ namespace Factory
                 }
                 return;
             }
-            if (Draft.IsFurnace) return;
+            if (Draft.IsFurnace || Draft.IsPlastic || Moved(afterFrom)) return;
             var came = Arriving(0);
             if (came.Count == 0 || came.Exists(x => RealPiece.Alike(x.made, TestPiece()))) return;
             (afterFrom, afterOut, material) = (came[0].bp, 0, came[0].made.substance);
         }
 
-        /// <summary>As formas que o jogador guardou, da mais nova para a mais velha. O que as máquinas fazem só aparece aqui depois de guardado.</summary>
+        /// <summary>A peça final de cada máquina que está na fábrica, menos a que se tem aberta. Ver MadeShapes.</summary>
+        List<Out> MadeForms() => MadeShapes.List(game, Draft.id).ConvertAll(x =>
+        {
+            var b = RealPiece.Of(x.shape, x.by[0].name, x.by[0].id);
+            return new Out { bp = b, made = x.shape, id = FromMachine + x.by[0].id, pic = "sai" + b.id + "#0", by = x.by };
+        });
+        const string FromMachine = "maq-";
+
+        /// <summary>As formas que o jogador guardou à mão, da mais nova para a mais velha.</summary>
         List<Out> SavedForms() => game.shapes.List().ConvertAll(x =>
         {
             var b = RealPiece.Of(x.shape, x.name);
             return new Out { bp = b, made = x.shape, id = x.name, pic = "sai" + b.id + "#0" };
+        });
+
+        // ---------- A máquina de origem mudou ----------
+
+        bool Moved(MachineBlueprint chosen) => MadeShapes.Moved(game, chosen, out _, out _);
+        bool Moved(PairPart p) => p.from == PairFrom.Máquina && Moved(game.library.Find(p.machine));
+
+        /// <summary>Os avisos que se fecharam com Manter. Voltam se a máquina de origem mudar outra vez.</summary>
+        readonly HashSet<string> settled = new HashSet<string>();
+        VisualElement moved;
+
+        /// <summary>As peças que entram e que a máquina de onde vieram já não faz iguais.</summary>
+        List<(MachineBlueprint by, string key)> MovedNow()
+        {
+            var all = new List<(MachineBlueprint, string)>();
+            void Look(MachineBlueprint chosen)
+            {
+                if (!MadeShapes.Moved(game, chosen, out var by, out var now) || by.id == Draft.id) return;
+                string key = Draft.id + "|" + by.id + "|" + ShapeText.Of(now);
+                if (!settled.Contains(key) && !all.Exists(x => x.Item2 == key)) all.Add((by, key));
+            }
+            if (Draft.IsAssembler) { if (Draft.pair.Count == 2) foreach (var p in Draft.pair) { if (p.from == PairFrom.Máquina) Look(game.library.Find(p.machine)); } }
+            else if (Draft.Shapes) Look(afterFrom);
+            return all;
+        }
+
+        /// <summary>Em cima, ao meio: a máquina de onde veio a peça mudou, com Atualizar e Manter. Nada muda sozinho.</summary>
+        void ShowMoved()
+        {
+            if (moved == null)
+            {
+                ui.Add(moved = Pane("ws-moved", H.Panel, D(10)));
+                (moved.style.height, moved.style.flexDirection, moved.style.alignItems, moved.style.paddingLeft, moved.style.paddingRight) = (D(102), FlexDirection.Row, Align.Center, D(24), D(14));
+                H.Place(moved, null, Side);
+                moved.style.left = Length.Percent(50);
+                moved.style.translate = new Translate(Length.Percent(-50), 0);
+                H.Border(moved, D(3), H.Gold);
+            }
+            moved.Clear();
+            var all = Testing || asking ? new List<(MachineBlueprint by, string key)>() : MovedNow();
+            moved.style.display = all.Count > 0 ? DisplayStyle.Flex : DisplayStyle.None;
+            if (all.Count == 0) return;
+            var says = H.Say(all.Count == 1 ? $"A peça de «{all[0].by.name}» mudou." : $"As peças de «{all[0].by.name}» e «{all[1].by.name}» mudaram.", D(34));
+            says.style.marginRight = D(24);
+            moved.Add(says);
+            var yes = Btn("ws-moved-yes", "redo", "Atualizar", UseMoved, D(70), D(22), D(34), D(30));
+            (yes.back, yes.over, yes.ink) = (H.Gold, H.GoldOver, H.Panel);
+            yes.tooltip = "Passa a entrar a peça que a máquina faz agora";
+            moved.Add(yes.Paint());
+            var no = Btn("ws-moved-no", null, "Manter", () => { foreach (var x in all) settled.Add(x.key); ShowMoved(); }, D(70), D(22), D(34));
+            (no.style.marginLeft, no.tooltip) = (D(12), "Continua com a peça que escolheste");
+            moved.Add(no);
+        }
+
+        void UseMoved() => Do(() =>
+        {
+            if (!Draft.IsAssembler)
+            {
+                if (MadeShapes.Moved(game, afterFrom, out var by, out var now)) (afterFrom, afterOut, material) = (RealPiece.Of(now, by.name, by.id), 0, now.substance);
+                return;
+            }
+            for (int i = 0; i < Draft.pair.Count; i++)
+            {
+                var p = Draft.pair[i];
+                if (p.from != PairFrom.Máquina || !MadeShapes.Moved(game, game.library.Find(p.machine), out var by, out var now)) continue;
+                Draft.pair[i] = PairPart.From(RealPiece.Of(now, by.name, by.id), now);
+                Draft.pair[i].turn = p.turn;
+            }
+            Draft.steps[0].depth = Mathf.Min(Draft.steps[0].depth, 1);
         });
 
         void Choose(PairPart p) => Do(() => { Own()[pick - 1] = p; Draft.steps[0].depth = Mathf.Min(Draft.steps[0].depth, 1); });

@@ -37,7 +37,7 @@ namespace Factory
             yield return ClickUi("level-less");
             yield return Wait(0.4f);
             string say = Root.Q<Label>(className: "space-count").text;
-            Check(g.build.ZoneReady && say.Contains("andar por cima") && !Root.Q<Button>("space-pay").enabledSelf && FactoryGrid.Levels == 3, $"com outro andar por cima diz porquê ({say})");
+            Check(g.build.ZoneReady && say.Contains("andar por cima") && !Root.Q("space-pay").enabledSelf && FactoryGrid.Levels == 3, $"com outro andar por cima diz porquê ({say})");
             Shot("do_meio");
             yield return Wait(0.3f);
 
@@ -48,7 +48,7 @@ namespace Factory
             yield return ClickUi("space-drop-level");
             yield return Wait(0.4f);
             say = Root.Q<Label>(className: "space-count").text;
-            Check(say.Contains("Há coisas em cima") && !Root.Q<Button>("space-pay").enabledSelf, $"com coisas lá também diz porquê ({say})");
+            Check(say.Contains("Há coisas em cima") && !Root.Q("space-pay").enabledSelf, $"com coisas lá também diz porquê ({say})");
             Shot("com_coisas");
             yield return Wait(0.3f);
             foreach (var e in g.grid.entities.Where(e => FactoryGrid.Level(e.cells[0]) == 2).ToArray()) g.RemoveEntity(e);
@@ -62,7 +62,7 @@ namespace Factory
             yield return ClickUi("level-less");
             yield return Wait(0.4f);
             int money = g.Money;
-            Check(Root.Q<Button>("space-pay").enabledSelf && FactoryGrid.Levels == 3, "vazio, espera pela confirmação");
+            Check(Root.Q("space-pay").enabledSelf && FactoryGrid.Levels == 3, "vazio, espera pela confirmação");
             Shot("vazio");
             yield return Wait(0.3f);
             yield return ClickUi("space-pay");

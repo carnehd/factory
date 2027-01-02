@@ -1,0 +1,268 @@
+<!DOCTYPE html>
+<html lang="pt-PT">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Notas: primeiras ideias do jogo</title>
+<link rel="stylesheet" href="estilo.css">
+</head>
+<body>
+<!-- Esta página é a versão oficial deste documento desde 29 de dezembro de 2026. Muda-se aqui, neste ficheiro. -->
+<nav class="indice" id="indice"><a class="voltar" href="index.html">Todos os documentos</a></nav>
+<main>
+<h1 id="notas">Notas</h1>
+<p><time datetime="2026-12-17">17 de dezembro de 2026</time></p>
+<p>As notas servem para depois melhorar o jogo da fábrica: cada uma é uma ideia, um problema ou uma decisão a aplicar ao jogo.</p>
+<h2 id="como-usar">Como usar</h2>
+<p>Cada mensagem começada por «nota» é acrescentada a este documento, com a data e com mais detalhe.</p>
+<ul>
+<li>O texto da nota fica primeiro, tal como foi dito.</li>
+<li>O detalhe acrescentado fica por baixo, separado, para se ver o que não veio da mensagem. Liga a nota ao jogo: o que já existe e o que seria preciso mudar.</li>
+</ul>
+<h2 id="notas-1">Notas</h2>
+<h3 id="1-encomendar-materiais">1. Encomendar materiais</h3>
+<p>17/12/2026</p>
+<p><strong>Nota:</strong> Opção de encomendar materiais de vários tipos. Cada tipo tem o seu custo. A encomenda escolhe o material e a forma, demora um certo tempo a chegar e a entrega tem animação.</p>
+<p><strong>Nota de 19/12/2026:</strong> como matéria-prima a comprar pode haver madeiras de vários formatos, ferro de vários formatos, alumínio, areia, chapas de ferro, plástico e arames.</p>
+<p><strong>Detalhe acrescentado</strong></p>
+<p>Hoje a matéria-prima é gratuita e nunca acaba; esta nota passa a dar-lhe preço, stock e tempo de espera.</p>
+<p>Como está agora no jogo:</p>
+<ul>
+<li>As prateleiras do hangar têm sempre caixas de madeira, ferro e areia.</li>
+<li>A empilhadora leva caixas de 6 peças da prateleira para a entrada da linha.</li>
+<li>O jogador escolhe o material e a forma com botões no ecrã.</li>
+<li>O dinheiro só se gasta em máquinas e tapetes.</li>
+</ul>
+<p>Como passa a funcionar:</p>
+<ol>
+<li>O jogador abre o painel «Encomendar» e escolhe material, forma e número de caixas.</li>
+<li>O painel mostra o custo e o tempo de entrega; ao confirmar, o dinheiro é descontado.</li>
+<li>A encomenda fica visível no ecrã com contagem decrescente.</li>
+<li>No fim do tempo, um camião entra pela porta do hangar, descarrega as caixas para as prateleiras e sai.</li>
+<li>A empilhadora só leva para a linha o que existir nas prateleiras.</li>
+</ol>
+<p>Valores de partida (proposta, por afinar):</p>
+<div class="tabela"><table><thead>
+<tr><th>Material</th><th>Formas</th><th>Custo por caixa de 6</th><th>Entrega</th></tr></thead><tbody>
+<tr><td>Madeira</td><td>Cubo, cilindro, barra, varão</td><td>18 €</td><td>20 s</td></tr>
+<tr><td>Ferro</td><td>Cubo, cilindro, barra, varão</td><td>36 €</td><td>40 s</td></tr>
+<tr><td>Areia</td><td>Sem forma</td><td>24 €</td><td>30 s</td></tr>
+</tbody>
+</table></div>
+<p>O vidro não se encomenda: sai do forno a partir da areia. Cada peça tem de custar mais do que os 2 € que a sucata paga, senão dá lucro comprar e deitar fora.</p>
+<p><strong>Matérias-primas a comprar (nota de 19/12/2026) — detalhe acrescentado</strong></p>
+<p>Hoje o jogo tem três matérias-primas (madeira, ferro e areia) e quatro formatos (cubo, cilindro, barra e varão). A nota acrescenta dois materiais, alumínio e plástico, e dois formatos, chapa e arame. A madeira, o ferro e a areia mantêm os valores da tabela acima.</p>
+<div class="tabela"><table><thead>
+<tr><th>Matéria-prima</th><th>O que é novo</th><th>Custo por caixa de 6 (proposta)</th><th>Entrega (proposta)</th><th>Serve para</th></tr></thead><tbody>
+<tr><td>Chapa de ferro</td><td>Formato</td><td>30 €</td><td>40 s</td><td>Carroçaria, painéis, caixas</td></tr>
+<tr><td>Arame</td><td>Formato</td><td>20 €</td><td>30 s</td><td>Molas, grelhas, cabos</td></tr>
+<tr><td>Alumínio</td><td>Material</td><td>54 €</td><td>50 s</td><td>Peças leves: jantes, motor</td></tr>
+<tr><td>Plástico</td><td>Material</td><td>20 €</td><td>25 s</td><td>Para-choques, tablier, faróis</td></tr>
+</tbody>
+</table></div>
+<ul>
+<li>A chapa evita cortar um cubo em fatias. É a base de duas máquinas ainda por criar, a prensa de estampar e o corte por contorno, que dão as formas irregulares de um carro.</li>
+<li>O arame precisa de uma máquina que dobre ou enrole; o jogo ainda não dobra.</li>
+<li>O alumínio e o plástico precisam de regra de junção: a solda do jogo só liga ferro com ferro.</li>
+<li>O plástico pode chegar em grão, como a areia, e ganhar forma num molde.</li>
+<li>«Madeiras e ferro de vários formatos» já existe em parte: quatro formatos cada. Formatos a juntar (sugestão): tábua de madeira e tubo de ferro.</li>
+<li>Para um carro a sério continuam a faltar borracha (pneus) e tecido (bancos).</li>
+</ul>
+<p>O que muda no código:</p>
+<ul>
+<li>Stock contado por material e forma nas prateleiras (hoje são infinitas).</li>
+<li>Painel de encomenda e lista de encomendas em curso.</li>
+<li>Camião com animação de chegada, descarga e saída.</li>
+<li>Empilhadora parada, com aviso, quando falta o material pedido.</li>
+<li>Dois materiais novos (alumínio, plástico) e dois formatos novos (chapa, arame) nas listas <code>Substance</code> e <code>RawForm</code> (PartShape.cs), com cor, preço e regras de junção.</li>
+</ul>
+<p>Por decidir:</p>
+<ul>
+<li data-checked="false"><p><input type="checkbox" disabled> O tempo de entrega é fixo ou depende do material e da quantidade?</p></li>
+<li data-checked="false"><p><input type="checkbox" disabled> Há entrega urgente, mais cara?</p></li>
+<li data-checked="false"><p><input type="checkbox" disabled> O jogo começa com stock em armazém (decidido em 18/12/2026). Quantidade e materiais ainda a definir.</p></li>
+<li data-checked="false"><p><input type="checkbox" disabled> As prateleiras têm limite de espaço?</p></li>
+<li data-checked="false"><p><input type="checkbox" disabled> Que formatos tem cada material novo? O alumínio também vem em chapa e varão?</p></li>
+<li data-checked="false"><p><input type="checkbox" disabled> O plástico chega em grão para moldar ou já em blocos?</p></li>
+<li data-checked="false"><p><input type="checkbox" disabled> Os materiais novos estão à venda desde o início ou desbloqueiam-se por fases?</p></li>
+</ul>
+<h3 id="2-fábricas-com-linha-de-montagem">2. Fábricas com linha de montagem</h3>
+<p>17/12/2026</p>
+<p><strong>Nota:</strong> procurar na net como funcionam as fábricas com linhas de montagem: equipamentos e custos, dimensões, tapetes, velocidades e finanças.</p>
+<p><strong>Detalhe acrescentado (pesquisa na web)</strong></p>
+<p>Os valores abaixo vêm de resultados de pesquisa; não abri as páginas, por isso são aproximados e sobretudo de fornecedores. Os preços estão em dólares.</p>
+<p>Como funciona a linha:</p>
+<ul>
+<li>Cada posto faz uma parte do trabalho, e a linha anda ao ritmo do posto mais lento (tempo de ciclo, ou <em>takt time</em>).</li>
+<li>O tapete funciona como gargalo: quando para, a linha inteira para.</li>
+</ul>
+<p>Equipamento e custos:</p>
+<div class="tabela"><table><thead>
+<tr><th>Item</th><th>Custo (USD)</th><th>Nota</th></tr></thead><tbody>
+<tr><td>Braço SCARA de 4 eixos</td><td>15 000 a 25 000</td><td>Só o braço</td></tr>
+<tr><td>Braço de 6 eixos</td><td>30 000 a 80 000</td><td>Só o braço</td></tr>
+<tr><td>Cobot (braço colaborativo)</td><td>cerca de 45 000</td><td>Exemplo: UR10e</td></tr>
+<tr><td>Ferramentas, segurança e ligação ao tapete</td><td>10 000 a 50 000</td><td>Depende da complexidade</td></tr>
+<tr><td>Instalação</td><td>5 000 a 15 000</td><td></td></tr>
+<tr><td>Célula de soldadura com dois braços</td><td>150 000 a 250 000</td><td>Célula completa</td></tr>
+</tbody>
+</table></div>
+<p>O braço é cerca de um quarto a um terço do orçamento de uma pequena fábrica; o resto é integração. O custo de posse em cinco anos fica entre 2,5 e 3,5 vezes o preço do equipamento (estimativa da indústria).</p>
+<p>Tapetes:</p>
+<ul>
+<li>Velocidade geral: 10 a 45 metros por minuto. Exemplos: tapete de inox 20 a 45; tapete de PVC 10 a 30; tapete motorizado ajustável de 0 a 25.</li>
+<li>Linhas de precisão podem ir a cerca de 5 metros por minuto (estimativa genérica, com cautela).</li>
+<li>Preço por metro: não encontrei valor fiável. Um tapete motorizado de 1,5 metros custa cerca de 3 500 AUD sem IVA.</li>
+<li>A correia plana é, segundo a Assembly Magazine, a opção mais barata por metro, apesar de a instalação custar mais do que a de corrente.</li>
+</ul>
+<p>Organização e finanças:</p>
+<ul>
+<li>Um estudo português de montagem com Lean refere cerca de 40% menos tempo total de montagem. Não abri a fonte.</li>
+<li>Não pesquisei margens, preço de venda nem manutenção anual.</li>
+<li>Não pesquisei dimensões de braços nem alcance; só há o tapete de 1,5 metros.</li>
+</ul>
+<p>Ligação ao jogo:</p>
+<ul>
+<li>Tapete: o jogo já cobra um preço por tapete (Game.cs, <code>Belt.Price</code>). Proposta: mostrar a velocidade em metros por minuto e cobrar mais pelos tapetes mais rápidos. Tapetes com várias larguras: as peças de várias dimensões nem sempre cabem no mesmo tapete, por isso a largura do tapete tem de contar ao escolher a peça.</li>
+<li>Braço robô: já existe no código (RobotArm.cs). Proposta: compra cara, instalação à parte e manutenção periódica.</li>
+<li>Manutenção e desgaste (nota de 18/12/2026): as máquinas têm custo de manutenção e desgaste. Hoje o código não tem nenhum dos dois. Proposta em fases, com um indicador de desgaste visível na máquina. Primeiro, desgaste baixo, sem efeito. A partir de certa percentagem, a máquina salta às vezes a operação em curso (aleatório e pouco frequente): a peça sai incompleta ou errada, mas a máquina continua a trabalhar. Com mais desgaste, reduz a velocidade. No fim, para, e a encomenda atrasa até à reparação; a peça em curso fica na máquina, para não se perder material. A reparação custa dinheiro e demora tempo, e a manutenção preventiva reduz o risco mas custa antes. Por definir: o valor da manutenção, as percentagens de cada fase e o tempo de reparação.</li>
+<li>Máquinas devem ser upgrades: melhora-se a máquina que já existe, em vez de comprar outra.</li>
+</ul>
+<p>Por decidir:</p>
+<ul>
+<li data-checked="false"><p><input type="checkbox" disabled> Os preços do jogo ficam em euros, proporcionais aos 1500 € iniciais?</p></li>
+<li data-checked="false"><p><input type="checkbox" disabled> A velocidade do tapete aparece em metros por minuto no ecrã?</p></li>
+<li data-checked="false"><p><input type="checkbox" disabled> Pesquisar a seguir dimensões de braços e tapetes, margens e manutenção?</p></li>
+</ul>
+<p>Fontes (resultados de pesquisa, não abertos):</p>
+<ul>
+<li><a href="https://control.com/technical-articles/calculating-the-speed-of-a-conveyor-system/">Control.com: velocidade de transportadores</a></li>
+<li><a href="https://standardbots.com/articles/how-much-does-a-robot-arm-cost">Standard Bots: custo de um braço robô</a></li>
+<li><a href="https://www.engineering.com/time-and-money-how-much-do-industrial-robots-cost/">Engineering.com: quanto custam robôs industriais</a></li>
+<li><a href="https://www.directindustry.com/prod/worldpack-automation-systems/product-4624168-2870572.html">WorldPack: transportadores de inox</a></li>
+<li><a href="https://www.richmondau.com/?p=63115">Richmond: tapete motorizado de 1500 mm</a></li>
+<li><a href="https://www.assemblymag.com/articles/90911-belts-rollers-or-chains">Assembly Magazine: correias, rolos ou correntes</a></li>
+</ul>
+<h3 id="3-jogo-sem-fim">3. Jogo sem fim</h3>
+<p>18/12/2026</p>
+<p><strong>Nota:</strong> jogo que não tenha fim e que permita ao jogador querer jogar sempre.</p>
+<p><strong>Detalhe acrescentado</strong></p>
+<p>Como está agora no jogo:</p>
+<ul>
+<li>Não há fim: no código não existe vitória nem condição de fim de jogo.</li>
+<li>Depois da fila de tutorial, as encomendas saem ao acaso (<code>Orders.cs</code>, <code>Random()</code>), com a numeração «Peça especial n.º N» a crescer. Ou seja, o jogo já se pode prolongar sem limite.</li>
+<li>As encomendas especiais pagam mais conforme o número de passos.</li>
+</ul>
+<p>Propostas para o jogador querer continuar:</p>
+<ul>
+<li>Um objetivo sempre à vista: a próxima máquina, ferramenta ou projeto, com o preço e o que falta.</li>
+<li>Fases sem fim: cada fase abre algo novo, e depois da última continua-se no modo «Mestre», sem meta final.</li>
+<li>Encomendas que crescem: mais peças, mais dinheiro e mais passos a cada entrega.</li>
+<li>Metas pessoais: peças por hora, encomendas seguidas sem falhas e recordes guardados.</li>
+<li>Upgrades de máquinas, como indicado na secção 2, para haver sempre uma melhoria por fazer.</li>
+<li>Encomenda surpresa de vez em quando, para manter a curiosidade sem perder a previsão.</li>
+<li>Progresso guardado: o jogador pode parar e retomar sem perder nada.</li>
+</ul>
+<p>Por decidir:</p>
+<ul>
+<li data-checked="false"><p><input type="checkbox" disabled> Quer-se um limite de tempo por sessão ou nenhum?</p></li>
+<li data-checked="false"><p><input type="checkbox" disabled> As metas pessoais ficam só no jogador ou também numa tabela de recordes?</p></li>
+</ul>
+<h3 id="4-finanças">4. Finanças</h3>
+<p>18/12/2026</p>
+<p><strong>Nota:</strong> quero que o sistema de finanças não seja fácil. O jogador tem de planear bem, senão vai à falência.</p>
+<p><strong>Detalhe acrescentado</strong></p>
+<p>Como está agora no jogo:</p>
+<ul>
+<li>O dinheiro só desce quando se compra uma máquina ou um tapete (<code>Game.cs</code>, <code>Money</code>).</li>
+<li>Só sobe com as entregas e com a sucata, que paga 2 €.</li>
+<li>Não há custos de funcionamento, dívida nem falência: se não há dinheiro, o jogo apenas não deixa comprar.</li>
+</ul>
+<p>Propostas:</p>
+<ul>
+<li>Custos de funcionamento por tempo de jogo (eletricidade, manutenção, salários), para o dinheiro sair mesmo sem comprar nada.</li>
+<li>O material paga-se antes de produzir. Uma peça errada perde o material e dá só a sucata.</li>
+<li>As encomendas pagam só na entrega e têm prazo. Uma entrega atrasada paga menos.</li>
+<li>Se o dinheiro chegar a zero com a fábrica parada, o jogo avisa e só depois recua à última fase guardada.</li>
+</ul>
+<p><strong>Balanço e stock inicial (nota de 18/12/2026):</strong> o jogo começa com stock em armazém e com um balanço inicial. Ainda a definir: o valor do balanço (hoje 1500 €) e a quantidade de stock de cada material.</p>
+<p>Por decidir:</p>
+<ul>
+<li data-checked="false"><p><input type="checkbox" disabled> Existe empréstimo? Com juros?</p></li>
+<li data-checked="false"><p><input type="checkbox" disabled> Quanto custam os custos de funcionamento por minuto de jogo?</p></li>
+<li data-checked="false"><p><input type="checkbox" disabled> Quanto se perde por encomenda 8atrasada?</p></li>
+</ul>
+<h3 id="5-montagem-sem-receitas">5. Montagem sem receitas</h3>
+<p>19/12/2026</p>
+<p><strong>Nota:</strong> não deve existir código de como montar uma peça. As máquinas, as regras físicas de contacto e as regras de como juntar peças devem ser suficientes.</p>
+<p><strong>Detalhe acrescentado</strong></p>
+<p>O jogo já funciona assim; a nota passa a ser princípio para tudo o que for novo, incluindo a montagem de um carro.</p>
+<p>Como está agora no jogo:</p>
+<ul>
+<li>A máquina «Juntar peças» só sabe o movimento: leva a peça 2 a uma face da peça 1 e avança até bater (<code>Joint.cs</code>).</li>
+<li>As peças ficam juntas se o contacto chegar (60 cm² no mínimo) e se a fixação servir para os materiais. A solda só junta ferro com ferro, os pregos só madeira com madeira, a cola não segura ferro e o encaixe pede um furo que prenda a peça de todos os lados.</li>
+<li>Se não servir, o braço recusa e deita a peça 2 fora.</li>
+<li>A encomenda só confere o resultado: mesma forma (95% de semelhança), mesmos materiais e mesmas cores (<code>Orders.cs</code>). Não confere por que passos foi feito.</li>
+</ul>
+<p>O que o princípio implica:</p>
+<ul>
+<li>Nenhum produto tem receita de montagem. Um carro é só uma forma final pedida; o jogador escolhe as peças, a ordem e as máquinas.</li>
+<li>A ordem de montagem sai do contacto: uma peça que bate noutra não entra. Com o tejadilho posto, os bancos já não entram.</li>
+<li>As regras novas são gerais e físicas, nunca por produto: apoio e gravidade, folga do encaixe e força de cada fixação.</li>
+</ul>
+<p>Proposta para a linha de montagem (sugestão, por validar):</p>
+<ol>
+<li>Duas máquinas em vez de uma: «Posicionar» encosta ou encaixa a peça e o conjunto sai solto; «Fixar» aplica depois cola, pregos ou solda na junta.</li>
+<li>Palete com grampos: o conjunto solto viaja preso até à máquina de fixar, com um limite de juntas soltas por palete.</li>
+<li>Movimento do braço em passos, definido pelo jogador: lado de entrada (os seis lados) e rotação, avanço até parar e um segundo movimento opcional para deslizar ou baixar.</li>
+<li>Níveis de encaixe, medidos pelo contacto: não toca ou não cabe (rejeita), encostada (precisa de fixação) e guiada por pino, furo ou rasgo (fica no sítio sozinha).</li>
+<li>Sub-conjuntos em linhas laterais: motor, portas e rodas montam-se à parte e entram na linha principal como uma peça só.</li>
+<li>Rejeição com saída própria: a peça rejeitada sai por um tapete, para refazer ou vender como sucata, em vez de bloquear a máquina.</li>
+</ol>
+<p>Por decidir:</p>
+<ul>
+<li data-checked="false"><p><input type="checkbox" disabled> Posicionar e fixar passam a ser duas máquinas?</p></li>
+<li data-checked="false"><p><input type="checkbox" disabled> Uma peça solta sem apoio cai, ou a palete segura tudo?</p></li>
+<li data-checked="false"><p><input type="checkbox" disabled> Juntam-se parafusos às fixações, para unir materiais diferentes?</p></li>
+</ul>
+<h3 id="6-objetos-e-ferramentas-de-vários-tamanhos">6. Objetos e ferramentas de vários tamanhos</h3>
+<p>19/12/2026</p>
+<p><strong>Nota:</strong> os objetos podem ter vários tamanhos. O jogo começa com objetos simples e, com o progresso, o tamanho vai aumentando, até, por exemplo, à criação de máquinas grandes industriais. Por isso as ferramentas também devem seguir a mesma lógica.</p>
+<p><strong>Detalhe acrescentado</strong></p>
+<p>Hoje o jogo tem um só tamanho: tudo parte de blocos de cerca de 1 metro e as máquinas são todas iguais.</p>
+<p>Como está agora no jogo:</p>
+<ul>
+<li>A matéria-prima tem medida fixa: cubo de 100 cm, cilindro de 100 cm de diâmetro, barra de 50 × 50 × 120 cm e varão de 40 cm de diâmetro por 120 cm (<code>PartShape.cs</code>).</li>
+<li>Uma peça só fica maior ao juntar outras, e o código não tem limite de tamanho.</li>
+<li>Cada máquina ocupa 2 células (a do tapete e a do braço) e a garra tem medida fixa, com dedos de 52 cm.</li>
+<li>A posição das ferramentas é dada em percentagem da peça, por isso já se adapta a peças de outro tamanho.</li>
+<li>A fábrica já pode crescer: a grelha vai de 24 × 14 até 100 × 100 células (<code>Grid.cs</code>).</li>
+</ul>
+<p>Proposta: escalões de tamanho, os mesmos para objetos, matéria-prima, ferramentas, máquinas e tapetes. Os nomes e as medidas são ponto de partida, por afinar.</p>
+<div class="tabela"><table><thead>
+<tr><th>Escalão</th><th>Objetos (exemplos)</th><th>Peça até</th><th>Máquinas e ferramentas</th><th>Transporte</th></tr></thead><tbody>
+<tr><td>Pequeno</td><td>Brinquedos, ferramentas de mão</td><td>1 m</td><td>As de hoje, de bancada</td><td>Tapete estreito</td></tr>
+<tr><td>Médio</td><td>Móveis, motor, portas</td><td>2 m</td><td>De oficina, com mais alcance</td><td>Tapete médio</td></tr>
+<tr><td>Grande</td><td>Carroçaria, carro</td><td>5 m</td><td>De linha, em pórtico</td><td>Tapete largo ou palete</td></tr>
+<tr><td>Industrial</td><td>Máquinas industriais</td><td>10 m</td><td>Ponte rolante, prensa grande</td><td>Plataforma sobre carris</td></tr>
+</tbody>
+</table></div>
+<p>Regras propostas:</p>
+<ul>
+<li>Cada máquina tem um tamanho máximo de peça; uma peça maior não entra.</li>
+<li>A ferramenta segue o escalão da máquina: a lâmina corta mais fundo, a broca tem diâmetro máximo, a garra tem abertura e carga máximas.</li>
+<li>A matéria-prima compra-se por escalão (secção 1) e o tapete tem largura por escalão (secção 2).</li>
+<li>A máquina sobe de escalão por upgrade (secção 2) e cada escalão abre com as fases do jogo (secção 3).</li>
+<li>Um objeto grande monta-se a partir de sub-conjuntos de escalão mais pequeno (secção 5).</li>
+</ul>
+<p>Por decidir:</p>
+<ul>
+<li data-checked="false"><p><input type="checkbox" disabled> Quantos escalões há e com que medidas?</p></li>
+<li data-checked="false"><p><input type="checkbox" disabled> Uma máquina grande aceita peças pequenas?</p></li>
+<li data-checked="false"><p><input type="checkbox" disabled> O upgrade de escalão aumenta o espaço que a máquina ocupa na grelha?</p></li>
+<li data-checked="false"><p><input type="checkbox" disabled> A câmara afasta-se sozinha quando as peças crescem?</p></li>
+</ul>
+</main>
+<script src="pagina.js"></script>
+</body>
+</html>

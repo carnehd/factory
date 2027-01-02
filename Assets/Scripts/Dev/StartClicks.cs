@@ -32,15 +32,37 @@ namespace Factory
             Check(Game.AtMenu && Seen(Root.Q("start-continue")) && !Root.Q("start-continue").enabledSelf && !Root.Q("start-load").enabledSelf, "sem jogos, Continuar e Carregar estão apagados");
             Check(!Seen(Root.Q("bar-machines")) && !Seen(Root.Q("order-card")), "o ecrã de jogo não aparece por trás do menu");
             Fits("sem jogos");
-            foreach (string id in new[] { "start-many", "start-settings" })
+            foreach (string id in new[] { "start-many" })
             {
                 yield return ClickUi(id);
                 yield return Wait(0.2f);
                 Check(Game.AtMenu && Root.Q(id).Q<Label>(className: "start-say").text == "Em breve", id + " diz que é para breve");
             }
+            yield return ClickUi("start-settings");
+            yield return Wait(0.4f);
+            Check(Seen(Root.Q("options-tab-0")) && Seen(Root.Q("options-size")), "as Definições abrem no menu inicial");
+            Shot("definicoes_imagem");
+            yield return Wait(0.3f);
+            yield return ClickUi("options-tab-2");
+            yield return Wait(0.2f);
+            var rail = Root.Q("options-camera").worldBound;
+            yield return Click(new Vector2(rail.xMax / Root.worldBound.width * Screen.width - 2, Screen.height - rail.center.y / Root.worldBound.height * Screen.height));
+            yield return Wait(0.2f);
+            Check(Setup.Camera == Setup.FastCamera, "a barra muda a velocidade da câmara: " + Setup.Camera);
+            yield return ClickUi("options-reset");
+            yield return Wait(0.2f);
+            Check(Setup.Camera == Setup.UsualCamera, "e Repor volta à normal");
+            yield return ClickUi("menu-panel-x");
+            yield return Wait(0.2f);
             Shot("sem_jogos");
             yield return Wait(0.3f);
-            yield return Opens("start-new");
+            yield return ClickUi("start-new");
+            yield return Wait(0.3f);
+            Check(Game.AtMenu && Seen(Root.Q("start-begin")), "Novo jogo pergunta primeiro a dificuldade");
+            Shot("dificuldade");
+            yield return Wait(0.3f);
+            yield return Opens("start-begin");
+            Check(Levels.Now == Hardness.Normal, "sem escolher outra, começa no Normal");
             Check(!Game.AtMenu && Root.Q("start") == null && Seen(Root.Q("bar-machines")), "Novo jogo abre a fábrica vazia");
             yield return ClickUi("help-example");
             yield return Wait(0.5f);
@@ -58,7 +80,14 @@ namespace Factory
             Shot("menu");
             yield return Wait(0.3f);
             yield return ClickUi("start-new");
+            yield return Wait(0.3f);
+            yield return ClickUi("level-" + (int)Hardness.Livre);
+            yield return Wait(0.3f);
+            Shot("dificuldade_livre");
+            yield return Wait(0.3f);
+            yield return ClickUi("start-begin");
             yield return Wait(2.5f);
+            Check(Levels.Now == Hardness.Livre && Game.I.Money == Levels.Endless && Game.I.accounts.Now().Total == 0, "no Livre não há contas nem falta de dinheiro");
             Check(!Game.AtMenu && Game.I.grid.entities.Count == 2, "o segundo jogo começa do zero");
             yield return ClickUi("help-example");
             Game.I.Money = 700;
