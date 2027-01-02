@@ -88,9 +88,13 @@ namespace Factory
         readonly Dictionary<PartShape, int> known = new Dictionary<PartShape, int>();
         string stamp;
 
+        /// <summary>Muda com as regras.</summary>
+        internal int Version { get; private set; }
+
         /// <summary>As regras mudaram: as peças que ainda estão no tapete voltam a ser vistas.</summary>
         internal void Changed()
         {
+            Version++;
             known.Clear();
             foreach (var r in line) if (r.phase == 0) r.way = -1;
         }
@@ -113,11 +117,7 @@ namespace Factory
             shown = r.way;
             if (ReferenceEquals(Last, s)) return;
             Last = s;
-            foreach (var p in seen) if (ReferenceEquals(p.shape, s)) return;
-            string text = ShapeText.Of(s);
-            if (seen.Exists(p => ShapeText.Of(p.shape) == text)) return;
-            if (seen.Count >= MostSeen) seen.RemoveAt(0);
-            seen.Add((Game.I.orders.NameFor(s) ?? Game.I.hud?.NameOf(s), s));
+            SortPieces.Note(seen, s, MostSeen);
         }
 
         // ---------- Entradas e saídas ----------
@@ -177,6 +177,23 @@ namespace Factory
 
         public override void Reserve(PartItem i, Vector2Int c) => reserved = i;
         public override void Unreserve(PartItem i) { if (reserved == i) reserved = null; }
+        /// <summary>Os tapetes que a alimentam, do mais perto para o mais longe, e por onde cada um lá chega.</summary>
+        internal List<(Belt belt, int from)> Feeds(int most = 7)
+        {
+            var grid = Game.I.grid;
+            var all = new List<(Belt belt, int from)>();
+            if (grid[FeedCell] is Belt b && b.Gives(InCell, rot)) all.Add((b, -1));
+            for (int i = 0; i < all.Count && all.Count < most * 3; i++)
+            {
+                int far = 0;
+                for (int j = i; j >= 0; j = all[j].from) far++;
+                if (far >= most) continue;
+                for (int d = 0; d < 4; d++)
+                    if (all[i].belt.Feeder(grid, d) is Belt p && !all.Exists(a => a.belt == p)) all.Add((p, i));
+            }
+            return all;
+        }
+
         internal override IEnumerable<PartItem> Pieces { get { foreach (var r in line) yield return r.item; } }
         public override void Enter(PartItem i, Vector2Int c, int dir, float overshoot)
         {

@@ -37,6 +37,12 @@ namespace Factory
         public RawKind Wanted;
         /// <summary>Parada no botão de stop: nada anda na mesa e a empilhadora não traz mais.</summary>
         public bool Stopped { get; private set; }
+        /// <summary>0 manda sempre. 1 manda só as peças deste material que o pedido de agora ainda precisa. 2 muda também de material.</summary>
+        public int Follow;
+        /// <summary>Segue o pedido, e ele agora não precisa de mais nada.</summary>
+        public bool Enough { get; private set; }
+        /// <summary>Peças seguidas do mesmo material, para dar a vez aos outros.</summary>
+        internal int run;
         /// <summary>Peças que já mandou para o tapete.</summary>
         public int Sent { get; internal set; }
         /// <summary>Quantas vezes mudou de sítio. Quem vinha a caminho sabe assim que tem de voltar a ver.</summary>
@@ -331,7 +337,9 @@ namespace Factory
                 h.z = Mathf.MoveTowards(h.z, to, step);
                 moving = true;
             }
-            if (!off && leaving == null && middle.Count > 0 && middle[0].z == Ready)
+            // Uma peça de outro material, que não coube na estante, sai à mesma.
+            Enough = Follow > 0 && Game.I.flow.Next(middle.Count > 0 ? middle[0].kind : Wanted) < 0 && (middle.Count == 0 || middle[0].kind == Wanted);
+            if (!off && !Enough && leaving == null && middle.Count > 0 && middle[0].z == Ready)
             {
                 var e = Game.I.grid[OutCell];
                 if (e != null && !e.off && e.HasRoom(middle[0].p, OutCell, rot) && !e.Takes(middle[0].p, OutCell)) e.Refuse(middle[0].p, OutCell);
@@ -339,6 +347,7 @@ namespace Factory
                 {
                     leaving = middle[0];
                     middle.RemoveAt(0);
+                    if (Follow > 0) { Game.I.flow.Tag(leaving.p, leaving.kind); run++; }
                     target = e;
                     e.Reserve(leaving.p, OutCell);
                 }

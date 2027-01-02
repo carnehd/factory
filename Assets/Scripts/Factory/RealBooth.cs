@@ -9,7 +9,7 @@ namespace Factory
     /// robô com pistola, filtro, conduta para o teto e um transportador de pinos. Ocupa 2 por 2 células: a peça anda para
     /// +Z em x = 0, o robô está em x = -1 e a porta em x = +0,5.
     /// Inteira só existe na zona de testes (Factory.exe -tapete-real). A do jogo (Booth) usa as mesmas partes, com o braço das
-    /// outras máquinas, a boca mais alta e o telhado de vidro.
+    /// outras máquinas, a boca mais alta e o telhado do BoothRoof.
     /// </summary>
     public sealed class RealBooth
     {
@@ -128,10 +128,6 @@ namespace Factory
                 return o;
             });
         }
-
-        /// <summary>O vidro do telhado.</summary>
-        internal static void Skylight(Link k) =>
-            k.On(Pane, new Vector3((X0 + X1) / 2, Top + 0.002f, (Z0 + Z1) / 2), X, Z, Y).Label(default, X1 - X0 - 0.06f, Z1 - Z0 - 0.06f, 0, new Rect(0, 0, 1, 1));
 
         /// <summary>Uma tira da cortina, pendurada em y = 0. Um pouco curva de lado a lado, como o plástico fica por vir em rolo.</summary>
         internal static Mesh Slat(float len, float w = 0.074f)
@@ -272,25 +268,13 @@ namespace Factory
             }
         }
 
-        /// <param name="open">Telhado de vidro, para se ver pintar de cima.</param>
         /// <summary>Por onde sobe a conduta: o Overhead continua-a até à cobertura.</summary>
         internal static readonly Vector2 Flue = new Vector2(-0.78f, 0.1f);
-        internal static void Roof(Link k, float until = RealPlumbing.Roof, bool open = false)
+        internal static void Roof(Link k, float until = RealPlumbing.Roof)
         {
             Vector3 c = new Vector3((X0 + X1) / 2, Top, (Z0 + Z1) / 2);
             float w = X1 - X0 + Wide, d = Z1 - Z0 + Wide;
-            if (!open) k.On(Galva, c, X, Z, Y).Plate(Mold.Rect(w, d, 0.004f), 0, 0.004f, 0.001f, 1);
-            else
-            {
-                // Aros à volta do vidro, e uma travessa de cada lado da conduta e do tubo da tinta.
-                foreach (int s in Sides)
-                {
-                    k.On(Galva, c + X * (s * (w / 2 - 0.03f)), X, Z, Y).Plate(Mold.Rect(0.06f, d, 0.004f), 0, 0.004f, 0.001f, 1);
-                    k.On(Galva, c + Z * (s * (d / 2 - 0.03f)), X, Z, Y).Plate(Mold.Rect(w - 0.12f, 0.06f, 0.004f), 0, 0.004f, 0.001f, 1);
-                    k.On(Galva, new Vector3(-0.78f + s * 0.2f, Top, c.z), X, Z, Y).Plate(Mold.Rect(0.05f, d - 0.1f, 0.003f), 0, 0.005f, 0.001f, 1);
-                }
-                k.On(Galva, new Vector3(Inlet.x, Top, (Inlet.z + Z1 - 0.05f) / 2), X, Z, Y).Plate(Mold.Rect(0.14f, Z1 - Inlet.z + 0.08f, 0.006f), 0, 0.004f, 0.001f, 1);
-            }
+            k.On(Galva, c, X, Z, Y).Plate(Mold.Rect(w, d, 0.004f), 0, 0.004f, 0.001f, 1);
             // Rebordo e nervuras da chapa, com rebites.
             foreach (int s in Sides)
             {
@@ -503,43 +487,13 @@ namespace Factory
 
         // ---------- Tinta que entra, luzes ----------
 
-        /// <summary>Entradas de tinta no telhado: a primeira é Inlet, já ligada, e há lugar para mais duas, ainda tapadas.</summary>
-        public const int Inlets = 3;
-        /// <summary>Uma em cada célula da cabine, menos na da conduta: assim cada tubo tem a sua.</summary>
-        public static Vector3 InletAt(int i) => Inlet - (i == 1 ? X : i == 2 ? Z : Vector3.zero);
-
-        /// <summary>A segunda e a terceira entradas: a mesma flange, e um tubo por dentro até ao da primeira.</summary>
-        internal static void Spares(Link k)
-        {
-            const float thin = 0.014f, y = Top - 0.085f;
-            for (int i = 1; i < Inlets; i++)
-            {
-                Vector3 a = InletAt(i);
-                float edge = i == 1 ? Z1 - 0.05f : Z0 + 0.05f;
-                k.On(Galva, new Vector3(a.x, Top, (a.z + edge) / 2), X, Z, Y).Plate(Mold.Rect(0.14f, Mathf.Abs(edge - a.z) + 0.13f, 0.006f), 0, 0.004f, 0.001f, 1);
-                k.On(Galva, new Vector3(a.x, Top, a.z), X, Z, Y).Turn(32, (0.003f, 0.06f), (0.01f, 0.06f), (0.012f, 0.028f), (0.03f, 0.025f), (0.06f, RealPlumbing.R));
-                RealPlumbing.Flange(k, a + Y * 0.004f, Y);
-            }
-            Vector3 b = InletAt(1), c = InletAt(2);
-            const float side = X0 + 0.11f;
-            k.On(RealPlumbing.Steel, default, X, Y, Z).Pipe(thin, 0.05f, new Vector3(b.x, Top + 0.02f, b.z), new Vector3(b.x, y, b.z), new Vector3(side, y, b.z), new Vector3(side, y, -0.56f), new Vector3(-1, y, -0.56f));
-            foreach (float z in new[] { 0.45f, -0.3f }) RealPlumbing.Clamp(k, new Vector3(side, y, z), Z, new Vector3(side, Top, z), thin);
-            k.On(RealPlumbing.Steel, default, X, Y, Z).Pipe(thin, 0.05f, new Vector3(c.x, Top + 0.02f, c.z), new Vector3(c.x, y, c.z));
-            RealPlumbing.Along(k, RealPlumbing.Metal, new Vector3(c.x, y, c.z), Z).Turn(24, (-0.03f, thin), (-0.03f, thin + 0.006f), (0.03f, thin + 0.006f), (0.03f, thin));
-        }
-
-        /// <summary>A tampa de uma entrada sem tubo, a contar da flange.</summary>
-        internal static void Cap(Link k) =>
-            k.On(Yellow, Y * 0.012f, X, Z, Y).Turn(28, (0, RealPlumbing.R + 0.004f), (0.022f, RealPlumbing.R + 0.004f), (0.027f, RealPlumbing.R - 0.002f), (0.027f, 0));
-
-        /// <param name="valve">A válvula por cima do telhado. No jogo vem com o tubo, que passa mais baixo do que ela.</param>
-        internal static void Supply(Link k, bool valve = true)
+        static void Supply(Link k)
         {
             // Do telhado, por dentro da caixa, até ao pedestal do robô.
             Vector3 a = Inlet;
             RealPlumbing.Flange(k, a + Y * 0.004f, Y);
             k.On(Galva, new Vector3(a.x, Top, a.z), X, Z, Y).Turn(32, (0.003f, 0.06f), (0.01f, 0.06f), (0.012f, 0.028f), (0.03f, 0.025f), (0.06f, RealPlumbing.R));
-            if (valve) RealPlumbing.Actuated(k, a + Y * 0.14f, Y, X);
+            RealPlumbing.Actuated(k, a + Y * 0.14f, Y, X);
             k.On(RealPlumbing.Steel, default, X, Y, Z).Pipe(0.014f, 0.05f, new Vector3(a.x, Top + 0.02f, a.z), new Vector3(a.x, Top - 0.085f, a.z), new Vector3(a.x, Top - 0.085f, -0.56f), new Vector3(-1.12f, Top - 0.085f, -0.56f), new Vector3(-1.12f, 0.36f, -0.56f), new Vector3(-1.12f, 0.36f, -0.2f));
             RealPlumbing.Band(k, Orange, new Vector3(-1.12f, 1.2f, -0.56f), Y, 0.014f, 0.06f);
             RealPlumbing.Band(k, Orange, new Vector3(a.x, Top - 0.085f, 0.1f), Z, 0.014f, 0.06f);

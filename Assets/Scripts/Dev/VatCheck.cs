@@ -24,7 +24,7 @@ namespace Factory.Dev
             var tank = G.PlaceVat(VatKind.Depósito, C(12, 11), 0);
             Check(mix != null && tank != null && money - G.Money == 600 && mix.cells.Count == 2 && !G.grid.Free(C(9, 11)) && tank.cells.Count == 1, $"misturadora 400 € em 2 células, depósito 200 € em 1 ({money - G.Money} €)");
             Check(G.PlaceVat(VatKind.Misturadora, C(7, 11), 0) == null && G.PlaceVat(VatKind.Depósito, C(9, 11), 0) == null, "não cabem uma por cima da outra");
-            Check(G.hud.WalkState(mix) == "Escolhe a cor" && G.hud.WalkState(tank) == "Vazio", "acabadas de pôr: " + G.hud.WalkState(mix) + "; " + G.hud.WalkState(tank));
+            Check(G.hud.WalkState(mix) == "Escolhe a cor" && G.hud.WalkState(tank) == "Vazio: escolhe a cor", "acabadas de pôr: " + G.hud.WalkState(mix) + "; " + G.hud.WalkState(tank));
 
             // Tubos.
             Pump red = G.PlacePump(0, C(5, 11), 0), yellow = G.PlacePump(2, C(5, 13), 0), blue = G.PlacePump(1, C(5, 9), 0);
@@ -54,12 +54,14 @@ namespace Factory.Dev
             yield return Run(8, () => booth.Made > 0 && booth.Core.Empty);
             var done = booth.LastOut(C(16, 7));
             Check(done != null && done.TagShare(FaceTag.FirstPaint + Orange) > 0.999f && Paints.On(done).Single() == Orange, "a peça sai toda laranja");
-            float cube = Balance.PaintFor(6);
-            Check(Mathf.Abs(red.Used - cube / 2) < 0.001f && Mathf.Abs(yellow.Used - cube / 2) < 0.001f && blue.Used == 0, $"e gasta metade de vermelho e metade de amarelo, pelo depósito e pela misturadora ({red.Used:0.00} e {yellow.Used:0.00} L)");
+            float spent = red.Used + yellow.Used;
+            Check(tank.Litres > 0 && Mathf.Abs(red.Used - yellow.Used) < 0.01f && blue.Used == 0 && Mathf.Abs(spent - tank.Litres - 6 * Balance.InkPerArea) < 0.05f, $"as bombas dão metade cada uma, e o que falta nelas está no depósito ou na peça ({red.Used:0.00} e {yellow.Used:0.00} litros)");
             red.Draw(red.Litres);
-            Check(booth.Thirst == "Acabou a tinta" && booth.DryPump == red, "basta faltar o vermelho para a cabine parar");
+            yield return Run(0.5f);
+            Check(mix.Lacks == "vermelho" && booth.Thirst == null, "sem vermelho, a misturadora para, e a cabine gasta o que há no depósito");
             G.FillPump(red);
-            Check(booth.Thirst == null, "e volta a pintar quando se enche");
+            yield return Run(5);
+            Check(mix.Ink == Orange, "e volta a fazer laranja quando se enche a bomba");
             var other = Processor.Apply(Raw(RawForm.Cubo, Substance.Madeira), new ToolStep { type = ToolType.Tinta, color = Purple }).main;
             var plain = Raw(RawForm.Cubo, Substance.Madeira);
             Check(!Order.SameColours(done, other) && !Order.SameColours(done, plain) && Order.SameColours(done, done) && Order.SameColours(plain, plain), "uma encomenda não confunde laranja com roxo, nem com madeira por pintar");

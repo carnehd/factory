@@ -202,7 +202,7 @@ namespace Factory
             return b;
         }
 
-        VisualElement Board(string id, string name, float left, float top, float width, float height)
+        VisualElement Board(string id, string name, float left, float top, float width, float height, VisualElement to = null, System.Action shut = null)
         {
             var p = menuPanel = Ui.Box("panel", "dk", "start-list");
             p.name = id;
@@ -215,12 +215,12 @@ namespace Factory
             s.borderTopColor = s.borderBottomColor = s.borderLeftColor = s.borderRightColor = MenuGold;
             s.borderTopLeftRadius = s.borderTopRightRadius = s.borderBottomLeftRadius = s.borderBottomRightRadius = 13;
             s.backgroundColor = new Color(0.106f, 0.118f, 0.137f, 0.98f);
-            menu.Add(p);
+            (to ?? menu).Add(p);
             var head = Ui.Box("row", "between");
             head.style.flexShrink = 0;
             head.style.marginBottom = 14;
             head.Add(Sized(Ui.Text(name, "start-head"), 44));
-            var x = Slot(head, "menu-panel-x", () => Pick(side), false);
+            var x = Slot(head, "menu-panel-x", shut ?? (() => Pick(side)), false);
             x.style.width = x.style.height = 56;
             x.style.paddingLeft = x.style.paddingRight = 0;
             x.style.marginBottom = 0;
@@ -334,70 +334,13 @@ namespace Factory
         static readonly (string keys, string what)[] Commands =
         {
             ("W A S D", "Mover a câmara"), ("Botão direito", "Rodar a câmara"), ("Roda do rato", "Aproximar"), ("Page Up / Down", "Mudar de nível"),
-            ("1 a 7", "Cartões de baixo"), ("Esc", "Largar, ou abrir o menu"), ("R", "Rodar o que tens na mão"),
-            ("E / Q", "Tapete sobe ou desce"), ("M", "Mover"), ("X", "Apagar"), ("F", "Fábrica"), ("P", "Pedidos"), ("V", "Andar a pé")
+            ("1 a 7", "Cartões de baixo"), ("Esc", "Largar, ou abrir o menu"), ("Espaço", "Pausa, ou continuar"), ("R", "Rodar o que tens na mão"),
+            ("E / Q", "Tapete sobe ou desce"), ("M", "Mover"), ("X", "Apagar"), ("Ctrl + C / V", "Copiar e colar"), ("F", "Fábrica"), ("P", "Pedidos"), ("V", "Andar a pé")
         };
 
         void OptionsPanel()
         {
-            var p = Board("menu-options", "Definições", 620, 30, 950, 840);
-            void Head(string name) { var h = Sized(Ui.Text(name), 24); h.style.color = Dim; h.style.marginTop = 10; h.style.marginBottom = 8; p.Add(h); }
-            void Turn(string id, string name, string why, bool on, System.Action flip)
-            {
-                var r = Ui.Box("row", "between");
-                r.style.height = 66;
-                r.style.paddingLeft = 20;
-                r.style.paddingRight = 6;
-                r.style.marginBottom = 8;
-                r.style.flexShrink = 0;
-                r.style.backgroundColor = MenuSlab;
-                r.style.borderTopLeftRadius = r.style.borderTopRightRadius = r.style.borderBottomLeftRadius = r.style.borderBottomRightRadius = 8;
-                var said = Ui.Box("grow");
-                said.Add(Sized(Ui.Text(name), 25));
-                var small = Sized(Ui.Text(why), 20);
-                small.style.color = Dim;
-                said.Add(small);
-                r.Add(said);
-                Flat(r, id, on ? "Ligado" : "Desligado", () => { flip(); BuildMenu(); }, on, 54).style.width = 150;
-                p.Add(r);
-            }
-            Head("Imagem");
-            Turn("menu-reflections", "Reflexos no chão", "Desliga-os se o jogo ficar lento", game.Reflections, () => game.Reflections = !game.Reflections);
-            if (Crowd.Ready) Turn("menu-shadows", "Sombras automáticas", "Encurtam ao longe quando o jogo não chega às 60 imagens por segundo", game.AutoShadows, () => game.AutoShadows = !game.AutoShadows);
-            Head("Paredes da fábrica");
-            var walls = Pair(p);
-            walls.style.flexShrink = 0;
-            for (int i = 0; i < Hangar.Kinds.Length; i++)
-            {
-                int kind = i;
-                var w = Flat(walls, "menu-wall-" + i, Hangar.Kinds[i], () => { game.SetWalls(kind); BuildMenu(); }, i == Hangar.Kind);
-                w.style.paddingLeft = w.style.paddingRight = 4;
-                w.style.width = 118;
-            }
-            Head("Comandos");
-            var keys = Pair(p);
-            keys.style.alignItems = Align.FlexStart;
-            VisualElement one = Ui.Box(), two = Ui.Box();
-            one.style.width = two.style.width = 432;
-            keys.Add(one);
-            keys.Add(two);
-            for (int i = 0; i < Commands.Length; i++)
-            {
-                var r = Ui.Box("row");
-                r.style.height = 41;
-                var k = Sized(Ui.Text(Commands[i].keys), 22);
-                k.style.width = 158;
-                k.style.height = 34;
-                k.style.marginRight = 14;
-                k.style.unityTextAlign = TextAnchor.MiddleCenter;
-                k.style.backgroundColor = new Color(0.27f, 0.295f, 0.33f);
-                k.style.borderTopLeftRadius = k.style.borderTopRightRadius = k.style.borderBottomLeftRadius = k.style.borderBottomRightRadius = 6;
-                r.Add(k);
-                r.Add(Sized(Ui.Text(Commands[i].what), 23));
-                (i < 7 ? one : two).Add(r);
-            }
-            p.Add(Ui.Box("grow"));
-            Flat(p, "menu-belts", "Ver os tipos de tapete", game.OpenShowroom, false).style.flexShrink = 0;
+            FillOptions(Board("menu-options", "Definições", 620, 30, 950, 840), BuildMenu, true);
         }
     }
 }

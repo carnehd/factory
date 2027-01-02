@@ -9,7 +9,7 @@ namespace Factory
     /// <summary>A página Fábrica, numa gaveta à esquerda, com tudo o que está montado, e os avisos por baixo do pedido.</summary>
     public sealed partial class Hud
     {
-        VisualElement drawer, alerts;
+        VisualElement drawer, band;
         int drawerTab;
         public bool DrawerOpen { get; private set; }
         public int DrawerTab => drawerTab;
@@ -18,12 +18,26 @@ namespace Factory
         readonly List<Action> drawerLive = new List<Action>();
         static readonly (string icon, string name)[] drawerTabs = { ("warn", "Problemas"), ("arm", "Máquinas"), ("belt", "Tapetes"), ("shelf", "Armazém"), ("floor", "Espaço") };
 
+        /// <summary>A largura da lista. À direita dela, em baixo, fica a faixa do que está escolhido.</summary>
+        const float DrawerWide = 500;
+
         void BuildDrawer()
         {
-            drawer = Ui.Box("panel", "dk", "drawer");
-            drawer.name = "drawer";
-            drawer.style.display = DisplayStyle.None;
-            factoryUi.Add(drawer);
+            drawer = Dark("drawer");
+            Place(drawer, 20, 90, width: DrawerWide);
+            band = Dark("band");
+            Place(band, 20 + DrawerWide + 12, null, 16, 122);
+            (band.style.flexDirection, band.style.alignItems, band.style.minHeight) = (FlexDirection.Row, Align.Center, 74);
+            VisualElement Dark(string id)
+            {
+                var b = Ui.Box();
+                b.name = id;
+                (b.style.backgroundColor, b.style.color, b.style.paddingLeft, b.style.paddingRight, b.style.paddingTop, b.style.paddingBottom, b.style.display) = (Panel, Words, 14, 14, 10, 12, DisplayStyle.None);
+                Border(b, 2, Gold);
+                Round(b, 8);
+                factoryUi.Add(Ui.Narrow(b));
+                return b;
+            }
         }
 
         /// <summary>Abre em Problemas, se houver algum. Outra vez, fecha.</summary>
@@ -44,6 +58,9 @@ namespace Factory
             drawerTab = tab;
             drawer.style.display = DisplayStyle.Flex;
             RefreshDrawer(true);
+            // Com a lista aberta, os números do que está escolhido ficam na faixa, e os painéis da esquerda saem.
+            RefreshRing(true);
+            RefreshBulk(true);
             RefreshBar();
         }
 
@@ -51,10 +68,13 @@ namespace Factory
         {
             if (!DrawerOpen) return;
             DrawerOpen = false;
-            drawer.style.display = DisplayStyle.None;
+            drawer.style.display = band.style.display = DisplayStyle.None;
             drawer.Clear();
+            band.Clear();
             drawerLive.Clear();
             chosenLine = null;
+            RefreshRing(true);
+            RefreshBulk(true);
             RefreshBar();
         }
 
@@ -108,6 +128,8 @@ namespace Factory
 
         sealed class Problem { public Entity e; public string name, why; public RawKind? order; public Action go; }
         readonly List<Problem> problems = new List<Problem>();
+        /// <summary>Quantos problemas há agora na fábrica.</summary>
+        internal int Troubles => problems.Count;
 
         void FindProblems()
         {
@@ -116,8 +138,9 @@ namespace Factory
             foreach (var e in game.grid.entities)
             {
                 if (e.off || (e is Dock { Stopped: true }) || e is Belt || e is Delivery) continue;
-                if (!(e is Machine || e is Turner || e is Inspector || e is GlassPlant || e is Checker || e is Sorter || e is Oval || e is BufferRack || e is Dock || e is LiftStation || e is Shelf)) continue;
+                if (!(e is Machine || e is Turner || e is Inspector || e is Feeder || e is GlassPlant || e is Gear || e is Checker || e is Sorter || e is Oval || e is BufferRack || e is Dock || e is LiftStation || e is Shelf)) continue;
                 var state = StateOf(e);
+                if (state.kind != "no" && e is Machine { HasArm: true } worn && Balance.WearState(worn.Wear) == 3) state = ("no", "warn", "Braço muito gasto");
                 if (state.kind != "no") continue;
                 problems.Add(new Problem
                 {
@@ -128,10 +151,9 @@ namespace Factory
             if (YardWarning() is string yard) problems.Add(new Problem { name = "Armazém", why = yard, go = () => Open(Window.Material) });
         }
 
-        string alertsKey;
         int problemsShown;
 
-        /// <summary>Os avisos à direita: um por problema, e as encomendas que os resolvem.</summary>
+        /// <summary>Quantos problemas há, no cartão Mais. A lista está na Fábrica, em Problemas.</summary>
         void TickProblems()
         {
             FindProblems();
@@ -140,71 +162,6 @@ namespace Factory
             if (strip == Strip.More && !Pressing && problems.Count != problemsShown) RefreshStrip();
             problemsShown = problems.Count;
 
-            var w = game.warehouse;
-            var show = new List<(string kind, string icon, string name, string text, Action go, RawKind? order)>();
-            if (game.InDebt) show.Add(("no", "coin", "Dívida", "Vê como a pagar", () => Open(Window.Accounts), null));
-            var kinds = new HashSet<RawKind>();
-            foreach (var p in problems)
-            {
-                // Uma entrada e uma estante sem o mesmo material resolvem-se com a mesma encomenda.
-                if (p.order is RawKind k && !kinds.Add(k)) continue;
-                show.Add(("no", p.order != null ? "box" : "warn", p.order is RawKind o ? Capital(RawLoad.Name(o)) : p.name, p.why, p.go, p.order));
-            }
-            foreach (var d in w.docks)
-                if (w.Outside(d.Wanted) > 0 && w.Stored(d.Wanted) < Warehouse.LoadSize && kinds.Add(d.Wanted))
-                {
-                    var k = d.Wanted;
-                    show.Add(("ok", "truck", Capital(RawLoad.Name(k)), w.Outside(k) + " a caminho", () => { Pick(k); Open(Window.Material); }, null));
-                }
-            // No máximo quatro: o resto está na Fábrica, em Problemas.
-            const int fit = 4;
-            int more = Mathf.Max(0, show.Count - fit);
-            if (more > 0) show.RemoveRange(fit, more);
-            string key = more + string.Join("|", show.ConvertAll(a => a.kind + a.name + a.text + (a.order is RawKind k ? game.RefuseRaw(k, EntryOrder) : "")));
-            if (key != alertsKey && !Pressing)
-            {
-                alertsKey = key;
-                alerts.Clear();
-                for (int i = 0; i < show.Count; i++)
-                {
-                    var a = show[i];
-                    var b = Ui.Button("", a.go, "warn-card", a.kind);
-                    b.name = "alert-" + i;
-                    b.tooltip = a.name + ": " + a.text;
-                    b.Add(new Icon(a.icon, 30));
-                    var t = Ui.Box("warn-text");
-                    t.Add(Ui.Text(a.name, "warn-name"));
-                    // Um texto comprido faz crescer o aviso, em vez de ficar cortado.
-                    var why = Ui.Text(a.text, "warn-why");
-                    why.style.maxHeight = StyleKeyword.None;
-                    t.Add(why);
-                    b.style.flexShrink = t.style.flexShrink = why.style.flexShrink = 0;
-                    b.Add(t);
-                    if (a.order is RawKind k)
-                    {
-                        var buy = Inner(Ui.Button("", () => { if (game.OrderRaw(k, EntryOrder)) TickProblems(); }, "warn-buy", "primary"));
-                        buy.name = "alert-order-" + i;
-                        var top = Ui.Box("row");
-                        top.Add(new Icon("truck", 20));
-                        top.Add(Ui.Text(EntryOrder.ToString(), "warn-many"));
-                        buy.Add(top);
-                        buy.Add(Ui.Text(Ui.Euro(Balance.RawTotal(k, EntryOrder)), "warn-price"));
-                        string no = game.RefuseRaw(k, EntryOrder);
-                        buy.SetEnabled(no == null);
-                        buy.tooltip = no ?? "Encomendar " + EntryOrder;
-                        b.Add(buy);
-                    }
-                    alerts.Add(b);
-                }
-                if (more > 0)
-                {
-                    var b = Ui.Button($"Mais {more}", () => OpenDrawer(0), "warn-card", "no");
-                    b.name = "alert-more";
-                    b.style.minHeight = b.style.height = 38;
-                    b.style.justifyContent = Justify.Center;
-                    alerts.Add(b);
-                }
-            }
             if (DrawerOpen)
             {
                 RefreshDrawer();
@@ -222,24 +179,30 @@ namespace Factory
             if (e is Belt b) PickBelt(b); else ShowCard(e);
         }
 
-        // ---------- A gaveta ----------
+        // ---------- A lista ----------
 
+        /// <summary>Uma coisa da fábrica: o cartão dela na lista e o que a faixa diz quando está escolhida.</summary>
         sealed class Item
         {
-            public string id, name, count;
-            public VisualElement pic;
-            public string icon;
+            public string id, name, icon, count;
+            /// <summary>Os iguais juntam-se num cartão só. Null: fica sozinho.</summary>
+            public string same, all;
+            public Func<VisualElement> pic;
             public Func<(string kind, string icon, string text)> state;
-            public Func<float> fill;
-            public Action click;
-            public bool on, why;
-            public Action<VisualElement> sheet;
+            public Action go;
+            public bool on;
+            public (string say, Func<string> value)[] facts = new (string, Func<string>)[0];
+            public Func<(string id, string icon, string text, Action click, string no)> fix;
+            /// <summary>O nome escreve-se na própria faixa.</summary>
+            public Func<VisualElement> field;
+            public Action open;
+            public (string id, string icon, string text, Action click)[] more = new (string, string, string, Action)[0];
         }
 
         string DrawerKey()
         {
             var s = new System.Text.StringBuilder();
-            s.Append(drawerTab).Append(game.Restock).Append(shown?.GetHashCode()).Append(shownTruck?.GetHashCode()).Append(shownZone?.id).Append(chosenLine?.GetHashCode()).Append('|');
+            s.Append(drawerTab).Append(shown?.GetHashCode()).Append(shownTruck?.GetHashCode()).Append(shownZone?.id).Append(chosenLine?.GetHashCode()).Append('|');
             if (drawerTab == 0) foreach (var p in problems) s.Append(p.e?.GetHashCode()).Append(p.why);
             s.Append(problems.Count).Append('|').Append(game.grid.Version).Append('|').Append(Belts is List<Belt> l ? l.Count + "" + l[0].cell : "");
             foreach (var g in game.groups.all) s.Append(g.name);
@@ -247,7 +210,6 @@ namespace Factory
             foreach (var z in game.zones.all) s.Append(z.id).Append(z.color).Append(' ');
             foreach (var f in game.warehouse.trucks) s.Append(f.GetHashCode()).Append(' ');
             foreach (var d in game.warehouse.docks) s.Append(d.Wanted).Append(' ');
-            if (shown is Shelf sh) s.Append(sh.least);
             return s.ToString();
         }
 
@@ -255,156 +217,255 @@ namespace Factory
         {
             if (!DrawerOpen) return;
             string key = DrawerKey();
-            if (!now && (key == drawerKey || Pressing || (Typing && drawer.Contains(Focused)))) return;
+            if (!now && (key == drawerKey || Pressing || Typing && (drawer.Contains(Focused) || band.Contains(Focused)))) return;
             drawerKey = key;
             var at = drawer.Q<ScrollView>()?.scrollOffset ?? default;
             bool same = drawer.userData is int was && was == drawerTab;
             drawer.userData = drawerTab;
             drawer.Clear();
             drawerLive.Clear();
+            drawer.style.maxHeight = Mathf.Max(300, factoryUi.layout.height - 90 - 122);
+
+            var head = Line();
+            (head.style.justifyContent, head.style.flexShrink, head.style.marginBottom) = (Justify.SpaceBetween, 0, 6);
+            head.Add(Big("Fábrica", 24));
+            var x = Leave(CloseDrawer);
+            x.name = "drawer-close";
+            head.Add(x);
+            drawer.Add(head);
+
+            var entities = game.grid.entities;
             var w = game.warehouse;
-            var machines = game.grid.entities.OfType<Machine>().ToList();
-            var lifts = game.grid.entities.OfType<LiftStation>().ToList();
-            var pumps = game.grid.entities.OfType<Pump>().ToList();
-            var bins = game.grid.entities.OfType<Bin>().ToList();
-            var turners = game.grid.entities.OfType<Turner>().ToList();
-            var looks = game.grid.entities.OfType<Inspector>().ToList();
-            var checkers = game.grid.entities.OfType<Checker>().ToList();
-            var racks = game.grid.entities.OfType<BufferRack>().ToList();
-            var sorters = game.grid.entities.OfType<Sorter>().ToList();
-            var plants = game.grid.entities.OfType<GlassPlant>().ToList();
-            var vats = game.grid.entities.OfType<Vat>().ToList();
-            var lines = BeltLinesNow();
-            var crosses = game.grid.entities.OfType<Crossover>().ToList();
-            var ovals = game.grid.entities.OfType<Oval>().ToList();
-            int[] counts = { problems.Count, machines.Count + pumps.Count + bins.Count + turners.Count + looks.Count + plants.Count + vats.Count + checkers.Count + racks.Count + sorters.Count, lines.Count + lifts.Count + crosses.Count + ovals.Count + game.lines.all.Count, w.shelves.Count + w.docks.Count + w.trucks.Count, game.zones.all.Count };
-            var nav = Ui.Box("row", "drawer-nav");
+            bool Lines(Entity e) => e is LiftStation or Crossover or Oval;
+            bool Stores(Entity e) => e is Shelf or Dock;
+            var machines = entities.FindAll(e => e is not (Belt or Delivery) && !Lines(e) && !Stores(e) && ItemOf(e) != null);
+            int[] counts = { problems.Count, machines.Count, BeltLinesNow().Count + entities.Count(Lines) + game.lines.all.Count, w.shelves.Count + w.docks.Count + w.trucks.Count, game.zones.all.Count };
+            var nav = Line();
+            (nav.style.flexShrink, nav.style.marginBottom, nav.style.marginRight) = (0, 9, -6);
             for (int i = 0; i < drawerTabs.Length; i++)
             {
                 int ii = i;
-                var b = Ui.Button("", () => { Let(); chosenLine = null; drawerTab = ii; RefreshDrawer(true); }, "drawer-tab");
-                b.name = "drawer-tab-" + i;
-                b.tooltip = drawerTabs[i].name;
-                b.EnableInClassList("on", drawerTab == i);
-                b.Add(new Icon(drawerTabs[i].icon, 26));
-                if (i > 0 || counts[i] > 0) b.Add(Ui.Text(counts[i].ToString(), i == 0 ? "drawer-bad" : "drawer-count"));
+                bool on = drawerTab == i;
+                var b = Tap("drawer-tab-" + i, () => { Let(); chosenLine = null; drawerTab = ii; RefreshDrawer(true); }, on ? Words : Slab, on ? Words : SlabOver, 6);
+                (b.style.flexGrow, b.style.flexBasis, b.style.height, b.style.marginRight, b.style.flexDirection, b.style.color) = (1, 0, 56, 6, FlexDirection.Column, on ? Panel : Words);
+                if (on) b.AddToClassList("on");
+                var top = Line();
+                top.Add(new Icon(drawerTabs[i].icon, 19));
+                if (i > 0 || counts[i] > 0)
+                {
+                    var n = Big(counts[i].ToString(), 16, i == 0 ? Color.white : on ? new Color32(0x9A, 0x6A, 0, 255) : Gold);
+                    n.style.marginLeft = 6;
+                    if (i == 0) { (n.style.backgroundColor, n.style.paddingLeft, n.style.paddingRight) = (Stop, 7, 7); Round(n, 10); }
+                    top.Add(n);
+                }
+                b.Add(top);
+                b.Add(Say(drawerTabs[i].name, 16, on ? Panel : (Color?)null));
                 nav.Add(b);
             }
             drawer.Add(nav);
-            var list = Scroll("drawer-list");
-            drawer.Add(list);
 
             var items = new List<Item>();
             switch (drawerTab)
             {
                 case 0: foreach (var p in problems) items.Add(ProblemItem(p)); break;
-                case 1: foreach (var m in machines) items.Add(MachineItem(m)); foreach (var r in racks) items.Add(RackItem(r)); foreach (var p in pumps) items.Add(PumpItem(p)); foreach (var v in vats) items.Add(VatItem(v)); foreach (var b in bins) items.Add(BinItem(b)); foreach (var t in turners) items.Add(TurnerItem(t)); foreach (var v in looks) items.Add(InspectorItem(v)); foreach (var k in checkers) items.Add(CheckerItem(k)); foreach (var k in sorters) items.Add(SorterItem(k)); foreach (var g in plants) items.Add(PlantItem(g)); break;
+                case 1: foreach (var e in machines) items.Add(ItemOf(e)); break;
                 case 2:
-                    foreach (var l in lines) items.Add(LineItem(l));
-                    foreach (var l in lifts) items.Add(LiftItem(l));
-                    foreach (var x in crosses) items.Add(CrossItem(x));
-                    foreach (var o in ovals) items.Add(OvalItem(o));
+                    foreach (var l in BeltLinesNow()) items.Add(LineItem(l));
+                    foreach (var e in entities) if (Lines(e)) items.Add(ItemOf(e));
                     foreach (var l in game.lines.all) items.Add(StoredItem(l));
                     break;
                 case 3:
-                    foreach (var s in w.shelves) items.Add(ShelfItem(s));
-                    foreach (var d in w.docks) items.Add(DockItem(d));
+                    foreach (var s in w.shelves) items.Add(ItemOf(s));
+                    foreach (var d in w.docks) items.Add(ItemOf(d));
                     foreach (var f in w.trucks) items.Add(TruckItem(f));
                     break;
                 default: foreach (var z in game.zones.all) items.Add(ZoneItem(z)); break;
             }
+            var list = Scroll("drawer-list");
+            drawer.Add(list);
             if (items.Count == 0)
             {
-                var none = Ui.Box("drawer-none");
+                var none = Ui.Box();
+                (none.style.alignItems, none.style.paddingTop, none.style.paddingBottom, none.style.color) = (Align.Center, 26, 26, drawerTab == 0 ? Gain : Faint);
                 none.Add(new Icon(drawerTab == 0 ? "check" : drawerTabs[drawerTab].icon, 40));
-                none.Add(Ui.Text(drawerTab switch { 0 => "Tudo a trabalhar", 1 => "Ainda sem máquinas", 2 => "Ainda sem tapetes", 3 => "Ainda sem estantes", _ => "Ainda sem zonas" }));
+                var say = Say(drawerTab switch { 0 => "Tudo a trabalhar", 1 => "Ainda sem máquinas", 2 => "Ainda sem tapetes", 3 => "Ainda sem estantes", _ => "Ainda sem zonas" }, 18);
+                say.style.marginTop = 8;
+                none.Add(say);
                 list.Add(none);
             }
-            for (int i = 0; i < items.Count; i += 2)
+            var grid = Ui.Box("row");
+            (grid.style.flexWrap, grid.style.marginRight) = (Wrap.Wrap, -8);
+            list.Add(grid);
+            VisualElement chosen = null;
+            (List<Item> all, int at)? open = null;
+            foreach (var g in items.GroupBy(i => i.same ?? i.id))
             {
-                var row = Ui.Box("row", "drawer-row");
-                Item open = null;
-                for (int j = i; j < i + 2; j++)
-                {
-                    if (j >= items.Count) { row.Add(Ui.Box("drawer-tile", "blank")); continue; }
-                    row.Add(DrawerTile(items[j]));
-                    if (items[j].on && items[j].sheet != null) open = items[j];
-                }
-                list.Add(row);
-                if (open == null) continue;
-                var sheet = Ui.Box("sheet");
-                open.sheet(sheet);
-                list.Add(sheet);
-                if (!same || now) list.schedule.Execute(() => { if (sheet.panel != null) list.ScrollTo(sheet); }).StartingIn(60);
+                var all = g.ToList();
+                // As setas começam pelas que têm problema.
+                var order = all.OrderBy(i => i.state().kind == "no" ? 0 : 1).ToList();
+                int on = order.FindIndex(i => i.on);
+                var tile = DrawerTile(all[0].id, order, on >= 0);
+                grid.Add(tile);
+                if (on >= 0 && open == null) (chosen, open) = (tile, (order, on));
             }
             if (drawerTab == 2)
             {
-                // Estão aqui por não terem lugar na folha: guardar por zona e tratar de todos os tapetes de uma vez.
-                var foot = Ui.Box("row", "drawer-foot");
-                var pick = Ui.IconButton("box", "Guardar zona", () => game.build.SetMode(BuildMode.Store), 16, "small", "grow");
-                pick.name = "store-zone";
-                pick.tooltip = "Escolhes uma zona e sai tudo de uma vez. Voltar a pôr é grátis.";
-                foot.Add(pick);
-                var care = Ui.IconButton("gear", "Tratar de todos", () => { game.CareBelts(); RefreshDrawer(true); }, 16, "small", "grow");
-                care.name = "belts-care";
-                care.tooltip = "Deixa todos os tapetes e elevadores como novos e repara os avariados.";
-                void Allow() => care.SetEnabled(game.grid.entities.Exists(e => e is Belt b && (b.wear > 0.005f || b.broken > 0) || e is LiftStation l && (l.wear > 0.005f || l.broken > 0)));
+                // Guardar por zona e tratar de todos os tapetes de uma vez.
+                var foot = Line();
+                (foot.style.flexShrink, foot.style.marginTop, foot.style.marginRight) = (0, 4, -8);
+                VisualElement Wide(string id, string icon, string text, string tip, Action click)
+                {
+                    var b = PageButton(id, icon, text, click, Slab, true, 40);
+                    (b.style.flexGrow, b.style.flexBasis, b.style.marginRight, b.tooltip) = (1, 0, 8, tip);
+                    foot.Add(b);
+                    return b;
+                }
+                Wide("store-zone", "box", "Guardar zona", "Escolhes uma zona e sai tudo de uma vez. Voltar a pôr é grátis.", () => { CloseDrawer(); game.build.SetMode(BuildMode.Store); });
+                var care = Wide("belts-care", "gear", "Tratar de todos", "Deixa todos os tapetes e elevadores como novos e repara os avariados.", () => { game.CareBelts(); RefreshDrawer(true); });
+                void Allow()
+                {
+                    bool yes = entities.Exists(e => e is Belt b && (b.wear > 0.005f || b.broken > 0) || e is LiftStation l && (l.wear > 0.005f || l.broken > 0));
+                    care.SetEnabled(yes);
+                    care.style.opacity = yes ? 1 : 0.4f;
+                }
                 Allow();
                 drawerLive.Add(Allow);
-                foot.Add(care);
-                list.Add(foot);
+                drawer.Add(foot);
             }
-            if (same && at != default) list.schedule.Execute(() => list.scrollOffset = at);
+            if (chosen != null && !same) list.schedule.Execute(() => { if (chosen.panel != null) list.ScrollTo(chosen); }).StartingIn(60);
+            else if (same && at != default) list.schedule.Execute(() => list.scrollOffset = at);
+            band.Clear();
+            if (open is var (some, i0)) FillBand(some, i0);
         }
 
-        VisualElement DrawerTile(Item i)
+        VisualElement DrawerTile(string id, List<Item> all, bool on)
         {
-            var b = Ui.Button("", i.click, "drawer-tile");
-            b.name = i.id;
-            b.EnableInClassList("on", i.on);
-            if (i.pic != null) { i.pic.AddToClassList("piece-pic"); b.Add(i.pic); }
-            else { b.AddToClassList("drawn"); b.Add(new Icon(i.icon, 34)); }
-            var name = Ui.Text(i.name, "piece-name");
-            b.Add(name);
-            if (i.count != null) b.Add(Ui.Text(i.count, "piece-tag"));
-            var dot = Ui.Box("dot");
-            b.Add(dot);
-            VisualElement fill = null;
-            if (i.fill != null)
+            var i = all[0];
+            var b = Tap(id, () => (all.Find(o => o.on) ?? i).go(), on ? Gold : Slab, on ? Gold : SlabOver, 6);
+            (b.style.width, b.style.height, b.style.minHeight, b.style.marginRight, b.style.marginBottom, b.style.justifyContent, b.style.paddingLeft, b.style.paddingRight) = (229, StyleKeyword.Auto, 62, 8, 8, Justify.FlexStart, 6, 8);
+            (b.style.paddingTop, b.style.paddingBottom) = (3, 3);
+            if (on) b.AddToClassList("on");
+            var hold = Ui.Box();
+            (hold.style.width, hold.style.height, hold.style.flexShrink, hold.style.marginRight, hold.style.alignItems, hold.style.justifyContent) = (56, 48, 0, 8, Align.Center, Justify.Center);
+            if (i.pic?.Invoke() is VisualElement pic)
             {
-                var bar = Ui.Box("piece-bar");
-                bar.Add(fill = Ui.Box("piece-fill"));
-                b.Add(bar);
+                Bare(pic);
+                (pic.style.width, pic.style.height, pic.style.flexGrow) = (56, 48, 0);
+                hold.Add(pic);
             }
+            else hold.Add(new Icon(i.icon, 28));
+            if (all.Count > 1 || i.count != null)
+            {
+                var n = Place(Say(all.Count > 1 ? "×" + all.Count : i.count, 16), 0, null, null, -3);
+                (n.style.backgroundColor, n.style.paddingLeft, n.style.paddingRight) = (Panel, 4, 4);
+                Round(n, 4);
+                hold.Add(n);
+            }
+            b.Add(hold);
+            var names = Ui.Box();
+            (names.style.flexGrow, names.style.flexShrink, names.style.flexBasis) = (1, 1, 0);
+            var title = Big(all.Count > 1 ? i.all : i.name, 17, on ? Panel : (Color?)null);
+            title.style.whiteSpace = WhiteSpace.Normal;
+            names.Add(title);
+            var under = Say("", 16);
+            (under.style.whiteSpace, under.style.maxHeight, under.style.overflow) = (WhiteSpace.Normal, 38, Overflow.Hidden);
+            names.Add(under);
+            b.Add(names);
             void Read()
             {
+                int bad = all.Count(o => o.state().kind == "no"), run = all.Count(o => o.state().kind == "ok");
                 var s = i.state();
-                foreach (var k in new[] { "ok", "hm", "no" }) dot.EnableInClassList(k, s.kind == k);
-                b.EnableInClassList("bad", s.kind == "no");
-                b.tooltip = i.name + (s.text != "" ? ": " + s.text : "");
-                if (i.why) name.text = s.text;
-                if (fill != null) fill.style.width = Length.Percent(100 * i.fill());
+                string text = all.Count == 1 ? s.text : run == all.Count ? "Todas a trabalhar" : all.TrueForAll(o => o.state().text == s.text) ? s.text : bad > 0 ? bad + " com problema" : run > 0 ? run + " a trabalhar" : "Paradas";
+                if (under.text != text) under.text = text;
+                under.style.color = on ? Panel : bad > 0 ? Wrong : s.kind == "hm" && all.Count == 1 ? Gold : Faint;
+                Border(b, 2, on ? Gold : bad > 0 ? Stop : Color.clear);
+                b.tooltip = (all.Count > 1 ? i.all : i.name) + (text != "" ? ": " + text : "");
             }
             Read();
             drawerLive.Add(Read);
             return b;
         }
 
-        // ---------- O que a ficha mostra ----------
+        // ---------- A faixa ----------
 
-        void Cells(VisualElement to, params (string icon, string say, Func<string> value)[] all)
+        void FillBand(List<Item> all, int at)
         {
-            var row = Ui.Box("row", "sheet-cells");
-            foreach (var (icon, say, value) in all)
+            var i = all[at];
+            if (all.Count > 1)
             {
-                var c = Ui.Box("sheet-cell");
-                c.tooltip = say;
-                c.Add(new Icon(icon, 19));
-                c.Add(LiveText(drawerLive, value, "sheet-value"));
-                c.Add(Ui.Text(say, "sheet-say"));
-                row.Add(c);
+                void To(int n) => all[n].go();
+                band.Add(Arrow("band-before", true, at > 0, () => To(at - 1), 38, 46, 17, Slab, SlabOver));
+                var n = Big($"{at + 1} de {all.Count}", 17);
+                (n.style.marginLeft, n.style.marginRight) = (10, 10);
+                band.Add(n);
+                var next = Arrow("band-next", false, at < all.Count - 1, () => To(at + 1), 38, 46, 17, Slab, SlabOver);
+                next.style.marginRight = 14;
+                band.Add(next);
             }
-            to.Add(row);
+            var names = Ui.Box();
+            (names.style.flexGrow, names.style.flexShrink, names.style.flexBasis, names.style.marginRight) = (1, 1, 0, 14);
+            if (i.field != null)
+            {
+                var f = i.field();
+                (f.style.maxWidth, f.style.marginLeft, f.style.marginTop, f.style.marginBottom) = (300, 0, 0, 3);
+                names.Add(f);
+            }
+            else { var name = Cut(Big(i.name, 20)); name.name = "band-name"; names.Add(name); }
+            var line = Line();
+            var mark = LiveBox(drawerLive, () => i.state().icon, () => new Icon(i.state().icon, 14));
+            mark.style.marginRight = 6;
+            line.Add(mark);
+            var say = Say("", 16);
+            say.name = "band-state";
+            line.Add(say);
+            names.Add(line);
+            band.Add(names);
+            void See()
+            {
+                var s = i.state();
+                if (say.text != s.text) say.text = s.text;
+                line.style.color = s.kind == "ok" ? Fine : s.kind == "no" ? Wrong : Gold;
+                line.style.display = s.text == "" ? DisplayStyle.None : DisplayStyle.Flex;
+            }
+            See();
+            drawerLive.Add(See);
+            foreach (var (what, value) in i.facts)
+            {
+                var c = Ui.Box();
+                (c.style.marginRight, c.style.flexShrink) = (18, 0);
+                c.Add(Say(what, 16, Faint));
+                var v = Big("", 18);
+                void Read() { string now = value(); if (v.text != now) v.text = now; }
+                Read();
+                drawerLive.Add(Read);
+                c.Add(v);
+                band.Add(c);
+            }
+            void Button(string id, string icon, string text, Action click, Color back, string no = null)
+            {
+                var b = PageButton(id, icon, text, click, back, true, 46);
+                (b.style.marginLeft, b.style.flexShrink, b.tooltip) = (6, 0, no);
+                b.SetEnabled(no == null);
+                b.style.opacity = no == null ? 1 : 0.4f;
+                band.Add(b);
+            }
+            if (i.fix != null)
+            {
+                var box = LiveBox(drawerLive, () => { var f = i.fix(); return f.id + f.text + f.no; }, () =>
+                {
+                    var (id, icon, text, click, no) = i.fix();
+                    if (id == null) return Ui.Box();
+                    var b = PageButton(id, icon, text, click, Gold, true, 46);
+                    (b.style.marginLeft, b.tooltip) = (6, no);
+                    b.SetEnabled(no == null);
+                    b.style.opacity = no == null ? 1 : 0.4f;
+                    return b;
+                });
+                box.style.flexShrink = 0;
+                band.Add(box);
+            }
+            foreach (var (id, icon, text, click) in i.more) Button(id, icon, text, click, id.StartsWith("line-put") ? Gold : id.StartsWith("line-sell") ? Stop : Slab);
+            if (i.open != null) Button("band-open", "info", "Abrir", i.open, Slab);
         }
 
         /// <summary>O nome, para escrever por cima.</summary>
@@ -427,207 +488,176 @@ namespace Factory
             return Ui.Euro(Mathf.RoundToInt((float)sum));
         }
 
-        static VisualElement Say(string text) => Ui.Text(text, "sheet-text", "wrap");
+        // ---------- Cada coisa ----------
 
-        Item ProblemItem(Problem p) => new Item
+        Item ProblemItem(Problem p)
         {
-            id = "problem-" + problems.IndexOf(p), name = p.why, pic = p.e switch { Machine m => thumbs.Machine(m.bp), Turner t => thumbs.Turner(t.Turns), Inspector _ => thumbs.Inspector(), GlassPlant g => thumbs.Plant(g.kind), Checker _ => thumbs.Checker(), Sorter _ => thumbs.Sorter(), Oval _ => thumbs.Oval(), Dock { open: true } _ => thumbs.Load(), BufferRack _ => thumbs.Buffer(), Shelf s => thumbs.Rack(s.kind), Dock _ => thumbs.Dock(), LiftStation l => thumbs.Elevator(l.kind), _ => null }, icon = "truck",
-            state = () => ("no", "warn", p.why), click = p.go, on = p.e != null && p.e == shown
-        };
+            var i = p.e != null ? ItemOf(p.e) : new Item { name = p.name, icon = "truck", go = p.go };
+            (i.id, i.state, i.on) = ("problem-" + problems.IndexOf(p), () => ("no", "warn", p.why), p.e != null && p.e == shown);
+            if (i.same != null) i.same += p.why;
+            return i;
+        }
 
-        Item MachineItem(Machine m) => new Item
+        Item ItemOf(Entity e)
         {
-            id = "placed-machine-" + game.grid.entities.OfType<Machine>().ToList().IndexOf(m), name = NameOf(m), pic = thumbs.Machine(m.bp), state = () => StateOf(m), click = () => GoTo(m), on = shown == m
-        };
-
-        Item PumpItem(Pump p) => new Item
-        {
-            id = "placed-pump-" + game.grid.entities.OfType<Pump>().ToList().IndexOf(p), name = NameOf(p), pic = thumbs.Pump(), state = () => StateOf(p), click = () => GoTo(p), on = shown == p,
-            sheet = to => Cells(to, ("drop", "cor", () => Paints.Name(p.Ink)), ("gauge", "tinta", () => Ui.Litres(p.Litres)), ("route", "células de tubo", () => (game.tubes.At(p.cell) is Tube t ? game.tubes.Net(t).Count : 0).ToString()), ("bolt", "luz por dia", () => LightOf(p)))
-        };
-
-        Item VatItem(Vat v) => new Item
-        {
-            id = "placed-vat-" + game.grid.entities.OfType<Vat>().ToList().IndexOf(v), name = NameOf(v), pic = thumbs.Vat(v.kind), state = () => StateOf(v), click = () => GoTo(v), on = shown == v,
-            sheet = to => Cells(to, ("drop", "cor", () => (v.Ink >= 0 ? v.Ink : v.Recipe) is int ink && ink >= 0 ? InkName(ink) : "Nenhuma"), ("route", "dá tinta a", () => v.Feeds.ToString()), ("bolt", "luz por dia", () => LightOf(v)))
-        };
-
-        Item TurnerItem(Turner t) => new Item
-        {
-            id = "placed-turner-" + game.grid.entities.OfType<Turner>().ToList().IndexOf(t), name = NameOf(t), pic = thumbs.Turner(t.Turns), state = () => StateOf(t), click = () => GoTo(t), on = shown == t,
-            sheet = to => Cells(to, ("rot", "roda", () => Turner.Names[t.Turns]), ("box", "rodadas", () => t.Made.ToString("N0", Pt)), ("bolt", "luz por dia", () => LightOf(t)))
-        };
-
-        Item InspectorItem(Inspector v) => new Item
-        {
-            id = "placed-inspector-" + game.grid.entities.OfType<Inspector>().ToList().IndexOf(v), name = NameOf(v), pic = thumbs.Inspector(), state = () => StateOf(v), click = () => GoTo(v), on = shown == v
-        };
-
-        Item CheckerItem(Checker k) => new Item
-        {
-            id = "placed-checker-" + game.grid.entities.OfType<Checker>().ToList().IndexOf(k), name = NameOf(k), pic = thumbs.Checker(), state = () => StateOf(k), click = () => GoTo(k), on = shown == k,
-            sheet = to => Cells(to, ("coin", "vendidas", () => k.log.Count(true, 0).ToString("N0", Pt)), ("shelf", "no armazém", () => k.log.Count(true, 1).ToString("N0", Pt)), ("trash", "no lixo", () => k.log.Count(true, 2).ToString("N0", Pt)))
-        };
-
-        Item SorterItem(Sorter k) => new Item
-        {
-            id = "placed-sorter-" + game.grid.entities.OfType<Sorter>().ToList().IndexOf(k), name = NameOf(k), pic = thumbs.Sorter(), state = () => StateOf(k), click = () => GoTo(k), on = shown == k,
-            sheet = to => Cells(to, ("left", "esquerda", () => k.By[Sorter.Left].ToString("N0", Pt)), ("up", "em frente", () => k.By[Sorter.Front].ToString("N0", Pt)), ("right", "direita", () => k.By[Sorter.Right].ToString("N0", Pt)))
-        };
-
-        Item PlantItem(GlassPlant g) => new Item
-        {
-            id = "placed-plant-" + game.grid.entities.OfType<GlassPlant>().ToList().IndexOf(g), name = NameOf(g), pic = thumbs.Plant(g.kind), state = () => StateOf(g), click = () => GoTo(g), on = shown == g,
-            sheet = to => Cells(to, g.Cools ? ("cold", "arrefecidas", () => g.Made.ToString("N0", Pt)) : ("box", "areia na caixa", () => g.Ready ? "Cheia" : $"{g.Ground:0.0} de {GlassPlant.Box}"),
-                ("recycle", g.Cools ? "segundos no túnel" : "peças moídas", () => g.Cools ? "4" : g.Made.ToString("N0", Pt)), ("bolt", "luz por dia", () => LightOf(g)))
-        };
-
-        Item BinItem(Bin b) => new Item
-        {
-            id = "placed-bin-" + game.grid.entities.OfType<Bin>().ToList().IndexOf(b), name = NameOf(b), pic = thumbs.Bin(), state = () => StateOf(b), click = () => GoTo(b), on = shown == b,
-            sheet = to => Cells(to, ("trash", "peças fora", () => b.Gone.ToString("N0", Pt)), ("bolt", "luz por dia", () => LightOf(b)))
-        };
+            string Whole(int n) => n.ToString("N0", Pt);
+            int At<T>() where T : Entity => game.grid.entities.OfType<T>().ToList().IndexOf((T)e);
+            var light = ("Luz por dia", (Func<string>)(() => LightOf(e)));
+            var i = new Item { name = NameOf(e), state = () => StateOf(e), go = () => GoTo(e), on = shown == e, fix = () => FixOf(e) };
+            i.open = () => { if (e is Machine mine) { OpenMachine(mine, Window.Machine); return; } CloseDrawer(); ShowCard(e); };
+            switch (e)
+            {
+                case Machine m:
+                    (i.id, i.pic, i.same, i.all) = ("placed-machine-" + At<Machine>(), () => thumbs.Machine(m.bp), "machine" + (m.bp.IsBooth ? "booth" : m.bp.id), m.bp.name);
+                    var pace = ("Por minuto", (Func<string>)(() => PaceOf(m).ToString()));
+                    var made = ("Feitas", (Func<string>)(() => Whole(m.Made)));
+                    i.facts = m.HasArm ? new (string, Func<string>)[] { pace, made, ("Braço", () => Balance.WearNames[Balance.WearState(m.Wear)]) } : new (string, Func<string>)[] { pace, made, light };
+                    break;
+                case Pump p:
+                    (i.id, i.pic) = ("placed-pump-" + At<Pump>(), () => thumbs.Pump());
+                    i.facts = new (string, Func<string>)[] { ("Cor", () => Paints.Name(p.Ink)), ("Tubo", () => (game.tubes.At(p.cell) is Tube t ? game.tubes.Net(t).Count : 0) + " células"), light };
+                    break;
+                case Vat v:
+                    (i.id, i.pic) = ("placed-vat-" + At<Vat>(), () => thumbs.Vat(v.kind));
+                    i.facts = new (string, Func<string>)[] { ("Cor", () => (v.Ink >= 0 ? v.Ink : v.Recipe) is int ink && ink >= 0 ? InkName(ink) : "Nenhuma"), ("Dá tinta a", () => v.Feeds.ToString()), light };
+                    break;
+                case Turner t:
+                    (i.id, i.pic, i.same, i.all) = ("placed-turner-" + At<Turner>(), () => thumbs.Turner(t.Turns), "turner" + t.Turns, "Mesa de rodar");
+                    i.facts = new (string, Func<string>)[] { ("Roda", () => Turner.Names[t.Turns]), ("Rodadas", () => Whole(t.Made)), light };
+                    break;
+                case Feeder f:
+                    (i.id, i.pic, i.same, i.all) = ("placed-feeder-" + At<Feeder>(), () => thumbs.Feeder(), "feeder", "Fontes de material");
+                    i.facts = new (string, Func<string>)[] { ("Largou", () => Whole(f.Sent)), ("Por minuto", () => f.PerMinute.ToString()) };
+                    break;
+                case SenseBox x:
+                    (i.id, i.pic, i.same, i.all) = ("placed-sense-" + At<SenseBox>(), () => thumbs.Sense(x.sense.kind), "sense" + x.sense.kind, Sense.Names[(int)x.sense.kind]);
+                    i.facts = new (string, Func<string>)[] { ("Usado por", () => UsersOf(x.sense).Count.ToString()) };
+                    break;
+                case Inspector v:
+                    (i.id, i.pic) = ("placed-inspector-" + At<Inspector>(), () => thumbs.Inspector());
+                    i.facts = new (string, Func<string>)[] { light };
+                    break;
+                case Checker k:
+                    (i.id, i.pic) = ("placed-checker-" + At<Checker>(), () => thumbs.Checker());
+                    i.facts = new (string, Func<string>)[] { ("Vendidas", () => Whole(k.log.Count(true, 0))), ("No armazém", () => Whole(k.log.Count(true, 1))), ("No lixo", () => Whole(k.log.Count(true, 2))) };
+                    break;
+                case Sorter k:
+                    (i.id, i.pic) = ("placed-sorter-" + At<Sorter>(), () => thumbs.Sorter());
+                    i.facts = new (string, Func<string>)[] { ("Esquerda", () => Whole(k.By[Sorter.Left])), ("Em frente", () => Whole(k.By[Sorter.Front])), ("Direita", () => Whole(k.By[Sorter.Right])) };
+                    break;
+                case Gear g:
+                    (i.id, i.pic, i.same, i.all) = ("placed-gear-" + At<Gear>(), () => thumbs.Gear(g.kind), "gear" + g.kind, Gear.Names[(int)g.kind]);
+                    i.facts = g is Skip skip ? new (string, Func<string>)[] { ("Lá dentro", () => $"{skip.Count} de {Skip.Room}"), ("Já rendeu", () => Ui.Euro(skip.Earned)) }
+                        : g is OffcutRack rack ? new (string, Func<string>)[] { ("Guardadas", () => $"{rack.Count} de {OffcutRack.Room}"), ("Material", () => rack.Of?.ToString() ?? "Nenhum") } : g is Packing pack ? new (string, Func<string>)[] { ("Caixas", () => Whole(pack.Boxes)), ("Na palete", () => $"{pack.Stacked} de {pack.Per}"), ("Já rendeu", () => Ui.Euro(pack.Earned)), light } : new (string, Func<string>)[0];
+                    break;
+                case GlassPlant g:
+                    (i.id, i.pic) = ("placed-plant-" + At<GlassPlant>(), () => thumbs.Plant(g.kind));
+                    i.facts = g.Dries ? new (string, Func<string>)[] { ("Secas", () => Whole(g.Made)), ("No túnel", () => "4 s"), light } : g.Cools ? new (string, Func<string>)[] { ("Arrefecidas", () => Whole(g.Made)), ("No túnel", () => "4 s"), light } : new (string, Func<string>)[] { ("Areia na caixa", () => g.Ready ? "Cheia" : $"{g.Ground:0.0} de {GlassPlant.Box}"), ("Moídas", () => Whole(g.Made)), light };
+                    break;
+                case Bin b:
+                    (i.id, i.pic, i.same, i.all) = ("placed-bin-" + At<Bin>(), () => thumbs.Bin(), "bin", "Lixos");
+                    i.facts = new (string, Func<string>)[] { ("Peças fora", () => Whole(b.Gone)), light };
+                    break;
+                case BufferRack r:
+                    (i.id, i.pic) = ("placed-rack-" + At<BufferRack>(), () => thumbs.Buffer());
+                    i.facts = new (string, Func<string>)[] { ("Guardadas", () => r.Kept.ToString()), ("Cabem", () => r.Room.ToString()), light };
+                    break;
+                case Crossover x:
+                    (i.id, i.pic, i.name, i.same, i.all) = ("placed-cross-" + At<Crossover>(), () => thumbs.Cross(x.kind), Crossover.Names[(int)x.kind], "cross" + x.kind, Crossover.Names[(int)x.kind]);
+                    i.facts = new (string, Func<string>)[] { ("Passaram", () => Whole(x.Made)), light };
+                    break;
+                case Oval o:
+                    (i.id, i.pic) = ("placed-oval-" + At<Oval>(), () => thumbs.Oval());
+                    i.facts = new (string, Func<string>)[] { ("Às voltas", () => $"{o.Count} de {o.Capacity}"), ("Saídas", () => o.Exits.Count.ToString()), ("Já saíram", () => Whole(o.Exits.Sum(a => a.Sent))) };
+                    break;
+                case LiftStation l:
+                    (i.id, i.pic, i.name) = ("placed-lift-" + At<LiftStation>(), () => thumbs.Elevator(l.kind), Lift.Names[(int)l.kind]);
+                    i.facts = new (string, Func<string>)[] { ("Níveis", () => l.Levels.ToString()), ("Leva agora", () => l.Carrying.ToString()), ("Por minuto", () => Mathf.RoundToInt(l.Rate).ToString()) };
+                    break;
+                case Shelf s:
+                    (i.id, i.name, i.pic) = ("placed-shelf-" + game.warehouse.shelves.IndexOf(s), s.endless ? s.kind.substance + ", sem fim" : "Estante de " + RawLoad.Name(s.kind).ToLower(), () => thumbs.Rack(s.kind));
+                    i.facts = s.endless ? new (string, Func<string>)[] { ("Tem", (Func<string>)(() => "Sem fim")) } : new (string, Func<string>)[] { ("Na estante", () => $"{s.Count} de {Shelf.Capacity}"), ("Mínimo", () => game.Restock ? s.least.ToString() : "–"), ("A caminho", () => game.warehouse.Outside(s.kind).ToString()) };
+                    break;
+                case Dock d:
+                    (i.id, i.pic) = ("placed-dock-" + game.warehouse.docks.IndexOf(d), () => d.open ? thumbs.Load() : thumbs.Dock());
+                    i.facts = new (string, Func<string>)[] { ("Na mesa", () => $"{d.Count} de {Warehouse.LoadSize}"), ("Nas estantes", () => d.open && d.Count == 0 ? "–" : game.warehouse.Unlimited(d.Wanted) ? "Sem fim" : game.warehouse.Stored(d.Wanted).ToString()), ("Já mandou", () => Whole(d.Sent)) };
+                    break;
+                default: return null;
+            }
+            return i;
+        }
 
         Item LineItem(BeltLine l)
         {
-            int i = beltLines.IndexOf(l);
-            return new Item
+            var i = new Item
             {
-                id = "belt-line-" + i, name = l.name, count = l.belts.Count.ToString(), pic = thumbs.Belt(l.belts[0].kind), state = () => l.belts.Exists(b => b.removed) ? ("hm", "pause", "") : StateOf(l.belts),
-                on = Belts is List<Belt> now && now.Exists(l.belts.Contains),
-                click = () =>
-                {
-                    var b = l.belts[l.belts.Count / 2];
-                    GoTo(b);
-                },
-                sheet = to =>
-                {
-                    Cells(to, ("belt", "tapetes", () => l.belts.Count.ToString()), ("gauge", "células/s", () => Range(l.belts, b => b.Speed, v => v.ToString("0.0", Pt))), ("bolt", "luz por dia", () => LightOf(l.belts.ToArray())));
-                    // Dar nome a uma linha faz dela um grupo.
-                    to.Add(NameField("belt-line-name", l.name, Groups.NameLength, t =>
-                    {
-                        if (l.group != null) game.RenameGroup(l.group, t);
-                        else if (t.Trim() != "") game.build.SelectGroup(game.GroupBelts(l.belts, t));
-                        RefreshDrawer(true);
-                    }));
-                    to.Add(LiveText(drawerLive, () => l.belts.Exists(b => b.removed) ? "" : TroubleOf(l.belts), "sheet-bad", "wrap"));
-                }
+                id = "belt-line-" + beltLines.IndexOf(l), name = l.name, count = l.belts.Count.ToString(), pic = () => thumbs.Belt(l.belts[0].kind), state = () => l.belts.Exists(b => b.removed) ? ("hm", "pause", "") : StateOf(l.belts),
+                on = Belts is List<Belt> now && now.Exists(l.belts.Contains), go = () => GoTo(l.belts[l.belts.Count / 2]), fix = () => l.belts.Exists(b => b.removed) ? default : FixOf(l.belts), open = CloseDrawer
             };
+            i.facts = new (string, Func<string>)[] { ("Células", () => l.belts.Count.ToString()), ("Células por segundo", () => Range(l.belts, b => b.Speed, v => v.ToString("0.0", Pt))), ("Luz por dia", (Func<string>)(() => LightOf(l.belts.ToArray()))) };
+            // Dar nome a uma linha faz dela um grupo.
+            i.field = () => NameField("belt-line-name", l.name, Groups.NameLength, t =>
+            {
+                if (l.group != null) game.RenameGroup(l.group, t);
+                else if (t.Trim() != "") game.build.SelectGroup(game.GroupBelts(l.belts, t));
+                RefreshDrawer(true);
+            });
+            return i;
         }
 
-        Item CrossItem(Crossover x) => new Item
-        {
-            id = "placed-cross-" + game.grid.entities.OfType<Crossover>().ToList().IndexOf(x), name = Crossover.Names[(int)x.kind], pic = thumbs.Cross(x.kind), state = () => StateOf(x), click = () => GoTo(x), on = shown == x,
-            sheet = to => Cells(to, ("box", "peças passadas", () => x.Made.ToString("N0", Pt)), ("bolt", "luz por dia", () => LightOf(x)))
-        };
-
-        Item OvalItem(Oval o) => new Item
-        {
-            id = "placed-oval-" + game.grid.entities.OfType<Oval>().ToList().IndexOf(o), name = NameOf(o), pic = thumbs.Oval(), state = () => StateOf(o), click = () => GoTo(o), on = shown == o,
-            sheet = to => Cells(to, ("box", "às voltas", () => $"{o.Count}/{o.Capacity}"), ("right", "saídas", () => o.Exits.Count.ToString()), ("play", "já saíram", () => o.Exits.Sum(e => e.Sent).ToString("N0", Pt)))
-        };
-
-        Item LiftItem(LiftStation l) => new Item
-        {
-            id = "placed-lift-" + game.grid.entities.OfType<LiftStation>().ToList().IndexOf(l), name = Lift.Names[(int)l.kind], pic = thumbs.Elevator(l.kind), state = () => StateOf(l), click = () => GoTo(l), on = shown == l,
-            sheet = to =>
-            {
-                Cells(to, ("lift", Lift.OneWay(l.kind) ? l.down ? "só desce" : "só sobe" : "sobe e desce", () => l.Levels + " níveis"), ("box", "leva agora", () => l.Carrying.ToString()), ("bolt", "luz por dia", () => LightOf(l)));
-                Cells(to, ("play", "peças por min", () => Mathf.RoundToInt(l.Rate).ToString()), ("gear", "desgaste", () => Mathf.RoundToInt(l.wear * 100) + "%"), ("coin", "devolve", () => Ui.Euro(l.Refund)));
-                to.Add(LiveText(drawerLive, () => TroubleOf(l), "sheet-text", "wrap"));
-            }
-        };
-
-        /// <summary>Uma linha guardada. Não está na fábrica: por isso é a única com botões na ficha.</summary>
+        /// <summary>Uma linha guardada. Não está na fábrica: põe-se, vende-se e muda-se-lhe o nome na faixa.</summary>
         Item StoredItem(StoredLine l)
         {
-            int i = game.lines.all.IndexOf(l);
+            int n = game.lines.all.IndexOf(l);
             return new Item
             {
-                id = "line-" + i, name = l.name, count = "guardada", pic = Plan(l), state = () => ("hm", "box", "Guardada"), on = chosenLine == l,
-                click = () => { var was = chosenLine; if (game.build.Mode != BuildMode.Select) game.build.SetMode(BuildMode.Select); Let(); chosenLine = was == l ? null : l; RefreshDrawer(true); },
-                sheet = to =>
-                {
-                    Cells(to, ("list", "células", () => $"{l.size.x} × {l.size.y}"), ("coin", "valor", () => Ui.Euro(l.Value)));
-                    to.Add(NameField("line-name", l.name, 28, t => { game.RenameLine(l, t); RefreshDrawer(true); }));
-                    to.Add(Say(l.Contents + "."));
-                    var row = Ui.Box("row");
-                    var put = Ui.IconButton("move", "Pôr na fábrica", () => game.build.StartLine(l), 16, "small", "primary", "grow");
-                    put.name = "line-put-" + i;
-                    row.Add(put);
-                    var sell = Ui.IconButton("trash", "Vender", () => { game.SellLine(l); chosenLine = null; RefreshDrawer(true); }, 16, "small", "red", "sheet-sell");
-                    sell.name = "line-sell-" + i;
-                    row.Add(sell);
-                    to.Add(row);
-                }
+                id = "line-" + n, name = l.name, pic = () => Plan(l), state = () => ("hm", "box", "Guardada: " + l.Contents), on = chosenLine == l,
+                go = () => { var was = chosenLine; if (game.build.Mode != BuildMode.Select) game.build.SetMode(BuildMode.Select); Let(); chosenLine = was == l ? null : l; RefreshDrawer(true); },
+                facts = new (string, Func<string>)[] { ("Tamanho", () => $"{l.size.x} × {l.size.y}"), ("Valor", (Func<string>)(() => Ui.Euro(l.Value))) },
+                field = () => NameField("line-name", l.name, 28, t => { game.RenameLine(l, t); RefreshDrawer(true); }),
+                more = new (string, string, string, Action)[] { ("line-sell-" + n, "trash", "Vender", (Action)(() => { game.SellLine(l); chosenLine = null; RefreshDrawer(true); })), ("line-put-" + n, "move", "Pôr na fábrica", () => { CloseDrawer(); game.build.StartLine(l); }) }
             };
         }
-
-        Item ShelfItem(Shelf s) => new Item
-        {
-            id = "placed-shelf-" + game.warehouse.shelves.IndexOf(s), name = s.endless ? s.kind.substance + ", sem fim" : Capital(RawLoad.Name(s.kind)), pic = thumbs.Rack(s.kind), state = () => StateOf(s), fill = () => s.Count / (float)Shelf.Capacity, click = () => GoTo(s), on = shown == s,
-            sheet = to =>
-            {
-                if (s.endless) { to.Add(Say("Nunca acaba, e dá qualquer forma deste material.")); return; }
-                Cells(to, ("shelf", "na estante", () => $"{s.Count}/{Shelf.Capacity}"), ("min", "mínimo", () => game.Restock ? s.least.ToString() : "–"), ("truck", "a caminho", () => game.warehouse.Outside(s.kind).ToString()));
-                to.Add(Say(UsedBy(s.kind) is string at ? Capital(at) + "." : "Nenhuma entrada recebe este material."));
-                if (!game.Restock) return;
-                to.Add(Say("Repor quando houver menos de"));
-                var row = Ui.Box("row", "sheet-least");
-                LeastButtons(row, s, () => { RefreshDrawer(true); if (strip == Strip.Least) RefreshStrip(); });
-                to.Add(row);
-            }
-        };
-
-        Item DockItem(Dock d) => new Item
-        {
-            id = "placed-dock-" + game.warehouse.docks.IndexOf(d), name = game.warehouse.NameOf(d), pic = d.open ? thumbs.Load() : thumbs.Dock(), state = () => StateOf(d), click = () => GoTo(d), on = shown == d,
-            sheet = to =>
-            {
-                Cells(to, ("box", "na mesa", () => $"{d.Count}/{Warehouse.LoadSize}"), ("shelf", "nas estantes", () => d.open && d.Count == 0 ? "–" : game.warehouse.Unlimited(d.Wanted) ? "sem fim" : game.warehouse.Stored(d.Wanted).ToString()), ("play", "já passaram", () => d.Sent.ToString()));
-                to.Add(LiveText(drawerLive, () => !d.open ? "Recebe " + RawLoad.Name(d.Wanted) + "." : d.Count == 0 ? "Vazia. Aceita qualquer material." : "Tem " + RawLoad.Name(d.Wanted) + ".", "sheet-text", "wrap"));
-            }
-        };
 
         Item TruckItem(Forklift f) => new Item
         {
-            id = "placed-truck-" + game.warehouse.trucks.IndexOf(f), name = game.warehouse.NameOf(f), pic = thumbs.Truck(f.type), state = () => StateOf(f), on = shownTruck == f,
-            click = () =>
+            id = "placed-truck-" + game.warehouse.trucks.IndexOf(f), name = game.warehouse.NameOf(f), pic = () => thumbs.Truck(f.type), state = () => StateOf(f), on = shownTruck == f,
+            go = () =>
             {
                 game.ShowLevel(0);
                 game.rig.LookAt(f.Position, 17);
                 ShowTruck(f);
             },
-            sheet = to =>
-            {
-                Cells(to, ("route", "trajeto", () => f.track.Any ? "sim" : "livre"), ("box", "leva", () => f.Load is RawLoad l ? l.count.ToString() : "0"), ("wrench", "por dia", () => Ui.Euro(Mathf.RoundToInt((float)Balance.ForkliftUpkeep))));
-                to.Add(LiveText(drawerLive, () => game.warehouse.About(f), "sheet-text", "wrap"));
-                to.Add(LiveText(drawerLive, () => "Cais: " + game.warehouse.yard.Doing, "sheet-text", "wrap"));
-            }
+            open = () => { CloseDrawer(); ShowTruck(f); },
+            facts = new (string, Func<string>)[] { ("Trajeto", () => f.track.Any ? "Desenhado" : "Livre"), ("Leva", () => f.Load is RawLoad l ? l.count.ToString() : "0"), ("Por dia", (Func<string>)(() => Ui.Euro(Mathf.RoundToInt((float)Balance.ForkliftUpkeep)))) }
         };
 
         Item ZoneItem(ZoneData z)
         {
-            int i = game.zones.all.IndexOf(z);
-            var colour = Ui.Box("zone-pic");
-            colour.style.backgroundColor = Pal.Get(Zones.Colors[z.color].pal);
+            int n = game.zones.all.IndexOf(z);
             return new Item
             {
-                id = "zone-see-" + i, name = z.name, pic = colour, count = $"{z.size.x} × {z.size.y}", state = () => ZoneOff(z) ? ("hm", "pause", "Desligada") : ("ok", "check", ""), on = shownZone == z,
-                click = () =>
+                id = "zone-see-" + n, name = z.name, state = () => ZoneOff(z) ? ("hm", "pause", "Desligada") : ("ok", "play", $"{z.size.x} × {z.size.y} células"), on = shownZone == z,
+                pic = () =>
+                {
+                    var colour = Ui.Box();
+                    colour.style.backgroundColor = Pal.Get(Zones.Colors[z.color].pal);
+                    var hold = Ui.Box();
+                    (hold.style.alignItems, hold.style.justifyContent) = (Align.Center, Justify.Center);
+                    (colour.style.width, colour.style.height) = (36, 36);
+                    Round(colour, 6);
+                    hold.Add(colour);
+                    return hold;
+                },
+                go = () =>
                 {
                     game.ShowLevel(z.level);
                     game.rig.LookAt(new Vector3(z.Rect.center.x - 0.5f, z.level * Lift.LevelHeight, z.Rect.center.y - 0.5f), Mathf.Max(17, Mathf.Max(z.size.x, z.size.y) * 2));
                     ShowZone(z);
                 },
-                sheet = to =>
-                {
-                    Cells(to, ("arm", "máquinas", () => game.grid.entities.FindAll(e => e is Machine && z.Has(e.cells[0])).Count.ToString()), ("bolt", "luz por dia", () => Ui.Euro(game.accounts.PowerOf(z.level, z.Rect))), ("floor", "células", () => (z.size.x * z.size.y).ToString()));
-                    to.Add(NameField("zone-rename-" + i, z.name, Zones.NameLength, t => { game.RenameZone(z, t); game.zones.Show(z); RefreshDrawer(true); }));
-                    static string Day(ZoneDay d) => $"{(d.made == 1 ? "1 peça" : d.made + " peças")}, {Ui.Euro(Mathf.RoundToInt((float)d.light))} de luz{(d.Idle < 0 ? "" : $", {Mathf.RoundToInt((float)d.Idle * 100)}% parada")}";
-                    to.Add(LiveText(drawerLive, () => "Hoje: " + Day(z.today), "sheet-text", "wrap"));
-                    if (game.accounts.Today.day > 1) to.Add(LiveText(drawerLive, () => "Ontem: " + Day(z.last), "sheet-text", "wrap"));
-                }
+                open = () => { CloseDrawer(); ShowZone(z); },
+                facts = new (string, Func<string>)[] { ("Peças hoje", () => z.today.made.ToString("N0", Pt)), ("Ontem", () => game.accounts.Today.day > 1 ? z.last.made.ToString("N0", Pt) : "–"), ("Máquinas", () => game.grid.entities.FindAll(e => e is Machine && z.Has(e.cells[0])).Count.ToString()), ("Luz por dia", (Func<string>)(() => Ui.Euro(game.accounts.PowerOf(z.level, z.Rect)))) },
+                field = () => NameField("zone-rename-" + n, z.name, Zones.NameLength, t => { game.RenameZone(z, t); game.zones.Show(z); RefreshDrawer(true); })
             };
         }
     }

@@ -16,7 +16,7 @@ namespace Factory
         /// <summary>Passo novo: um retângulo ao meio, de cima.</summary>
         public static ToolStep Step() => new ToolStep { type = ToolType.Fresa, mill = MillMode.Marca, path = MillPath.Retangulo, form = MillTip.Direita, diameter = Wide, depth = Deep, size = new Vector3(0.5f, 0.8f, 0.5f) };
 
-        public static bool Works(Substance m) => m is Substance.Vidro or Substance.Ferro or Substance.Alumínio;
+        public static bool Works(Substance m) => m is Substance.Vidro or Substance.Ferro or Substance.Alumínio or Substance.Cobre;
 
         public static StepResult Apply(PartShape shape, ToolStep s)
         {

@@ -29,7 +29,7 @@ namespace Factory
 
         public static RobotArm For(MachineBlueprint bp, Transform parent) 
         {
-            if (bp.IsFurnace || bp.IsGlass) return null;
+            if (bp.IsFurnace || bp.IsGlass || bp.IsPlastic) return null;
             var a = new RobotArm(bp.color, parent, bp.IsAssembler);
             if (bp.IsBooth) a.root.localPosition = Vector3.forward * Booth.Off;
             return a;

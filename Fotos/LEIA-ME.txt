@@ -5,3 +5,9 @@ ambientCG.com: Wood096, TreeEnd001, Metal009, Metal050C, Plastic018B
 ProjectSetup.RealPhotos transforma-as nas texturas do jogo. Não entram no executável.
 
 betao.jpg e tijolo.jpg são imagens geradas por IA para este jogo: a superfície do betão e do tijolo das paredes.
+
+Juntas a 29 de dezembro de 2026, também de ambientCG.com (CC0), versão 1K-JPG:
+Rubber004 (borracha), Metal032 (chapa zincada), Metal046A (ferro fundido pintado), Metal027 (preto pintado a pó),
+Plastic012A (plástico com grão), Concrete016 (betão claro, ainda por usar no chão).
+RealPhotoSkins.Make (Assets/Editor) transforma-as em cópias dos materiais, em Resources/MatsPhoto, que só o mapa de testes usa.
+Corre-se à parte: Unity -batchmode -quit -executeMethod Factory.EditorTools.RealPhotoSkins.Make

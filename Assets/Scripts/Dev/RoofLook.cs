@@ -36,7 +36,7 @@ namespace Factory
             }
             g.SetLevels(2);
             yield return Wait(0.8f);
-            foreach (var (name, at, yaw, pitch) in new[] { ("dois_andares", new Vector3(2, 0, 6), 60f, -14f), ("dois_pique", new Vector3(14, 0, 8), 20, -40) })
+            foreach (var (name, at, yaw, pitch) in new[] { ("dois_andares", new Vector3(2, 0, 6), 60f, -14f), ("dois_pique", new Vector3(14, 0, 8), 20, -40), ("dois_longe", new Vector3(3, 0, 20), 120, -4) })
             {
                 w.Put(at, yaw, pitch);
                 yield return Wait(0.5f);

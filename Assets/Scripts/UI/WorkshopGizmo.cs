@@ -118,7 +118,7 @@ namespace Factory
         Dial Num(string name) => numbers.Q<Dial>("num-" + name) is { put: not null } d ? d : null;
 
         /// <summary>A ponta entra ao longo deste eixo: mudar a posição nele não muda o corte.</summary>
-        static bool Idle(ToolStep s, int a) => s.type is ToolType.Fresa or ToolType.Broca && Mathf.Abs(s.Direction[a]) > 0.99f;
+        static bool Idle(ToolStep s, int a) => s.type == ToolType.Enrolar ? a != s.axis : s.type is ToolType.Fresa or ToolType.Broca && Mathf.Abs(s.Direction[a]) > 0.99f;
 
         /// <summary>O sítio onde o acessório trabalha, no mundo. Na fresa e na broca é à face da peça.</summary>
         Vector3 WorkPoint()
@@ -213,6 +213,7 @@ namespace Factory
                             Box("Diâmetro", mid, across, 0.5f, true);
                             Box("Bico", mid + Units[s.axis] * shown.size[s.axis] * 0.5f * S, across, 0.5f);
                             break;
+                        case ToolType.Enrolar: Box("Largura", o, Units[s.axis], 0.5f, true); break;
                         case ToolType.Prensa: Box("Altura final", mid + Vector3.down * half, Vector3.up, 1); break;
                         case ToolType.Molde:
                             Box("Altura", mid + Vector3.down * half, Vector3.up, 1);

@@ -99,7 +99,7 @@ namespace Factory
             foreach (var (shape, from) in Coming(b))
             {
                 if (Refuses(b.kind, shape) is string no) return $"Atenção, há peças que vão parar antes deste tapete: {no}.";
-                wears ??= Wears(b.kind, b.resist, shape, from is Machine m && m.bp.IsFurnace && (m.OutCell(0) == b.cell || m.OutCell(1) == b.cell) ? Balance.OvenHeat : 20);
+                wears ??= Wears(b.kind, b.resist, shape, from is Machine m && (m.bp.IsFurnace || m.bp.IsPlastic) && (m.OutCell(0) == b.cell || m.OutCell(1) == b.cell) ? m.bp.IsPlastic ? Plastic.Heat : Balance.OvenHeat : 20);
             }
             return wears == null ? null : $"Atenção, as peças passam, mas {wears}.";
         }

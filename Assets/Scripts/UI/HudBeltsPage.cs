@@ -14,9 +14,9 @@ namespace Factory
     {
         // ---------- A fila ----------
 
-        /// <summary>0 são os tapetes, 1 os cantos, 2 os cruzamentos, 3 os elevadores e 4 o tapete oval.</summary>
+        /// <summary>0 são os tapetes, 1 os cantos, 2 os cruzamentos, 3 os elevadores, 4 o tapete oval e 5 os acessórios.</summary>
         int beltTab;
-        static readonly string[] BeltTabs = { "Tapetes", "Cantos", "Cruzar", "Elevadores", "Oval" }, BeltTabIcons = { "belt", "corner", "plus", "lift", "rot" };
+        static readonly string[] BeltTabs = { "Tapetes", "Cantos", "Cruzar", "Elevadores", "Oval", "Acessórios" }, BeltTabIcons = { "belt", "corner", "plus", "lift", "rot", "gauge" };
         /// <summary>Os nomes que cabem num cartão. Por cima fica o nome por inteiro.</summary>
         static readonly string[] ShortKinds = { "Simples", "Borracha", "Rolos", "Roldanas", "Lâminas", "Malha", "Modular" };
         static readonly string[] ShortCorners = { "Curva", "Elevação", "Prato", "Esferas", "Braço" };
@@ -26,10 +26,10 @@ namespace Factory
         };
         static readonly Color Fine = new Color32(0x6E, 0xCF, 0x85, 255), Wrong = new Color32(0xFF, 0x84, 0x74, 255);
 
-        bool Filed => strip is Strip.Machines or Strip.Belts or Strip.Change;
+        bool Filed => strip is Strip.Machines or Strip.Belts or Strip.Change or Strip.Store or Strip.Space or Strip.Orders;
 
         /// <summary>O separador do que se tem na mão.</summary>
-        int TabInHand => game.build.Mode switch { BuildMode.Cross => 2, BuildMode.Lift => 3, BuildMode.Oval or BuildMode.Load => 4, _ => 0 };
+        int TabInHand => game.build.Mode switch { BuildMode.Cross => 2, BuildMode.Lift => 3, BuildMode.Oval or BuildMode.Load => 4, BuildMode.Gauge or BuildMode.Sense => 5, _ => 0 };
 
         /// <summary>O que se escolhe na fila fica logo na mão, e a fila continua aberta até o rato sair dela.</summary>
         void Grip(Action pick)
@@ -49,6 +49,7 @@ namespace Factory
                 else if (tab == 2 && build.Mode != BuildMode.Cross) build.StartCross(build.CrossInHand);
                 else if (tab == 3 && build.Mode != BuildMode.Lift) build.SetMode(BuildMode.Lift);
                 else if (tab == 4 && TabInHand != 4) build.SetMode(BuildMode.Oval);
+                else if (tab == 5 && TabInHand != 5) build.SetMode(BuildMode.Gauge);
             });
         }
 
@@ -161,6 +162,17 @@ namespace Factory
                     _ => "Ocupa 1 célula."
                 });
             }
+            else if (beltTab == 5)
+            {
+                if (build.Mode == BuildMode.Sense)
+                {
+                    Tell(null, Words, build.SenseInHand == SenseKind.Laser ? "Um laser que atravessa o tapete. Liga quando há uma peça à frente, ou só quando ela lá fica parada."
+                        : build.SenseInHand == SenseKind.Contador ? "Conta as peças que passam e liga quando chega ao número que escolheres." : "Olha para cada peça que passa e liga quando é a que procuras: material, cor, forma ou peça do pedido.");
+                    Tell(null, Faint, "Clica na célula onde o queres. R passa-o para o outro lado. As máquinas esperam por ele no Automático delas.");
+                }
+                else Tell(null, Words, "Um ecrã preso à berma do tapete. Mostra a velocidade e as peças que passam por minuto, e lê-se dos dois lados.");
+                if (build.Mode != BuildMode.Sense) Tell(null, Faint, "Clica na célula onde o queres. R passa-o para o outro lado. Outro clique num ecrã tira-o.");
+            }
             else if (beltTab == 4)
             {
                 bool load = build.Mode == BuildMode.Load;
@@ -218,11 +230,11 @@ namespace Factory
             var row = Ui.Box("row");
             row.name = "belt-cards";
             row.style.justifyContent = Justify.Center;
-            void Card(string id, string name, string price, VisualElement pic, bool on, Action choose, string tip = null)
+            void Card(string id, string name, string price, VisualElement pic, bool on, Action choose, string full = null)
             {
                 // Outra vez no que já está escolhido: vai para o chão.
                 var c = Tap(id, () => { if (on && held) CloseStrip(); else choose(); }, on ? Gold : Dark, on ? Gold : Dark, D(15));
-                (c.style.width, c.style.height, c.style.flexDirection, c.style.alignItems, c.style.justifyContent, c.style.overflow, c.tooltip) = (D(221), D(275), FlexDirection.Column, Align.Stretch, Justify.FlexStart, Overflow.Hidden, tip);
+                (c.style.width, c.style.height, c.style.flexDirection, c.style.alignItems, c.style.justifyContent, c.style.overflow, c.tooltip) = (D(221), D(275), FlexDirection.Column, Align.Stretch, Justify.FlexStart, Overflow.Hidden, Costs(full ?? name, price));
                 Border(c, D(3), on ? Gold : Edge);
                 if (on) c.AddToClassList("on");
                 else
@@ -232,24 +244,22 @@ namespace Factory
                 }
                 if (row.childCount > 0) c.style.marginLeft = D(14);
                 var back = Ui.Box();
-                (back.style.height, back.style.backgroundColor, back.style.flexShrink) = (D(172), Shade, 0);
+                (back.style.height, back.style.backgroundColor, back.style.flexShrink) = (D(207), Shade, 0);
                 pic.AddToClassList("piece-pic");
                 pic.style.bottom = 0;
+                Fill(pic);
                 back.Add(pic);
                 c.Add(back);
                 var l = Cut(Say(name, D(29), on ? Panel : (Color?)null));
                 (l.style.unityTextAlign, l.style.marginTop) = (TextAnchor.UpperCenter, D(11));
                 c.Add(l);
-                var p = Say(price, D(29), on ? Panel : Gold);
-                (p.style.unityTextAlign, p.style.marginTop) = (TextAnchor.UpperCenter, D(3));
-                c.Add(p);
                 row.Add(c);
             }
             if (beltTab == 0)
                 for (int i = 0; i < Conveyor.Names.Length; i++)
                 {
                     int ii = i;
-                    Card((change != null ? "group-kind-" : "belt-") + i, ShortKinds[i], Ui.Euro(Balance.BeltPrice((ConveyorKind)i)), thumbs.Belt((ConveyorKind)i), kind == i, () =>
+                    Card((change != null ? "group-kind-" : "belt-") + i, ShortKinds[i], Ui.Euro(Balance.BeltPrice((ConveyorKind)i)) + " por célula", thumbs.Surface((ConveyorKind)i), kind == i, () =>
                     {
                         if (change != null) { game.ChangeBelts(change, (ConveyorKind)ii, null); RefreshStrip(); RefreshBulk(true); }
                         else Grip(() => { build.Kind = (ConveyorKind)ii; if (build.Mode != BuildMode.Belt) build.SetMode(BuildMode.Belt); });
@@ -259,7 +269,7 @@ namespace Factory
                 for (int i = 0; i < ShortCorners.Length; i++)
                 {
                     int ii = i;
-                    Card((change != null ? "group-corner-" : "corner-") + i, ShortCorners[i], "Grátis", thumbs.Corner((CornerKind)i), corner == i, () =>
+                    Card((change != null ? "group-corner-" : "corner-") + i, ShortCorners[i], "Grátis", thumbs.Near(() => thumbs.Corner((CornerKind)ii)), corner == i, () =>
                     {
                         if (change != null) { game.ChangeBelts(change, null, (CornerKind)ii); RefreshStrip(); RefreshBulk(true); }
                         else Grip(() => { build.Corner = (CornerKind)ii; if (build.Mode != BuildMode.Belt) build.SetMode(BuildMode.Belt); });
@@ -267,17 +277,23 @@ namespace Factory
                 }
             else if (beltTab == 2)
                 foreach (var (id, cross, name) in Crosses)
-                    Card(id, name, Ui.Euro(Crossover.Price(cross)), thumbs.Cross(cross), build.CrossInHand == cross, () => Grip(() => build.StartCross(cross)));
+                    Card(id, name, Ui.Euro(Crossover.Price(cross)), thumbs.Near(() => thumbs.Cross(cross)), build.CrossInHand == cross, () => Grip(() => build.StartCross(cross)));
+            else if (beltTab == 5)
+            {
+                Card("belt-gauge", "Ecrã", Ui.Euro(Balance.GaugePrice), thumbs.Near(thumbs.Gauge), build.Mode != BuildMode.Sense, () => Grip(() => build.SetMode(BuildMode.Gauge)));
+                foreach (var k in new[] { SenseKind.Laser, SenseKind.Contador, SenseKind.Câmara })
+                    Card("belt-sense-" + (int)k, Sense.Names[(int)k], Ui.Euro(Sense.Price(k)), thumbs.Near(() => thumbs.Sense(k)), build.Mode == BuildMode.Sense && build.SenseInHand == k, () => Grip(() => build.StartSense(k)));
+            }
             else if (beltTab == 4)
             {
-                Card("oval-belt", "Tapete oval", Ui.Euro(Oval.Price(build.OvalLong)), thumbs.Oval(), build.Mode != BuildMode.Load, () => Grip(() => build.SetMode(BuildMode.Oval)));
-                Card("oval-load", "Área de carga", Ui.Euro(Balance.OvalTable), thumbs.Load(), build.Mode == BuildMode.Load, () => Grip(() => build.SetMode(BuildMode.Load)));
+                Card("oval-belt", "Tapete oval", Ui.Euro(Oval.Price(build.OvalLong)), thumbs.Near(thumbs.Oval), build.Mode != BuildMode.Load, () => Grip(() => build.SetMode(BuildMode.Oval)));
+                Card("oval-load", "Área de carga", Ui.Euro(Balance.OvalTable), thumbs.Near(thumbs.Load), build.Mode == BuildMode.Load, () => Grip(() => build.SetMode(BuildMode.Load)));
             }
             else
                 for (int i = 0; i < Lift.Names.Length; i++)
                 {
                     int ii = i;
-                    Card("lift-" + i, Lift.Names[i], Ui.Euro(Balance.LiftPrice((LiftKind)i, 2)), thumbs.Elevator((LiftKind)i), (int)build.Lifting == i, () => Grip(() =>
+                    Card("lift-" + i, Lift.Names[i], Ui.Euro(Balance.LiftPrice((LiftKind)i, 2)), thumbs.Near(() => thumbs.Elevator((LiftKind)ii)), (int)build.Lifting == i, () => Grip(() =>
                     {
                         build.Lifting = (LiftKind)ii;
                         if (build.Mode != BuildMode.Lift) build.SetMode(BuildMode.Lift);
@@ -292,13 +308,18 @@ namespace Factory
         readonly List<Action> bulkLive = new List<Action>();
 
         /// <summary>Uma linha escolhida com um clique, ou um elevador: têm um painel só deles.</summary>
-        bool Alone => opened == Window.None && game.build.Mode == BuildMode.Select && (shown is LiftStation { removed: false } || Belts != null && !Bulk);
+        bool Alone => opened == Window.None && game.build.Mode == BuildMode.Select && (shown is LiftStation { removed: false } or Shelf { removed: false } or Dock { removed: false, open: false } or BufferRack { removed: false } || shownTruck != null || shownZone != null || Belts != null && !Bulk);
 
         string AloneKey()
         {
             if (shown is LiftStation l) return $"lift{l.GetHashCode()}{l.level}{l.broken > 0}{l.wear > 0.005f}{l.Levels}{string.Join(",", Enumerable.Range(0, l.Levels).Select(l.Route))}";
+            if (shown is Shelf s) return $"shelf{s.GetHashCode()}{s.least}{game.Restock}";
+            if (shown is Dock d) return $"dock{d.GetHashCode()}{EntryKey(d)}";
+            if (shown is BufferRack r) return $"rack{r.GetHashCode()}{r.Mode}{r.off}";
+            if (shownTruck != null) return $"truck{shownTruck.GetHashCode()}";
+            if (shownZone != null) return $"zone{shownZone.id}{shownZone.name}{shownZone.color}{ZoneOff(shownZone)}{zoneNaming}";
             var b = Belts;
-            return $"line{b.Count}|{b[0].GetHashCode()}|{b[b.Count - 1].GetHashCode()}|{onlyOne}{TuneKey(b)}";
+            return $"line{b.Count}|{b[0].GetHashCode()}|{b[b.Count - 1].GetHashCode()}|{onlyOne}{beltAt?.gauge}{game.build.Clip != null}{TuneKey(b)}";
         }
 
         static string TuneKey(List<Belt> l) =>
@@ -306,7 +327,13 @@ namespace Factory
 
         void FillAlone()
         {
-            if (shown is LiftStation l) LiftPanel(l); else LinePanel(Belts);
+            if (shown is LiftStation l) LiftPanel(l);
+            else if (shown is Shelf s) ShelfPanel(s);
+            else if (shown is Dock d) DockPanel(d);
+            else if (shown is BufferRack r) RackPanel(r);
+            else if (shownTruck != null) TruckPanel(shownTruck);
+            else if (shownZone != null) ZonePanel(shownZone);
+            else LinePanel(Belts);
         }
 
         void Head(string name, Func<(string kind, string icon, string text)> state, string aside)
@@ -476,6 +503,31 @@ namespace Factory
                     RefreshRing(true);
                 }),
                 ("belt-move", "move", "Mover", true, () => game.build.StoreSelected(true)));
+            Doing(("belt-clip", "copy", "Copiar", true, () => { game.build.CopyToClip(); RefreshBulk(true); }), ("belt-paste", "paste", "Colar", game.build.Clip != null, game.build.Paste));
+            // O ecrã é só da célula em que se clicou.
+            if (beltAt is Belt at && l.Contains(at) && (at.gauge != 0 || ScreenSide(at) >= 0))
+            {
+                var b = Tap("belt-screen", () =>
+                {
+                    if (at.gauge != 0) game.RemoveGauge(at); else game.PlaceGauge(at, ScreenSide(at));
+                    RefreshBulk(true);
+                }, Slab, SlabOver, 5);
+                (b.style.height, b.style.marginTop, b.style.justifyContent) = (36, 6, Justify.Center);
+                b.Add(Mark("gauge", 17, 8));
+                var t = Say(at.gauge != 0 ? "Tirar o ecrã desta célula" : $"Pôr um ecrã nesta célula, {Ui.Euro(Balance.GaugePrice)}", 16);
+                t.style.unityFontStyleAndWeight = FontStyle.Bold;
+                b.Add(t);
+                bulk.Add(b);
+            }
+        }
+
+        /// <summary>O lado onde o ecrã ficava nesta célula, ou -1 se não cabe.</summary>
+        int ScreenSide(Belt b)
+        {
+            var looking = game.rig.cam.transform.forward;
+            looking.y = 0;
+            int side = Gauge.Best(game.grid, b, looking);
+            return Gauge.Refuse(game.grid, b, side) == null ? side : -1;
         }
 
         /// <summary>Os números de uma linha ou de um grupo, e o que se regula neles.</summary>

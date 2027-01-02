@@ -51,15 +51,13 @@ namespace Factory
                 RealSaw.Pedestal(k);
                 RealBooth.Base(k);
                 RealBooth.Frame(k, Hinge);
-                RealBooth.Roof(k, FlueTop, true);
                 RealBooth.Filter(k);
                 RealBooth.Conveyor(k, Middle);
-                RealBooth.Supply(k, false);
-                RealBooth.Spares(k);
+                BoothRoof.Feed(k);
             }).Show(box, g, bp.color);
-            // O vidro não faz sombra.
-            var glass = Part.Get("Vidros da cabine", k => { RealBooth.Glass(k, Hinge); RealBooth.Skylight(k); }).Show(box, g);
-            glass.Find("Sombra").GetComponent<MeshRenderer>().enabled = false;
+            // O vidro não faz sombra. O telhado também não, para se continuar a ver bem lá para dentro: é como se as lâmpadas dele chegassem.
+            foreach (var light in new[] { Part.Get("Vidros da cabine", k => RealBooth.Glass(k, Hinge)), Part.Get("Telhado da cabine", k => BoothRoof.Roof(k, FlueTop)) })
+                light.Show(box, g, bp.color).Find("Sombra").GetComponent<MeshRenderer>().enabled = false;
             var (at, turn) = Panel;
             var panel = Part.Get("Quadro da cabine", k => { RealSaw.Cabinet(k, default); RealBooth.Post(k); }).Show(root.transform, g, bp.color);
             (panel.localPosition, panel.localRotation) = (at, turn);
@@ -115,7 +113,7 @@ namespace Factory
 
         readonly GameObject root;
         readonly Transform box, gun, chain;
-        readonly Transform[] wheels = new Transform[2], caps = new Transform[RealBooth.Inlets];
+        readonly Transform[] wheels = new Transform[2], caps = new Transform[BoothRoof.Inlets];
         readonly RobotArm arm;
         readonly List<Strip> strips = new List<Strip>();
         RealBooth.Mist mist;
@@ -132,6 +130,13 @@ namespace Factory
 
         /// <summary>O braço ainda está a pintar ou a recolher.</summary>
         public bool Busy => u >= 0;
+        /// <summary>A tinta que esta peça leva, em litros, pela área que fica pintada.</summary>
+        public static float Litres(PartShape done, ToolStep s)
+        {
+            double area = 0;
+            foreach (var b in done.bodies) foreach (var p in b.polys) if (p.tag == FaceTag.FirstPaint + s.color && Sanding.Picks(p, s.faces)) area += p.Area();
+            return Mathf.Max(0.01f, (float)area * Balance.InkPerArea);
+        }
         /// <summary>A peça que está debaixo da pistola já tem a tinta toda.</summary>
         public bool Done { get; private set; }
         /// <summary>Está a deitar tinta.</summary>
@@ -177,8 +182,8 @@ namespace Factory
             g.Far(light);
             for (int i = 0; i < caps.Length; i++)
             {
-                caps[i] = Part.Get("Tampa da entrada de tinta", RealBooth.Cap).Show(moving, g);
-                caps[i].localPosition = RealBooth.InletAt(i);
+                caps[i] = Part.Get("Tampa da entrada de tinta", BoothRoof.Cap).Show(moving, g);
+                caps[i].localPosition = BoothRoof.At(i);
             }
             g.Close(moving.gameObject);
             Roll(0);

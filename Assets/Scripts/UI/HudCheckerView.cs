@@ -4,60 +4,41 @@ using UnityEngine.UIElements;
 
 namespace Factory
 {
-    /// <summary>A máquina de verdade dentro da página do controlo: a câmara da fábrica desenha para lá, e volta ao sítio quando se fecha.</summary>
+    /// <summary>A máquina de verdade dentro da página do controlo, com uma câmara só dela, e por baixo uma linha por saída a dizer para onde vai.</summary>
     public sealed partial class Hud
     {
-        VisualElement viewBox, viewEntry, viewBig;
-        readonly VisualElement[] viewExits = new VisualElement[3];
+        VisualElement viewBox, viewScene, viewEntry, viewBig;
         RenderTexture viewImage;
-        /// <summary>Enquanto a câmara da fábrica desenha para a página, esta limpa o ecrã. Não desenha nada.</summary>
-        Camera viewBlank;
+        Camera viewCam;
         GameObject viewArrows;
         string viewArrowsKey;
-        float viewFov;
-        static readonly Color[] DestColours = { new Color(0.14f, 0.72f, 0.62f, 0.95f), new Color(0.29f, 0.61f, 0.94f, 0.95f), new Color(0.93f, 0.42f, 0.32f, 0.95f) };
+        static readonly Color[] DestColours = { new Color(0.36f, 0.80f, 0.46f, 0.95f), new Color(0.29f, 0.61f, 0.94f, 0.95f), new Color(0.96f, 0.40f, 0.32f, 0.95f) };
         static readonly string[] ExitNames = { "Em frente", "Esquerda", "Direita" };
 
         VisualElement BuildView(Checker k)
         {
             viewBox = Ui.Box("ck-col", "ck-view");
             viewBox.name = "checker-view";
-            var image = Ui.Box("ck-image");
-            viewBox.Add(image);
-            var head = Ui.Box("ck-head");
-            head.Add(Ui.Text("Para onde vai cada tapete", "ck-name"));
-            viewBox.Add(head);
-            for (int i = 0; i < 3; i++)
-            {
-                int exit = i;
-                viewBox.Add(viewExits[i] = LiveBox(pageLive, () => k.Dest(exit) + EndOf(k, exit).text, () => ExitCard(k, exit)));
-                viewExits[i].style.position = Position.Absolute;
-            }
+            viewScene = Ui.Box("ck-image");
+            viewBox.Add(viewScene);
             viewEntry = Ui.Text("Entrada", "ck-entry");
-            viewBox.Add(viewEntry);
-            viewBox.Add(viewBig = new VisualElement());
+            viewScene.Add(viewEntry);
+            viewScene.Add(viewBig = new VisualElement());
             viewBig.pickingMode = PickingMode.Ignore;
             (viewBig.style.position, viewBig.style.left, viewBig.style.right, viewBig.style.bottom) = (Position.Absolute, 0, 0, 0);
-
-            var cam = game.rig.cam;
-            viewFov = cam.fieldOfView;
-            viewBlank = new GameObject("Fundo da página").AddComponent<Camera>();
-            viewBlank.cullingMask = 0;
-            viewBlank.depth = -50;
-            viewBlank.clearFlags = CameraClearFlags.SolidColor;
-            viewBlank.backgroundColor = new Color(0.18f, 0.22f, 0.27f);
-            viewBlank.gameObject.AddComponent<UniversalAdditionalCameraData>();
+            foreach (int exit in new[] { Checker.Left, Checker.Front, Checker.Right }) viewBox.Add(LiveBox(pageLive, () => k.Dest(exit) + EndOf(k, exit).text, () => ExitCard(k, exit)));
+            viewCam = new GameObject("Câmara do controlo").AddComponent<Camera>();
+            viewCam.CopyFrom(game.rig.cam);
+            viewCam.targetTexture = null;
+            viewCam.enabled = false;
+            viewCam.gameObject.AddComponent<UniversalAdditionalCameraData>().renderShadows = true;
             return viewBox;
         }
 
         void LeaveView()
         {
-            var cam = game.rig.cam;
-            cam.targetTexture = null;
-            cam.ResetAspect();
-            cam.fieldOfView = viewFov;
+            if (viewCam) { viewCam.targetTexture = null; Object.Destroy(viewCam.gameObject); }
             if (viewImage) { viewImage.Release(); Object.Destroy(viewImage); }
-            if (viewBlank) Object.Destroy(viewBlank.gameObject);
             if (viewArrows) Kit.DestroyTree(viewArrows);
             (viewImage, viewArrowsKey) = (null, null);
         }
@@ -66,18 +47,20 @@ namespace Factory
         void TickView(Checker k)
         {
             if (k.removed || viewBox.panel == null) return;
-            var area = viewBox.contentRect;
+            var area = viewScene.contentRect;
             if (float.IsNaN(area.width) || area.width < 20 || area.height < 20) return;
             float dots = viewBox.panel.scaledPixelsPerPoint;
             int w = Mathf.Clamp(Mathf.RoundToInt(area.width * dots), 16, 4096), h = Mathf.Clamp(Mathf.RoundToInt(area.height * dots), 16, 4096);
-            var cam = game.rig.cam;
+            var cam = viewCam;
             if (!viewImage || viewImage.width != w || viewImage.height != h)
             {
                 cam.targetTexture = null;
                 if (viewImage) { viewImage.Release(); Object.Destroy(viewImage); }
                 viewImage = new RenderTexture(w, h, 24) { antiAliasing = 4, name = "Página do controlo" };
                 cam.targetTexture = viewImage;
-                viewBox[0].style.backgroundImage = Background.FromRenderTexture(viewImage);
+                (cam.enabled, cam.depth, cam.nearClipPlane, cam.farClipPlane) = (true, -60, 0.3f, 40);
+                cam.ResetAspect();
+                viewScene.style.backgroundImage = Background.FromRenderTexture(viewImage);
             }
             const float fov = 34, side = 4.7f, ahead = 5.2f, pitch = 52;
             float half = Mathf.Tan(fov / 2 * Mathf.Deg2Rad), dist = Mathf.Max(side / (half * w / h), ahead * Mathf.Sin(pitch * Mathf.Deg2Rad) / half);
@@ -87,14 +70,6 @@ namespace Factory
             cam.transform.SetPositionAndRotation(at - q * Vector3.forward * dist, q);
 
             Arrows(k);
-            // Os cartões dos lados ficam por baixo dos tapetes deles.
-            Vector2 On(Vector3 p) { var v = cam.WorldToViewportPoint(p); return new Vector2(v.x * area.width, (1 - v.y) * area.height); }
-            float low = On(FactoryGrid.World(k.OutCell(Checker.Left)) + Vector3.up * 0.4f).y + 40;
-            float y = Mathf.Min(low, area.height - 200);
-            void Put(int exit, float left) { var s = viewExits[exit].style; if (Mathf.Abs(s.left.value.value - left) > 0.5f || Mathf.Abs(s.top.value.value - (exit == Checker.Front ? 54 : y)) > 0.5f) (s.left, s.top) = (left, exit == Checker.Front ? 54 : y); }
-            Put(Checker.Left, 12);
-            Put(Checker.Right, area.width - 216 - 12);
-            Put(Checker.Front, area.width / 2 - 108);
             viewEntry.style.left = area.width / 2;
             viewEntry.style.display = histOpen != null ? DisplayStyle.None : DisplayStyle.Flex;
         }
@@ -128,12 +103,14 @@ namespace Factory
             int now = k.Dest(exit);
             var card = Ui.Box("ck-exit", "to-" + now);
             card.name = "checker-exit-" + exit;
+            var says = Ui.Box("ck-says");
             var way = Ui.Box("ck-way");
             var arrow = new Icon("up", 16);
             arrow.style.rotate = new Rotate(exit == Checker.Front ? 0 : exit == Checker.Left ? -90 : 90);
             way.Add(arrow);
             way.Add(Ui.Text(ExitNames[exit]));
-            card.Add(way);
+            says.Add(way);
+            card.Add(says);
             var three = Ui.Box("ck-three");
             for (int i = 0; i < 3; i++)
             {
@@ -142,7 +119,7 @@ namespace Factory
                 b.name = $"checker-dest-{exit}-{to}";
                 b.EnableInClassList("on", now == to);
                 b.EnableInClassList("last", to == 2);
-                b.Add(new Icon(DestIcons[to], 20));
+                b.Add(new Icon(DestIcons[to], 22));
                 b.Add(Ui.Text(DestNames[to]));
                 three.Add(b);
             }
@@ -153,9 +130,8 @@ namespace Factory
                 var end = Ui.Box("ck-end");
                 end.name = "checker-end-" + exit;
                 end.EnableInClassList("bad", bad);
-                if (bad) end.Add(new Icon("warn", 14));
                 end.Add(Ui.Text(text));
-                card.Add(end);
+                says.Add(end);
             }
             return card;
         }
@@ -167,10 +143,10 @@ namespace Factory
         static (bool bad, string text) EndOf(Checker k, int exit)
         {
             var end = k.End(exit);
-            string say = end switch { LineEnd.Camiões => "Acaba na saída dos camiões", LineEnd.Triturador => "Acaba no triturador", LineEnd.Nada => "Não acaba em lado nenhum", _ => "" };
+            string say = end switch { LineEnd.Camiões => "Acaba nos camiões", LineEnd.Triturador => "Acaba no triturador", LineEnd.Nada => "Não acaba em lado nenhum", _ => "" };
             int to = k.Dest(exit);
             bool bad = say != "" && (to == Checker.Sell ? end != LineEnd.Camiões : to == Checker.Wrong && end != LineEnd.Triturador);
-            return (bad, !bad ? say : say + (to == Checker.Sell ? ". Liga-o à saída dos camiões." : ". Liga-o a um triturador."));
+            return (bad, !bad ? say : say + (to == Checker.Sell ? ". Liga-o aos camiões." : ". Liga-o a um triturador."));
         }
 
         /// <summary>A peça que se abriu no histórico, em baixo na vista da máquina.</summary>

@@ -54,27 +54,40 @@ namespace Factory
         static float Apart(Vector2 a, Vector2 b, Vector2 c, Vector2 d) =>
             Side(a, b, c) * Side(a, b, d) < -1e-9f && Side(c, d, a) * Side(c, d, b) < -1e-9f ? 0 : Mathf.Min(Mathf.Min(Off(a, b, c), Off(a, b, d)), Mathf.Min(Off(c, d, a), Off(c, d, b)));
 
-        /// <param name="booth">Direção da cabine que tem aqui uma entrada, ou -1.</param>
         /// <param name="crowd">Há outros tubos nesta célula.</param>
-        internal static (GameObject go, MeshRenderer[] paint) Build(Tube t, Tubes.Shape s, bool pump, int booth, bool crowd, bool slab, Transform world)
+        internal static (GameObject go, MeshRenderer[] paint) Build(Tube t, Tubes.Shape s, bool pump, bool crowd, bool slab, Transform world)
         {
             var go = new GameObject("Tubo de tinta");
             go.transform.SetParent(world, false);
             go.transform.localPosition = FactoryGrid.World(t.cell);
-            var legs = Legs(s, pump, booth, crowd);
+            var legs = Legs(s, pump, crowd);
             // Uma união de tantas em tantas células, e um suporte ao lado dela.
-            bool joint = Mathf.Abs(t.cell.x + FactoryGrid.Z(t.cell)) % 2 == 0, hung = booth < 0 && s.way == null && t.Ways > 0 && (joint || t.Ways != 2);
-            string key = $"Tubo {(int)t.kind} {t.links} {t.at} {s.jog} {(pump ? "bomba" : s.drop ? "cabine " + booth : "")} {joint} {crowd}{Tubes.Way(s)}";
+            bool joint = Mathf.Abs(t.cell.x + FactoryGrid.Z(t.cell)) % 2 == 0, hung = s.way == null && t.Ways > 0 && (joint || t.Ways != 2);
+            string key = $"Tubo {(int)t.kind} {t.links} {t.at} {s.jog} {(pump ? "bomba" : "")} {joint} {crowd}{Tubes.Way(s)}{(s.valve ? " válvula" : "")}";
             var g = new Part.Group();
-            Part.Get(key, k => Body(k, t, legs, pump, s.drop || s.way != null, joint, hung, crowd)).Show(go.transform, g);
-            var ink = Part.Get(key + ", tinta", k => Paint(k, t, legs)).Show(go.transform, g);
-            g.Close(go);
+            Part.Get(key, k => Body(k, t, legs, pump, s.way != null, joint, hung, crowd)).Show(go.transform, g);
             var paint = new List<MeshRenderer>();
-            foreach (var r in ink.GetComponentsInChildren<MeshRenderer>())
+            void Inks(Transform ink, List<MeshRenderer> to)
             {
-                r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-                if (r.name == "Sombra") Object.Destroy(r.gameObject); else paint.Add(r);
+                foreach (var r in ink.GetComponentsInChildren<MeshRenderer>())
+                {
+                    r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                    if (r.name == "Sombra") Object.Destroy(r.gameObject); else to.Add(r);
+                }
             }
+            if (s.valve)
+                // A tinta de cada lado à parte: do lado fechado pode estar outra cor.
+                for (int d = 0, i = 0; d < 4; d++)
+                {
+                    t.valve.arms[d] = null;
+                    if (!t.Has(d)) continue;
+                    var leg = legs.GetRange(i++, 1);
+                    var arm = new List<MeshRenderer>();
+                    Inks(Part.Get($"{key}, tinta {d}", k => Paint(k, t, leg)).Show(go.transform, g), arm);
+                    t.valve.arms[d] = arm.ToArray();
+                }
+            else Inks(Part.Get(key + ", tinta", k => Paint(k, t, legs)).Show(go.transform, g), paint);
+            g.Close(go);
             if (hung)
             {
                 if (!rod) Kit.Share(rod = Rod());
@@ -92,10 +105,20 @@ namespace Factory
         {
             var g = new Part.Group();
             var t = new Tube(default, kind) { links = 6 };
-            var legs = Legs(new Tubes.Shape { links = 6 }, false, -1, false);
+            var legs = Legs(new Tubes.Shape { links = 6 }, false, false);
             Part.Get("Amostra de tubo " + kind, k => Body(k, t, legs, false, false, true, true, false)).Show(parent, g);
             foreach (var r in Part.Get("Amostra de tinta " + kind, k => Paint(k, t, legs)).Show(parent, g).GetComponentsInChildren<MeshRenderer>()) if (r.name != "Sombra") r.sharedMaterial = RealInk.Ready(1);
             g.Close(parent.gameObject);
+        }
+
+        /// <summary>Um varão roscado daqui para cima, até esta altura.</summary>
+        internal static void Hang(Transform parent, Vector3 from, float to)
+        {
+            if (!rod) Kit.Share(rod = Rod());
+            var r = Kit.Show("Varão", parent, rod, Mats.Sample("RealBolt"));
+            r.transform.localPosition = from;
+            r.transform.localScale = new Vector3(1, to - from.y, 1);
+            r.GetComponent<MeshRenderer>().shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
         }
 
         static Mesh Rod()
@@ -115,10 +138,10 @@ namespace Factory
         internal static Vector3 Edge(int at, int d) => Dir.World(d) * 0.5f + Aside(at, d) + Up;
 
         /// <summary>Os caminhos do tubo dentro da célula, a contar do chão dela: o primeiro é o principal, os outros saem dele.</summary>
-        internal static List<Leg> Legs(Tubes.Shape s, bool pump, int booth, bool crowd)
+        internal static List<Leg> Legs(Tubes.Shape s, bool pump, bool crowd)
         {
             var all = new List<Leg>();
-            // Numa misturadora ou num depósito, o caminho já vem feito.
+            // Numa cabine, numa misturadora ou num depósito, o caminho já vem feito.
             if (s.way != null) { all.Add(new Leg(Tight, s.way)); return all; }
             var ways = new List<int>();
             for (int d = 0; d < 4; d++) if ((s.links >> d & 1) != 0) ways.Add(d);
@@ -127,22 +150,17 @@ namespace Factory
             Vector3 L(int d) => Aside(s.at, d);
             Vector3 Edge(int d) => W(d) * 0.5f + L(d) + Up;
             bool Mid(int d) => Tubes.LaneOf(s.at, d) == 0;
-            if (booth >= 0 && s.drop)
-            {
-                var o = Dir.Yaw(booth) * new Vector3(RealBooth.Inlet.x, 0, RealBooth.Inlet.z + Booth.Off - 1);
-                Vector3 end = o + Y * RealBooth.Inlet.y;
-                if (ways.Count == 0) { all.Add(new Leg(Bend, o + Up, end)); return all; }
-                Vector3 w = W(ways[0]), side = L(ways[0]), a = w * Vector3.Dot(o, w);
-                // Quase em frente à entrada não há espaço para duas curvas: chega-se para o lado antes.
-                if ((o - a - side).magnitude < 0.12f) all.Add(new Leg(Tight, Edge(ways[0]), w * 0.3f + side + Up, w * Mathf.Max(Vector3.Dot(o, w) + 0.06f, 0.1f) + o - a + Up, o + Up, end));
-                else all.Add(new Leg(Tight, Edge(ways[0]), a + side + Up, o + Up, end));
-                return all;
-            }
             // A direito, de um lado ao outro, a chegar-se para o lado entre estas duas distâncias do meio se os lugares não forem os mesmos.
             Leg Along(int d, float from = 0.14f, float to = -0.14f)
             {
                 if (pump && !(Mid(d) && Mid(d + 2))) return new Leg(0.08f, Edge(d), W(d) * 0.36f + L(d) + Up, W(d) * 0.2f + Up, W(d) * -0.2f + Up, W(d) * -0.36f + L(d + 2) + Up, Edge(d + 2));
                 return Tubes.LaneOf(s.at, d) == Tubes.LaneOf(s.at, d + 2) ? new Leg(Bend, Edge(d), Edge(d + 2)) : new Leg(0.1f, Edge(d), W(d) * from + L(d) + Up, W(d) * to + L(d + 2) + Up, Edge(d + 2));
+            }
+            if (s.valve)
+            {
+                // Cada lado acaba na sua boca da válvula.
+                foreach (int d in ways) all.Add(Mid(d) ? new Leg(Bend, Edge(d), W(d) * RealDry.Port + Up) : new Leg(Tight, Edge(d), W(d) * 0.38f + L(d) + Up, W(d) * 0.24f + Up, W(d) * RealDry.Port + Up));
+                return all;
             }
             if (ways.Count == 0) { all.Add(pump ? new Leg(Bend, Up, foot) : new Leg(Bend, Up - X * 0.1f, Up + X * 0.1f)); return all; }
             int one = ways[0];
@@ -170,7 +188,7 @@ namespace Factory
             return all;
         }
 
-        static void Body(Link k, Tube t, List<Leg> legs, bool pump, bool booth, bool joint, bool hung, bool crowd)
+        static void Body(Link k, Tube t, List<Leg> legs, bool pump, bool ends, bool joint, bool hung, bool crowd)
         {
             bool steel = t.kind == TubeKind.Aço;
             float r = radius[(int)t.kind];
@@ -180,7 +198,7 @@ namespace Factory
             void Collar(Vector3 p, Vector3 d, float half) =>
                 RealPlumbing.Along(k, steel ? RealPlumbing.Metal : RealPlumbing.Grey, p, d).Turn(28, (-half, r), (-half, r + 0.008f), (-half + 0.003f, r + 0.011f), (half - 0.003f, r + 0.011f), (half, r + 0.008f), (half, r));
 
-            for (int i = 1; i < legs.Count; i++)
+            for (int i = 1; i < legs.Count && t.valve == null; i++)
             {
                 // O tê: um colar no troço principal e outro no que sai dele.
                 Vector3 a = legs[i].p[0], d = (legs[i].p[1] - a).normalized;
@@ -190,7 +208,7 @@ namespace Factory
             }
             foreach (var bent in legs)
             {
-                if (!bent.elbow) continue;
+                if (!bent.elbow || t.valve != null) continue;
                 var leg = bent.p;
                 // Uma união de cada lado da curva.
                 foreach (var (from, to) in new[] { (leg[1], leg[0]), (leg[1], leg[2]) }) Collar(from + (to - from).normalized * (Bend + 0.03f), (to - from).normalized, 0.018f);
@@ -200,22 +218,24 @@ namespace Factory
                 Vector3 d = Dir.World(First(t)), p = t.jog < 0 ? Up + d * 0.3f + Aside(t.at, First(t)) : Up - d * 0.3f + Aside(t.at, First(t) + 2);
                 if (steel) RealPlumbing.Flange(k, p, d, r); else Collar(p, d, 0.03f);
             }
-            if (t.Ways <= 1 && !pump && !booth)
+            if (t.Ways <= 1 && !pump && !ends)
             {
                 // A ponta, tapada.
                 Vector3 d = -(t.Ways == 1 ? Dir.World(First(t)) : -X), p = t.Ways == 1 ? legs[0].p[legs[0].p.Length - 1] : Up + X * 0.1f;
                 Collar(p - d * 0.02f, d, 0.02f);
                 RealPlumbing.Along(k, RealPlumbing.Yellow, p, d).Turn(28, (0, r + 0.004f), (0.022f, r + 0.004f), (0.027f, r - 0.002f), (0.027f, 0));
             }
-            if (booth)
+            if (ends)
             {
                 var leg = legs[0].p;
                 Vector3 end = leg[leg.Length - 1];
                 RealPlumbing.Flange(k, end + Y * 0.012f, Y, r);
                 if (leg.Length > 2)
                 {
-                    // A válvula que abre e fecha a tinta desta cabine.
-                    Vector3 a = leg[0], d = (leg[1] - a).normalized;
+                    // A válvula que abre e fecha a tinta. Fica no primeiro troço, ou no maior dos do teto quando esse é curto de mais.
+                    int on = 1;
+                    if ((leg[1] - leg[0]).magnitude < 0.2f) for (int i = 2; i < leg.Length - 1; i++) if ((leg[i] - leg[i - 1]).magnitude > (leg[on] - leg[on - 1]).magnitude) on = i;
+                    Vector3 d = (leg[on] - leg[on - 1]).normalized, a = on == 1 ? leg[0] : (leg[on] + leg[on - 1]) / 2 - d * 0.13f;
                     // Com outros ao lado, o atuador fica virado para baixo.
                     RealPlumbing.Actuated(k, a + d * 0.13f, d, crowd ? -Y : Vector3.Cross(Y, d), r);
                 }

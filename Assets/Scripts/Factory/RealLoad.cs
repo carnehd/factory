@@ -405,9 +405,10 @@ namespace Factory
             const float r = 0.285f, h = 0.4f, flange = 0.02f, cell = r * 2 + 0.014f;
             const int turns = 15;
             Base(1.2f, 1.2f);
-            for (int i = 0; i < 6; i++)
+            for (int i = 0; i < want; i++)
             {
-                var p = Six(i, cell, h);
+                // Um rolo sozinho vai ao meio da palete.
+                var p = want == 1 ? Y * (top + h / 2) : Six(i, cell, h);
                 foreach (int s in Sides)
                     rounds.Turn(36, p + Y * (s * (h / 2 - flange / 2)), X, -Z, Y, 1 / S, new Vector3(0.4f + Any(i) * 0.3f, 0.2f, i * 2.3f + s), true, (-flange / 2, 0), (-flange / 2, r - 0.003f), (-flange / 2 + 0.003f, r), (flange / 2 - 0.003f, r), (flange / 2, r - 0.003f), (flange / 2, 0));
                 small.On("RealBlack", p + Y * (h / 2), X, -Z, Y).Turn(18, (0, 0.035f), (0.0008f, 0.035f), (0.0008f, 0));
@@ -425,7 +426,7 @@ namespace Factory
                 One("RealCopper", p, X, -Z, Y).Turn(36, line.ToArray());
                 Pieces++;
             }
-            StrapColumns(cell, h, true);
+            if (want > 1) StrapColumns(cell, h, true);
         }
 
         /// <summary>Caixas de areia: tábuas com cantos de aço, cheias quase até cima, num tabuleiro que apanha a que cai.</summary>
@@ -485,7 +486,7 @@ namespace Factory
             const float length = 1.14f, deep = 0.575f, high = 0.215f, step = 0.178f;
             const int along = 34, around = 40;
             Base(1.2f, 1.2f);
-            for (int n = 0; n < 6; n++)
+            for (int n = 0; n < want; n++)
             {
                 int no = n;
                 var o = new Vector3((Any(n) - 0.5f) * 0.02f, top + high * 0.41f + n / 2 * step, (n % 2 == 0 ? 0.293f : -0.293f) + (Any(n + 4) - 0.5f) * 0.01f);
@@ -508,12 +509,13 @@ namespace Factory
                 foreach (int s in Sides) k.On("RealGrain", o + X * (s * (length / 2 + 0.01f)), X, -Z, Y).Other(n * 0.3f, 0).Plate(Mold.Rect(0.034f, deep * 0.93f, 0.004f, 1), -0.0014f, 0.0014f, 0.0005f);
                 Pieces++;
             }
-            float high2 = top + high * 0.87f + 2 * step;
+            float high2 = top + high * 0.87f + (want - 1) / 2 * step;
             hull.Clear();
             Box(0, 0.6f, Under, top);
             Box(0, 0.585f, top + 0.05f, high2 - 0.06f);
             Box(0, 0.5f, top, high2);
-            foreach (int s in Sides) Strap(X * (s * 0.27f), Z, Y, false);
+            // Com um saco a mais de um lado, a cinta já foi cortada.
+            if (want % 2 == 0) foreach (int s in Sides) Strap(X * (s * 0.27f), Z, Y, false);
         }
 
         /// <summary>Quatro bidões com a faixa da cor da tinta, numa palete dentro de um tabuleiro que apanha os pingos.</summary>

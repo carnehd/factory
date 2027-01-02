@@ -15,7 +15,7 @@ namespace Factory
 
     /// <summary>
     /// Os tapetes realistas do jogo. As células seguidas fazem um só tapete, com rolos e chumaceiras nas pontas (RealBelt), e
-    /// onde as linhas se dividem ou juntam fica o cruzamento de rolos da estação de controlo. Não mexe nas peças: é só o que se vê.
+    /// onde as linhas se dividem ou juntam fica uma mesa de rodas viradoras (RealSwivel). Não mexe nas peças: é só o que se vê.
     /// </summary>
     public sealed class BeltRuns
     {
@@ -58,13 +58,30 @@ namespace Factory
             if (time <= 0) return;
             foreach (var r in runs.Values)
             {
-                if (r.still || r.cells[0].Halted) continue;
+                if (r.still || r.cells[0].held || r.cells[0].Halted) continue;
                 float move = r.cells[0].Speed * time * r.longer;
                 if (move <= 0) continue;
                 if (r.belt != null && r.cells[0].Queues) { if (!r.belt.Wait(ref move)) Turn(r, move); continue; }
                 r.belt?.Move(move);
-                r.crossing?.Move(move);
+                if (r.crossing != null) Steer(r, move);
             }
+        }
+
+        readonly List<RealSwivel.Load> tops = new List<RealSwivel.Load>();
+        /// <summary>As rodas de um cruzamento seguem as peças que lá estão e as que ainda lá têm uma ponta. Longe da vista não se mexem.</summary>
+        void Steer(Run r, float move)
+        {
+            var b = r.cells[0];
+            var home = r.crossing.t.position;
+            if (Crowd.Sight(home + Vector3.up * BeltPath.Top, 0.8f) > 18) return;
+            tops.Clear();
+            BeltSystem.Loads(b, home, tops, true);
+            for (int d = 0; d < 4; d++)
+            {
+                if (b.HasOut(d) && At(b.Ahead(d)) is Belt n) BeltSystem.Loads(n, home, tops);
+                if ((b.Ins & 1 << d) != 0 && b.Feeder(grid, d) is Belt f) BeltSystem.Loads(f, home, tops);
+            }
+            r.crossing.Move(move, b.Ins, tops);
         }
 
         readonly List<RealBelt.Load> loads = new List<RealBelt.Load>();
@@ -84,10 +101,12 @@ namespace Factory
         }
 
         Belt At(Vector2Int c) => grid[c] as Belt;
+        /// <summary>Para os ensaios: a mesa de rodas desta célula, ou null.</summary>
+        internal RealSwivel TableAt(Vector2Int c) { foreach (var r in runs.Values) if (r.crossing != null && r.cells[0].cell == c) return r.crossing.table; return null; }
 
         /// <summary>A célula para onde este tapete continua sem interrupção, ou null.</summary>
         Belt After(Belt b) => b.outs != 0 && At(b.Ahead(b.To)) is Belt n && Narrow(n) && n.From == b.To && n.IsInput(b.Ahead(b.To), b.To) && Same(b, n) && grid.Over(n.cell) == null ? n : null;
-        static bool Same(Belt a, Belt b) => a.off == b.off && a.level == b.level && a.kind == b.kind && a.Pace == b.Pace && a.resist == b.resist;
+        static bool Same(Belt a, Belt b) => a.shut == b.shut && a.gate == b.gate && a.level == b.level && a.kind == b.kind && a.Pace == b.Pace && a.resist == b.resist;
         Belt Before(Belt b) => At(b.Behind(b.From)) is Belt p && Narrow(p) && After(p) == b ? p : null;
 
         /// <summary>Junta outra vez as células em tapetes. Só refaz os que mudaram.</summary>
@@ -223,7 +242,7 @@ namespace Factory
                 cells.AddRange(s.cells);
                 at += length;
             }
-            var key = new StringBuilder(head).Append(start ? 1 : 0).Append(end ? 1 : 0).Append(stop ? 1 : 0).Append(first.off ? 1 : 0).Append(first.level).Append((int)first.kind);
+            var key = new StringBuilder(head).Append(start ? 1 : 0).Append(end ? 1 : 0).Append(stop ? 1 : 0).Append(first.shut ? 1 : 0).Append(first.level).Append((int)first.kind);
             if (foldStart || foldEnd || high) key.Append('h').Append(foldStart ? 1 : 0).Append(foldEnd ? 1 : 0).Append(climbs ? first.climb : 0).Append('.').Append(busy);
             foreach (var b in cells) key.Append(' ').Append(b.cell.x).Append(',').Append(b.cell.y).Append(',').Append(wide > 1 ? b.lanes : b.From * 4 + b.To);
             var r = Keep(key.ToString(), out bool made);
@@ -231,7 +250,7 @@ namespace Factory
             r.longer = longer;
             if (high) Hold(steps, first, climbs, foldStart, foldEnd, wide);
             if (!made) return;
-            r.still = first.off;
+            r.still = first.shut;
             var parent = first.go.transform.parent;
             var held = new RealBelt.Held { foldStart = foldStart, foldEnd = foldEnd, high = high, busy = busy, longer = longer };
             var way = steps.ConvertAll(s => (s.at, s.a, s.b));
@@ -329,7 +348,7 @@ namespace Factory
 
         void Cross(Belt b)
         {
-            // Os rolos ficam ao comprido da primeira entrada.
+            // A mesa fica virada para a primeira entrada.
             int way = 0;
             while (way < 3 && (b.Ins & 1 << way) == 0) way++;
             if (b.Ins == 0) for (way = 0; way < 3 && !b.HasOut(way);) way++;
@@ -344,13 +363,13 @@ namespace Factory
                 else if (!(At(b.cell + Dir.Cell(d)) is Belt n && (Joint(n) || n.InRun)) || ((Belt)grid[b.cell + Dir.Cell(d)]).climb != 0) plates |= 1 << ((d - way) & 3);
                 else if (Joint((Belt)grid[b.cell + Dir.Cell(d)])) plates |= 1 << ((d - way) & 3);
             }
-            var r = Keep($"x{b.cell.x},{b.cell.y},{way},{guards},{plates},{exits},{(b.off ? 1 : 0)},{b.level},{(int)b.kind}", out bool made);
+            var r = Keep($"x{b.cell.x},{b.cell.y},{way},{guards},{plates},{exits},{(b.shut ? 1 : 0)},{b.level},{(int)b.kind}", out bool made);
             r.cells = new List<Belt> { b };
             Pieces.Add(r.cells);
             bool high = FactoryGrid.Deck(b.cell) > 0;
             if (high) Hold(new List<Step> { new Step { at = FactoryGrid.World(b.cell), a = way, b = way, cells = r.cells } }, b, false, false, false, 1);
             if (!made) return;
-            r.still = b.off;
+            r.still = b.shut;
             r.crossing = new RealCrossing(b.go.transform.parent, guards, plates, exits, b.kind, high);
             r.crossing.t.localPosition = FactoryGrid.World(b.cell);
             r.crossing.t.localRotation = Dir.Yaw(way);
@@ -367,17 +386,16 @@ namespace Factory
     }
 
     /// <summary>
-    /// Cruzamento de rolos entre tapetes realistas: o mesmo da estação de controlo, sem o pórtico nem a pá. Os lados sem tapete
+    /// Cruzamento entre tapetes realistas: a estrutura da estação de controlo, com rodas viradoras em vez dos rolos. Os lados sem tapete
     /// levam uma guarda. Os iguais partilham as malhas. A estrutura é da cor das calhas.
     /// </summary>
     public sealed class RealCrossing
     {
         const float T = BeltPath.Top;
         static readonly Dictionary<int, List<(string name, Mesh mesh, Material mat)>> made = new Dictionary<int, List<(string, Mesh, Material)>>();
-        static Mesh roller;
 
         public readonly Transform t;
-        readonly List<Transform> rollers;
+        internal readonly RealSwivel table;
         public int Triangles { get; private set; }
 
         /// <param name="guards">Lados fechados, um bit por direção.</param>
@@ -393,6 +411,7 @@ namespace Factory
             {
                 var k = new RealSaw.Link("Cruzamento", t);
                 RealControl.Crossing(k, high);
+                RealSwivel.Table(k);
                 for (int d = 0; d < 4; d++)
                 {
                     Vector3 o = Dir.World(d), l = Dir.World(d + 1);
@@ -416,23 +435,25 @@ namespace Factory
                 made[key] = parts;
             }
             else foreach (var (name, mesh, mat) in parts) Kit.Show(name, t, mesh, mat);
-            rollers = RealControl.Rollers(t, roller ? roller : null, out roller);
-            Kit.Share(roller);
+            var body = t.GetComponentsInChildren<MeshRenderer>();
+            table = new RealSwivel(t);
             var all = new List<Renderer>();
             var big = new List<Renderer>();
-            foreach (var r in t.GetComponentsInChildren<MeshRenderer>())
+            foreach (var r in body)
             {
                 bool small = r.name == "Bolt" || r.name == "Rubber";
                 if (small) r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
                 all.Add(r);
                 if (!small) big.Add(r);
             }
+            all.AddRange(table.near);
+            big.Add(table.far);
             RealBelt.Swap(t.gameObject.AddComponent<LODGroup>(), all.ToArray(), big.ToArray());
             foreach (var p in parts) Triangles += (int)p.mesh.GetIndexCount(0) / 3;
-            Triangles += (int)roller.GetIndexCount(0) / 3 * rollers.Count;
+            Triangles += table.Triangles;
         }
 
-        public void Move(float distance) => RealControl.Roll(rollers, distance);
+        internal void Move(float distance, int ins, List<RealSwivel.Load> loads) => table.Move(distance, ins, loads);
         public void Destroy() => Kit.DestroyTree(t.gameObject);
     }
 }

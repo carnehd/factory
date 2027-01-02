@@ -36,7 +36,28 @@ namespace Factory
 
     public static class Mats
     {
-        static Material Load(string n) => Resources.Load<Material>("Mats/" + n);
+        /// <summary>
+        /// A borracha das telas é preta e mate: o brilho, as manchas de brilho e o tom por que se multiplica a cor da textura. Com o brilho de
+        /// origem as lâmpadas do teto punham-na cinzenta. As telas de jogo são todas cópias destas (Belts.Surface, RealBelt), que já saem assim.
+        /// </summary>
+        internal static readonly Dictionary<string, (float gloss, float uneven, float tone)> Dull = new Dictionary<string, (float, float, float)>
+        {
+            ["RealBelt"] = (0, 0, 0.52f), ["RealBeltRubber"] = (0, 0, 0.6f), ["Belt"] = (0, 0, 0.56f)
+        };
+        static readonly HashSet<string> dulled = new HashSet<string>();
+        static Material Load(string n)
+        {
+            var m = Resources.Load<Material>("Mats/" + n);
+            // No editor ficava gravado no ficheiro.
+            if (m && !Application.isEditor && Dull.TryGetValue(n, out var d) && dulled.Add(n)) Flat(m, d);
+            return m;
+        }
+        internal static void Flat(Material m, (float gloss, float uneven, float tone) d)
+        {
+            m.SetFloat("_Smoothness", d.gloss);
+            m.SetFloat("_Uneven", d.uneven);
+            m.SetColor("_BaseColor", new Color(d.tone, d.tone, d.tone));
+        }
         static Material matte, metal, glow, wall, wood, woodCut, paint, paintMetal, belt, floor, ghost, iron, ironCut, glass, sand;
 
         public static Material Matte => matte ? matte : matte = Load("Matte");
@@ -78,7 +99,8 @@ namespace Factory
             return m;
         }
 
-        static Material ironShine, glassShine, frost;
+        static Material ironShine, copperShine, glassShine, frost;
+        static Material Copper => Load("RealCopper");
         /// <summary>O risco no vidro: branco e fosco. Transparente, quase não se via.</summary>
         static Material Frost
         {
@@ -101,6 +123,13 @@ namespace Factory
                 ironShine.SetColor("_BaseColor", new Color(0.56f, 0.575f, 0.6f));
                 return ironShine;
             }
+            if (m == Substance.Cobre)
+            {
+                if (copperShine) return copperShine;
+                copperShine = Copy("RealPolished");
+                copperShine.SetColor("_BaseColor", new Color(0.93f, 0.56f, 0.4f));
+                return copperShine;
+            }
             if (glassShine) return glassShine;
             glassShine = new Material(Glass);
             glassShine.SetFloat("_Smoothness", 1);
@@ -118,12 +147,15 @@ namespace Factory
             if (tag == FaceTag.Engraved) return m == Substance.Vidro ? Frost : Load("RealBurnt");
             if (tag == FaceTag.Polished) return Polished(m);
             if (tag == FaceTag.Cracked) return Load("RealBurnt");
+            if (tag == FaceTag.Clean) return m == Substance.Ferro ? Iron : m == Substance.Cobre ? Copper : Aluminium;
             if (tag == FaceTag.Raw || tag == FaceTag.Cut)
                 return m switch
                 {
                     Substance.Ferro => tag == FaceTag.Raw ? Iron : IronCut,
                     Substance.Alumínio => tag == FaceTag.Raw ? Aluminium : AluminiumCut,
                     Substance.Vidro => Glass,
+                    Substance.Cobre => tag == FaceTag.Raw ? Copper : Load("RealCopperCut"),
+                    Substance.Plástico => Load("RealPlasticBlue"),
                     _ => tag == FaceTag.Raw ? Wood : WoodCut
                 };
             if (!tags.TryGetValue((tag, m), out var p) || !p)
@@ -135,6 +167,34 @@ namespace Factory
                 tags[(tag, m)] = p;
             }
             return p;
+        }
+
+        static readonly Dictionary<(Material, int), Material> wets = new Dictionary<(Material, int), Material>();
+        /// <summary>A mesma tinta ainda molhada, de 1 (quase seca) a 4 (acabada de pintar): brilha mais.</summary>
+        static Material Wet(Material dry, int level)
+        {
+            if (wets.TryGetValue((dry, level), out var m) && m) return m;
+            m = new Material(dry);
+            float k = level / 4f;
+            // Na madeira a tinta fresca tapa o relevo do veio. O shader dela só usa três quartos do brilho.
+            bool grain = m.HasProperty("_Paint");
+            m.SetFloat("_Smoothness", Mathf.Lerp(dry.GetFloat("_Smoothness"), grain ? 1.26f : 0.95f, Mathf.Sqrt(k)));
+            if (grain) m.SetFloat("_Bump", dry.GetFloat("_Bump") * (1 - 0.9f * k));
+            Color c = dry.GetColor("_BaseColor");
+            float a = c.a;
+            c *= 1 - 0.18f * k;
+            c.a = a;
+            m.SetColor("_BaseColor", c);
+            return wets[(dry, level)] = m;
+        }
+        public static bool Painted(PartShape s) => System.Array.Exists(s.SubmeshTags, IsPaint);
+        static bool IsPaint(int t) { t %= 1000; return t >= FaceTag.FirstPaint && Paints.Exists(t - FaceTag.FirstPaint); }
+        /// <summary>Os materiais de uma peça com a tinta molhada. Só muda o que está pintado.</summary>
+        public static Material[] Wet(PartShape s, int level)
+        {
+            var r = ForShape(s);
+            for (int i = 0; i < r.Length; i++) if (IsPaint(s.SubmeshTags[i])) r[i] = Wet(r[i], level);
+            return r;
         }
 
         public static Material[] ForShape(PartShape s)

@@ -73,7 +73,7 @@ namespace Factory.Dev
             Check(m.Core.Empty || m.Core.HasRoom || G.accounts.Now().light > 0, "gasta luz como as outras máquinas");
 
             // A tinta gasta-se: um cubo de 1 m tem 6 m².
-            float each = Balance.PaintFor(6), level = pump.Litres;
+            float each = 6 * Balance.InkPerArea, level = pump.Litres;
             int painted = m.Made;
             yield return Run(30, () => m.Made >= painted + 3);
             float spent = (level - pump.Litres) / each;
@@ -81,7 +81,7 @@ namespace Factory.Dev
             pump.Draw(pump.Litres - each * 1.5f);
             yield return Run(40, () => m.Thirsty);
             painted = m.Made;
-            Check(m.Thirsty && pump.Litres == 0 && m.Thirst == "Acabou a tinta" && m.DryPump == pump, "sem tinta, a cabine para: " + m.Thirst);
+            Check(m.Thirsty && pump.Litres == 0 && m.Thirst == "Acabou a tinta da bomba" && m.DryPump == pump, "sem tinta, a cabine para: " + m.Thirst);
             yield return Run(10);
             Check(m.Made == painted && m.Thirsty && pump.Refund == Balance.PumpPrice - pump.FillPrice, "e não pinta mais nenhuma");
             money = G.Money;

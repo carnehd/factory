@@ -24,7 +24,7 @@ namespace Factory
     }
 
     /// <summary>Uma dessas peças no ficheiro: id é de quem a tem, s a forma, a contar de 1, ou 0 sem peça, e note o bilhete do controlo, a contar de 1.</summary>
-    [Serializable] public sealed class FlowData { public int id, s, spot, a, b, note; public float x, y, heat, share, twist; public Vector3 at; }
+    [Serializable] public sealed class FlowData { public int id, s, spot, a, b, note, asks; public float x, y, heat, share, twist; public Vector3 at; }
     [Serializable] public sealed class NoteData { public int s, checker, n, to, exit, day; public string name, why; }
 
     /// <summary>Todas as peças que vão a meio, e as formas delas em texto.</summary>
@@ -57,6 +57,7 @@ namespace Factory
                 {
                     var o = new FlowData { id = e.id, spot = f.spot, a = f.a, b = f.b, x = f.x, y = f.y, at = f.at };
                     if (f.item != null) (o.s, o.heat, o.share, o.twist) = (Shape(f.shape ?? f.item.Shape), f.item.Heat, f.item.share, f.item.twist);
+                    if (f.item != null && f.item.asksOf == g.orders.Current) o.asks = f.item.asks;
                     if ((f.ticket ?? f.item?.ticket) is CheckerLog.Ticket t)
                     {
                         d.notes.Add(new NoteData { s = Shape(t.shape), checker = t.checker, n = t.n, to = t.to, exit = t.exit, day = t.day, name = t.name, why = t.why });
@@ -101,6 +102,7 @@ namespace Factory
                     {
                         f.item = item = new PartItem(Shape(o.s), g.world) { share = o.share, twist = o.twist, ticket = f.ticket };
                         if (o.heat > 21) item.Heat = o.heat;
+                        if (o.asks > 0) g.flow.Tag(item, o.asks);
                         FactoryGrid.Paint(item.t.gameObject, FactoryGrid.Level(e.cells[0]));
                     }
                     e.Unpack(f);

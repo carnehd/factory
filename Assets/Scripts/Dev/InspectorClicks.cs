@@ -13,7 +13,7 @@ namespace Factory
         string wheelSaid;
 
         /// <summary>Três passos da roda do rato. Conta os que o jogo leu e os que a interface recebeu.</summary>
-        IEnumerator Wheel(Vector2 at)
+        IEnumerator Wheel(Vector2 at, float way = 120)
         {
             int read = 0, got = 0;
             string on = "";
@@ -21,7 +21,7 @@ namespace Factory
             Root.panel.visualTree.RegisterCallback(count, TrickleDown.TrickleDown);
             for (int i = 0; i < 3; i++)
             {
-                InputSystem.QueueStateEvent(Mouse.current, new MouseState { position = at, scroll = new Vector2(0, 120) });
+                InputSystem.QueueStateEvent(Mouse.current, new MouseState { position = at, scroll = new Vector2(0, way) });
                 yield return null;
                 if (Mouse.current.scroll.ReadValue().y != 0) read++;
                 yield return null;
@@ -75,7 +75,7 @@ namespace Factory
             int n = v.log.entries.Count;
             var first = Root.Q("inspect-row-0");
             Check(Seen(first) && Text("inspect").Contains(n + " peças") && Text("inspect").Contains("Madeira · ") && Text("inspect").Contains("Alumínio · ") && Text("inspect").Contains(" cm"), $"o histórico tem as {n}, com medidas, material e peso: " + string.Join(" | ", first.Query<Label>().ToList().Select(l => l.text)));
-            Check(!Seen(Root.Q("inspect-piece")), "a deixar seguir, não há peça parada para mostrar");
+            Check(Seen(Root.Q("inspect-piece")) && !Text("inspect-piece").Contains("Peça parada"), "a deixar seguir, mostra a peça que lá está ou a última");
             var panel = Root.Q("inspect").worldBound;
             var over = Root.Q("inspect").Query<Label>().ToList().Where(l => Seen(l) && l.worldBound.width > 1 && !l.ClassListContains("inspect-order") && !l.ClassListContains("inspect-stuff") && l.MeasureTextSize(l.text, 0, VisualElement.MeasureMode.Undefined, 0, VisualElement.MeasureMode.Undefined).x > l.worldBound.width + 1.5f && !l.ClassListContains("about-why")).Select(l => l.text).ToList();
             Check(over.Count == 0, "nada fica cortado: " + string.Join(", ", over));
@@ -86,7 +86,7 @@ namespace Factory
             Check(Seen(Root.Q("inspect-piece")) && Text("inspect-piece").Contains("Passou no dia 1") && Text("inspect-piece").Contains(" cm") && Text("inspect-piece").Contains(" kg"), "clicar numa do histórico mostra-a em grande: " + Text("inspect-piece"));
             yield return ClickUi("inspect-row-1");
             yield return Wait(0.5f);
-            Check(!Seen(Root.Q("inspect-piece")), "e outro clique larga-a");
+            Check(!Text("inspect-piece").Contains("Passou no dia"), "e outro clique larga-a");
 
             // Parar.
             yield return ClickUi("inspect-stop");
@@ -178,7 +178,7 @@ namespace Factory
             yield return Drawer(1);
             yield return ClickUi("placed-inspector-0");
             yield return Wait(0.6f);
-            Check(Seen(Root.Q("inspect")) && Root.Q("inspect").worldBound.x > Root.Q("drawer").worldBound.xMax - 1, "na lista da Fábrica, abre ao lado dela");
+            Check(!Seen(Root.Q("inspect")) && Seen(Root.Q("band-open")), "na lista da Fábrica, fica na faixa");
             Shot("inspecao_fabrica");
             yield return Wait(0.3f);
             g.hud.ToggleFactory();

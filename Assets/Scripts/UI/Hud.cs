@@ -70,6 +70,7 @@ namespace Factory
                 int v = s;
                 var b = s == 0 ? Ui.IconButton("pause", null, () => SetSpeed(v), 15, "top-button") : Ui.Button(s + "x", () => SetSpeed(v), "top-button");
                 b.name = "speed-" + s;
+                if (s == 0) b.tooltip = "Pausa (Espaço)";
                 speedRow.Add(b);
             }
             side.Add(clock);
@@ -87,7 +88,7 @@ namespace Factory
             factoryUi.Add(gear);
 
             // ---------- Pedido atual e avisos ----------
-            var order = orderCard = Ui.Button("", ToggleOrders, "dk", "order-card");
+            var order = orderCard = Ui.Button("", ToggleOrder, "dk", "order-card");
             order.name = "order-card";
             var preview = Ui.Box("order-preview");
             preview.style.backgroundImage = Background.FromRenderTexture(OrderImage);
@@ -105,10 +106,9 @@ namespace Factory
             var middle = Ui.Box("top-middle");
             middle.Add(Ui.Narrow(order));
             factoryUi.Add(middle);
-            factoryUi.Add(alerts = Ui.Box("dk", "alerts"));
+            boardPlace = factoryUi.childCount;
 
             BuildDrawer();
-            BuildOrdersColumn();
 
             window = Ui.Box("panel", "window");
             factoryUi.Add(window);
@@ -208,6 +208,7 @@ namespace Factory
         {
             if (LargeOpen) CloseLarge();
             else if (opened == Window.Add) PageBack();
+            else if (opened is Window.Machine or Window.Improve) LeaveMachine();
             else if (opened != Window.None) Open(Window.None);
             else if (MenuOpen) MenuBack();
             else if (shown != null || shownTruck != null || shownZone != null || shownSign != null) ShowCard(null);
@@ -247,10 +248,12 @@ namespace Factory
             return hit != root && hit != root.panel.visualTree ? hit : null;
         }
 
+        /// <summary>Enquanto se vende uma caixa inteira, não há um aviso por peça.</summary>
+        internal bool Quiet;
         public void Toast(string text, bool bad)
         {
             // Na página do controlo, as vendas já se veem no histórico: o aviso só tapava a lista.
-            if (PageOpen && !bad || Game.AtMenu) return;
+            if (Quiet || PageOpen && !bad || Game.AtMenu) return;
             toast.text = text;
             toast.EnableInClassList("bad", bad);
             toast.style.display = DisplayStyle.Flex;
@@ -269,7 +272,8 @@ namespace Factory
             orderCard.tooltip = o.title;
             orderBar.Clear();
             orderBar.Add(Ui.Bar(o.delivered / (float)Mathf.Max(1, o.quantity)));
-            if (OrdersOpen) RefreshOrders(); else ShowHero(o.target);
+            boardKey = null;
+            if (opened == Window.Order) RefreshOrders(); else ShowHero(o.target);
             if (strip == Strip.Exit) RefreshStrip();
         }
 
@@ -278,7 +282,7 @@ namespace Factory
         /// <summary>Mostra ou esconde as estantes e o pátio. Se estavam à vista por causa do que se tem na mão, larga-o.</summary>
         void ToggleStore()
         {
-            bool open = game.storeRoom.Open;
+            bool open = game.StoreOpen;
             if (open)
             {
                 game.build.SetMode(BuildMode.Select);
@@ -289,10 +293,14 @@ namespace Factory
 
         void SetSpeed(int v) { game.SetSpeed(v); RefreshSpeed(); }
 
-        int speedShown;
+        /// <summary>A barra de espaço: para, e volta a andar à velocidade a que ia.</summary>
+        internal void TogglePause() => SetSpeed(game.simSpeed > 0 ? 0 : lastSpeed);
+
+        int speedShown, lastSpeed = 1;
         void RefreshSpeed()
         {
             speedShown = game.simSpeed;
+            if (speedShown > 0) lastSpeed = speedShown;
             int[] v = { 0, 1, 2, 4 };
             for (int i = 0; i < v.Length; i++) speedRow[i].EnableInClassList("blue", game.simSpeed == v[i]);
         }
@@ -337,7 +345,7 @@ namespace Factory
         public static string ToolIcon(ToolType t) => t switch
         {
             ToolType.Lamina => "saw", ToolType.Broca => "drill", ToolType.Prensa => "press", ToolType.Rotador => "rot",
-            ToolType.Tinta => "paint", ToolType.Torno => "lathe", ToolType.Fresa => "mill", ToolType.Molde => "mould", ToolType.Lixa => "sand", ToolType.Polir => "polish", ToolType.Dobrar => "bend", _ => "join"
+            ToolType.Tinta => "paint", ToolType.Torno => "lathe", ToolType.Fresa => "mill", ToolType.Molde => "mould", ToolType.Lixa => "sand", ToolType.Polir => "polish", ToolType.Dobrar => "bend", ToolType.Rebarbar => "deburr", ToolType.Enrolar => "coil", _ => "join"
         };
 
         /// <summary>O ícone de um passo: as pontas do vidro têm o delas.</summary>
@@ -382,16 +390,26 @@ namespace Factory
         {
             options.Clear();
             routeAbout = null;
-            floorCount = spaceCount = powerCount = storeCount = null;
+            (floorBar, spaceBar, powerCount, storeCount) = (null, null, null, null);
             var build = game.build;
-            bool show = build.Mode == BuildMode.Route || (build.Mode == BuildMode.Mark && build.Marking != MarkTool.Zona) || build.Mode == BuildMode.Floor || build.Mode == BuildMode.Space || build.Mode == BuildMode.Power || build.Mode == BuildMode.Store || build.Mode == BuildMode.Rack || build.Mode == BuildMode.Shelf;
-            options.style.display = show ? DisplayStyle.Flex : DisplayStyle.None;
-            if (!show) return;
-            if (build.Mode == BuildMode.Floor) { FloorOptions(); return; }
-            if (build.Mode == BuildMode.Space) { SpaceOptions(); return; }
+            optionsShow = build.Mode is BuildMode.Route or BuildMode.Floor or BuildMode.Space or BuildMode.Power or BuildMode.Store or BuildMode.Rack || build.Mode == BuildMode.Mark && build.Marking != MarkTool.Zona;
+            // Com a fila do Armazém ou do Espaço aberta, as escolhas estão lá.
+            optionsBuilt = optionsShow && strip is not (Strip.Store or Strip.Space);
+            options.style.display = optionsBuilt ? DisplayStyle.Flex : DisplayStyle.None;
+            if (!optionsBuilt) return;
+            DressOptions();
+            if (build.Mode == BuildMode.Floor) { floorBar = AreaBar("floor", "check", Gold); TickFloor(); return; }
+            if (build.Mode == BuildMode.Space) { spaceBar = AreaBar("space", build.SpaceBack ? "minus" : "check", build.SpaceBack ? Stop : Gold); TickSpace(); return; }
             if (build.Mode == BuildMode.Power) { PowerOptions(); return; }
             if (build.Mode == BuildMode.Store) { StoreOptions(); return; }
-            if (build.Mode == BuildMode.Mark) { MarkOptions(); return; }
+            if (build.Mode == BuildMode.Mark)
+            {
+                if (build.Marking == MarkTool.Apagar) KeysIn(options, ("Clique", "apaga"), ("Esc", "larga"));
+                else if (build.Marking == MarkTool.Faixa) KeysIn(options, ("Arrasta", "pinta"), ("4", "muda a cor"), ("Esc", "larga"));
+                else if (build.Marking == MarkTool.Placa) KeysIn(options, ("Clique", "põe"), ("4", "muda o texto"), ("Esc", "larga"));
+                else KeysIn(options, ("Clique", "pinta"), ("R", "roda"), ("4", "muda a cor"), ("Esc", "larga"));
+                return;
+            }
             if (build.Mode == BuildMode.Route) { RouteOptions(); return; }
             void Choices(string label, string name, IReadOnlyList<string> texts, int now, Action<int> pick)
             {
@@ -407,14 +425,7 @@ namespace Factory
                 }
                 options.Add(row);
             }
-            if (build.Mode == BuildMode.Rack) { RackOptions(Choices); return; }
-            if (build.Mode == BuildMode.Shelf)
-            {
-                Choices("Para", "shelf-material-", Array.ConvertAll(Warehouse.Materials, m => m.ToString()), Array.IndexOf(Warehouse.Materials, Picked.substance), i => PickMaterial(Warehouse.Materials[i]));
-                if (Picked.substance is not (Substance.Areia or Substance.Vidro))
-                    Choices("Forma", "shelf-form-", Array.ConvertAll(Warehouse.Forms, f => RawLoad.FormName(f, Picked.substance)), Array.IndexOf(Warehouse.Forms, Picked.form), i => Pick(new RawKind(Warehouse.Forms[i], Picked.substance)));
-                return;
-            }
+            if (build.Mode == BuildMode.Rack) RackOptions(Choices);
         }
 
         Label fps;
@@ -438,30 +449,51 @@ namespace Factory
         void RouteOptions()
         {
             var build = game.build;
-            var row = Ui.Box("row", "option-row");
-            void Pick(string text, string name, bool on, Action click)
+            var row = Line();
+            void Pick(string text, string icon, string name, bool on, Action click, Color? back = null)
             {
-                var b = Ui.Button(text, click, "small");
-                b.name = name;
-                b.EnableInClassList("on", on);
+                var b = Choice(name, on, click, back ?? Slab, back == Gold ? GoldOver : SlabOver, 34, 11, 5);
+                if (back == Gold) b.style.color = Panel;
+                b.style.marginLeft = 6;
+                if (icon != null) b.Add(Mark(icon, 15, 7));
+                b.Add(Say(text, 16));
                 row.Add(b);
             }
-            row.Add(Ui.Text("Trajeto", "option-name"));
+            var title = Say("Trajeto", 17);
+            (title.style.unityFontStyleAndWeight, title.style.marginRight) = (FontStyle.Bold, 8);
+            row.Add(title);
+            Pick("Desenhar", "pen", "route-draw", !build.RouteErase, () => build.StartRoute(build.RouteOf, false));
+            Pick("Apagar", "minus", "route-erase", build.RouteErase, () => build.StartRoute(build.RouteOf, true));
+            Pick("Apagar tudo", null, "route-free", false, () => { game.ClearTrack(build.RouteOf); build.StartRoute(build.RouteOf, false); });
+            Pick("Feito", "check", "route-done", false, () => { var f = game.warehouse.trucks[build.RouteOf]; build.SetMode(BuildMode.Select); ShowTruck(f); }, Gold);
+            options.Add(row);
+            // Com mais do que uma, escolhe-se aqui de qual é.
             var all = game.warehouse.trucks;
-            for (int i = 0; i < all.Count; i++)
+            if (all.Count > 1)
             {
-                int n = i;
-                Pick(all.Count > 3 ? game.warehouse.NameOf(all[i]).Replace("Empilhadora a", "A").Replace("Empilhadora l", "L") : game.warehouse.NameOf(all[i]), "route-" + i, build.RouteOf == i, () => build.StartRoute(n, false));
+                row = Line();
+                row.style.marginTop = 7;
+                var who = Say("De", 16, Faint);
+                who.style.marginRight = 2;
+                row.Add(who);
+                for (int i = 0; i < all.Count; i++)
+                {
+                    int n = i;
+                    Pick(all.Count > 3 ? Capital(game.warehouse.NameOf(all[i]).Replace("Empilhadora ", "")) : game.warehouse.NameOf(all[i]), null, "route-" + i, build.RouteOf == i, () => build.StartRoute(n, false));
+                }
+                options.Add(row);
             }
-            options.Add(row);
-            row = Ui.Box("row", "option-row");
-            row.Add(Ui.Text("No chão", "option-name"));
-            Pick("Desenhar", "route-draw", !build.RouteErase, () => build.StartRoute(build.RouteOf, false));
-            Pick("Apagar", "route-erase", build.RouteErase, () => build.StartRoute(build.RouteOf, true));
-            Pick("Apagar tudo e andar livre", "route-free", false, () => { game.ClearTrack(build.RouteOf); build.StartRoute(build.RouteOf, false); });
-            options.Add(row);
-            options.Add(routeAbout = Ui.Text("", "muted", "wrap"));
+            routeAbout = Say("", 16, Faint);
+            (routeAbout.style.whiteSpace, routeAbout.style.marginTop, routeAbout.style.maxWidth) = (WhiteSpace.Normal, 7, 620);
+            options.Add(routeAbout);
             TickRoute();
+        }
+
+        bool optionsShow, optionsBuilt;
+
+        void TickOptions()
+        {
+            if (optionsBuilt != (optionsShow && strip is not (Strip.Store or Strip.Space))) RefreshOptions();
         }
 
         void TickRoute()
@@ -471,97 +503,37 @@ namespace Factory
             if (routeAbout.text != say) routeAbout.text = say;
         }
 
-        Label floorCount;
-        Button floorPay, floorDrop;
+        (Label say, VisualElement pay, Label payText, VisualElement drop)? floorBar, spaceBar;
 
-        /// <summary>O que dá o chão escolhido e a conta do retângulo.</summary>
-        void FloorOptions()
+        /// <summary>Atualiza a conta da área: os botões só aparecem com ela escolhida, e pagar só funciona se puder ser.</summary>
+        void TellArea((Label say, VisualElement pay, Label payText, VisualElement drop) bar, string say, string pay, bool can)
         {
-            var build = game.build;
-            var rule = Balance.Floors[build.Laying];
-            var line = Ui.Box("row", "floor-line");
-            line.Add(Ui.Text(FloorFinish.All[build.Laying].name, "value", "floor-name"));
-            var about = Ui.Box("grow", "floor-about");
-            var gains = Ui.Box("row");
-            gains.Add(rule.Now != null ? Ui.Chip("ok", "check", rule.Now) : Ui.Text(rule.later == null ? "Sem vantagens." : "Por agora só muda o aspeto.", "value"));
-            if (rule.later != null) gains.Add(Ui.Text("Mais à frente no jogo: " + char.ToLower(rule.later[0]) + rule.later.Substring(1) + ".", "muted", "floor-later"));
-            about.Add(gains);
-            line.Add(about);
-            line.Add(floorCount = Ui.Text("", "value", "floor-count"));
-            line.Add(floorDrop = Ui.Button("Cancelar", build.DropZone, "white"));
-            floorDrop.name = "floor-cancel";
-            line.Add(floorPay = Ui.Button("", build.ConfirmZone, "primary", "floor-pay"));
-            floorPay.name = "floor-pay";
-            options.Add(line);
-            TickFloor();
-        }
-
-        Label spaceCount;
-        Button spacePay, spaceDrop;
-
-        /// <summary>Aumentar ou diminuir, o preço da próxima célula e a conta do retângulo.</summary>
-        void SpaceOptions()
-        {
-            var build = game.build;
-            var line = Ui.Box("row", "floor-line");
-            if (build.SpaceLevel == 0)
-                foreach (bool store in new[] { false, true })
-                {
-                    bool s = store;
-                    var side = Ui.Button(store ? "Estantes" : "Fábrica", () => build.StartSpace(0, build.SpaceBack, s), "small");
-                    side.name = store ? "space-store" : "space-factory";
-                    side.EnableInClassList("on", build.SpaceStore == store);
-                    if (store) side.style.marginRight = 24;
-                    line.Add(side);
-                }
-            foreach (bool back in new[] { false, true })
-            {
-                bool b = back;
-                // Um nível que ainda não existe só se pode comprar.
-                if (back && build.SpaceLevel >= FactoryGrid.Levels) continue;
-                var pick = Ui.Button(back ? "Diminuir" : "Aumentar", () => build.StartSpace(build.SpaceLevel, b, build.SpaceStore), "small");
-                pick.name = back ? "space-less" : "space-more";
-                pick.EnableInClassList("on", build.SpaceBack == back);
-                line.Add(pick);
-            }
-            if (build.SpaceLevel > 0 && build.SpaceLevel < FactoryGrid.Levels)
-            {
-                var drop = Ui.Button("Remover andar", () => build.StartDrop(build.SpaceLevel), "small");
-                drop.name = "space-drop-level";
-                line.Add(drop);
-            }
-            var about = Ui.Box("grow", "floor-about", "space-about");
-            about.Add(Ui.Text(build.SpaceBack ? "Não devolve o dinheiro." : $"{(build.SpaceLevel == 0 ? "Próxima célula" : $"Nível {build.SpaceLevel + 1}, cada célula")}: {Ui.Euro(Balance.NextCell(build.SpaceLevel, FactoryGrid.Paid(build.SpaceLevel)))}", "value"));
-            line.Add(about);
-            line.Add(spaceCount = Ui.Text("", "value", "floor-count", "space-count"));
-            line.Add(spaceDrop = Ui.Button("Cancelar", build.DropZone, "white"));
-            spaceDrop.name = "space-cancel";
-            line.Add(spacePay = Ui.Button("", build.ConfirmZone, build.SpaceBack ? "red" : "primary", "floor-pay"));
-            spacePay.name = "space-pay";
-            options.Add(line);
-            TickSpace();
+            bool ready = game.build.ZoneReady;
+            if (bar.say.text != say) bar.say.text = say;
+            bar.say.style.display = say != "" ? DisplayStyle.Flex : DisplayStyle.None;
+            if (bar.payText.text != pay) bar.payText.text = pay;
+            bar.pay.style.display = bar.drop.style.display = ready ? DisplayStyle.Flex : DisplayStyle.None;
+            bar.pay.SetEnabled(can);
+            bar.pay.style.opacity = can ? 1 : 0.4f;
         }
 
         void TickSpace()
         {
-            if (spaceCount == null) return;
+            if (spaceBar == null) return;
             var build = game.build;
-            spaceDrop.style.visibility = spacePay.style.visibility = build.ZoneReady ? Visibility.Visible : Visibility.Hidden;
-            string say = "", pay = build.SpaceBack ? "Tirar" : "Pagar";
+            string say = build.SpaceBack ? "Arrasta por cima do que queres tirar. O dinheiro não volta." : build.SpaceLevel >= FactoryGrid.Levels ? "Arrasta 3 × 3 células ou mais, por cima da fábrica." : "Arrasta a área nova, encostada ao que já existe.", pay = build.SpaceBack ? "Tirar" : "Comprar";
             bool can = false;
             if (build.Zone is RectInt r && build.Offer is Land.Offer o)
             {
                 int n = o.cells.Count;
-                say = $"{r.width} × {r.height}: {(n == 1 ? "1 célula" : n + " células")}";
-                if (!build.SpaceBack && n > 0) { say += ", " + Ui.Euro(o.price); pay = "Pagar " + Ui.Euro(o.price); }
+                say = $"{r.width} × {r.height}: {CellsText(n)}{(build.SpaceBack || build.ZoneReady || n == 0 ? "" : ", " + Ui.Euro(o.price))}";
+                if (!build.SpaceBack && n > 0) pay = "Comprar: " + Ui.Euro(o.price);
                 can = o.no == null && (build.SpaceBack || game.Money >= o.price);
                 if (o.no != null) say = o.no;
                 else if (!can) say += "\n" + game.Short(o.price);
                 else if (!build.SpaceBack && game.Tight(o.price) is string tight) say += "\n" + tight;
             }
-            if (spaceCount.text != say) spaceCount.text = say;
-            if (spacePay.text != pay) spacePay.text = pay;
-            spacePay.SetEnabled(can);
+            TellArea(spaceBar.Value, say, pay, can);
         }
 
         Label storeCount;
@@ -603,83 +575,6 @@ namespace Factory
                 storeKeep.SetEnabled(machines + belts + lifts > 0);
             }
             if (storeCount.text != say) storeCount.text = say;
-        }
-
-        /// <summary>O que se marca, a cor, e o que cada marcação deixa escolher.</summary>
-        void MarkOptions()
-        {
-            var build = game.build;
-            var tools = Ui.Box("row", "option-row");
-            void Tool(MarkTool t, string text)
-            {
-                var b = Ui.Button(text, () => build.StartMark(t), "small");
-                b.name = "mark-" + t.ToString().ToLower();
-                b.EnableInClassList("on", build.Marking == t);
-                tools.Add(b);
-            }
-            tools.Add(Ui.Text("Marcar", "option-name"));
-            Tool(MarkTool.Faixa, "Faixa");
-            Tool(MarkTool.Seta, "Seta");
-            Tool(MarkTool.Simbolo, "Número ou símbolo");
-            Tool(MarkTool.Placa, "Placa de pé");
-            Tool(MarkTool.Apagar, "Apagar");
-            tools.Add(Ui.Box("grow"));
-            string price = build.Marking switch { MarkTool.Faixa => Ui.Euro(Balance.StripePrice) + " por célula", MarkTool.Placa => Ui.Euro(Balance.PostPrice) + " cada", MarkTool.Apagar => "Não devolve o dinheiro", _ => Ui.Euro(Balance.StencilPrice) + " cada" };
-            tools.Add(Ui.Text(price, "value", "mark-price"));
-            options.Add(tools);
-            if (build.Marking == MarkTool.Apagar) return;
-
-            var colors = Ui.Box("row", "option-row", "mark-colors");
-            colors.Add(Ui.Text("Cor", "option-name"));
-            for (int i = 0; i < Zones.Colors.Length; i++)
-            {
-                int c = i;
-                var b = Ui.Button("", () => { build.MarkColor = c; RefreshOptions(); }, "swatch");
-                b.name = "mark-color-" + i;
-                b.tooltip = Zones.Colors[i].name;
-                b.style.backgroundColor = Pal.Get(Zones.Colors[i].pal);
-                b.EnableInClassList("on", build.MarkColor == i);
-                colors.Add(b);
-            }
-            options.Add(colors);
-
-            if (build.Marking == MarkTool.Faixa)
-            {
-                colors.Add(Ui.Text("Estilo", "option-name", "mark-second"));
-                for (int i = 0; i < Zones.Styles.Length; i++)
-                {
-                    int s = i;
-                    var b = Ui.Button(Zones.Styles[i], () => { build.MarkStyle = s; RefreshOptions(); }, "small");
-                    b.name = "mark-style-" + i;
-                    b.EnableInClassList("on", build.MarkStyle == i);
-                    colors.Add(b);
-                }
-            }
-            else if (build.Marking == MarkTool.Simbolo)
-            {
-                var row = Ui.Box("row", "option-row", "mark-symbols");
-                row.Add(Ui.Text("Qual", "option-name"));
-                for (int i = 0; i < Zones.Symbols.Length; i++)
-                {
-                    int s = i;
-                    void Pick() { build.MarkSymbol = s; RefreshOptions(); }
-                    var b = i < 10 ? Ui.Button(Zones.Symbols[i], Pick, "small") : Ui.IconButton(Zones.Symbols[i], null, Pick, 20, "small");
-                    b.name = "mark-symbol-" + i;
-                    b.tooltip = Zones.SymbolName(i);
-                    b.EnableInClassList("on", build.MarkSymbol == i);
-                    row.Add(b);
-                }
-                options.Add(row);
-            }
-            else if (build.Marking == MarkTool.Placa)
-            {
-                colors.Add(Ui.Text("Texto", "option-name", "mark-second"));
-                var text = new TextField { maxLength = Zones.NameLength, value = build.MarkText };
-                text.name = "mark-text";
-                text.AddToClassList("mark-field");
-                text.RegisterValueChangedCallback(e => build.MarkText = e.newValue);
-                colors.Add(text);
-            }
         }
 
         Label powerCount;
@@ -725,26 +620,22 @@ namespace Factory
         /// <summary>A conta acompanha o retângulo enquanto se arrasta.</summary>
         void TickFloor()
         {
-            if (floorCount == null) return;
+            if (floorBar == null) return;
             var build = game.build;
-            bool ready = build.ZoneReady;
-            floorDrop.style.visibility = floorPay.style.visibility = ready ? Visibility.Visible : Visibility.Hidden;
-            string say = "", pay = "Aplicar";
+            string say = "Arrasta no chão. Pinta-se mesmo por baixo das máquinas.", pay = "Pintar";
             bool can = false;
             if (build.Zone is RectInt r)
             {
                 int n = game.floors.Changes(game.ViewLevel, r, build.Laying), price = n * Balance.Floors[build.Laying].price;
                 can = n > 0 && (price == 0 || game.Money >= price);
                 int save = n > 0 ? game.accounts.Saving(game.ViewLevel, r, build.Laying) : 0;
-                say = n == 0 ? $"{r.width} × {r.height}: já tem este chão" : $"{r.width} × {r.height}: {(n == 1 ? "1 célula" : n + " células")}, {(price == 0 ? "sem custos" : Ui.Euro(price))}";
+                say = n == 0 ? $"{r.width} × {r.height}: já tem este chão" : $"{r.width} × {r.height}: {CellsText(n)}{(price == 0 ? ", sem custos" : build.ZoneReady ? "" : ", " + Ui.Euro(price))}";
                 if (n > 0 && !can) say += "\n" + game.Short(price);
                 else if (n > 0 && game.Tight(price) is string tight) say += "\n" + tight;
                 else if (save != 0) say += $"\n{(save > 0 ? "Poupa" : "Gasta mais")} {Ui.Euro(Math.Abs(save))} por dia";
-                if (price > 0) pay = "Pagar " + Ui.Euro(price);
+                if (price > 0) pay = "Pintar: " + Ui.Euro(price);
             }
-            if (floorCount.text != say) floorCount.text = say;
-            if (floorPay.text != pay) floorPay.text = pay;
-            floorPay.SetEnabled(can);
+            TellArea(floorBar.Value, say, pay, can);
         }
 
         // ---------- Valores que mudam sozinhos ----------
@@ -805,7 +696,7 @@ namespace Factory
 
         public void Tick()
         {
-            thumbs.Tick();
+            TickWarm();
             if (Typing && Keyboard.current != null && Keyboard.current.escapeKey.wasPressedThisFrame)
             {
                 if (opened == Window.Add) { Focused.Blur(); PageBack(); } else ShowMenu(false);
@@ -813,13 +704,16 @@ namespace Factory
             // Clicar no chão larga o campo de texto, para as teclas voltarem a mexer a câmara.
             if (Typing && Mouse.current != null && Mouse.current.leftButton.wasPressedThisFrame && !PointerOverUi()) Focused.Blur();
             TickPage();
+            TickServiced();
             TickSorter();
+            TickSense();
+            TickSortDrag();
             TickMenu();
             TickBar();
             TickPlaces();
             TickFile();
             TickPaint();
-            money.text = Ui.Euro(game.Money);
+            money.text = Levels.Free ? "Sem limite" : Ui.Euro(game.Money);
             TickDay();
             if (speedShown != game.simSpeed) RefreshSpeed();
             TickFloor();
@@ -827,10 +721,12 @@ namespace Factory
             TickPower();
             TickStore();
             TickRoute();
+            TickOptions();
             TickFps();
             TurnHero();
             TickLarge();
             TurnInspect();
+            TurnBoard();
             if (toastLeft > 0 && (toastLeft -= Time.unscaledDeltaTime) <= 0) toast.style.display = DisplayStyle.None;
             TickCard();
             TickBulk();
@@ -840,7 +736,7 @@ namespace Factory
             liveAt = Time.unscaledTime + 0.25f;
             TickProblems();
             TickWindow();
-            TickOrders();
+            TickBoard();
             RefreshRing();
             RefreshAbout();
             RefreshPaint();

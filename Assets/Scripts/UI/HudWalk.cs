@@ -83,7 +83,7 @@ namespace Factory
             if (!string.IsNullOrEmpty(text)) walkChip.Add(Ui.Chip(kind, icon, text));
             walkWhy.text = why;
             walkWhy.style.display = why == "" ? DisplayStyle.None : DisplayStyle.Flex;
-            walkKey.style.display = e is Machine or Inspector or Checker or Sorter ? DisplayStyle.Flex : DisplayStyle.None;
+            walkKey.style.display = e is Machine or Inspector or Checker or Sorter or SenseBox { sense: { kind: SenseKind.Botão } } ? DisplayStyle.Flex : DisplayStyle.None;
         }
 
         internal string WalkSays => walkShown;

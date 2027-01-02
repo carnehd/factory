@@ -14,10 +14,10 @@ namespace Factory
         public static readonly string[] Names = { "Elevação", "Prato giratório", "Mesa de esferas", "Braço desviador" };
         public static readonly string[] About =
         {
-            "Os rolos levam a peça ao meio e param. Correias finas sobem entre os rolos, levantam-na e levam-na para o lado. A peça não roda.",
+            "Os rolos levam a peça ao meio e param. Correias finas sobem entre os rolos, levantam-na e levam-na para o lado. A peça não roda: segue virada como vinha.",
             "A peça pára num prato com tapete. O prato roda 90° com ela, manda-a para a saída e volta para receber a seguinte.",
-            "A peça desliza sobre esferas até ao batente e um cilindro pneumático empurra-a para o lado. A peça não roda.",
-            "O braço fecha-se na diagonal por cima do tapete e encaminha a peça para o lado, sem a parar. Abre depois de ela passar."
+            "A peça desliza sobre esferas até ao batente e um cilindro pneumático empurra-a para o lado. A peça não roda: segue virada como vinha.",
+            "O braço fecha-se na diagonal por cima do tapete e encaminha a peça para o lado, sem a parar. A peça vira com ele."
         };
     }
 
@@ -49,6 +49,11 @@ namespace Factory
 
         /// <summary>Quanto tempo a peça fica no canto.</summary>
         public abstract float Duration { get; }
+        /// <summary>A peça vira-se para o lado da saída. Falso se vai para o lado sem rodar.</summary>
+        public virtual bool Spins => true;
+        /// <summary>Para onde sai, e quartos de volta entre a entrada e a saída: 1 para a direita, -1 para a esquerda.</summary>
+        public int Out => b;
+        public int Side => s;
         /// <summary>A partir daqui a peça só continua se a célula seguinte estiver livre.</summary>
         public abstract float Handoff { get; }
         /// <summary>Já voltou à posição de receber outra peça.</summary>
@@ -143,6 +148,7 @@ namespace Factory
         float lift, roll, slide;
 
         public override float Duration => 1.0f;
+        public override bool Spins => false;
         public override float Handoff => 0.5f;
         public override bool Ready => lift < 0.02f;
 
@@ -288,6 +294,7 @@ namespace Factory
         float face = Home;
 
         public override float Duration => 1.4f;
+        public override bool Spins => false;
         public override float Handoff => 0.45f;
         public override bool Ready => face <= Home + 0.01f;
 

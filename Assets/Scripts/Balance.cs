@@ -32,9 +32,13 @@ namespace Factory
         /// <summary>Uma cabine de pintura, com o braço e a caixa.</summary>
         public const int BoothPrice = 300;
         /// <summary>As duas máquinas de vidro, já com os dois braços e a ponta.</summary>
-        public const int JetPrice = 900, CorePrice = 700;
+        public const int JetPrice = 900, CorePrice = 700, PlasticPrice = 350;
+        /// <summary>Sacos de grão que cabem no depósito do forno de plástico. Com estes ou menos, a empilhadora traz mais.</summary>
+        public const int GrainBags = 12, GrainLow = 6;
+        /// <summary>Com esta parte do rolo ou menos, a empilhadora traz outro à enroladora.</summary>
+        public const float WireLow = 0.1f;
         /// <summary>Luz de uma máquina sempre a trabalhar, de um forno sempre a trabalhar, e de qualquer uma parada.</summary>
-        public const double MachineLight = 30, OvenLight = 80, MachineIdle = 3, GlassLight = 60;
+        public const double MachineLight = 30, OvenLight = 80, MachineIdle = 3, GlassLight = 60, PlasticLight = 60;
         /// <summary>Luz de um tapete e de um elevador, com peças e sem peças.</summary>
         public const double BeltLight = 1, BeltIdle = 0.2, LiftLight = 20, LiftIdle = 3;
 
@@ -49,6 +53,31 @@ namespace Factory
         public const int TurnerPrice = 90;
         /// <summary>A extensão do braço de uma máquina.</summary>
         public const int ExtendPrice = 150;
+        /// <summary>O óleo de corte: o depósito, que vem cheio, os litros que leva, o que custa cada um e o que gasta cada corte em metal.</summary>
+        public const int OilPrice = 80, OilTank = 10, OilLitre = 2;
+        public const float OilPerCut = 0.02f, OilCare = 0.5f;
+        /// <summary>A câmara no punho do braço.</summary>
+        public const int EyePrice = 150;
+        /// <summary>O grampo da mesa, e quantas vezes mais depressa se corta e se fura com a peça presa.</summary>
+        public const int ClampPrice = 120;
+        public const float ClampSpeed = 1.25f;
+        /// <summary>
+        /// Melhorar uma máquina de braço: velocidade, energia e manutenção, com três níveis cada uma. O que cada nível custa, e por quanto
+        /// multiplica a velocidade, a luz e o desgaste.
+        /// </summary>
+        public static readonly int[][] ImprovePrice = { new[] { 0, 200, 400 }, new[] { 0, 150, 300 }, new[] { 0, 150, 300 } };
+        public static readonly float[] ImproveSpeed = { 1, 1.5f, 2 }, ImproveLight = { 1, 0.75f, 0.5f }, ImproveCare = { 1, 0.75f, 0.5f };
+        /// <summary>O que custaram os níveis que uma máquina tem.</summary>
+        public static int Improved(int[] levels)
+        {
+            int sum = 0;
+            for (int i = 0; levels != null && i < levels.Length && i < ImprovePrice.Length; i++) for (int l = 1; l <= levels[i] && l < 3; l++) sum += ImprovePrice[i][l];
+            return sum;
+        }
+        /// <summary>O cursor da velocidade de um braço: onde começa e acaba, a velocidade normal, e até onde o desgaste é o dobro. Daí para cima é quatro vezes maior.</summary>
+        public const int DriveLeast = 30, DriveUsual = 80, DriveHard = 95, DriveMost = 100;
+        public static int DriveWear(int drive) => drive > DriveHard ? 4 : drive > DriveUsual ? 2 : 1;
+
         /// <summary>Cruzar tapetes, pela ordem de CrossKind: a ponte, com vez, o prato e o mini elevador. E a luz por dia de cada um, a trabalhar e parado.</summary>
         public static readonly int[] CrossPrice = { 300, 120, 200, 260 };
         /// <summary>O que o mini elevador custa a mais por cada altura a seguir à primeira.</summary>
@@ -61,18 +90,25 @@ namespace Factory
         public const int CheckerPrice = 300;
         /// <summary>O separador. Provisório.</summary>
         public const int SorterPrice = 400;
+        /// <summary>O ecrã de um tapete.</summary>
+        public const int GaugePrice = 80;
+        /// <summary>Laser, contador, câmara, leitor de pedidos, semáforo e botão.</summary>
+        public static readonly int[] SensePrice = { 60, 90, 250, 350, 100, 40 };
         /// <summary>O tapete oval: a parte fixa e cada célula de comprimento. E uma área de carga dele. Provisório.</summary>
         public const int OvalPrice = 400, OvalCell = 40, OvalTable = 150;
         /// <summary>O que se recebe ao apagar um tubo, em percentagem do preço. Mudá-lo de sítio não custa nada.</summary>
         public const int TubeBack = 50;
+        /// <summary>Uma válvula no tubo.</summary>
+        public const int ValvePrice = 30;
         /// <summary>Tinta que se perde em cada célula de tubo ao mudar de cor, em euros.</summary>
         public const float TubeFlush = 0.5f;
-        /// <summary>Quantos m² cobre um litro de tinta, e que parte dela fica na peça: o resto perde-se no ar.</summary>
-        public const float PaintCover = 10, PaintKept = 0.7f;
-        /// <summary>Litros que leva o tambor de uma bomba, e preço de cada um. Uma bomba nova já vem cheia.</summary>
-        public const float DrumLitres = 200, PaintPrice = 1;
-        /// <summary>Litros que se gastam a pintar esta área, em m².</summary>
-        public static float PaintFor(float area) => area / PaintCover / PaintKept;
+        /// <summary>O que leva um depósito, em litros, o preço de cada litro, e quantos lhe chegam por segundo de um tubo.</summary>
+        public const int TankLitres = 100, InkPrice = 1;
+        public const float TankFlow = 2;
+        /// <summary>Litros que leva o tambor de uma bomba. Uma bomba nova já vem cheia.</summary>
+        public const float DrumLitres = 200;
+        /// <summary>Litros de tinta por cada metro quadrado de peça.</summary>
+        public const float InkPerArea = 0.15f;
         /// <summary>Luz de uma bomba ligada a uma cabine, e de uma que não está ligada a nenhuma.</summary>
         public const double PumpLight = 10, PumpIdle = 1;
         /// <summary>Luz por dia da misturadora e do depósito, a dar tinta e parados.</summary>
@@ -88,7 +124,15 @@ namespace Factory
         /// <summary>O pulmão paga-se pelo tamanho, em metros cúbicos, e a luz é a do empurrador, dos rolos e do ecrã.</summary>
         public static int RackPrice(float volume) => Mathf.RoundToInt((300 + 60 * volume) / 10) * 10;
         public const double RackLight = 30, RackIdle = 3, RackUpkeep = 12;
-        public const int CoolerPrice = 250, CrusherPrice = 300;
+        /// <summary>O contentor de sucata, a estante de sobras, e a embalagem (duas vezes: a primeira é a pequena de antigamente).</summary>
+        public static readonly int[] GearPrice = { 60, 80, 450, 450 };
+        /// <summary>A luz da embalagem por dia; a grande gasta o dobro. O contentor e a estante não gastam.</summary>
+        public const double PackLight = 30, PackIdle = 2;
+        /// <summary>O que a sucata paga por uma peça inteira. Um pedaço paga a parte dele.</summary>
+        public static int SkipPay(Substance s) => s switch { Substance.Ferro => 2, Substance.Alumínio => 3, Substance.Cobre => 4, _ => 1 };
+        public const int CoolerPrice = 250, CrusherPrice = 300, DryerPrice = 250;
+        /// <summary>Segundos que a tinta leva a secar ao ar, e quantas vezes mais depressa seca no túnel.</summary>
+        public const float DrySeconds = 10, DryerRate = 5;
         public const double CoolerLight = 40, CrusherLight = 50, PlantIdle = 3, PlantUpkeep = 15;
         /// <summary>Quantas vezes mais depressa o vidro arrefece no túnel.</summary>
         public const float CoolerRate = 5;
@@ -124,7 +168,7 @@ namespace Factory
         public static int BeltResistPrice(int resist) => resist == 0 ? 0 : resist == 1 ? 3 : 9;
 
         /// <summary>Quilos de um cubo inteiro de cada material.</summary>
-        public static float Weight(Substance m) => m switch { Substance.Ferro => 63, Substance.Alumínio => 22, Substance.Vidro => 20, Substance.Areia => 25, _ => 5 };
+        public static float Weight(Substance m) => m switch { Substance.Ferro => 63, Substance.Alumínio => 22, Substance.Vidro => 20, Substance.Areia => 25, Substance.Cobre => 72, Substance.Plástico => 8, _ => 5 };
         /// <summary>Uma peça com menos do que isto de lado é pequena, ou muito pequena. Em células.</summary>
         public const float SmallPart = 0.295f, TinyPart = 0.12f;
 
@@ -170,7 +214,7 @@ namespace Factory
         public static int LiftUpgrade(LiftKind k, int from, int to) { int sum = 0; for (int i = from + 1; i <= to; i++) sum += liftStep[(int)k][i]; return sum; }
 
         /// <summary>Água: o que se paga sempre, e o que gasta um forno sempre a trabalhar.</summary>
-        public const double BaseWater = 20, OvenWater = 30, GlassWater = 20;
+        public const double BaseWater = 20, OvenWater = 30, GlassWater = 20, PlasticWater = 10;
         /// <summary>Manutenção de cada coisa, mesmo parada.</summary>
         /// <summary>
         /// Peças do braço: rolamento do ombro, motor e correia do punho. O preço de uma nova, com a manutenção automática e à mão, e os dias
@@ -186,16 +230,18 @@ namespace Factory
 
         // ---------- Matérias-primas, em euros ----------
 
-        /// <summary>Preço de um cubo de cada material. O plástico e o cobre ainda não existem no jogo. O vidro só vem em chapa, a 10 €: mais cara do que a areia para a fazer no forno.</summary>
+        /// <summary>Preço de um cubo de cada material. O plástico é um saco de grão, e dá um cubo inteiro. O vidro só vem em chapa, a 10 €: mais cara do que a areia para a fazer no forno.</summary>
         const int Sand = 3, Wood = 4, Plastic = 6, Iron = 8, Aluminium = 10, Copper = 14, Glass = 104;
-        static int Cube(Substance m) => m switch { Substance.Areia => Sand, Substance.Ferro => Iron, Substance.Alumínio => Aluminium, Substance.Vidro => Glass, _ => Wood };
+        static int Cube(Substance m) => m switch { Substance.Areia => Sand, Substance.Ferro => Iron, Substance.Alumínio => Aluminium, Substance.Vidro => Glass, Substance.Cobre => Copper, Substance.Plástico => Plastic, _ => Wood };
+        /// <summary>Um rolo de fio de cobre.</summary>
+        internal const int Reel = 28;
         /// <summary>O tamanho de cada forma, em relação ao cubo.</summary>
         public static float Size(RawForm f) => f switch
         {
             RawForm.Cilindro => 0.785f, RawForm.Barra => 0.3f, RawForm.Varão => 0.151f, RawForm.Rolo => 0.339f, RawForm.Tábua => 0.072f, RawForm.Chapa => 0.096f, _ => 1
         };
         /// <summary>Preço de uma peça, sem desconto. Nenhuma custa menos de 1 €.</summary>
-        public static int RawPrice(RawKind k) => Mathf.Max(1, Mathf.RoundToInt(Cube(k.substance) * Size(k.form)));
+        public static int RawPrice(RawKind k) => k == RawKind.Wire ? Reel : Mathf.Max(1, Mathf.RoundToInt(Cube(k.substance) * Size(k.form)));
         /// <summary>Desconto de uma encomenda com estas peças, em percentagem.</summary>
         public static int RawDiscount(int count) => count >= 48 ? 15 : count >= 24 ? 10 : count >= 12 ? 5 : 0;
         /// <summary>O que custa a encomenda. O desconto nunca põe uma peça abaixo de 1 €.</summary>

@@ -14,7 +14,10 @@ namespace Factory
         public int paint = -1;
         public int quantity;
         public int delivered;
-        public int price;
+        /// <summary>O que paga cada peça, já com a dificuldade desta fábrica.</summary>
+        public int price { get => Levels.Price(worth); set => worth = value; }
+        /// <summary>O preço no nível Normal: é este que se guarda.</summary>
+        internal int worth;
         /// <summary>O que vale cada peça depois de o pedido estar cumprido.</summary>
         public int PastPrice => Mathf.Max(1, price * Balance.PastPrice / 100);
         /// <summary>Objeto final a que esta peça pertence, ou null.</summary>
@@ -26,6 +29,9 @@ namespace Factory
         /// <summary>Número de uma peça especial, inventada pelo jogo, e os passos que a fazem. 0 nos pedidos fixos.</summary>
         public int special;
         public List<ToolStep> steps;
+        /// <summary>Os passos que a fazem, e os de cada uma das peças a juntar. Só para mostrar.</summary>
+        public ToolStep[] tools;
+        public ToolStep[][] partTools;
 
         /// <summary>Peças de uma encomenda para montar, e como se juntam. Null nas outras.</summary>
         public PartShape[] parts;
@@ -101,6 +107,9 @@ namespace Factory
             simple = Make(SimpleTitle, "Corta o cubo a meio, na horizontal. Só precisa de uma lâmina e o material está incluído. Repete-se até voltares aos outros pedidos.", RawForm.Cubo, Balance.SimpleQuantity, Balance.SimplePrice, Blade(0, 0, 0.5f));
             Next();
         }
+
+        /// <summary>Todos os pedidos fixos, pela ordem em que aparecem num jogo novo.</summary>
+        public IEnumerable<Order> Known => known.Values;
 
         /// <summary>Um pedido fixo pelo nome, ou null.</summary>
         public Order Find(string title) => title == SimpleTitle ? simple : known.TryGetValue(title, out var o) ? o : null;
@@ -267,7 +276,7 @@ namespace Factory
 
         static FactoryData.OrderData Pack(Order o) => new FactoryData.OrderData
         {
-            title = o.title, delivered = o.delivered, special = o.special, quantity = o.quantity, price = o.price,
+            title = o.title, delivered = o.delivered, special = o.special, quantity = o.quantity, price = o.worth,
             form = (int)o.raw.form, substance = (int)o.raw.substance, steps = o.special > 0 ? o.steps : null
         };
 
@@ -400,14 +409,14 @@ namespace Factory
                 s = Processor.Apply(s, st).main;
                 if (st.type == ToolType.Tinta) paint = st.color;
             }
-            return new Order { title = title, hint = hint, raw = raw, target = s, paint = paint, quantity = quantity, price = price };
+            return new Order { title = title, hint = hint, raw = raw, target = s, paint = paint, quantity = quantity, price = price, tools = steps };
         }
 
         /// <summary>Encomenda de duas peças já juntas.</summary>
         static Order Join(string title, string hint, int quantity, int price, ToolStep join, Order a, Order b) => new Order
         {
             title = title, hint = hint, raw = a.raw, quantity = quantity, price = price, join = join,
-            parts = new[] { a.target, b.target }, partRaws = new[] { a.raw, b.raw }, partNames = new[] { a.part ?? a.title, b.part ?? b.title }, partHints = new[] { a.hint, b.hint },
+            parts = new[] { a.target, b.target }, partRaws = new[] { a.raw, b.raw }, partNames = new[] { a.part ?? a.title, b.part ?? b.title }, partHints = new[] { a.hint, b.hint }, partTools = new[] { a.tools, b.tools },
             target = Joint.Make(a.target, b.target, join).main
         };
 

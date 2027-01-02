@@ -33,6 +33,24 @@ float4 _RoomProbe, _RoomMin, _RoomMax;
 // _GlossMetal e _GlossPaint: quanto mais (ou menos) brilho levam os metais e o resto.
 half _SunMatte, _GlossMetal, _GlossPaint;
 
+// A partir desta altura uma luz é um foco do teto (RoomLight). A zero, não há focos.
+float _LampsFrom;
+// Na câmara espelhada por baixo do chão (FloorMirror): x a 1, e em y a altura do chão que reflete.
+float4 _MirrorPass;
+/// Quanto se perde do que a câmara espelhada vê, por cada metro acima do chão. Vai no alfa, e é por ele que o chão sabe a que altura está o que reflete.
+static const float MirrorFade = 0.5;
+
+// Afinações da fábrica, que RoomLight dá: x, quanto se vê do clarão dos focos do teto; y e z, quanto se espalha o brilho das coisas pequenas.
+float4 _MetalLook;
+/// Numa coisa pequena ou curva vista de longe, cada ponto do ecrã apanha muitas inclinações ao mesmo tempo. O brilho espalha-se por
+/// todas, em vez de acender um ponto branco que aparece e desaparece.
+half Calm(half smoothness, float3 n) { return GeometricNormalFiltering(smoothness, n, _MetalLook.y, _MetalLook.z); }
+
+// As do chão: x, o mínimo que se desfoca o reflexo da sala; y, a abertura do cone de luz que cada ponto devolve; z, a força do reflexo do
+// que está perto; w, a pressa com que ele se desfaz com a altura. Quem não as der fica com estas.
+float4 _FloorLook;
+float4 FloorLook() { return _FloorLook.y > 0 ? _FloorLook : float4(0.42, 1.3, 1.4, 4); }
+
 /// O reflexo do URP trata a sala como se estivesse infinitamente longe, e cada face plana ficava de uma só cor. Aqui
 /// procura-se o sítio da parede para onde o reflexo aponta.
 float3 RoomReflection(float3 r, float3 positionWS)
@@ -41,8 +59,31 @@ float3 RoomReflection(float3 r, float3 positionWS)
     return positionWS + r * max(0, min(far.x, min(far.y, far.z))) - _RoomProbe.xyz;
 }
 
-/// Luz do URP para uma superfície opaca: sol, luzes extra, sombras, oclusão, reflexos e nevoeiro.
-half4 Shade(Surface s, float3 n, float3 positionWS, float4 positionCS, half4 fogAndLight)
+/// Uma luz numa superfície. shine: quanto se vê do clarão dela.
+half3 Direct(BRDFData brdf, Light light, half3 n, half3 view, half shine)
+{
+    half3 radiance = light.color * (light.distanceAttenuation * light.shadowAttenuation * saturate(dot(n, light.direction)));
+    return (brdf.diffuse + brdf.specular * (shine * DirectBRDFSpecular(brdf, n, light.direction, view))) * radiance;
+}
+
+/// Os focos do teto fazem as vezes de filas de lâmpadas compridas. Com o clarão inteiro, cada um era uma mancha branca no chão e um risco
+/// em cada rolo; o reflexo das lâmpadas já vem da fotografia da sala.
+half Shine(uint light)
+{
+    #if !USE_CLUSTER_LIGHT_LOOP
+    light = GetPerObjectLightIndex(light);
+    #endif
+    if (_LampsFrom <= 0 || _AdditionalLightsPosition[light].y <= _LampsFrom) return 1;
+    #ifdef FACTORY_OWN_GLOSS
+    return 1 - _SunMatte;
+    #else
+    return lerp(1, _MetalLook.x, _SunMatte);
+    #endif
+}
+
+/// Luz do URP para uma superfície opaca: sol, luzes extra, sombras, oclusão, reflexos e nevoeiro. As contas são as do UniversalFragmentPBR.
+/// seen: o reflexo verdadeiro, se o houver, e no alfa quanto dele entra em vez do da sala.
+half4 Shade(Surface s, float3 n, float3 positionWS, float4 positionCS, half4 fogAndLight, half4 seen)
 {
     SurfaceData d = (SurfaceData)0;
     d.albedo = s.albedo;
@@ -50,51 +91,71 @@ half4 Shade(Surface s, float3 n, float3 positionWS, float4 positionCS, half4 fog
 #ifdef FACTORY_OWN_GLOSS
     d.smoothness = saturate(s.smoothness);
 #else
-    d.smoothness = saturate(s.smoothness * (1 + lerp(_GlossPaint, _GlossMetal, saturate(s.metallic))));
+    d.smoothness = Calm(saturate(s.smoothness * (1 + lerp(_GlossPaint, _GlossMetal, saturate(s.metallic)))), n);
 #endif
     d.occlusion = s.occlusion;
     d.alpha = 1;
 
-    InputData i = (InputData)0;
-    i.positionWS = positionWS;
-    i.positionCS = positionCS;
-    i.normalWS = n;
-    i.viewDirectionWS = GetWorldSpaceNormalizeViewDir(positionWS);
-    i.shadowCoord = TransformWorldToShadowCoord(positionWS);
-    i.fogCoord = InitializeInputDataFog(float4(positionWS, 1), fogAndLight.x);
-    i.vertexLighting = fogAndLight.yzw;
-    i.bakedGI = SampleSH(n);
-    i.normalizedScreenSpaceUV = GetNormalizedScreenSpaceUV(positionCS);
-    i.shadowMask = half4(1, 1, 1, 1);
+    // O nome é o que as macros das luzes do URP procuram.
+    InputData inputData = (InputData)0;
+    inputData.positionWS = positionWS;
+    inputData.positionCS = positionCS;
+    inputData.normalWS = n;
+    inputData.viewDirectionWS = GetWorldSpaceNormalizeViewDir(positionWS);
+    inputData.shadowCoord = TransformWorldToShadowCoord(positionWS);
+    inputData.fogCoord = InitializeInputDataFog(float4(positionWS, 1), fogAndLight.x);
+    inputData.vertexLighting = fogAndLight.yzw;
+    inputData.bakedGI = SampleSH(n);
+    inputData.normalizedScreenSpaceUV = GetNormalizedScreenSpaceUV(positionCS);
+    inputData.shadowMask = half4(1, 1, 1, 1);
+    half3 view = inputData.viewDirectionWS;
 
     // As miniaturas e a Oficina são fotografadas longe da sala: lá, o reflexo fica como estava.
     bool room = _RoomProbe.w > 0 && all(positionWS > _RoomMin.xyz - 1) && all(positionWS < _RoomMax.xyz + 1);
     // Perto do chão chega menos luz aos lados e às faces viradas para baixo.
     if (room) d.occlusion *= 1 - 0.45 * saturate(1 - (positionWS.y - _RoomMin.y) * 0.9) * saturate(1 - n.y);
 
-    half4 c = UniversalFragmentPBR(i, d);
-    if (_SunMatte > 0)
+    BRDFData brdf;
+    half alpha = 1;
+    InitializeBRDFData(d.albedo, d.metallic, half3(0, 0, 0), d.smoothness, alpha, brdf);
+    AmbientOcclusionFactor ao = CreateAmbientOcclusionFactor(inputData, d);
+
+    float3 r = reflect(-view, n);
+    half blur = brdf.perceptualRoughness;
+#ifdef FACTORY_OWN_GLOSS
+    // As lâmpadas do teto ficam sempre desfeitas numa claridade: meio nítidas, pareciam fumo nos sítios mais lisos do chão.
+    blur = max(blur, FloorLook().x);
+#endif
+    half3 around = GlossyEnvironmentReflection(room ? half3(normalize(RoomReflection(r, positionWS))) : half3(r), blur, 1);
+    around = max(0, lerp(around, seen.rgb, seen.a));
+    half3 c = EnvironmentBRDF(brdf, inputData.bakedGI, around, Pow4(1 - saturate(dot(n, view)))) * ao.indirectAmbientOcclusion;
+    c += Direct(brdf, GetMainLight(inputData, inputData.shadowMask, ao), n, view, 1 - _SunMatte);
+#if defined(_ADDITIONAL_LIGHTS)
+    uint pixelLightCount = GetAdditionalLightsCount();
+    #if USE_CLUSTER_LIGHT_LOOP
+    [loop] for (uint lightIndex = 0; lightIndex < min(URP_FP_DIRECTIONAL_LIGHTS_COUNT, MAX_VISIBLE_LIGHTS); lightIndex++)
     {
-        BRDFData lit;
-        half whole = 1;
-        InitializeBRDFData(d.albedo, d.metallic, half3(0, 0, 0), d.smoothness, whole, lit);
-        Light sun = GetMainLight(i, i.shadowMask, CreateAmbientOcclusionFactor(i, d));
-        half3 radiance = sun.color * (sun.distanceAttenuation * sun.shadowAttenuation * saturate(dot(n, sun.direction)));
-        c.rgb = max(0, c.rgb - _SunMatte * lit.specular * DirectBRDFSpecular(lit, n, sun.direction, i.viewDirectionWS) * radiance);
+        CLUSTER_LIGHT_LOOP_SUBTRACTIVE_LIGHT_CHECK
+        c += Direct(brdf, GetAdditionalLight(lightIndex, inputData, inputData.shadowMask, ao), n, view, 1);
     }
-    if (room)
-    {
-        BRDFData brdf;
-        half alpha = 1;
-        InitializeBRDFData(d.albedo, d.metallic, half3(0, 0, 0), d.smoothness, alpha, brdf);
-        float3 r = reflect(-i.viewDirectionWS, n);
-        half grazing = Pow4(1 - saturate(dot(n, i.viewDirectionWS)));
-        half3 change = GlossyEnvironmentReflection(half3(normalize(RoomReflection(r, positionWS))), brdf.perceptualRoughness, 1) - GlossyEnvironmentReflection(half3(r), brdf.perceptualRoughness, 1);
-        c.rgb += change * EnvironmentBRDFSpecular(brdf, grazing) * CreateAmbientOcclusionFactor(i, d).indirectAmbientOcclusion;
-    }
+    #endif
+    LIGHT_LOOP_BEGIN(pixelLightCount)
+        c += Direct(brdf, GetAdditionalLight(lightIndex, inputData, inputData.shadowMask, ao), n, view, Shine(lightIndex));
+    LIGHT_LOOP_END
+#endif
+#if defined(_ADDITIONAL_LIGHTS_VERTEX)
+    c += inputData.vertexLighting * brdf.diffuse;
+#endif
     // Um só píxel inválido, ou com o sol em cheio num metal, fazia um clarão no brilho e no reflexo do chão.
     // max tem de vir primeiro: é ele que troca o inválido por preto. 12 já é branco no ecrã.
-    return half4(min(max(0, MixFog(c.rgb, i.fogCoord)), 12), 1);
+    c = min(max(0, MixFog(c, inputData.fogCoord)), 12);
+    half known = _MirrorPass.x > 0 ? exp2(-MirrorFade * max(0, positionWS.y - _MirrorPass.y)) : 1;
+    return half4(c * known, known);
+}
+
+half4 Shade(Surface s, float3 n, float3 positionWS, float4 positionCS, half4 fogAndLight)
+{
+    return Shade(s, n, positionWS, positionCS, fogAndLight, half4(0, 0, 0, 0));
 }
 
 half4 FogAndLight(float3 positionWS, float4 positionCS, float3 normalWS)

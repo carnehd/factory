@@ -34,7 +34,7 @@ namespace Factory
         static string Verb(ToolStep s) => s.type switch
         {
             ToolType.Lamina => "cortar", ToolType.Broca => "furar", ToolType.Fresa => s.Marks ? "gravar" : "fresar", ToolType.Torno => "tornear", ToolType.Prensa => "prensar", ToolType.Rotador => "rodar",
-            ToolType.Lixa => "lixar", ToolType.Polir => "polir", ToolType.Dobrar => "dobrar", _ => "pintar"
+            ToolType.Lixa => "lixar", ToolType.Polir => "polir", ToolType.Dobrar => "dobrar", ToolType.Rebarbar => "rebarbar", ToolType.Enrolar => "enrolar", _ => "pintar"
         };
 
         /// <summary>O que se diz de um trabalho que fica longe: o que o braço não alcança e quanto falta, e o que se pode fazer. Nada se chega.</summary>
@@ -81,7 +81,7 @@ namespace Factory
         static readonly Dictionary<(string, PartShape, PartShape), float> known = new Dictionary<(string, PartShape, PartShape), float>();
 
         /// <summary>Tudo o que conta no desenho para saber até onde o braço tem de ir.</summary>
-        public static string Key(MachineBlueprint bp) => bp.IsFurnace || bp.IsGlass || bp.IsBooth ? null : (int)bp.rawOf + string.Join("/", bp.steps.ConvertAll(s => s.Key() + s.length));
+        public static string Key(MachineBlueprint bp) => bp.IsFurnace || bp.IsGlass || bp.IsPlastic || bp.IsBooth ? null : (int)bp.rawOf + string.Join("/", bp.steps.ConvertAll(s => s.Key() + s.length));
 
         static Transform Place()
         {

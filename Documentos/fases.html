@@ -1,0 +1,306 @@
+<!DOCTYPE html>
+<html lang="pt-PT"><head><meta charset="utf-8">
+<title>Fases do jogo da fábrica</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@600;700&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#15171a);--ink:light-dark(#16181c,#eceef0);--soft:light-dark(#5a616b,#a5acb5);--line:light-dark(#dcdfe3,#343940);
+--blue:light-dark(#1c4fc0,#1a3f96);--blueink:light-dark(#1c4fc0,#8fb0ff);--wood:#e2b177;--dark:#7a4a1c;--hot:light-dark(#c94a00,#ff9a57);--zone:light-dark(#fbf3e8,#221d17)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}html{scroll-padding-top:16px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Barlow,"Segoe UI",sans-serif;overflow-x:clip}
+h1,h2,h3,.n,button{font-family:"Barlow Semi Condensed","Arial Narrow",sans-serif}
+h1{font-size:clamp(34px,5vw,52px);line-height:1.05;margin:0 0 10px}h2{font-size:clamp(25px,3vw,32px);line-height:1.1;margin:0}h3{font-size:18px;margin:0 0 8px}p{margin:0;max-width:68ch}
+.band{padding:clamp(24px,4vw,48px) max(16px,calc((100vw - 1240px)/2))}
+header{background:var(--blue);color:#fff}
+.scroll{overflow-x:auto}
+.belt{display:flex;gap:10px;margin-top:28px;padding:4px 2px 0;min-width:1480px}
+.belt a{flex:1 1 0;color:#fff;text-decoration:none;text-align:center;font-size:13px;line-height:1.2}
+.box{position:relative;height:118px;border:3px solid var(--wood);border-radius:3px;overflow:hidden;display:flex;flex-direction:column;justify-content:flex-end;background:#0003}
+.box i{display:block;background:repeating-linear-gradient(0deg,var(--wood) 0 17px,#c08a4e 17px 19px)}
+.box b{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);background:#fff;color:#16181c;border-radius:3px;padding:2px 7px;font:700 19px/1.2 "Barlow Semi Condensed",sans-serif;white-space:nowrap}
+.roll{height:22px;margin-top:3px;min-width:1480px;background:radial-gradient(circle at 11px 11px,#f2f4f7 0 3px,#9aa3b0 3.5px 9px,#0000 9.5px) 0 0/22px 22px repeat-x,#0b1f4f}
+.belt span{display:block;padding-top:7px;min-height:44px;order:-1}.belt a{display:flex;flex-direction:column;justify-content:flex-end}
+.belt a:focus-visible,button:focus-visible{outline:3px solid var(--hot);outline-offset:2px}
+.now{background:var(--zone)}.now ul{list-style:none;margin:14px 0 0;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr));gap:20px 36px}
+.now b{display:block;font:700 20px/1.2 "Barlow Semi Condensed",sans-serif}
+.f{display:flex;flex-wrap:wrap;gap:8px}
+button{min-height:44px;padding:0 14px;border:2px solid var(--line);border-radius:6px;background:none;color:var(--ink);font-size:17px;font-weight:600;cursor:pointer}
+button[aria-pressed=true]{background:var(--blue);border-color:var(--blue);color:#fff}
+section.p{border-top:2px solid var(--line);padding:30px 0 34px}section.p[hidden]{display:none}
+.h{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 20px;align-items:end}.n{font-size:24px;font-weight:700}
+.h p{color:var(--soft)}.h .n+*{grid-column:1/-1}
+.bar{display:flex;height:12px;margin:14px 0 22px;border-radius:3px;overflow:hidden;background:var(--line)}.bar i{background:var(--blue)}
+.c{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:24px 48px}
+.c ul{list-style:none;margin:0;padding:0}.c .one{columns:2 420px;column-gap:48px}
+.c li{padding:7px 0 7px 28px;position:relative;break-inside:avoid;border-bottom:1px solid var(--line)}
+.c li::before{content:"";position:absolute;left:2px;top:12px;width:14px;height:14px;border:2px solid var(--soft);border-radius:3px}
+.c li.J::before{background:var(--blue);border-color:var(--blue)}.c li.J::after{content:"";position:absolute;left:7px;top:14px;width:4px;height:8px;border:solid #fff;border-width:0 2px 2px 0;transform:rotate(40deg)}
+.c li.T::before,.c li.P::before{border-color:var(--hot);background:linear-gradient(90deg,var(--hot) 50%,#0000 50%)}.c li.L::before{border-style:dotted}
+.c em{font-style:normal;font-weight:600;font-size:14px;color:var(--hot);white-space:nowrap}.c li.L em{color:var(--soft)}
+.c small{display:block;font-size:14px;color:var(--soft)}
+.d{margin-top:22px;background:var(--zone);padding:14px 18px;border-radius:6px}.d ul{margin:0;padding-left:20px}
+footer{color:var(--soft);font-size:15px;border-top:2px solid var(--line)}
+@media(max-width:600px){.h{grid-template-columns:1fr}}
+</style></head><body>
+<!-- Esta página é a versão oficial deste documento desde 29 de dezembro de 2026. Muda-se aqui, neste ficheiro. -->
+<a href="index.html" style="display:inline-block;padding:10px 16px;font-weight:600;color:inherit">← Todos os documentos</a>
+<header class="band"><h1>Fases do jogo da fábrica</h1><p id="sum"></p>
+<div class="scroll" tabindex="0" aria-label="Fases, por ordem de construção"><div class="belt" id="belt"></div><div class="roll"></div></div></header>
+<div class="band now"><h2>Agora</h2><ul>
+<li><b>Acabou de entrar no jogo principal</b>Tubos, cabine de pintura, Oficina nova, fresa, brocas, detalhes da máquina, lixo e mesa giratória.</li>
+<li><b>Em teste</b>O braço que nunca estica, com extensão, e duas formas de chegar mais alto: sobre coluna ou um robô maior.</li>
+<li><b>A seguir, na fase 4</b>Desgaste e velocidade das máquinas, sobras, stock e o caminho da peça até ao camião.</li></ul></div>
+<main class="band"><div class="f" id="f" role="group" aria-label="Mostrar só um estado"></div><div id="m" style="margin-top:28px"></div></main>
+<footer class="band"><p>Estado a 22 de dezembro de 2026, 21:25. A lista vem do plano do jogo, e o que está feito foi confirmado na versão principal do jogo. As percentagens contam tarefas, e não o trabalho que cada uma dá. Esta página não se atualiza sozinha.</p></footer>
+<script>{
+const S={J:'No jogo',T:'No mapa de testes',P:'Feito em parte',F:'Por fazer',L:'De lado'};
+const D=[
+['1','Fábrica','O espaço, o chão, as contas e guardar o jogo.',`J|Começar com 16 × 10 células
+J|Até 5 níveis
+J|Remover um andar inteiro com um botão
+J|Aumentar em qualquer forma|O preço da célula sobe com o tamanho
+J|Diminuir, se o espaço estiver vazio
+J|Aumentar a área das estantes
+J|Guardar sozinha e abrir como ficou
+J|Contas do dia: luz, água, manutenção e renda
+J|Previsão para amanhã
+J|Dívida: a fábrica continua, mas não se compra
+J|Encomenda simples, com o material incluído
+J|Desligar uma zona, para poupar luz
+J|Aviso antes de ficar sem dinheiro para as contas
+J|Guardar uma linha inteira e voltar a pô-la
+J|Seis tipos de chão, postos por zonas
+J|Zonas com nome, faixas, setas, símbolos e placas
+J|Peças feitas, luz e tempo parado de cada zona
+J|Sete paredes à escolha
+J|Tempo em passos iguais e ações num só sítio|Preparam o multijogador
+P|Vantagens de cada chão|Falta a chapa de aço contar para a prensa
+P|Contas por produto|Já mostra as vendas. Falta o material e o lucro por peça
+F|Espaço recomendado antes de cada área|Precisa das áreas da fase 5`],
+['2','Matéria-prima','Do camião à entrada da linha.',`J|Encomendar material, pago no momento
+J|Pátio com 8 cargas, e devolver por metade
+J|Estantes por material e forma
+J|Madeira, ferro, alumínio e areia
+J|Empilhadoras fazem tudo, primeiro o urgente
+J|Seis modelos de empilhadora
+J|Trajetos desenhados no chão
+J|Conduzir uma empilhadora
+J|Várias entradas, cada uma com o seu material
+J|Avisos de caminho cortado
+J|Repetir a última encomenda
+J|Reposição automática|Já se compra. Faltam os pontos
+J|Cobre e plástico
+F|Tronco, tubo, rolo de fio e saco de grão
+F|Bidões de tinta|Esperam pelos camiões
+L|Encomendas por camião cheio|Regras decididas. Pediste para ficar de lado
+L|Preço por camião e formas feitas a mais 20%|Vem com os camiões`],
+['3','Tapetes e elevadores','Transportar as peças, com velocidade e desgaste.',`J|Tapetes realistas: simples, borracha, rolos, roldanas, lâminas, malha e modular
+J|Cada tapete recusa o que não lhe serve e diz porquê
+J|Cursor de velocidade: verde, amarelo e vermelho
+J|Quatro estados de desgaste
+J|Avarias raras, com aviso antes
+J|Manutenção com um botão, e automática
+J|Três níveis de velocidade|Para já, grátis e abertos
+J|Larguras de 1, 2 e 3 células
+J|Resistência e peso máximo em três níveis
+J|Grupos de tapetes com nome
+J|Tapete oval para as empilhadoras, com áreas de carga e saídas por material
+J|A peça roda ou não conforme o tipo de canto
+J|Mesa de rodas onde os tapetes se dividem ou se juntam
+J|Quatro elevadores: mesa, garfos, rampas e espiral
+J|Escolher vários com um retângulo
+J|Copiar e colar o que está selecionado
+F|Níveis dos elevadores
+F|Cursor de velocidade dos elevadores
+F|Desgaste dos elevadores
+F|Aviso quando o elevador é mais lento do que o tapete`],
+['4','Máquinas e Oficina','Desenhar as máquinas e levar a peça até ao camião.',`J|Oficina: desenhar, testar e guardar máquinas
+J|Lâmina, broca, torno, prensa, rotador e tinta
+J|Forno de vidro
+J|Máquina de juntar: cola, pregos, solda e encaixe
+J|Braço robô realista
+J|Máquina ao lado do tapete: tira de um e põe no outro
+J|Fonte de material: larga peças para um tapete, só para testes
+J|Ecrã nos tapetes: velocidade e peças por minuto
+J|Duas saídas: a peça e a sobra
+J|Deitar fora a sobra
+J|Vender peças de pedidos antigos, a 70%
+J|Sons reais das máquinas
+J|Oficina nova, sem deslizar
+J|Escolher as duas peças da máquina de juntar
+J|Fresa: rasgos, caixas e recortes
+J|Broca em espiral e serra de copo realistas|Com largura e comprimento à escolha
+J|Torno e acessórios realistas
+J|Limite de 10 passos por máquina
+J|Detalhes da máquina: estado, ritmo, luz e custos
+J|Lixo, onde as peças desaparecem
+J|Mesa giratória, sem robô
+T|O braço nunca estica|Se não chegar, a máquina fica bloqueada
+T|Forno de vidro realista|Uma caixa de areia dá várias peças
+T|Controlo final, com três saídas
+F|Corrigir três erros ao rodar peças|Disseste “ainda não”
+F|Desgaste e avarias das máquinas
+F|Cursor de velocidade das máquinas
+F|Tamanho máximo da peça em cada máquina
+F|Passagem de 2 e 3 células
+F|Até 3 braços por máquina
+F|Até 8 desenhos por máquina
+F|Perfis de lâmina desenhados por ti
+F|Juntar várias peças iguais de seguida
+F|Cruz de encaixe|A fresa já entrou
+F|Aletas e escotilha do foguetão com a fresa
+F|Lixadeira
+J|Dobradora e enroladora
+J|Forno de plástico e arrefecedor
+F|Calandra
+F|Máquina de reciclar
+F|Garras: dedos, íman, ventosa e pinça
+F|Acessórios: jato de água, rebitadora, polidora e outros
+J|Parafusos e rebites na máquina de juntar
+J|Pinça macia para vidro redondo
+J|Rebarbadora
+J|Óleo de corte
+J|Câmara no braço
+J|Grampo de fixação
+J|Estante de sobras
+J|Contentor de sucata, que paga as sobras
+J|Embalagem em caixas, com tamanho à escolha e palete
+F|Zona de saída e camião que paga ao partir
+F|Stock de peças, com um mínimo para cada uma
+F|Peças da estante de volta à linha`,['Contam as medidas da Oficina ou as da fábrica, no tamanho máximo da peça','Robô sobre coluna ou robô maior, para chegar mais alto','Quanto dura uma máquina até ficar gasta','A garra certa é obrigatória ou só mais rápida']],
+['4B','Tinta e tubos','Da bomba à máquina de pintar.',`J|Cabine de pintura realista
+J|Bomba de tinta
+J|Tubos de plástico e de aço
+J|Até três tubos lado a lado, sem cruzar
+J|Apagar tubos célula a célula, ou o percurso todo com Shift
+J|Só pinta com um tubo ligado
+J|Até três cores por máquina
+J|Cabine com 12 entradas de tinta, 3 de cada lado, e teto de chapa
+J|Depósito que se enche escolhendo a cor, com o nível à vista
+J|A tinta do depósito gasta-se: 100 litros pintam cerca de 110 cubos
+T|Misturadora e tanques de cores
+T|Ajuda com as combinações de cores
+F|Receitas de cor com nome
+J|Válvula nos tubos
+F|Bidões no camião e na estante de tinta
+J|Secagem no tapete e túnel de secagem
+F|Tubos entre níveis
+L|Salpicos na cabine que crescem com o uso|Disseste “mais tarde”`,['Preço da 2.ª e da 3.ª cor','Preço e tamanho do túnel de secagem']],
+['4C','Automatização','A linha decide sozinha para onde vai cada peça.',`P|Escolher o comportamento de cada peça da fábrica|Menu Automático nas máquinas e tapetes
+J|Laser, contador e câmara nos tapetes
+J|Leitor de pedidos, semáforo com sirene e botão
+F|Barreira e desviador
+J|Separador com três saídas
+J|Separador: arrastar uma peça para uma saída e escolher o que lá vai
+J|Barra de espaço: pausa e continuar
+P|Regras “se isto, então aquilo”|Com sinais e com o pedido
+F|Uma ficha para cada objeto já feito
+F|Máquinas que mudam de desenho conforme a peça
+F|Linha universal: o jogo pede e a linha faz`,['Confirmar o preço do separador (400 €) e que está aberto desde o início','Quantas camadas há e quando abre cada uma']],
+['5','Objetos e capítulos','Seis áreas, 90 objetos, do banco ao foguetão.',`J|Primeiras cinco peças simples, de madeira
+J|Peças do foguetão, que vão para a estante
+P|Montar um objeto final|Já se junta o corpo e o nariz do foguetão
+P|Peças de treino|Existem quase todas. Falta a ordem nova e a ajuda
+F|Cadeados: ver tudo, mas só abrir aos poucos
+F|Área Casa|As peças de 14 dos 15 objetos já estão definidas
+F|Área Som e eletrónica
+F|Área Energia
+F|Área Transportes
+F|Área Robótica
+F|Área Espaço
+F|Pontos e metas de cada objeto
+F|Bónus de rapidez
+F|Encomendas soltas que descem de preço ao repetir
+F|Contratos diários
+F|Placa de circuito, comum aos objetos eletrónicos
+F|Objetos de uma área usados noutra
+F|Comprar uma peça feita, a 150%
+F|Zona e braço de montagem dos grandes projetos
+F|Modo livre no fim`,['A ordem nova das peças de treino','As medidas das peças das outras cinco áreas']],
+['6','Melhorias e extras','Pontos, compras e ajuda ao jogador.',`J|Pausa e tempo mais rápido
+J|Lista de problemas, com botão para ver no sítio
+T|Extensão do braço, até 30 cm
+T|Abrir o braço e trocar peças à mão|Na fábrica, só depois de haver desgaste
+T|Andar a pé pela fábrica
+J|Teto realista: chapa, treliças, lâmpadas, condutas de ar e tubos
+J|Sombra macia das peças nos tapetes
+J|Reflexos realistas no chão e nos metais
+J|Telas de borracha em preto mate
+J|Quadro do pedido simples: uma peça grande por linha, sem avisos à direita
+J|Lupa no quadro do pedido, para ver a peça em grande
+J|Andares com 4 metros de altura, e fundo de cada andar liso, só com luzes
+J|Inspeção: a peça aparece ao entrar, separa-se em elementos com medidas, botão para a máquina que fez cada um, e régua para distâncias
+J|A peça final de cada máquina aparece sozinha nas formas guardadas
+F|Pontos que abrem melhorias
+F|Robôs: começam com 1 ação e abrem mais
+F|Robôs: velocidade, força e desgaste
+F|Máquina de pintar: começa com 1 cor
+F|Alcance da bomba de tinta
+F|Preço e pontos dos níveis dos tapetes
+F|Melhorias dos elevadores
+F|Estantes para 6 e 8 cargas
+F|Empilhadoras: velocidade e compra|Hoje são grátis, até oito
+F|Manutenção paga por peça, à mão por metade
+F|Guia passo a passo
+F|Livro de ajuda
+F|Modo de planta, para desenhar antes de pagar
+F|Vários jogos guardados`,['Preços e pontos das ações dos robôs','Preço da manutenção de cada peça','Melhorias dos fornos, da prensa e da máquina de juntar']],
+['6B','Obras gigantes','Peças de dezenas de metros, feitas por troços.',`F|Molde grande
+F|Berço que segura e roda a peça
+F|Ponte rolante
+F|Robô em carris
+F|Portão grande e camião comprido
+F|Turbina eólica
+F|Foguetão grande
+F|Avião a jato`],
+['Decoração','Decoração','Só no fim, quando a pedires.',`T|Oito objetos em 3D|Nenhum aprovado para o jogo
+F|Escolher o que entra e pôr na fábrica`],
+['Preços','Revisão de preços','Depois de todas as funcionalidades.',`P|Contas das melhorias|Feitas no papel, por testar a jogar
+F|Rever compras, vendas e contas do dia
+F|Garantir que uma melhoria compensa sempre
+F|Testar o início com 1 500 €|Hoje abre com pelo menos 500 000 €`],
+['8','Otimização','Aguentar 1000 máquinas. Hoje são cerca de 200.',`J|Armazém fechado, que só se desenha quando o abres
+F|Fábrica de teste com 1000 máquinas
+F|Separar a produção da imagem
+F|Desenhar só o nível à vista
+F|Modelos mais simples ao longe
+F|Máquinas que dormem
+F|Qualidade baixa, média e alta`],
+['8B','Mods e partilha','Os jogadores partilham o que fazem.',`F|Partilhar máquinas e fábricas
+F|Pedidos e objetos feitos por jogadores`,['Se há Workshop da Steam','Se uma máquina importada vale nos pedidos']],
+['7','Multijogador','A última: 2 a 4 na mesma fábrica.',`F|Jogar na mesma fábrica
+F|Quatro papéis: gestor, desenhador, construtor e armazém
+F|Pedidos entre jogadores
+F|Sair e entrar a meio`],
+['Menus','Menus','Avançam ao lado de todas as fases.',`J|Estilo escuro e pequeno
+J|Ecrã principal e Fábrica
+J|Oficina
+J|Detalhes da máquina
+J|Pedidos, Material e Entrada com o desenho novo
+J|Melhorias das máquinas e da fábrica
+J|Adicionar máquina
+J|Contas, Armazém, Espaço, Peças e Controlo com o desenho novo
+J|Menu, ajuda e jogos guardados
+J|Definições e escolha da dificuldade
+J|Tapetes e elevadores
+F|Fim da linha, tinta e forno
+F|Automatização, áreas e objetos`]];
+const P=D.map(([k,t,s,l,d])=>{const x=l.split('\n').map(r=>r.split('|'));const c=o=>x.filter(r=>r[0]===o).length;
+return{k,t,s,d,x,c,id:'fase-'+k.toLowerCase().normalize('NFD').replace(/[^a-z0-9]/g,''),n:x.length,j:c('J')/x.length*100}});
+const $=i=>document.getElementById(i),num=o=>P.reduce((a,p)=>a+p.c(o),0),all=P.reduce((a,p)=>a+p.n,0);
+$('sum').textContent=`O plano divide-se aqui em ${all} tarefas: ${num("J")} já estão no jogo e ${num('T')} estão no mapa de testes. As caixas estão pela ordem de construção.`;
+$('belt').innerHTML=P.map(p=>`<a href="#${p.id}"><span>${/^\d/.test(p.k)?`<strong>${p.k}</strong> `:''}${p.t}</span><div class="box"><i style="height:${p.j}%"></i><b>${p.c("J")}/${p.n}</b></div></a>`).join('');
+const li=r=>`<li class="${r[0]}">${r[1]}${r[0]==='J'||r[0]==='F'?'':` <em>${S[r[0]]}</em>`}${r[2]?`<small>${r[2]}</small>`:''}</li>`;
+let on='';
+function draw(){
+$('f').innerHTML=[['','Tudo',all],...Object.keys(S).map(k=>[k,S[k],num(k)])].map(([k,t,n])=>`<button id="b${k}" data-k="${k}" aria-pressed="${on===k}">${t} ${n}</button>`).join('');
+$('m').innerHTML=P.map(p=>{const v=p.x.filter(r=>!on||r[0]===on),a=v.filter(r=>r[0]==='J'),b=v.filter(r=>r[0]!=='J');
+const ul=(h,q,o)=>q.length?`<div${o?' style="grid-column:1/-1"':''}><h3>${h}</h3><ul class="${o?'one':''}">${q.map(li).join('')}</ul></div>`:'';
+return`<section class="p" id="${p.id}"${v.length?'':' hidden'}><div class="h"><h2>${/^\d/.test(p.k)?`Fase ${p.k}: `:''}${p.t}</h2><div class="n">${p.c('J')} de ${p.n} no jogo</div><p>${p.s}</p></div>
+<div class="bar"><i style="width:${p.j}%"></i></div>
+<div class="c">${ul('Feito',a,!b.length)}${ul('Falta',b,!a.length)}</div>${p.d&&!on?`<div class="d"><h3>Falta decidires</h3><ul>${p.d.map(x=>`<li>${x}</li>`).join('')}</ul></div>`:''}</section>`}).join('')}
+draw();
+$('f').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;on=b.dataset.k;draw();$('b'+on).focus()});
+if(location.hash)document.getElementById(location.hash.slice(1))?.scrollIntoView();
+}</script></body></html>

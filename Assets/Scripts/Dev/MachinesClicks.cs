@@ -45,7 +45,7 @@ namespace Factory
             Check(File.Exists(stars) && File_().Length == Mathf.Min(6, g.library.items.Count) && Seen(Root.Q("open-workshop")) && Seen(Root.Q("add-machine")), $"a fila começa com {File_().Length} favoritas entre Criar máquina e Ver todas");
             var cards = Root.Q("file-cards").Children().Select(c => c.worldBound).ToList();
             Check(cards.All(r => r.xMin >= 0 && r.xMax <= Root.worldBound.width && r.yMax <= Root.Q("bar-machines").worldBound.yMin), "os cartões cabem no ecrã, por cima da barra");
-            foreach (var (i, n) in new[] { (1, 6), (2, 2), (3, 2), (4, 3) })
+            foreach (var (i, n) in new[] { (1, 8), (2, 2), (3, 6), (4, 7) })
             {
                 yield return Tap("file-group-" + i);
                 if (i == 1) yield return Pic("fila_pintura", 1f);
@@ -70,7 +70,7 @@ namespace Factory
             // ---------- Todas ----------
             yield return Tap("add-machine");
             yield return Pic("pagina", 1.5f);
-            int total = g.library.items.Count + 13;
+            int total = g.library.items.Count + 23;
             Check(PageOn() && InPage() == 32 && Says(total.ToString()) && Says("1 de 2"), $"a página mostra 32 de {total}");
             var window = Root.Q("page-grid").parent.worldBound;
             Check(window.yMin > Root.Q("order-card").worldBound.yMax && window.yMax < Root.Q("bar-machines").worldBound.yMin && Root.Q("page-detail").Query<Label>().ToList().All(l => l.worldBound.xMax <= Root.Q("page-detail").worldBound.xMax + 1), "cabe entre o pedido e a barra");

@@ -187,7 +187,7 @@ namespace Factory
     public sealed class RealTanks
     {
         /// <summary>More = o que os tanques cresceram em altura, sem ocuparem mais chão: 2,2 m até à tampa.</summary>
-        const float Rad = 0.37f, Tray = 0.005f, Beam = 2.42f;
+        internal const float Rad = 0.37f, Tray = 0.005f, Beam = 2.42f;
         /// <summary>No jogo são mais baixos, para caberem debaixo dos tubos do teto.</summary>
         internal static float More = 0.74f;
         static readonly Vector3 X = Vector3.right, Y = Vector3.up, Z = Vector3.forward;
@@ -222,6 +222,41 @@ namespace Factory
         /// <summary>Altura da tampa a uma distância do meio.</summary>
         static float Lid(float r) => 1.345f + More + 0.115f * Mathf.Sqrt(Mathf.Max(0, 1 - r * r / (0.362f * 0.362f)));
 
+        /// <summary>O tanque do jogo tem o corpo em vidro, para se ver a tinta de qualquer lado. Estas são as alturas do vidro e da tinta.</summary>
+        internal static bool Window;
+        internal const float Low = 0.7f, Full = 1.38f, High = 1.42f;
+
+        /// <summary>O corpo em vidro: dois aros de aço com vedante, tirantes, e uma régua à frente e outra atrás.</summary>
+        static void Barrel(Link k)
+        {
+            k.On(Steel, default, X, Z, Y).Turn(72, (0.56f, Rad), (0.566f, Rad + 0.0018f), (0.574f, Rad + 0.0018f), (0.58f, Rad), (Low - 0.03f, Rad), (Low - 0.028f, Rad + 0.018f), (Low - 0.002f, Rad + 0.018f), (Low, Rad + 0.016f), (Low, Rad - 0.012f))
+                .Turn(72, (High, Rad - 0.012f), (High, Rad + 0.016f), (High + 0.002f, Rad + 0.018f), (High + 0.028f, Rad + 0.018f), (High + 0.03f, Rad), (1.3f + More, Rad), (1.302f + More, Rad + 0.016f), (1.304f + More, Rad + 0.018f), (1.317f + More, Rad + 0.018f), (1.319f + More, Rad + 0.016f));
+            k.On(RealPlumbing.Rubber, default, X, Z, Y).Turn(64, (Low, Rad + 0.006f), (Low + 0.008f, Rad + 0.005f), (Low + 0.009f, Rad - 0.002f)).Turn(64, (High - 0.009f, Rad - 0.002f), (High - 0.008f, Rad + 0.005f), (High, Rad + 0.006f));
+            // Quase sem cor, para a tinta se ver viva lá dentro.
+            k.On("RealGuard", default, X, Z, Y).Turn(72, (Low, Rad - 0.003f), (High, Rad - 0.003f));
+            // Tirantes que apertam os dois aros contra o vidro.
+            for (int i = 0; i < 6; i++)
+            {
+                float a = (30 + i * 60) * Mathf.Deg2Rad;
+                Vector3 p = new Vector3(Mathf.Cos(a), 0, Mathf.Sin(a)) * (Rad + 0.011f);
+                k.On(Metal, p, X, Z, Y).Turn(14, (Low - 0.045f, 0), (Low - 0.045f, 0.0065f), (High + 0.045f, 0.0065f), (High + 0.045f, 0));
+                foreach (float y in new[] { Low - 0.028f, High + 0.028f }) k.On(Bolt, p + Y * y, X, Z, y < 1 ? -Y : Y).Plate(Mold.Hex(0.022f, a), 0, 0.011f, 0.001f, 1);
+            }
+            // Réguas: um risco por cada 5 litros, e um maior por cada 25.
+            foreach (int s in Sides)
+            {
+                Vector3 n = Z * s, w = X * s;
+                k.On("RealInkWhite", n * (Rad - 0.001f) + Y * ((Low + High) / 2), w, Y, n).Plate(Mold.Rect(0.062f, High - Low - 0.024f, 0.006f), 0, 0.004f, 0.001f);
+                for (int i = 0; i <= 20; i++)
+                {
+                    bool big = i % 5 == 0;
+                    k.On("RealInkBlack", n * (Rad + 0.003f) + Y * Mathf.Lerp(Low, Full, i / 20f) + w * (big ? 0 : 0.014f), w, Y, n).Plate(Mold.Rect(big ? 0.046f : 0.018f, big ? 0.0045f : 0.0025f, 0), 0, 0.0004f);
+                }
+            }
+            // A vareta da sonda de nível, que desce da tampa.
+            k.On(Metal, new Vector3(-0.17f, 0, 0.05f), X, Z, Y).Turn(12, (0.6f, 0), (0.6f, 0.007f), (1.4f + More, 0.007f));
+        }
+
         internal static void Tank(Link k, string ink, float level, int seed)
         {
             RealPlumbing.Tray(k, new Vector3(0, 0, -0.035f), 0.95f, 0.87f, 0.085f);
@@ -240,8 +275,9 @@ namespace Factory
             }
 
             // Fundo copado, corpo, e a junta da tampa.
-            k.On(Steel, default, X, Z, Y).Turn(72, (0.402f, 0), (0.405f, 0.08f), (0.414f, 0.16f), (0.43f, 0.23f), (0.452f, 0.29f), (0.48f, 0.334f), (0.51f, 0.358f), (0.545f, 0.3685f), (0.56f, Rad))
-                .Turn(72, (0.56f, Rad), (0.566f, Rad + 0.0018f), (0.574f, Rad + 0.0018f), (0.58f, Rad), (1.234f, Rad), (1.238f, Rad + 0.0018f), (1.246f, Rad + 0.0018f), (1.25f, Rad), (1.3f + More, Rad), (1.302f + More, Rad + 0.016f), (1.304f + More, Rad + 0.018f), (1.317f + More, Rad + 0.018f), (1.319f + More, Rad + 0.016f));
+            k.On(Steel, default, X, Z, Y).Turn(72, (0.402f, 0), (0.405f, 0.08f), (0.414f, 0.16f), (0.43f, 0.23f), (0.452f, 0.29f), (0.48f, 0.334f), (0.51f, 0.358f), (0.545f, 0.3685f), (0.56f, Rad));
+            if (Window) Barrel(k);
+            else k.On(Steel, default, X, Z, Y).Turn(72, (0.56f, Rad), (0.566f, Rad + 0.0018f), (0.574f, Rad + 0.0018f), (0.58f, Rad), (1.234f, Rad), (1.238f, Rad + 0.0018f), (1.246f, Rad + 0.0018f), (1.25f, Rad), (1.3f + More, Rad), (1.302f + More, Rad + 0.016f), (1.304f + More, Rad + 0.018f), (1.317f + More, Rad + 0.018f), (1.319f + More, Rad + 0.016f));
             k.On(RealPlumbing.Rubber, default, X, Z, Y).Turn(64, (1.318f + More, Rad + 0.014f), (1.324f + More, Rad + 0.0145f), (1.33f + More, Rad + 0.014f));
             var lid = new List<(float, float)> { (1.329f + More, Rad + 0.016f), (1.331f + More, Rad + 0.018f), (1.342f + More, Rad + 0.018f), (1.344f + More, Rad + 0.015f), (1.3455f + More, 0.362f) };
             for (int i = 1; i <= 14; i++) { float r = 0.362f * Mathf.Cos(i / 14f * Mathf.PI / 2); lid.Add((Lid(r), Mathf.Max(0, r))); }
@@ -259,7 +295,9 @@ namespace Factory
 
             // Faixa de cor.
             float band = 1.4f + Mathf.Min(0, More - 0.74f) * 0.7f;
-            k.On(ink, default, X, Z, Y).Turn(72, (band, Rad), (band, Rad + 0.0013f), (band + 0.32f, Rad + 0.0013f), (band + 0.32f, Rad));
+            float tall = 0.32f;
+            if (Window) (band, tall) = (High + 0.045f, 0.085f);
+            k.On(ink, default, X, Z, Y).Turn(72, (band, Rad), (band, Rad + 0.0013f), (band + tall, Rad + 0.0013f), (band + tall, Rad));
 
             // Boca do meio, com abraçadeira, por onde entram os cabos, e a sonda de nível.
             Vector3 top = Y * More;
@@ -276,6 +314,8 @@ namespace Factory
             k.On(Metal, new Vector3(0.13f, More, 0.17f), X, Z, Y).Turn(20, (1.4f, 0.014f), (1.475f, 0.014f), (1.478f, 0.024f), (1.498f, 0.026f), (1.504f, 0.02f), (1.507f, 0));
 
             // Visor de nível: placa branca com riscos, tubo de vidro e a tinta lá dentro.
+            if (!Window)
+            {
             const float low = 0.655f, reach = Rad + 0.034f;
             float high = 1.2f + More;
             k.On("RealInkWhite", new Vector3(0, (low + high) / 2, -Rad - 0.004f), X, Y, -Z).Plate(Mold.Rect(0.052f, high - low - 0.03f, 0.006f), 0, 0.004f, 0.001f);
@@ -291,6 +331,8 @@ namespace Factory
             k.On(ink, new Vector3(0, 0, -reach), X, Z, Y).Turn(18, (low, 0.0085f), (level, 0.0085f), (level + 0.001f, 0));
             k.On(RealPlumbing.Pane, new Vector3(0, 0, -reach), X, Z, Y).Turn(22, (low + 0.03f, 0.0118f), (high - 0.03f, 0.0118f));
 
+            }
+
             // Saída por baixo, válvula e bomba.
             float axle = Tray + RealPlumbing.Axle;
             Vector3 pump = new Vector3(0.08f, Tray, -0.12f), exit = new Vector3(-0.11f, 0, -0.27f);
@@ -300,7 +342,7 @@ namespace Factory
             RealPlumbing.BallValve(k, exit + Y * 0.325f, Y, -Z, X, 0.019f);
             // O tubo que sobe vem preso ao tanque.
             Vector3 up2 = Riser;
-            foreach (float y in new[] { 0.68f, 1.31f, 1.94f }) if (y < 1.2f + More) RealPlumbing.Clamp(k, up2 + Y * y, Y, Vector3.Lerp(up2, default, 1 - Rad / up2.magnitude) + Y * y);
+            foreach (float y in Window ? new[] { 0.61f, 1.49f } : new[] { 0.68f, 1.31f, 1.94f }) if (y < 1.2f + More) RealPlumbing.Clamp(k, up2 + Y * y, Y, Vector3.Lerp(up2, default, 1 - Rad / up2.magnitude) + Y * y);
             foreach (float y in new[] { 0.42f, 1.6f }) RealPlumbing.Flange(k, up2 + Y * y, Y);
         }
 

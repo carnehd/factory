@@ -5,10 +5,13 @@ using UnityEngine.InputSystem;
 
 namespace Factory
 {
-    public enum BuildMode { Select, Belt, Machine, Delete, Lift, Shelf, Move, Floor, Space, Power, Store, Put, Mark, Dock, Route, Tube, Pump, Bin, Turner, Inspector, Plant, Vat, Cross, Checker, Rack, Sorter, Oval, Load }
+    /// <summary>O que se escolhe de uma área.</summary>
+    public enum AreaPick { Tudo, Máquinas, Tapetes, Peças }
+
+    public enum BuildMode { Select, Belt, Machine, Delete, Lift, Shelf, Move, Floor, Space, Power, Store, Put, Mark, Dock, Route, Tube, Pump, Bin, Turner, Inspector, Plant, Vat, Cross, Checker, Rack, Sorter, Oval, Load, Feeder, Gauge, Sense, Gear }
 
     /// <summary>O que se faz aos tubos de tinta.</summary>
-    public enum TubeTool { Pôr, Mudar, Apagar }
+    public enum TubeTool { Pôr, Mudar, Apagar, Válvula }
 
     /// <summary>O que se está a marcar no chão.</summary>
     public enum MarkTool { Zona, Faixa, Seta, Simbolo, Placa, Apagar }
@@ -23,6 +26,7 @@ namespace Factory
         readonly Transform ghostRoot;
         /// <summary>Uma máquina de vidro na mão: os braços e os tapetes dela.</summary>
         GlassCell ghostCell;
+        PlasticCell ghostMelt;
         GameObject machineGhost, shelfGhost, dockGhost, pumpGhost, tubeGhost;
         MeshRenderer footprint;
         Mesh cellMesh, arrowMesh;
@@ -70,12 +74,15 @@ namespace Factory
         {
             (BuildMode.Machine, _) => Machine.Footprint(c, Rotation, Placing),
             (BuildMode.Move, Machine m) => Machine.Footprint(c, Rotation, m.bp),
-            (BuildMode.Bin or BuildMode.Turner or BuildMode.Inspector or BuildMode.Pump, _) or (BuildMode.Move, Bin or Turner or Inspector or Pump) => new[] { c },
+            (BuildMode.Bin or BuildMode.Turner or BuildMode.Inspector or BuildMode.Pump or BuildMode.Feeder, _) or (BuildMode.Move, Bin or Turner or Inspector or Pump or Feeder or SenseBox) => new[] { c },
+            (BuildMode.Sense, _) when !Factory.Sense.OnBelt(SenseInHand) => new[] { c },
             (BuildMode.Checker, _) or (BuildMode.Move, Checker) => Checker.Footprint(c, Rotation),
             (BuildMode.Sorter, _) or (BuildMode.Move, Sorter) => Sorter.Footprint(c, Rotation),
             (BuildMode.Oval, _) => Oval.Footprint(c, Rotation, OvalLong),
             (BuildMode.Move, Oval o) => Oval.Footprint(c, Rotation, o.length),
             (BuildMode.Plant, _) or (BuildMode.Move, GlassPlant) => GlassPlant.Footprint(c, Rotation),
+            (BuildMode.Gear, _) => Factory.Gear.Footprint(GearInHand, c, Rotation),
+            (BuildMode.Move, Gear g) => Factory.Gear.Footprint(g.kind, c, Rotation),
             (BuildMode.Rack, _) => BufferRack.Footprint(c, Rotation, RackInHand),
             (BuildMode.Move, BufferRack r) => BufferRack.Footprint(c, Rotation, r.size),
             (BuildMode.Vat, _) => Factory.Vat.Footprint(VatInHand, c, Rotation),
@@ -119,10 +126,58 @@ namespace Factory
             }
         }
 
-        public void Select(IEnumerable<Entity> things, bool boxed = false)
+        /// <summary>Tudo o que a última área apanhou, mesmo o que os botões do painel deixaram de fora.</summary>
+        readonly List<Entity> area = new List<Entity>();
+        /// <summary>O botão aceso no painel. Nulo se se escolheu só uma parte, pela lista.</summary>
+        public AreaPick? Choice { get; private set; }
+        /// <summary>As peças escolhidas, com Objetos: as que lá estavam nesse instante. Seguem escolhidas enquanto andam.</summary>
+        public readonly List<PartItem> Loose = new List<PartItem>();
+        /// <summary>E o material que estava nas estantes da área.</summary>
+        public readonly List<(RawLoad load, Renderer[] seen)> Stock = new List<(RawLoad, Renderer[])>();
+        public bool ByPieces => Boxed && Choice == AreaPick.Peças;
+        public bool Chosen => Selected.Count > 0 || ByPieces;
+
+        static bool Carries(Entity e) => e is Belt or Crossover or Oval;
+        static bool Fits(Entity e, AreaPick p) => p == AreaPick.Tudo || p == AreaPick.Tapetes && Carries(e) || p == AreaPick.Máquinas && !Carries(e);
+        public int InArea(AreaPick p) => area.Count(e => !e.removed && Fits(e, p));
+
+        /// <summary>Fica só com as máquinas da área, com os tapetes, com as peças que lá estão, ou outra vez com tudo.</summary>
+        public void Choose(AreaPick p)
+        {
+            var there = area.Where(e => !e.removed).ToList();
+            Select(there.FindAll(e => p != AreaPick.Peças && Fits(e, p)), true, true);
+            Choice = p;
+            if (p != AreaPick.Peças) return;
+            Loose.AddRange(there.SelectMany(e => e.Pieces).Where(i => i != null && i.t).Distinct());
+            foreach (var e in there)
+                if (e is Shelf { endless: false } s)
+                    for (int i = 0; i < Shelf.Slots; i++) if (s.LoadAt(i) is RawLoad l && l.t) Stock.Add((l, l.t.GetComponentsInChildren<Renderer>()));
+        }
+
+        /// <summary>De entre as peças escolhidas, fica só com estas.</summary>
+        public void Narrow(System.Predicate<PartItem> item, System.Predicate<RawLoad> load)
+        {
+            Loose.RemoveAll(i => !item(i));
+            Stock.RemoveAll(s => !load(s.load));
+            Changed();
+        }
+
+        /// <summary>As que já saíram da fábrica deixam de estar escolhidas.</summary>
+        public void Prune()
+        {
+            Loose.RemoveAll(i => !i.t);
+            Stock.RemoveAll(s => !s.load.t);
+        }
+
+        /// <param name="inside">Uma parte da área que já lá está: os botões ainda a sabem toda.</param>
+        public void Select(IEnumerable<Entity> things, bool boxed = false, bool inside = false)
         {
             // Um tapete largo escolhe-se sempre inteiro de um lado ao outro.
             var now = BeltLanes.Whole(things);
+            if (!inside) { area.Clear(); if (boxed) area.AddRange(now); }
+            Loose.Clear();
+            Stock.Clear();
+            Choice = !boxed ? null : !inside ? AreaPick.Tudo : new[] { AreaPick.Tudo, AreaPick.Máquinas, AreaPick.Tapetes }.Cast<AreaPick?>().FirstOrDefault(p => now.Count == InArea(p.Value) && now.TrueForAll(e => Fits(e, p.Value)));
             if (now.Count > 0) game.hud.ShowCard(null);
             Boxed = boxed;
             Selected.Clear();
@@ -140,6 +195,30 @@ namespace Factory
             line.group = SelectedGroup?.name;
             Drop();
             StartLine(line);
+        }
+
+        /// <summary>O que se copiou com Ctrl+C. Fica até se copiar outra coisa.</summary>
+        public StoredLine Clip { get; private set; }
+
+        /// <summary>Copia o que está escolhido, para colar depois quantas vezes se quiser. O que está escolhido fica como estava.</summary>
+        public void CopyToClip()
+        {
+            var things = Selected.Count > 0 ? new List<Entity>(Selected) : game.hud.Shown is Entity one ? new List<Entity> { one } : new List<Entity>();
+            if (things.Count == 0) { game.hud.Toast("Seleciona primeiro o que queres copiar.", true); return; }
+            var line = game.lines.Copy(game.ViewLevel, things);
+            if (line == null) { game.hud.Toast(things[0] is Delivery ? "A saída não se copia." : "Aqui não há nada que se possa copiar.", true); return; }
+            line.group = SelectedGroup?.name;
+            Clip = line;
+            bool tubes = things.Exists(e => (e is Pump || e is Factory.Vat || e is Machine { bp: { IsBooth: true } }) && e.cells.Exists(c => game.tubes.All(c) != null));
+            game.hud.Toast($"Copiado: {line.Contents}. Ctrl+V cola, {(line.Value > 0 ? $"por {Ui.Euro(line.Value)} de cada vez" : "sem custos")}.{(tubes ? " Os tubos de tinta não vão." : "")}", false);
+        }
+
+        /// <summary>Põe na mão uma cópia do que se copiou. Só se paga ao pousá-la.</summary>
+        public void Paste()
+        {
+            if (Clip == null) { game.hud.Toast("Ainda não copiaste nada. Seleciona e carrega em Ctrl+C.", true); return; }
+            game.hud.ShowCard(null);
+            StartLine(Clip.Again());
         }
 
         /// <summary>Leva a câmara até ao grupo e escolhe-o.</summary>
@@ -180,7 +259,7 @@ namespace Factory
         }
 
         /// <summary>Larga o que está selecionado.</summary>
-        public void Drop() { if (Selected.Count > 0) Select(new Entity[0]); }
+        public void Drop() { if (Chosen) Select(new Entity[0]); }
 
         void Changed()
         {
@@ -192,6 +271,14 @@ namespace Factory
         public void RemoveSelected()
         {
             if (!Armed) { Changed(); Armed = true; SelectionChanged?.Invoke(); return; }
+            if (ByPieces)
+            {
+                int gone = game.belts.Clear(Loose);
+                Prune();
+                Changed();
+                game.hud.Toast(gone == 1 ? "1 peça apagada." : $"{gone} peças apagadas.", false);
+                return;
+            }
             game.RemoveThings(Selected.ToArray());
             Drop();
         }
@@ -338,8 +425,8 @@ namespace Factory
             {
                 boxed.Clear();
                 ShowBoxed(null, level, wipeColor);
-                var run = Stretch(cut);
-                ShowCut(run);
+                var run = Picked(cut);
+                ShowCut(run, cut);
                 if (wipeTube == null || mouse.leftButton.isPressed) return;
                 wipeTube = null;
                 CutTubes(run);
@@ -381,17 +468,33 @@ namespace Factory
             int level = game.ViewLevel;
             bool over = SeenCell(at, out var cell);
             var sign = mouse.leftButton.wasPressedThisFrame && pointerFree ? SignAt(at, MouseCell(out var behind) ? grid[behind] : null) : null;
-            if (mouse.leftButton.wasPressedThisFrame && pointerFree && (over || sign != null))
+            var tap = mouse.leftButton.wasPressedThisFrame && pointerFree ? ValveUnder(at) : null;
+            if (mouse.leftButton.wasPressedThisFrame && pointerFree && (over || sign != null || tap != null))
             {
+                heldValve = tap;
                 heldSign = sign;
                 (held, boxing, heldAt, boxFrom) = (true, false, at, cell);
                 heldTruck = sign != null ? null : TruckAt(at);
                 (heldOval, heldExit) = sign == null ? OvalAt(at) : default;
                 heldOn = heldTruck == null && sign == null && MouseCell(out var c) && (Pickable(grid[c]) || grid[c] is Delivery) ? grid[c] : null;
                 if (heldExit != null && heldTruck == null) heldOn = heldOval;
+                // Uma peça a chegar a um separador, ou ele próprio: arrastar até uma saída escolhe o que lá vai. Com Shift, seleciona como sempre.
+                heldSort = tap == null && sign == null && heldTruck == null && heldExit == null && !(Keyboard.current != null && Keyboard.current.shiftKey.isPressed) && game.hud.GrabSort(at, heldOn as Sorter);
             }
-            if (!held) return;
+            if (!held)
+            {
+                if (pointerFree && HoverText == "") HoverText = game.hud.SortHint(at, Hovered);
+                return;
+            }
             bool more = Keyboard.current != null && Keyboard.current.shiftKey.isPressed;
+            if (heldSort && (game.hud.Sorts || (at - heldAt).magnitude > Screen.height * 0.012f))
+            {
+                if (game.hud.PullSort(at)) { if (mouse.leftButton.isPressed) return; game.hud.LetSort(at); }
+                // Esc a meio: nada muda, e o resto do gesto também não faz nada.
+                else if (mouse.leftButton.isPressed) return;
+                held = heldSort = false;
+                return;
+            }
             if (!boxing && (at - heldAt).magnitude > Screen.height * 0.012f)
             {
                 boxing = true;
@@ -413,16 +516,17 @@ namespace Factory
             redrawSelection = true;
             if (dragged)
             {
-                var all = more ? new List<Entity>(Selected) : new List<Entity>();
+                var all = more ? new List<Entity>(ByPieces ? area : Selected) : new List<Entity>();
                 foreach (var e in boxed) if (!all.Contains(e)) all.Add(e);
                 boxed.Clear();
                 if (all.Count == 1 && !more) { Drop(); if (all[0] is Belt b1) game.hud.PickBelt(b1); else game.hud.ShowCard(all[0]); } else Select(all, true);
                 return;
             }
+            if (heldValve != null && game.tubes.Holds(heldValve) && !more) { Drop(); game.hud.ShowValve(heldValve); return; }
             var one = heldOn != null && !heldOn.removed ? heldOn : null;
             if (more && one != null && Pickable(one))
             {
-                var all = new List<Entity>(Selected);
+                var all = new List<Entity>(ByPieces ? area : Selected);
                 if (!all.Contains(one)) all.Add(one);
                 else foreach (var e in BeltLanes.Whole(new[] { one })) all.Remove(e);
                 Select(all, true);
@@ -443,6 +547,7 @@ namespace Factory
         }
 
         MarkData heldSign;
+        bool heldSort;
         Oval heldOval;
         Oval.Exit heldExit;
 
@@ -600,7 +705,7 @@ namespace Factory
             game.hud.Toast($"{line.name} guardada: {line.Contents}. Está na Fábrica, em Tapetes.", false);
         }
 
-        public void Turn() { if (Mode == BuildMode.Mark) markRot = markRot + 1 & 3; else Rotation = (Rotation + 1) & 3; }
+        public void Turn() { if (Mode == BuildMode.Gauge || Mode == BuildMode.Sense && Factory.Sense.OnBelt(SenseInHand)) gaugeFlip = !gaugeFlip; else if (Mode == BuildMode.Mark) markRot = markRot + 1 & 3; else Rotation = (Rotation + 1) & 3; }
 
         /// <summary>Pega numa coisa para a mudar de sítio. Nada muda até se clicar no sítio novo.</summary>
         /// <param name="once">Depois de a pousar, larga a ferramenta.</param>
@@ -615,7 +720,10 @@ namespace Factory
             else if (e is Bin b) Rotation = b.rot;
             else if (e is Turner t) Rotation = t.rot;
             else if (e is Inspector v) Rotation = v.rot;
+            else if (e is Feeder source) Rotation = source.rot;
+            else if (e is SenseBox box) Rotation = box.rot;
             else if (e is GlassPlant g) Rotation = g.rot;
+            else if (e is Gear gear) Rotation = gear.rot;
             else if (e is Checker k) Rotation = k.rot;
             else if (e is Sorter sort) Rotation = sort.rot;
             else if (e is Oval oval) Rotation = oval.rot;
@@ -646,10 +754,15 @@ namespace Factory
             boxed.Clear();
             ShowBoxed(null, 0, boxColor);
             Selected.Clear();
+            Loose.Clear();
+            Stock.Clear();
+            Choice = null;
             Armed = false;
+            FeedCopy = false;
             Placing = m == BuildMode.Machine ? bp : null;
             Moving = m == BuildMode.Move ? moving : null;
             var body = Placing ?? (Moving as Machine)?.bp;
+            Aside = Moving is Machine { aside: true };
             dragging = false;
             path.Clear();
             ShowPath();
@@ -661,6 +774,8 @@ namespace Factory
             game.rig.beyond = m == BuildMode.Space ? 40 : 0;
             ghostCell?.Destroy();
             ghostCell = null;
+            ghostMelt?.Destroy();
+            ghostMelt = null;
             if (machineGhost) Kit.DestroyTree(machineGhost);
             machineGhost = null;
             if (shelfGhost) Kit.DestroyTree(shelfGhost);
@@ -684,7 +799,7 @@ namespace Factory
                 }
                 tableGhost.SetActive(false);
             }
-            if ((m == BuildMode.Dock || Moving is Dock { open: false }) && !dockGhost) new RealEntry((dockGhost = new GameObject("Entrada a colocar")).transform).t.parent.SetParent(ghostRoot, false);
+            if (m == BuildMode.Dock || Moving is Dock { open: false }) EntryGhost();
             if (dockGhost) dockGhost.SetActive(false);
             if (pumpGhost) Kit.DestroyTree(pumpGhost);
             pumpGhost = null;
@@ -711,6 +826,21 @@ namespace Factory
                 RealInspector.Make(binGhost.transform).stop.SetActive(false);
                 binGhost.SetActive(false);
             }
+            if (m == BuildMode.Feeder || Moving is Feeder)
+            {
+                binGhost = new GameObject("Fonte a colocar");
+                binGhost.transform.SetParent(ghostRoot, false);
+                RealFeeder.Make(binGhost.transform);
+                binGhost.SetActive(false);
+            }
+            if (m == BuildMode.Sense || Moving is SenseBox)
+            {
+                gaugeFlip = false;
+                binGhost = new GameObject("Automatização a colocar");
+                binGhost.transform.SetParent(ghostRoot, false);
+                SenseBody.Look(Moving is SenseBox had8 ? had8.sense.kind : SenseInHand, binGhost.transform);
+                binGhost.SetActive(false);
+            }
             if (m == BuildMode.Checker || Moving is Checker)
             {
                 binGhost = new GameObject("Controlo a colocar");
@@ -725,6 +855,14 @@ namespace Factory
                 Sorter.Look(binGhost.transform);
                 binGhost.SetActive(false);
             }
+            if (m == BuildMode.Gauge)
+            {
+                gaugeFlip = false;
+                binGhost = new GameObject("Ecrã a colocar");
+                binGhost.transform.SetParent(ghostRoot, false);
+                RealGauge.Make(binGhost.transform);
+                binGhost.SetActive(false);
+            }
             if (m == BuildMode.Oval || Moving is Oval)
             {
                 binGhost = new GameObject("Tapete oval a colocar");
@@ -737,6 +875,13 @@ namespace Factory
                 binGhost = new GameObject("Pulmão a colocar");
                 binGhost.transform.SetParent(ghostRoot, false);
                 BufferRack.Look(Moving is BufferRack had6 ? had6.size : RackInHand, binGhost.transform);
+                binGhost.SetActive(false);
+            }
+            if (m == BuildMode.Gear || Moving is Gear)
+            {
+                binGhost = new GameObject("Fim da linha a colocar");
+                binGhost.transform.SetParent(ghostRoot, false);
+                Factory.Gear.Look(Moving is Gear had9 ? had9.kind : GearInHand, binGhost.transform);
                 binGhost.SetActive(false);
             }
             if (m == BuildMode.Plant || Moving is GlassPlant)
@@ -768,6 +913,8 @@ namespace Factory
                 RealBin.Make(binGhost.transform);
                 binGhost.SetActive(false);
             }
+            valveGhost?.Destroy();
+            (valveGhost, valveSeen) = (null, default);
             if (m != BuildMode.Tube) TubeMoving = null;
             tubeKey = null;
             ShowTubeGhost(null, good, null);
@@ -781,29 +928,74 @@ namespace Factory
                 foreach (var _ in Line.bins) RealBin.Make(Extra());
                 foreach (var t in Line.turners) RealTurner.Make(Extra(), Mathf.Clamp(t.turns, 1, 3));
                 foreach (var v in Line.inspectors) { var (go, stop) = RealInspector.Make(Extra()); (v.stopping ? go : stop).SetActive(false); }
+                foreach (var _ in Line.feeders) RealFeeder.Make(Extra());
                 foreach (var p in Line.plants) GlassPlant.Look((PlantKind)p.kind, Extra());
+                foreach (var p in Line.gears) Factory.Gear.Look((GearKind)p.kind, Extra());
                 foreach (var x in Line.crosses) Crossover.Look((CrossKind)x.kind, Extra(), Mathf.Clamp(x.decks, 1, FactoryGrid.Decks));
                 foreach (var _ in Line.checkers) Checker.Look(Extra());
                 foreach (var _ in Line.sorters) Sorter.Look(Extra());
                 foreach (var r in Line.racks) BufferRack.Look(new RackSize(r.length, r.width, r.height), Extra());
+                foreach (var p in Line.pumps) foreach (var r in RealTube.Pump(Extra())) r.sharedMaterial = RealInk.Ready(p.ink);
+                foreach (var v in Line.vats) Factory.Vat.Look((VatKind)v.kind, Extra());
+                foreach (var s in Line.shelves) Shelf.Frame(Extra(), Warehouse.Kind((RawForm)s.form, (Substance)s.substance));
+                foreach (var e in Line.entries)
+                {
+                    // O modelo da entrada demora a fazer: faz-se um, e os outros são cópias dele.
+                    if (e.open) RealOval.Load(Extra()); else Object.Instantiate(EntryGhost(), lineGhost.transform, false).SetActive(true);
+                }
+                foreach (var o in Line.ovals) Oval.Look(Extra(), o.length);
+                foreach (var s in Line.senses) SenseBody.Look((SenseKind)s.kind, Extra());
                 lineGhost.SetActive(false);
             }
-            if (body != null)
+            if (body != null) GhostOf(body);
+            ModeChanged?.Invoke();
+        }
+
+        GameObject EntryGhost()
+        {
+            if (!dockGhost)
+            {
+                new RealEntry((dockGhost = new GameObject("Entrada a colocar")).transform).t.parent.SetParent(ghostRoot, false);
+                dockGhost.SetActive(false);
+            }
+            return dockGhost;
+        }
+
+        /// <summary>A máquina que se tem na mão fica ao lado do tapete, e não nele.</summary>
+        public bool Aside { get; private set; }
+        public bool AsideFits => Machine.CanAside(Placing ?? (Mode == BuildMode.Move ? (Moving as Machine)?.bp : null));
+        public void SetAside(bool on)
+        {
+            if (!AsideFits || Aside == on) return;
+            Aside = on;
+            if (machineGhost) Kit.DestroyTree(machineGhost);
+            GhostOf(Placing ?? ((Machine)Moving).bp);
+        }
+
+        void GhostOf(MachineBlueprint body)
+        {
             {
                 machineGhost = MachineModel.Body(body, ghostRoot);
                 RobotArm.For(body, machineGhost.transform);
-                bool wide = body.IsGlass, pass = body.IsThrough;
+                bool wide = body.IsGlass, pass = body.IsThrough, melt = body.IsPlastic, winds = body.Winds;
+                if (winds) new WireStand(machineGhost.transform).Fill(0);
+                if (melt) ghostMelt = new PlasticCell(body, machineGhost.transform, null);
                 if (wide) ghostCell = new GlassCell(body, machineGhost.transform, null);
-                footprint = Kit.Show("Base", machineGhost.transform, new Kit().Box(new Vector3(wide || pass ? 0 : -0.5f, 0.02f, body.IsBooth ? 0.5f : pass ? -0.5f : 0), wide ? new Vector3(3, 0.04f, 3) : pass ? new Vector3(1, 0.04f, 2) : new Vector3(2, 0.04f, body.IsBooth ? 2 : 1), Pal.Cream).ToMesh("Base", out _), Mats.Ghost(good)).GetComponent<MeshRenderer>();
+                footprint = Kit.Show("Base", machineGhost.transform, melt ? new Kit().Box(new Vector3(0, 0.02f, 0), new Vector3(3, 0.04f, 1), Pal.Cream).Box(new Vector3(1, 0.02f, -1), new Vector3(1, 0.04f, 1), Pal.Cream).ToMesh("Base", out _) : new Kit().Box(new Vector3(wide || pass || winds ? 0 : -0.5f, 0.02f, body.IsBooth ? 0.5f : pass ? -0.5f : 0), wide ? new Vector3(3, 0.04f, 3) : pass ? new Vector3(1, 0.04f, 2) : new Vector3(winds ? 3 : 2, 0.04f, body.IsBooth ? 2 : 1), Pal.Cream).ToMesh("Base", out _), Mats.Ghost(good)).GetComponent<MeshRenderer>();
                 // Setas nas células vizinhas: onde o tapete chega e de onde sai.
-                var arrows = new Kit().Arrow(new Vector3(0, BeltPath.Top + 0.06f, wide || pass ? -2 : -1), 0, 0.6f, Outlet.In).Arrow(new Vector3(wide ? 1 : 0, BeltPath.Top + 0.06f, wide || body.IsBooth ? 2 : 1), 0, 0.6f, Outlet.One);
+                // No forno de plástico é por trás do depósito que a empilhadora chega.
+                var arrows = new Kit().Arrow(melt ? new Vector3(1, 0.06f, -2) : new Vector3(0, BeltPath.Top + 0.06f, wide || pass ? -2 : -1), 0, 0.6f, Outlet.In).Arrow(new Vector3(wide ? 1 : 0, BeltPath.Top + 0.06f, wide || body.IsBooth ? 2 : 1), 0, 0.6f, Outlet.One);
+                if (winds) arrows.Arrow(new Vector3(1, 0.06f, -1), 0, 0.6f, Outlet.In);
                 if (wide && body.UsesSecondOutlet) arrows.Arrow(new Vector3(0, BeltPath.Top + 0.06f, 2), 0, 0.6f, Outlet.Two);
                 else if (body.UsesSecondOutlet) arrows.Arrow(new Vector3(1, BeltPath.Top + 0.06f, 0), 90, 0.6f, Outlet.Two);
                 if (body.IsAssembler) arrows.Arrow(new Vector3(-1, BeltPath.Top + 0.06f, -1), 0, 0.6f, Outlet.In).Arrow(new Vector3(-2, BeltPath.Top + 0.06f, 0), 90, 0.6f, Outlet.In);
                 arrows.Build("Setas", machineGhost.transform);
+                // Ao lado, os dois tapetes passam a direito: um atrás, de onde tira, e um à frente, onde põe.
+                if (Aside)
+                    foreach (int z in new[] { -1, 1 })
+                        Kit.Show("Tapete", machineGhost.transform, new Kit().Box(new Vector3(-0.5f, BeltPath.Top, z), new Vector3(3, 0.03f, 0.62f), Pal.Cream).ToMesh("Tapete", out _), Mats.Ghost(new Color(1, 1, 1, 0.3f)));
                 machineGhost.SetActive(false);
             }
-            ModeChanged?.Invoke();
         }
 
         public bool MouseCell(out Vector2Int cell)
@@ -826,6 +1018,13 @@ namespace Factory
             var flat = new Vector2Int(Mathf.RoundToInt(p.x), Mathf.RoundToInt(p.z));
             cell = FactoryGrid.Up(FactoryGrid.On(level, flat), belts ? Deck : 0);
             if (Mode == BuildMode.Route) return level == 0 && game.warehouse.Floor(flat);
+            // Uma cópia com estantes vai de um lado ao outro, e fica vermelha onde não cabe.
+            if (Mode == BuildMode.Put && level == 0 && Line.shelves.Count > 0)
+            {
+                var (hall, shed) = (FactoryGrid.Bounds(0), FactoryGrid.StoreBounds);
+                hall.SetMinMax(Vector2Int.Min(hall.min, shed.min), Vector2Int.Max(hall.max, shed.max));
+                return hall.Contains(flat);
+            }
             // As estantes ficam fora da zona de construção, no rés do chão.
             if (level == 0 && (Mode == BuildMode.Select || Mode == BuildMode.Delete || Mode == BuildMode.Shelf || (Mode == BuildMode.Move && (Moving == null || Moving is Shelf))) && FactoryGrid.InStore(flat)) return game.storeRoom.Open;
             return FactoryGrid.Inside(cell);
@@ -845,32 +1044,43 @@ namespace Factory
                 if (kb.escapeKey.wasPressedThisFrame)
                 {
                     // Primeiro larga o que se está a fazer; sem nada na mão, fecha o que estiver aberto ou abre o menu.
-                    if (ZoneReady) DropZone();
-                    else if (Selected.Count > 0) Drop();
+                    if (game.hud.StopSort()) { }
+                    else if (ZoneReady) DropZone();
+                    else if (Chosen) Drop();
                     else if (Mode != BuildMode.Select) game.hud.LetGo(); else game.hud.Back();
                 }
                 if (kb.enterKey.wasPressedThisFrame && ZoneReady) ConfirmZone();
-                if (kb.rKey.wasPressedThisFrame) Turn();
-                if (Mode == BuildMode.Belt && kb.eKey.wasPressedThisFrame) Raise(1);
-                if (Mode == BuildMode.Cross && Hopping && kb.eKey.wasPressedThisFrame) RaiseHop(HopNow + 1);
-                if (Mode == BuildMode.Belt && kb.qKey.wasPressedThisFrame) Raise(-1);
-                if (Mode == BuildMode.Cross && Hopping && kb.qKey.wasPressedThisFrame) RaiseHop(HopNow - 1);
-                if (Mode == BuildMode.Oval && kb.eKey.wasPressedThisFrame) OvalLong++;
-                if (Mode == BuildMode.Oval && kb.qKey.wasPressedThisFrame) OvalLong--;
-                if (kb.pageUpKey.wasPressedThisFrame) game.ShowLevel(game.ViewLevel + 1);
-                if (kb.pageDownKey.wasPressedThisFrame) game.ShowLevel(game.ViewLevel - 1);
-                if (kb.digit1Key.wasPressedThisFrame) game.hud.Press(1);
-                if (kb.digit2Key.wasPressedThisFrame) game.hud.Press(2);
-                if (kb.digit3Key.wasPressedThisFrame) game.hud.Press(3);
-                if (kb.digit4Key.wasPressedThisFrame) game.hud.Press(4);
-                if (kb.digit5Key.wasPressedThisFrame) game.hud.Press(5);
-                if (kb.digit6Key.wasPressedThisFrame) game.hud.Press(6);
-                if (kb.digit7Key.wasPressedThisFrame) game.hud.Press(7);
-                if (kb.mKey.wasPressedThisFrame) game.hud.Hold(BuildMode.Move);
-                if (kb.fKey.wasPressedThisFrame) game.hud.ToggleFactory();
-                if (kb.vKey.wasPressedThisFrame) { game.StartWalking(); return; }
-                if (kb.pKey.wasPressedThisFrame) game.hud.ToggleOrders();
-                if (kb.xKey.wasPressedThisFrame || kb.deleteKey.wasPressedThisFrame) { if (Selected.Count > 0) RemoveSelected(); else if (!game.hud.RemoveShown()) game.hud.Hold(BuildMode.Delete); }
+                // Com Ctrl, o V não começa a andar a pé e o X não apaga.
+                if (kb.ctrlKey.isPressed)
+                {
+                    if (kb.cKey.wasPressedThisFrame && Mode == BuildMode.Select) CopyToClip();
+                    if (kb.vKey.wasPressedThisFrame) Paste();
+                }
+                else
+                {
+                    if (kb.rKey.wasPressedThisFrame) Turn();
+                    if (Mode == BuildMode.Belt && kb.eKey.wasPressedThisFrame) Raise(1);
+                    if (Mode == BuildMode.Cross && Hopping && kb.eKey.wasPressedThisFrame) RaiseHop(HopNow + 1);
+                    if (Mode == BuildMode.Belt && kb.qKey.wasPressedThisFrame) Raise(-1);
+                    if (Mode == BuildMode.Cross && Hopping && kb.qKey.wasPressedThisFrame) RaiseHop(HopNow - 1);
+                    if (AsideFits && kb.eKey.wasPressedThisFrame) SetAside(!Aside);
+                    if (Mode == BuildMode.Oval && kb.eKey.wasPressedThisFrame) OvalLong++;
+                    if (Mode == BuildMode.Oval && kb.qKey.wasPressedThisFrame) OvalLong--;
+                    if (kb.pageUpKey.wasPressedThisFrame) game.ShowLevel(game.ViewLevel + 1);
+                    if (kb.pageDownKey.wasPressedThisFrame) game.ShowLevel(game.ViewLevel - 1);
+                    if (kb.digit1Key.wasPressedThisFrame) game.hud.Press(1);
+                    if (kb.digit2Key.wasPressedThisFrame) game.hud.Press(2);
+                    if (kb.digit3Key.wasPressedThisFrame) game.hud.Press(3);
+                    if (kb.digit4Key.wasPressedThisFrame) game.hud.Press(4);
+                    if (kb.digit5Key.wasPressedThisFrame) game.hud.Press(5);
+                    if (kb.digit6Key.wasPressedThisFrame) game.hud.Press(6);
+                    if (kb.digit7Key.wasPressedThisFrame) game.hud.Press(7);
+                    if (kb.mKey.wasPressedThisFrame) game.hud.Hold(BuildMode.Move);
+                    if (kb.fKey.wasPressedThisFrame) game.hud.ToggleFactory();
+                    if (kb.vKey.wasPressedThisFrame) { game.StartWalking(); return; }
+                    if (kb.pKey.wasPressedThisFrame) game.hud.ToggleOrders();
+                    if (kb.xKey.wasPressedThisFrame || kb.deleteKey.wasPressedThisFrame) { if (Chosen) RemoveSelected(); else if (!game.hud.RemoveShown()) game.hud.Hold(BuildMode.Delete); }
+                }
             }
             Hovered = null;
             HoveredSign = null;
@@ -881,7 +1091,7 @@ namespace Factory
             if (mouse.rightButton.isPressed && (mouse.position.ReadValue() - rightAt).magnitude > Screen.height * 0.008f) rightMoved = true;
             if (mouse.rightButton.wasReleasedThisFrame && !rightMoved)
             {
-                if (Selected.Count > 0) Drop();
+                if (Chosen) Drop();
                 else if (Mode != BuildMode.Select) SetMode(BuildMode.Select);
                 else game.hud.ShowCard(null);
             }
@@ -901,11 +1111,15 @@ namespace Factory
                 case BuildMode.Bin: TickBin(on, press, cell); break;
                 case BuildMode.Turner: TickTurner(on, press, cell); break;
                 case BuildMode.Inspector: TickInspector(on, press, cell); break;
+                case BuildMode.Feeder: TickFeeder(on, press, cell); break;
                 case BuildMode.Plant: TickPlant(on, press, cell); break;
+                case BuildMode.Gear: TickGear(on, press, cell); break;
                 case BuildMode.Checker: TickChecker(on, press, cell); break;
                 case BuildMode.Sorter: TickSorter(on, press, cell); break;
                 case BuildMode.Oval: TickOval(on, press, cell); break;
                 case BuildMode.Load: TickDock(on, press, cell); break;
+                case BuildMode.Gauge: TickGauge(on, press, cell); break;
+                case BuildMode.Sense: TickSense(on, press, cell); break;
                 case BuildMode.Rack: TickRack(on, press, cell); break;
                 case BuildMode.Vat: TickVat(on, press, cell); break;
                 case BuildMode.Cross: TickCross(on, press, cell); break;
@@ -936,11 +1150,13 @@ namespace Factory
                         break;
                     }
                     if (!on && pointerFree && game.storeRoom.Hides(game.rig.cam.ScreenPointToRay(mouse.position.ReadValue()))) HoverText = "Armazém fechado. Em Armazém, em baixo, carrega em \"Ver por dentro\".";
+                    else if (!held && pointerFree && ValveUnder(mouse.position.ReadValue()) is Tube tap) HoverText = "Válvula: " + game.hud.StateOf(tap);
                     else if (!held && pointerFree && TubeUnder(mouse) is Tube over) HoverText = $"Tubo de {Tubes.NameOf(over.kind)}: {(over.ink >= 0 ? Paints.Name(over.ink).ToLower() : "vazio")}, {game.tubes.Net(over).Count} células";
                     else if (SignAt(mouse.position.ReadValue(), pointerFree && on ? grid[cell] : null) is MarkData sign && pointerFree) HoveredSign = sign;
                     else if (pointerFree && OvalAt(mouse.position.ReadValue()) is (Oval ring, Oval.Exit way)) (Hovered, HoveredExit) = (ring, (ring, way));
                     else if (on) Hovered = grid[cell];
                     TickSelect(mouse, pointerFree);
+                    if (game.hud.Sorting) (Hovered, HoveredSign, HoveredExit, HoverText) = (null, null, default, "");
                     break;
             }
         }
@@ -980,8 +1196,12 @@ namespace Factory
                 if (Mode == BuildMode.Sorter) return Balance.SorterPrice;
                 if (Mode == BuildMode.Oval) return Oval.Price(OvalLong);
                 if (Mode == BuildMode.Load) return Balance.OvalTable;
+                if (Mode == BuildMode.Gauge) return GaugeOff ? 0 : Balance.GaugePrice;
+                if (Mode == BuildMode.Sense) return Factory.Sense.Price(SenseInHand);
                 if (Mode == BuildMode.Rack) return BufferRack.Price(RackInHand);
                 if (Mode == BuildMode.Plant) return GlassPlant.Price(PlantInHand);
+                if (Mode == BuildMode.Gear) return Factory.Gear.Price(GearInHand);
+                if (Mode == BuildMode.Tube && Tubing == TubeTool.Válvula) return Balance.ValvePrice;
                 if (Mode == BuildMode.Cross) return Crossover.Price(CrossInHand, HopNow);
                 if (Mode == BuildMode.Vat) return Factory.Vat.Price(VatInHand);
                 if (Mode == BuildMode.Tube) return Tubing == TubeTool.Apagar || path.Count < 2 ? 0 : Mathf.Max(0, game.TubeCost(path, TubeKind, TubeMoving));
@@ -1375,6 +1595,35 @@ namespace Factory
             if (press && Mode == BuildMode.Turner && game.PlaceTurner(TurnBy, cell, Rotation) is Turner fresh) { SetMode(BuildMode.Select); game.hud.ShowCard(fresh); }
         }
 
+        /// <summary>O que a próxima fonte vai largar, e quantas por minuto: o mesmo que se escolheu na última.</summary>
+        internal RawKind Feed = new RawKind(RawForm.Cubo, Substance.Madeira);
+        internal int FeedRate = Factory.Feeder.Usual;
+        /// <summary>O que se tem na mão é a cópia de uma fonte: continua na mão depois de a pôr, para se porem várias.</summary>
+        internal bool FeedCopy { get; private set; }
+
+        /// <summary>Põe na mão outra fonte igual a esta: o mesmo material, a mesma forma, a mesma velocidade e virada para o mesmo lado.</summary>
+        internal void CopyFeeder(Feeder f)
+        {
+            SetMode(BuildMode.Feeder);
+            (Feed, FeedRate, Rotation, FeedCopy) = (f.Kind, f.PerMinute, f.rot, true);
+        }
+
+        void TickFeeder(bool on, bool press, Vector2Int cell)
+        {
+            tiles.Clear();
+            binGhost.SetActive(on);
+            if (on)
+            {
+                string no = game.RefuseFeeder(cell, Moving as Feeder);
+                HoverText = no ?? "";
+                tiles.Add((cell, no == null ? good : bad, Rotation));
+                binGhost.transform.SetPositionAndRotation(FactoryGrid.World(cell), Dir.Yaw(Rotation));
+            }
+            ShowTiles();
+            // Acabada de pôr, fica escolhida: é ali que se escolhe o que larga.
+            if (press && Mode == BuildMode.Feeder && game.PlaceFeeder(Feed, FeedRate, cell, Rotation) is Feeder fresh && !FeedCopy) { SetMode(BuildMode.Select); game.hud.ShowCard(fresh); }
+        }
+
         void TickInspector(bool on, bool press, Vector2Int cell)
         {
             tiles.Clear();
@@ -1392,6 +1641,30 @@ namespace Factory
         }
 
         /// <summary>A máquina de vidro pronta que se tem na mão.</summary>
+        public GearKind GearInHand { get; private set; }
+        public void StartGear(GearKind kind)
+        {
+            GearInHand = kind;
+            SetMode(BuildMode.Gear);
+        }
+
+        void TickGear(bool on, bool press, Vector2Int cell)
+        {
+            tiles.Clear();
+            binGhost.SetActive(on);
+            var had = Moving as Gear;
+            var kind = had?.kind ?? GearInHand;
+            if (on)
+            {
+                string no = game.RefuseGear(kind, cell, Rotation, had);
+                HoverText = no ?? "";
+                foreach (var c in Factory.Gear.Footprint(kind, cell, Rotation)) tiles.Add((c, no == null ? good : bad, c == cell ? Rotation : -1));
+                binGhost.transform.SetPositionAndRotation(FactoryGrid.World(cell), Dir.Yaw(Rotation));
+            }
+            ShowTiles();
+            if (press && Mode == BuildMode.Gear) game.PlaceGear(kind, cell, Rotation);
+        }
+
         public PlantKind PlantInHand { get; private set; }
         public void StartPlant(PlantKind kind)
         {
@@ -1502,6 +1775,85 @@ namespace Factory
             if (press && Mode == BuildMode.Oval && game.PlaceOval(length, cell, Rotation) != null) game.hud.OvalPlaced();
         }
 
+        /// <summary>Com um ecrã na mão, o rato está num tapete que já tem um: o clique tira-o.</summary>
+        public bool GaugeOff { get; private set; }
+        /// <summary>O ecrã que se tem na mão vai para o outro lado do tapete.</summary>
+        bool gaugeFlip;
+
+        void TickGauge(bool on, bool press, Vector2Int cell)
+        {
+            tiles.Clear();
+            var b = on ? grid[cell] as Belt : null;
+            GaugeOff = b is { gauge: not 0 };
+            string no = null;
+            int side = 0;
+            if (b != null && !GaugeOff)
+            {
+                var looking = game.rig.cam.transform.forward;
+                looking.y = 0;
+                side = Factory.Gauge.Best(grid, b, looking);
+                if (gaugeFlip) side = side + 2 & 3;
+                no = Factory.Gauge.Refuse(grid, b, side);
+                Factory.Gauge.Place(binGhost.transform, FactoryGrid.World(cell), side, b.SingleOut < 0 ? side + 1 : b.SingleOut, Factory.Gauge.SlideOf(grid, b, side));
+            }
+            binGhost.SetActive(b != null && !GaugeOff && no == null);
+            if (b != null) tiles.Add((cell, no == null && !GaugeOff ? good : bad, -1));
+            HoverText = no ?? "";
+            ShowTiles();
+            if (!press || b == null) return;
+            if (GaugeOff) game.RemoveGauge(b); else game.PlaceGauge(b, side);
+        }
+
+        /// <summary>A peça de automatização que se tem na mão.</summary>
+        public SenseKind SenseInHand { get; private set; }
+
+        public void StartSense(SenseKind kind)
+        {
+            SenseInHand = kind;
+            SetMode(BuildMode.Sense);
+            // Virado para quem está a ver.
+            var to = -game.rig.cam.transform.forward;
+            if (!Factory.Sense.OnBelt(kind)) Rotation = Mathf.Abs(to.x) > Mathf.Abs(to.z) ? to.x > 0 ? 1 : 3 : to.z > 0 ? 0 : 2;
+        }
+
+        void TickSense(bool on, bool press, Vector2Int cell)
+        {
+            tiles.Clear();
+            HoverText = "";
+            if (Moving is SenseBox || !Factory.Sense.OnBelt(SenseInHand))
+            {
+                binGhost.SetActive(on);
+                if (on)
+                {
+                    string bar = game.RefuseSense(cell, Moving as SenseBox);
+                    HoverText = bar ?? "";
+                    tiles.Add((cell, bar == null ? good : bad, Rotation));
+                    binGhost.transform.SetPositionAndRotation(FactoryGrid.World(cell), Factory.Sense.Facing(Rotation));
+                }
+                ShowTiles();
+                // Acabada de pôr, fica escolhida: é ali que se escolhe o que faz.
+                if (press && Mode == BuildMode.Sense && game.PlaceSense(SenseInHand, cell, Rotation) is SenseBox fresh) { SetMode(BuildMode.Select); game.hud.ShowCard(fresh); }
+                return;
+            }
+            var b = on ? grid[cell] as Belt : null;
+            string no = null;
+            int side = 0;
+            if (b != null)
+            {
+                var looking = game.rig.cam.transform.forward;
+                looking.y = 0;
+                side = Factory.Sense.Best(grid, b, looking, SenseInHand);
+                if (gaugeFlip) side = side + 2 & 3;
+                no = b.Sense != null ? $"Nesta célula já está: {b.Sense.Name}" : Factory.Sense.Refuse(grid, b, side, SenseInHand);
+                binGhost.transform.SetPositionAndRotation(FactoryGrid.World(cell), Factory.Sense.Facing(side));
+            }
+            binGhost.SetActive(b != null && no == null);
+            if (b != null) tiles.Add((cell, no == null ? good : bad, -1));
+            HoverText = no ?? "";
+            ShowTiles();
+            if (press && b != null && game.PlaceSense(SenseInHand, b, side) != null) { SetMode(BuildMode.Select); game.hud.ShowCard(b); }
+        }
+
         /// <summary>O cruzamento que se tem na mão. O rato fica no meio dele.</summary>
         public CrossKind CrossInHand { get; private set; }
         public void StartCross(CrossKind kind)
@@ -1569,7 +1921,7 @@ namespace Factory
             }
             ShowTiles();
             // Acabada de pôr, fica escolhida: é ali que se escolhe a cor e de onde se puxa o tubo.
-            if (press && Mode == BuildMode.Vat && game.PlaceVat(kind, cell, Rotation) is Vat fresh) { SetMode(BuildMode.Select); game.hud.ShowCard(fresh); }
+            if (press && Mode == BuildMode.Vat && game.PlaceVat(kind, cell, Rotation) is Vat fresh) { SetMode(BuildMode.Select); game.hud.ShowCard(fresh); if (!fresh.Mixes && fresh.Ink < 0) game.hud.ShowFill(); }
         }
 
         void TickPump(bool on, bool press, Vector2Int cell)
@@ -1588,6 +1940,9 @@ namespace Factory
             if (press && Mode == BuildMode.Pump && game.PlacePump(PumpInk, cell, Rotation) is Pump fresh) { SetMode(BuildMode.Select); game.hud.ShowCard(fresh); }
         }
 
+        ValveBody valveGhost;
+        (Tube, int) valveSeen;
+
         void TickTube(Mouse mouse, bool on, bool press, Vector2Int cell, bool pointerFree)
         {
             var tubes = game.tubes;
@@ -1595,6 +1950,27 @@ namespace Factory
             var seen = pointerFree || dragging ? TubeUnder(mouse) : null;
             if (seen != null) (on, cell, press) = (true, seen.cell, pointerFree && mouse.leftButton.wasPressedThisFrame);
             else if (on) seen = tubes.Near(cell, FloorPoint(mouse, cell));
+            if (Tubing == TubeTool.Válvula)
+            {
+                path.Clear();
+                string bar = on && seen != null ? tubes.RefuseValve(seen) : null;
+                HoverText = bar ?? "";
+                tiles.Clear();
+                if (on) tiles.Add((cell, seen != null && bar == null ? good : bad, -1));
+                ShowTiles();
+                ShowTubes(on && seen != null ? new List<Tube> { seen } : new List<Tube>(), bar == null ? good : bad);
+                if (seen != null && valveSeen != (seen, seen.links))
+                {
+                    valveGhost?.Destroy();
+                    valveGhost = new ValveBody(ghostRoot, seen.kind, 0);
+                    valveGhost.root.SetPositionAndRotation(FactoryGrid.World(seen.cell), Dir.Yaw(TubeValve.Turn(seen.links)));
+                    valveSeen = (seen, seen.links);
+                }
+                valveGhost?.root.gameObject.SetActive(on && seen != null && bar == null);
+                // Acabada de pôr, fica escolhida: é ali que se diz o que passa.
+                if (press && seen != null && game.PlaceValve(seen)) { SetMode(BuildMode.Select); game.hud.ShowValve(seen); }
+                return;
+            }
             if (Tubing == TubeTool.Apagar)
             {
                 path.Clear();
@@ -1603,9 +1979,9 @@ namespace Factory
                 // A arrastar, segue-se o tubo em que se começou: os que vão ao lado ficam.
                 if (on && cutting.Count > 0 && tubes.All(cell) is List<Tube> here) seen = here.Find(t => tubes.Net(cutting[0]).Contains(t));
                 if (on && seen != null && !cutting.Contains(seen)) cutting.Add(seen);
-                // Um clique leva o troço todo; a arrastar, só as células por onde se passa.
-                var cut = cutting.Count == 1 ? Stretch(cutting[0]) : cutting;
-                ShowCut(cut);
+                // Um clique leva uma célula, a arrastar vão as células por onde se passa, e com Shift o percurso todo.
+                var cut = cutting.Count > 0 && Whole ? Stretch(cutting[0]) : cutting;
+                ShowCut(cut, cutting.Count == 1 ? cutting[0] : null);
                 if (!dragging || mouse.leftButton.isPressed) return;
                 dragging = false;
                 if (cut.Count > 0) CutTubes(cut);
@@ -1627,6 +2003,7 @@ namespace Factory
                 return;
             }
 
+            tubeDoor = -1;
             if (on) cell = Port(mouse, cell);
             if (TubeMoving != null && TubeMoving.Contains(seen)) seen = null;
             tubeTo = seen != null && seen.cell == cell ? seen : null;
@@ -1663,11 +2040,7 @@ namespace Factory
                     continue;
                 }
                 if (!(e is Pump) && !(e is Machine { bp: { IsBooth: true } })) continue;
-                for (int i = 0; i < (e is Pump ? 1 : RealBooth.Inlets); i++)
-                {
-                    var c = e is Machine m ? Tubes.InletCell(m, i) : e.cells[0];
-                    if (FactoryGrid.Level(c) == game.ViewLevel && (e is Machine ? tubes.Drop(c) : tubes.At(c)) == null && !path.Contains(c)) tiles.Add((c, path1, -1));
-                }
+                foreach (var c in e.cells) if (FactoryGrid.Level(c) == game.ViewLevel && (e is Machine ? tubes.Room(c, TubeMoving) : tubes.At(c) == null) && !path.Contains(c)) tiles.Add((c, path1, -1));
             }
             if (TubeMoving != null) foreach (var t in TubeMoving) if (!path.Contains(t.cell)) tiles.Add((t.cell, new Color(1, 1, 1, 0.3f), -1));
             ShowTiles();
@@ -1679,13 +2052,21 @@ namespace Factory
             path.Clear();
         }
 
+        Tube ValveUnder(Vector2 at) => game.tubes.ValveUnder(game.rig.cam.ScreenPointToRay(at), game.ViewLevel);
+        Tube heldValve;
+
         Tube TubeUnder(Mouse mouse)
         {
             var cam = game.rig.cam;
             return game.tubes.Under(cam.ScreenPointToRay(mouse.position.ReadValue()), game.ViewLevel, 7 * 2 * Mathf.Tan(cam.fieldOfView * Mathf.Deg2Rad / 2) / Screen.height);
         }
 
-        /// <summary>O troço que um clique apaga. Numa junção, só ela.</summary>
+        /// <summary>Com Shift apaga-se o percurso todo do tubo, em vez de uma célula.</summary>
+        static bool Whole => Keyboard.current != null && Keyboard.current.shiftKey.isPressed;
+        /// <summary>O que um clique neste bocado de tubo apaga.</summary>
+        List<Tube> Picked(Tube t) => Whole ? Stretch(t) : new List<Tube> { t };
+
+        /// <summary>O percurso de um tubo, de ramal a ramal. Numa junção, só ela.</summary>
         List<Tube> Stretch(Tube t) => game.tubes.Run(t) is { Count: > 0 } run ? run : new List<Tube> { t };
 
         /// <summary>Onde o rato aponta, no chão desta célula.</summary>
@@ -1699,13 +2080,15 @@ namespace Factory
         void ShowTubes(List<Tube> all, Color color) => ShowTubeGhost(all.Count == 0 ? null : string.Join(" ", all.Select(t => $"{t.cell} {t.at} {t.links}")), color, () =>
             all.SelectMany(t => game.tubes.Lines(t).Select(l => System.Array.ConvertAll(l.p, p => p + FactoryGrid.World(t.cell)))).ToList());
 
-        void ShowCut(List<Tube> cut)
+        /// <param name="one">O bocado em que o rato está, para dizer quanto mais o Shift levava.</param>
+        void ShowCut(List<Tube> cut, Tube one = null)
         {
             tiles.Clear();
             foreach (var t in cut) tiles.Add((t.cell, bad, -1));
             ShowTiles();
             ShowTubes(cut, bad);
-            if (cut.Count > 0) HoverText = $"Apagar {(cut.Count == 1 ? "1 célula" : cut.Count + " células")} de tubo: recebes {Ui.Euro(cut.Sum(t => Tubes.Price(t.kind)) * Balance.TubeBack / 100)}";
+            if (cut.Count > 0) HoverText = $"Apagar {(cut.Count == 1 ? "1 célula" : cut.Count + " células")} de tubo: recebes {Ui.Euro(cut.Sum(Tubes.Paid) * Balance.TubeBack / 100)}"
+                + (one != null && !Whole && Stretch(one).Count is > 1 and int all ? $". Com Shift apagas o percurso todo: {all} células" : "");
         }
 
         void CutTubes(List<Tube> cut)
@@ -1715,7 +2098,7 @@ namespace Factory
             HoverText = "";
         }
 
-        /// <summary>A bomba em que o rato toca, ou a entrada livre mais perto dele na cabine em que toca. Senão, a célula do chão.</summary>
+        /// <summary>A bomba em que o rato toca, ou a célula da cabine em que toca, com o lado dela que está mais perto e ainda tem lugar. Senão, a célula do chão.</summary>
         Vector2Int Port(Mouse mouse, Vector2Int cell)
         {
             var ray = game.rig.cam.ScreenPointToRay(mouse.position.ReadValue());
@@ -1742,16 +2125,19 @@ namespace Factory
             Vector3 p = ray.GetPoint(Mathf.Abs(ray.direction.y) < 1e-4f ? near : Mathf.Max(near, (roof - ray.origin.y) / ray.direction.y));
             var port = cell;
             float least = float.MaxValue;
-            for (int i = 0; i < RealBooth.Inlets; i++)
-            {
-                var c = Tubes.InletCell(m, i);
-                var w = FactoryGrid.World(c);
-                bool used = game.tubes.Drop(c) is Tube t && TubeMoving?.Contains(t) != true;
-                float away = new Vector2(p.x - w.x, p.z - w.z).magnitude + (used ? 1000 : 0);
-                if (away < least) (least, port) = (away, c);
-            }
+            foreach (var c in m.cells)
+                for (int d = 0; d < 4; d++)
+                {
+                    if (game.tubes.Count(c, TubeMoving) >= game.tubes.Most(c) || game.tubes.Door(c, d, TubeMoving) != null) continue;
+                    var w = FactoryGrid.World(c) + Dir.World(d) * 0.18f;
+                    float away = new Vector2(p.x - w.x, p.z - w.z).magnitude;
+                    if (away < least) (least, port, tubeDoor) = (away, c, d);
+                }
             return port;
         }
+
+        /// <summary>O lado da cabine para onde o rato aponta, ou -1.</summary>
+        int tubeDoor = -1;
 
         /// <summary>O caminho de antes de o tubo ter dado uma volta sozinho, ou null. Se o rato voltar atrás, a volta desfaz-se.</summary>
         List<Vector2Int> straight;
@@ -1780,25 +2166,74 @@ namespace Factory
         void Reach(Vector2Int cell)
         {
             var to = cell;
-            if (path[path.Count - 1] == to) return;
+            if (path[path.Count - 1] == to)
+            {
+                // Na mesma célula da cabine, o rato pode ter passado para o outro lado dela.
+                if (tubeDoor >= 0 && path.Count > 1 && Dir.From(path[path.Count - 2] - to) != tubeDoor) Arrive(to);
+                return;
+            }
+            if (game.tubes.Inlet(to) != null && Arrive(to)) return;
+            // O rato saiu de cima da cabine: o tubo continua de onde lá tinha chegado.
+            if (trail != null && trail.Count > 0 && trail[0] == path[0] && game.tubes.Inlet(to) == null && game.tubes.Inlet(path[path.Count - 1]) != null) { path.Clear(); path.AddRange(trail); }
+            trail = null;
             int at = path.IndexOf(to);
             if (at >= 0) { path.RemoveRange(at + 1, path.Count - at - 1); return; }
             var tubes = game.tubes;
             if (tubes.Refuse(new[] { to }, TubeKind, TubeMoving) != null) return;
             // Uma ponta que tocou numa cabine, ou num sítio onde não cabem mais, só fica lá se se largar ali.
-            while (path.Count > 1 && (tubes.Inlet(path[path.Count - 1]) is Machine over && over != tubes.Inlet(path[0]) || !tubes.Passes(path[path.Count - 1], TubeMoving))) path.RemoveAt(path.Count - 1);
+            while (path.Count > 1 && !tubes.Passes(path[path.Count - 1], TubeMoving)) path.RemoveAt(path.Count - 1);
             at = path.IndexOf(to);
             if (at >= 0) { path.RemoveRange(at + 1, path.Count - at - 1); return; }
-            var way = tubes.Route(path, to, TubeMoving, tubeFrom);
+            var way = tubes.Route(path, to, TubeMoving, tubeFrom, tubeDoor) ?? tubes.Route(path, to, TubeMoving, tubeFrom);
             if (way != null) { path.AddRange(way); return; }
             // Por onde se veio não dá: talvez dê por outro lado, desde o princípio.
             var start = new[] { path[0] };
             way = tubes.Route(start, to, TubeMoving, tubeFrom);
-            // Numa cabine tanto faz a entrada: serve a que não obrigue a cruzar.
-            for (int i = 0; way == null && tubes.Inlet(to) is Machine m && i < RealBooth.Inlets; i++) way = tubes.Route(path, Tubes.InletCell(m, i), TubeMoving, tubeFrom) is { } more ? path.Skip(1).Concat(more).ToList() : tubes.Route(start, Tubes.InletCell(m, i), TubeMoving, tubeFrom);
+            // Numa cabine tanto faz a célula: serve a que não obrigue a cruzar.
+            if (way == null && tubes.Inlet(to) is Machine m)
+                foreach (var c in m.cells)
+                    if ((way = tubes.Route(path, c, TubeMoving, tubeFrom) is { } more ? path.Skip(1).Concat(more).ToList() : tubes.Route(start, c, TubeMoving, tubeFrom)) != null) break;
             if (way == null) return;
             path.RemoveRange(1, path.Count - 1);
             path.AddRange(way);
+        }
+
+        /// <summary>Por onde o tubo ia antes de o rato chegar a cima da cabine.</summary>
+        List<Vector2Int> trail;
+
+        /// <summary>
+        /// O tubo entra nesta célula da cabine, pelo lado para onde o rato aponta. Se de onde vinha tem de dar uma volta, vai antes
+        /// pelo caminho mais curto a contar de um dos últimos sítios por onde passou, para não andar à roda da cabine atrás do rato.
+        /// </summary>
+        bool Arrive(Vector2Int to)
+        {
+            var tubes = game.tubes;
+            var m = tubes.Inlet(to);
+            if (m == tubes.Inlet(path[0]) || tubes.Refuse(new[] { to }, TubeKind, TubeMoving) != null) return false;
+            if (trail == null || trail.Count == 0 || trail[0] != path[0] || tubes.Inlet(path[path.Count - 1]) != m)
+            {
+                trail = new List<Vector2Int>(path);
+                while (trail.Count > 1 && !tubes.Passes(trail[trail.Count - 1], TubeMoving)) trail.RemoveAt(trail.Count - 1);
+            }
+            List<Vector2Int> best = null;
+            foreach (int door in tubeDoor >= 0 ? new[] { tubeDoor, -1 } : new[] { -1 })
+            {
+                for (int k = trail.Count; k > 0 && k >= trail.Count - 10; k -= k > 2 ? 2 : 1)
+                {
+                    var head = trail.GetRange(0, k);
+                    if (tubes.Route(head, to, TubeMoving, tubeFrom, door) is not { } way || best != null && k + way.Count >= best.Count) continue;
+                    // De onde o rato vinha chega-se lá a direito: fica como ele desenhou.
+                    Vector2Int gate = way.Count > 1 ? way[way.Count - 2] : head[k - 1], away = gate - head[k - 1];
+                    head.AddRange(way);
+                    best = head;
+                    if (k == trail.Count && way.Count <= Mathf.Abs(away.x) + Mathf.Abs(away.y) + 1) break;
+                }
+                if (best != null) break;
+            }
+            if (best == null) return false;
+            path.Clear();
+            path.AddRange(best);
+            return true;
         }
 
         /// <summary>Um tubo de luz no teto, por onde o verdadeiro vai passar.</summary>
@@ -1981,16 +2416,33 @@ namespace Factory
                 foreach (var b in Line.bins) Extra(b.cell, b.rot);
                 foreach (var t in Line.turners) Extra(t.cell, t.rot);
                 foreach (var v in Line.inspectors) Extra(v.cell, v.rot);
+                foreach (var f in Line.feeders) Extra(f.cell, f.rot);
                 foreach (var p in Line.plants) Extra(p.cell, p.rot);
+                foreach (var p in Line.gears) Extra(p.cell, p.rot);
                 foreach (var x in Line.crosses) Extra(x.cell, x.rot);
                 foreach (var k in Line.checkers) Extra(k.cell, k.rot);
                 foreach (var k in Line.sorters) Extra(k.cell, k.rot);
                 foreach (var r in Line.racks) Extra(r.cell, r.rot);
+                foreach (var p in Line.pumps) Extra(p.cell, p.rot);
+                foreach (var v in Line.vats) Extra(v.cell, v.rot);
+                Vector2Int Spot(Vector2Int c) => FactoryGrid.On(level, Line.At(c, spot, Rotation));
+                foreach (var s in Line.shelves) lineGhost.transform.GetChild(next++).SetPositionAndRotation(FactoryGrid.World(Spot(s.cell)) - Dir.World(s.rot + Rotation & 3) * 0.5f, Dir.Yaw(s.rot + Rotation));
+                foreach (var e in Line.entries) Factory.Dock.Place(lineGhost.transform.GetChild(next++), Spot(e.cell), e.rot + Rotation & 3);
+                foreach (var o in Line.ovals) Oval.Place(lineGhost.transform.GetChild(next++), Spot(o.cell), o.rot + Rotation & 3, o.length);
+                foreach (var s in Line.senses)
+                {
+                    bool hangs = Factory.Sense.OnBelt((SenseKind)s.kind);
+                    lineGhost.transform.GetChild(next++).SetPositionAndRotation(FactoryGrid.World(hangs ? FactoryGrid.Up(Spot(s.cell), s.deck) : Spot(s.cell)), Factory.Sense.Facing((hangs ? s.side - 1 : s.side) + Rotation));
+                }
+                // Com Shift, fica outra na mão para pôr a seguir.
+                var more = press && Line.copy && Keyboard.current?.shiftKey.isPressed == true ? Line.Again() : null;
                 if (press && game.PutLine(Line, level, spot, Rotation))
                 {
-                    string say = Line.copy ? $"Cópia feita, por {Ui.Euro(Line.Value)}." : $"{Line.name} {(lineMoving ? "no sítio novo" : "de volta à fábrica")}.";
+                    string say = Line.copy ? $"Cópia feita, {(Line.Value > 0 ? "por " + Ui.Euro(Line.Value) : "sem custos")}." : $"{Line.name} {(lineMoving ? "no sítio novo" : "de volta à fábrica")}.";
+                    int turned = Rotation;
                     Line = null;
                     SetMode(BuildMode.Select);
+                    if (more != null) { StartLine(more); Rotation = turned; }
                     game.hud.Toast(say, false);
                     return;
                 }
@@ -2123,7 +2575,7 @@ namespace Factory
                 // Ainda a escolher: pinta o que se pode pegar.
                 tiles.Clear();
                 var e = on ? grid[cell] : null;
-                if (e is Machine || e is Shelf || e is LiftStation || e is Delivery || e is Dock || e is Pump || e is Bin || e is Turner || e is Inspector || e is GlassPlant || e is Checker || e is Sorter || e is Oval || e is Vat || e is Crossover || e is BufferRack)
+                if (e is Machine || e is Shelf || e is LiftStation || e is Delivery || e is Dock || e is Pump || e is Bin || e is Turner || e is Inspector || e is Feeder || e is SenseBox || e is GlassPlant || e is Gear || e is Checker || e is Sorter || e is Oval || e is Vat || e is Crossover || e is BufferRack)
                 {
                     foreach (var c in e.cells) if (FactoryGrid.Level(c) == game.ViewLevel) tiles.Add((c, good, -1));
                     HoverText = "Clica para pegar. Depois clica no sítio novo.";
@@ -2141,7 +2593,10 @@ namespace Factory
             else if (held is Bin) TickBin(on, press, cell);
             else if (held is Turner) TickTurner(on, press, cell);
             else if (held is Inspector) TickInspector(on, press, cell);
+            else if (held is Feeder) TickFeeder(on, press, cell);
+            else if (held is SenseBox) TickSense(on, press, cell);
             else if (held is GlassPlant) TickPlant(on, press, cell);
+            else if (held is Gear) TickGear(on, press, cell);
             else if (held is Checker) TickChecker(on, press, cell);
             else if (held is Sorter) TickSorter(on, press, cell);
             else if (held is Oval) TickOval(on, press, cell);
@@ -2170,7 +2625,7 @@ namespace Factory
                 }
             }
             if (!press) return;
-            var moved = game.Move(held, cell, Rotation);
+            var moved = game.Move(held, cell, Rotation, held is Machine ? Aside : null);
             if (moved == null) return;
             if (moveOnce) { SetMode(BuildMode.Select); game.hud.ShowCard(moved, false); }
             else SetMode(BuildMode.Move);
@@ -2187,7 +2642,7 @@ namespace Factory
             bool ok = floor == null && game.CanPlace(cell, Rotation, Placing);
             machineGhost.transform.SetPositionAndRotation(FactoryGrid.World(cell), Dir.Yaw(Rotation));
             footprint.sharedMaterial = Mats.Ghost(!ok || game.Money < Placing.Cost ? bad : game.Tight(Placing.Cost) != null ? path1 : good);
-            if (press) game.PlaceMachine(Placing, cell, Rotation);
+            if (press) game.PlaceMachine(Placing, cell, Rotation, Aside);
         }
 
         void Remove(Entity e) => game.RemoveEntity(e);

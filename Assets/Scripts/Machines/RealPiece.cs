@@ -15,9 +15,10 @@ namespace Factory
 
         public static bool Is(MachineBlueprint b) => b?.id != null && b.id.StartsWith(Mark, StringComparison.Ordinal);
 
-        public static MachineBlueprint Of(PartShape s, string name)
+        /// <param name="source">O desenho da máquina que a faz, se foi escolhida por ela: a peça não muda com ele, mas sabe-se quando deixou de ser a mesma.</param>
+        public static MachineBlueprint Of(PartShape s, string name, string source = null)
         {
-            string id = Mark + name.Replace('|', ' ') + "|" + ShapeText.Of(s);
+            string id = Mark + name.Replace('|', ' ') + "|" + ShapeText.Of(s) + (source != null ? "|" + source : "");
             if (!all.TryGetValue(id, out var p)) all[id] = p = (Make(id, name, s), s);
             return p.bp;
         }
@@ -37,6 +38,14 @@ namespace Factory
             return p.bp;
         }
 
+        /// <summary>A identidade da máquina de onde se escolheu, ou null.</summary>
+        public static string Source(MachineBlueprint b)
+        {
+            if (!Is(b)) return null;
+            var part = b.id.Split('|');
+            return part.Length > 3 ? part[3] : null;
+        }
+
         public static PartShape Shape(MachineBlueprint b) => Find(b.id) != null ? all[b.id].shape : null;
 
         static MachineBlueprint Make(string id, string name, PartShape s) => new MachineBlueprint { id = id, name = name, rawOf = s.substance };
@@ -48,6 +57,45 @@ namespace Factory
             if (a == null || b == null || a.substance != b.substance || (a.size - b.size).magnitude > 0.008f || Mathf.Abs(a.volume - b.volume) > 0.01f * Mathf.Max(a.volume, b.volume)) return false;
             return Look(a) == Look(b);
         }
+
+        /// <summary>A mesma peça também no sítio de cada furo, corte e tinta. Alike não chega: dois furos iguais em sítios diferentes têm a mesma área.</summary>
+        public static bool Same(PartShape a, PartShape b)
+        {
+            if (a == b) return true;
+            if (!Alike(a, b) || a.bodies.Count != b.bodies.Count) return false;
+            for (int i = 0; i < a.bodies.Count; i++) if (a.bodies[i].substance != b.bodies[i].substance) return false;
+            double[] x = Places(a), y = Places(b);
+            for (int i = 0; i < x.Length; i++) if (x.Length != y.Length || System.Math.Abs(x[i] - y[i]) > 1e-5) return false;
+            return true;
+        }
+
+        static readonly System.Runtime.CompilerServices.ConditionalWeakTable<PartShape, double[]> places = new System.Runtime.CompilerServices.ConditionalWeakTable<PartShape, double[]>();
+        /// <summary>Onde está a área de cada cor e de cada lado: a soma das distâncias e a dos quadrados delas. Não depende de como as faces estão partidas.</summary>
+        static double[] Places(PartShape s) => places.GetValue(s, x =>
+        {
+            var sum = new SortedDictionary<int, double[]>();
+            foreach (var p in x.polys)
+            {
+                int ink = p.tag >= FaceTag.FirstPaint ? p.tag : 0;
+                if (!sum.TryGetValue(ink, out var m)) sum[ink] = m = new double[18];
+                double[] n = { System.Math.Abs(p.plane.n.x), System.Math.Abs(p.plane.n.y), System.Math.Abs(p.plane.n.z) };
+                for (int i = 2; i < p.v.Length; i++)
+                {
+                    V3d a = p.v[0], b = p.v[i - 1], c = p.v[i];
+                    double ux = b.x - a.x, uy = b.y - a.y, uz = b.z - a.z, vx = c.x - a.x, vy = c.y - a.y, vz = c.z - a.z;
+                    double cx = uy * vz - uz * vy, cy = uz * vx - ux * vz, cz = ux * vy - uy * vx, area = System.Math.Sqrt(cx * cx + cy * cy + cz * cz) / 2;
+                    for (int j = 0; j < 3; j++)
+                    {
+                        double q = j == 0 ? a.x : j == 1 ? a.y : a.z, r = j == 0 ? b.x : j == 1 ? b.y : b.z, t = j == 0 ? c.x : j == 1 ? c.y : c.z;
+                        double once = area * (q + r + t) / 3, twice = area * (q * q + r * r + t * t + q * r + r * t + t * q) / 6;
+                        for (int k = 0; k < 3; k++) { m[k * 6 + j] += n[k] * once; m[k * 6 + 3 + j] += n[k] * twice; }
+                    }
+                }
+            }
+            var all = new List<double>();
+            foreach (var kv in sum) all.AddRange(kv.Value);
+            return all.ToArray();
+        });
 
         static readonly System.Runtime.CompilerServices.ConditionalWeakTable<PartShape, string> looks = new System.Runtime.CompilerServices.ConditionalWeakTable<PartShape, string>();
         /// <summary>Quanto há de cada cor e de cada lado, para não confundir uma peça furada ou pintada de um lado só com outra do mesmo tamanho.</summary>

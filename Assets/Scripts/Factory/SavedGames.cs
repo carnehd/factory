@@ -102,17 +102,22 @@ namespace Factory
             catch (UnauthorizedAccessException) { return true; }
         }
 
-        /// <summary>Copia todos os jogos para outra pasta, por cima dos que lá estiverem com o mesmo número. Devolve a pasta da cópia do último.</summary>
+        /// <summary>
+        /// Copia todos os jogos para outra pasta, por cima dos que lá estiverem com o mesmo número. Um que lá se tenha jogado depois do original
+        /// fica como está: ao abrir outra vez o jogo com correções perdia-se o que nele se fez. Devolve a pasta do que se jogou por último.
+        /// </summary>
         public static string CopyAll(string root, string to)
         {
+            DateTime Played(string folder) => new[] { "fabrica.json", "fabrica.anterior.json" }.Select(f => Path.Combine(folder, f)).Where(File.Exists).Select(File.GetLastWriteTimeUtc).DefaultIfEmpty(DateTime.MinValue).Max();
             foreach (var (n, path) in Folders(root))
             {
                 string at = Path.Combine(Home(to), n.ToString());
+                if (Played(at) > Played(path)) continue;
                 Directory.CreateDirectory(at);
                 foreach (string f in new[] { "fabrica.json", "fabrica.anterior.json", From })
                     if (File.Exists(Path.Combine(path, f))) File.Copy(Path.Combine(path, f), Path.Combine(at, f), true);
             }
-            return Latest(root) is Entry last ? Path.Combine(Home(to), last.number.ToString()) : null;
+            return Latest(to)?.folder;
         }
 
         /// <summary>Uma pasta nova para um jogo novo.</summary>

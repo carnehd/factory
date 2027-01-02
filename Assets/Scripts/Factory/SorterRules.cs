@@ -7,7 +7,7 @@ using UnityEngine;
 namespace Factory
 {
     /// <summary>O que se pode perguntar de uma peça. Vai em número para o ficheiro: os novos entram no fim.</summary>
-    public enum SortField { Peça, Forma, Cor, Material, Peso, Estado }
+    public enum SortField { Peça, Forma, Cor, Material, Peso, Estado, Pedido, Sinal }
 
     /// <summary>
     /// As regras de um separador. Vale a primeira que der certo, de cima para baixo; as peças que não entram em nenhuma vão para «o resto». Uma
@@ -76,6 +76,8 @@ namespace Factory
                 SortField.Cor => SortRead.Of(s).colours.Exists(k => c.Has(k.ToString())),
                 SortField.Material => c.values.Exists(v => int.TryParse(v.key, out int m) && s.Has((Substance)m)),
                 SortField.Peso => BeltRules.Kilos(s) > c.kilos,
+                SortField.Pedido => c.values.Exists(v => Game.I.flow.Fits(s, v.key)),
+                SortField.Sinal => c.values.Exists(v => int.TryParse(v.key, out int id) && Game.I.senses.Is(id)),
                 _ => c.Has(SortRead.Right(s) ? "1" : "0")
             };
             return yes != c.not;
@@ -90,6 +92,73 @@ namespace Factory
                 r.groups.RemoveAll(g => g.conds.Count == 0);
             }
             return rules.RemoveAll(r => r.groups.Count == 0);
+        }
+
+        // ---------- Regras feitas a arrastar ----------
+
+        static bool Plain(Group g) => g.conds.Count == 1 && !g.conds[0].not && g.conds[0].Field != SortField.Peso && g.conds[0].values.Count > 0;
+        /// <summary>Só diz «é isto, ou aquilo»: é o que se faz a arrastar, e o que se tira e muda de lado sem abrir a página.</summary>
+        internal static bool Plain(Rule r) => r.groups.Count > 0 && r.groups.TrueForAll(Plain);
+        static bool Only(Rule r, SortField f) => Plain(r) && r.groups.TrueForAll(g => g.conds[0].Field == f);
+
+        /// <summary>Isto deixa de ter lado escolhido. Uma peça é a mesma, venha da máquina ou da lista das que passaram.</summary>
+        internal void Drop(SortField f, string key, PartShape piece = null)
+        {
+            foreach (var r in rules)
+                if (Plain(r))
+                    foreach (var g in r.groups)
+                        if (g.conds[0].Field == f)
+                            g.conds[0].values.RemoveAll(v => v.key == key || f == SortField.Peça && piece != null && SortPieces.Find(v) is PartShape t && BufferRack.Same(t, piece));
+            Tidy();
+        }
+
+        /// <summary>
+        /// Isto passa a sair por aqui, e vale a última escolha: deixa de sair por onde saía, e passa à frente das regras que já havia. Só uma peça
+        /// escolhida sozinha fica sempre primeiro. Com piece, a peça que se arrastou sai mesmo por aqui. Falso se já não cabem mais regras.
+        /// </summary>
+        internal bool Send(int way, SortField f, Value v, PartShape piece = null)
+        {
+            var to = Clean(this);
+            to.Drop(f, v.key, f == SortField.Peça ? piece ?? SortPieces.Find(v) : null);
+            if (f != SortField.Peça && piece != null) to.Drop(SortField.Peça, "", piece);
+            int at = 0, end;
+            if (f != SortField.Peça) while (at < to.rules.Count && Only(to.rules[at], SortField.Peça)) at++;
+            for (end = at; end < to.rules.Count && Only(to.rules[end], f);) end++;
+            // Junta-se à regra que já há para este lado, se nenhuma das que estão antes apanhar a peça.
+            var into = to.rules.GetRange(at, end - at).Find(r => r.way == way);
+            into?.groups[0].conds[0].values.Add(v);
+            if (into == null || piece != null && to.WayOf(to.Which(piece)) != way)
+            {
+                into?.groups[0].conds[0].values.Remove(v);
+                to.Tidy();
+                if (to.rules.Count >= Most) to.Join();
+                if (to.rules.Count >= Most) return false;
+                to.rules.Insert(Mathf.Min(at, to.rules.Count), new Rule { way = way, groups = { new Group { conds = { new Cond { field = (int)f, values = { v } } } } } });
+            }
+            rules.Clear();
+            rules.AddRange(to.rules);
+            return true;
+        }
+
+        /// <summary>Junta as regras seguidas que perguntam o mesmo e mandam para o mesmo lado.</summary>
+        void Join()
+        {
+            for (int i = 0; i < rules.Count; i++)
+                if (Plain(rules[i]))
+                    for (int j = i + 1; j < rules.Count && Only(rules[j], rules[i].groups[0].conds[0].Field) && Only(rules[i], rules[j].groups[0].conds[0].Field);)
+                        if (rules[j].way != rules[i].way) j++;
+                        else { foreach (var g in rules[j].groups) rules[i].groups[0].conds[0].values.AddRange(g.conds[0].values); rules.RemoveAt(j); }
+        }
+
+        /// <summary>O que sai por aqui: as coisas de cada regra simples, e uma linha sem nada por cada regra das outras.</summary>
+        internal IEnumerable<(int rule, SortField field, Value value)> Goes(int way)
+        {
+            for (int i = 0; i < rules.Count; i++)
+            {
+                if (rules[i].way != way) continue;
+                if (!Plain(rules[i])) { if (rules[i].groups.Exists(g => g.conds.Exists(c => c.Full))) yield return (i, default, null); continue; }
+                foreach (var g in rules[i].groups) foreach (var v in g.conds[0].values) yield return (i, g.conds[0].Field, v);
+            }
         }
 
         /// <summary>Uma cópia só com o que se percebe: um ficheiro estragado não deixa a máquina sem regras.</summary>
@@ -124,7 +193,8 @@ namespace Factory
             foreach (var r in rules) foreach (var g in r.groups) foreach (var c in g.conds)
             {
                 if (c.Field == SortField.Peça) foreach (var v in c.values) k += SortPieces.Mark(v) + "/";
-                else if (c.Field == SortField.Estado) k += Game.I.orders.Current?.title + Game.I.orders.done.Count + "/";
+                else if (c.Field is SortField.Estado or SortField.Pedido) k += Game.I.orders.Current?.title + Game.I.orders.done.Count + (Game.I.senses.Knows ? "/" : "?/");
+                else if (c.Field == SortField.Sinal) foreach (var v in c.values) k += int.TryParse(v.key, out int id) && Game.I.senses.Is(id) ? "1" : "0";
             }
             return k;
         }
@@ -260,14 +330,26 @@ namespace Factory
             return v.key.StartsWith("m:", StringComparison.Ordinal) && cut > 2 && Game.I.library.Find(v.key.Substring(2, cut - 2)) is MachineBlueprint b ? PairPart.FinalKey(b, Game.I.library) + v.key.Substring(cut) : v.key;
         }
 
-        /// <summary>O que muda na lista.</summary>
-        internal static string Key(Sorter k)
+        /// <summary>Junta esta peça às que já passaram, se ainda não passou nenhuma igual.</summary>
+        internal static void Note(List<(string name, PartShape shape)> seen, PartShape s, int most = 60)
         {
-            var g = Game.I;
-            return string.Join("|", g.library.items.ConvertAll(b => b.id + b.name + PairPart.FinalKey(b, g.library))) + "|" + string.Join("|", g.shapes.List().ConvertAll(f => f.name)) + "|" + k.seen.Count + g.orders.done.Count;
+            foreach (var p in seen) if (ReferenceEquals(p.shape, s)) return;
+            string text = ShapeText.Of(s);
+            if (seen.Exists(p => ShapeText.Of(p.shape) == text)) return;
+            if (seen.Count >= most) seen.RemoveAt(0);
+            seen.Add((Game.I.orders.NameFor(s) ?? Game.I.hud?.NameOf(s), s));
         }
 
-        public static List<Known> All(Sorter k)
+        /// <summary>O que muda na lista.</summary>
+        internal static string Key(Sorter k) => Key(k.seen);
+        internal static string Key(List<(string name, PartShape shape)> seen)
+        {
+            var g = Game.I;
+            return string.Join("|", g.library.items.ConvertAll(b => b.id + b.name + PairPart.FinalKey(b, g.library))) + "|" + string.Join("|", g.shapes.List().ConvertAll(f => f.name)) + "|" + seen.Count + g.orders.done.Count;
+        }
+
+        public static List<Known> All(Sorter k) => All(k.seen);
+        public static List<Known> All(List<(string name, PartShape shape)> seen)
         {
             var g = Game.I;
             var all = new List<Known>();
@@ -288,7 +370,7 @@ namespace Factory
                 }
             }
             foreach (var (name, shape) in g.shapes.List()) Add("f:" + name, name, shape);
-            foreach (var (name, shape) in k.seen) Add(null, name, shape);
+            foreach (var (name, shape) in seen) Add(null, name, shape);
             return all;
         }
     }

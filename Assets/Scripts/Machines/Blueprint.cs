@@ -6,7 +6,7 @@ using UnityEngine;
 namespace Factory
 {
     // Guardado como número nos desenhos do jogador: ferramentas novas entram sempre no fim.
-    public enum ToolType { Lamina, Broca, Prensa, Rotador, Tinta, Torno, Molde, Junta, Fresa, Lixa, Polir, Dobrar }
+    public enum ToolType { Lamina, Broca, Prensa, Rotador, Tinta, Torno, Molde, Junta, Fresa, Lixa, Polir, Dobrar, Rebarbar, Enrolar }
     /// <summary>Rasgo segue a linha, caixa escava tudo lá dentro, recorte corta à volta e solta o pedaço. Marca só risca a superfície. Saliência escava tudo lá fora e deixa a forma de pé.
     /// Guardado como número: os novos entram no fim.</summary>
     public enum MillMode { Rasgo, Caixa, Recorte, Marca, Saliencia }
@@ -14,8 +14,8 @@ namespace Factory
     /// <summary>Silhueta da ponta da fresa: fundo direito, meia bola, em V, ou a que deixa as arestas redondas.</summary>
     public enum MillTip { Direita, Bola, Bico, Curva }
     /// <summary>Um braço robô com ferramentas, um forno, uma montagem, que junta duas peças, a cabine de pintura, ou uma das duas máquinas de vidro. Guardado como número: as novas entram no fim.</summary>
-    public enum MachineKind { Braço, Forno, Montagem, Pintura, Jato, Diamante }
-    public enum Fixing { Cola, Pregos, Solda, Encaixe }
+    public enum MachineKind { Braço, Forno, Montagem, Pintura, Jato, Diamante, Plastico }
+    public enum Fixing { Cola, Pregos, Solda, Encaixe, Rebites, Parafusos }
     /// <summary>Lado da peça 1 onde a peça 2 encosta. Aos lados estão o braço e a parede da máquina.</summary>
     public enum JointFace { Topo, Frente, Trás }
     public enum TurnProfile { Cone, Esfera, Cilindro, Desenho, Bloco }
@@ -61,6 +61,10 @@ namespace Factory
         public bool hollow;
         /// <summary>Molde: o forno de passar. A areia entra por trás e a peça sai pela frente, por isso encostam-se uns aos outros. Ver RealKiln.</summary>
         public bool through;
+        /// <summary>Forno de plástico: quantas peças faz de cada vez, a grossura da parede em unidades (0 é a do vidro) e, num bloco, os cantos redondos.</summary>
+        public int count;
+        public float wall;
+        public bool soft;
 
         // Montagem: o movimento que leva a peça 2 até à peça 1, sejam quais forem. As medidas são em unidades (1 = 100 cm).
         public JointFace face;
@@ -172,12 +176,13 @@ namespace Factory
             $"{(int)type}|{pos.x:F5},{pos.y:F5},{pos.z:F5}|{tilt:F1}|{yaw:F1}|{diameter:F3}|{amount:F5}|{axis}|{angle:F1}|{color}|{faces}|{(int)profile}|{tip:F4}")
             + (made.x > 0 ? FormattableString.Invariant($"|m{made.x:F4},{made.y:F4},{made.z:F4}") + string.Join(";", span.ConvertAll(h => FormattableString.Invariant($"{h.x:F4},{h.y:F4}"))) : "")
             + (type == ToolType.Broca && length > 0 ? FormattableString.Invariant($"|{length:F3}") : "")
+            + (type == ToolType.Enrolar ? FormattableString.Invariant($"|{length:F4},{count}") : "")
             + (type == ToolType.Broca && ring ? "|miolo" : "")
             + (type == ToolType.Fresa ? FormattableString.Invariant($"|{(int)mill}|{(int)path}|{(int)form}|{size.x:F5},{size.z:F5}|{turn:F1}|{repeat}|{depth:F3}|{keepOut}") : "")
             + (type == ToolType.Fresa && path == MillPath.Desenho ? (curved ? "|c" : "|r") + (shut ? "s" : "") + string.Join(";", pts.ConvertAll(p => FormattableString.Invariant($"{p.x:F4},{p.y:F4},{p.z:F0}"))) : "")
             + (type == ToolType.Dobrar ? FormattableString.Invariant($"|{depth:F4}") : "")
             + (type == ToolType.Junta ? FormattableString.Invariant($"|{(int)face}|{(int)fixing}|{shiftA:F3},{shiftB:F3},{depth:F3}|{turn:F1}") + (claw != Claw.Dedos ? "|g" + (int)claw : "") : "")
-            + (type == ToolType.Molde ? FormattableString.Invariant($"|{size.x:F3},{size.y:F3},{size.z:F3}|{hollow}") + (through ? "|passar" : "") : "")
+            + (type == ToolType.Molde ? FormattableString.Invariant($"|{size.x:F3},{size.y:F3},{size.z:F3}|{hollow}") + (through ? "|passar" : "") + (count > 0 ? FormattableString.Invariant($"|x{count},{wall:F3}{(soft ? "r" : "")}") : "") : "")
             + ((type is ToolType.Torno or ToolType.Molde) && profile == TurnProfile.Desenho ? (straight ? "|r" : "|c") + string.Join(",", Array.ConvertAll(Radii, r => Mathf.RoundToInt(r * 1000))) : "");
     }
 
@@ -203,7 +208,7 @@ namespace Factory
         /// <summary>Qual das peças dela: 0 é a que ela faz, e n a sobra do passo n.</summary>
         public int afterOut;
         /// <summary>Só trabalha vidro já frio. Rodar não lhe toca, e o forno recebe areia.</summary>
-        public bool NeedsCold => !IsFurnace && steps.Exists(s => s.type != ToolType.Rotador);
+        public bool NeedsCold => !IsFurnace && !IsPlastic && steps.Exists(s => s.type != ToolType.Rotador);
         /// <summary>Jato de água: por onde sai o que sobra da chapa, depois de todos os cortes. Nas outras, a peça sai sempre pela primeira saída.</summary>
         public Offcut sheet = Offcut.Saida1;
         /// <summary>Cada passo tira uma peça da chapa, que fica na mesa para o corte seguinte.</summary>
@@ -220,7 +225,7 @@ namespace Factory
         }
 
         /// <summary>O forno e a montagem têm um só passo, que é o que fazem.</summary>
-        public MachineKind Kind => IsBooth ? MachineKind.Pintura : IsGlass ? cell : steps.Count == 0 ? MachineKind.Braço : steps[0].type switch
+        public MachineKind Kind => IsBooth ? MachineKind.Pintura : IsGlass || IsPlastic ? cell : steps.Count == 0 ? MachineKind.Braço : steps[0].type switch
         {
             ToolType.Molde => MachineKind.Forno, ToolType.Junta => MachineKind.Montagem, _ => MachineKind.Braço
         };
@@ -249,11 +254,15 @@ namespace Factory
         public bool IsGlass => cell is MachineKind.Jato or MachineKind.Diamante;
         /// <summary>Muda a forma de uma peça que vem da estante, de um forno ou de outra máquina, passo a passo.</summary>
         public bool Shapes => Kind is MachineKind.Braço or MachineKind.Jato or MachineKind.Diamante;
+        /// <summary>O forno de plástico: 3 células em linha e o depósito de grão atrás. Não tem tapete à entrada. Ver PlasticCell.</summary>
+        public bool IsPlastic => cell == MachineKind.Plastico;
         public bool IsFurnace => Kind == MachineKind.Forno;
         /// <summary>O forno de passar: as duas células dele ficam em fila, a da areia atrás da do molde.</summary>
         public bool IsThrough => IsFurnace && steps[0].through;
         /// <summary>Ocupa as mesmas células que a outra, e com as mesmas entradas.</summary>
-        public bool SameSpace(MachineBlueprint o) => IsGlass == o.IsGlass && IsThrough == o.IsThrough;
+        /// <summary>Enrola fio de cobre: o rolo ocupa mais uma célula, do lado contrário ao braço, e a empilhadora troca-o.</summary>
+        public bool Winds => cell == MachineKind.Braço && steps.Exists(s => s.type == ToolType.Enrolar);
+        public bool SameSpace(MachineBlueprint o) => Winds == o.Winds && IsGlass == o.IsGlass && IsPlastic == o.IsPlastic && IsThrough == o.IsThrough;
         public bool IsAssembler => Kind == MachineKind.Montagem;
         // ---------- Os materiais que uma máquina de juntar aceita ----------
 
@@ -285,7 +294,8 @@ namespace Factory
             return m == a || m == b || m == with ? null : "só aceita " + Accepts;
         }
 
-        public bool UsesSecondOutlet => Nests && sheet == Offcut.Saida2 || steps.Exists(s => s.HasOffcut && s.offcut == Offcut.Saida2);
+        /// <summary>Com o rolo de fio ao lado não há segunda saída: as sobras saem com a peça.</summary>
+        public bool UsesSecondOutlet => !Winds && Nests && sheet == Offcut.Saida2 || !Winds && steps.Exists(s => s.HasOffcut && s.offcut == Offcut.Saida2);
 
         public int Cost
         {
@@ -294,6 +304,7 @@ namespace Factory
                 if (IsBooth) return Balance.BoothPrice;
                 // A ponta já vem na máquina: mais passos não a encarecem.
                 if (IsGlass) return cell == MachineKind.Jato ? Balance.JetPrice : Balance.CorePrice;
+                if (IsPlastic) return Balance.PlasticPrice;
                 int c = 100;
                 foreach (var s in steps) c += Tools.Cost(s);
                 return c;
@@ -306,6 +317,7 @@ namespace Factory
         {
             if (IsBooth) return Factory.Booth.Cycle;
             if (IsGlass) return GlassCell.Cycle(this, input);
+            if (IsPlastic) return steps.Count > 0 ? Plastic.Cycle(steps[0]) : 1;
             float t = 0.7f;
             foreach (var s in steps) t += Tools.Duration(s, m) + (s.HasOffcut && s.offcut != Offcut.Lixo ? 0.3f : 0);
             return t;
@@ -315,7 +327,7 @@ namespace Factory
     public static class Tools
     {
         /// <summary>Ordem em que aparecem na Oficina.</summary>
-        public static readonly ToolType[] All = { ToolType.Lamina, ToolType.Broca, ToolType.Fresa, ToolType.Torno, ToolType.Prensa, ToolType.Rotador, ToolType.Lixa, ToolType.Polir, ToolType.Dobrar, ToolType.Tinta };
+        public static readonly ToolType[] All = { ToolType.Lamina, ToolType.Broca, ToolType.Fresa, ToolType.Torno, ToolType.Prensa, ToolType.Rotador, ToolType.Lixa, ToolType.Polir, ToolType.Dobrar, ToolType.Rebarbar, ToolType.Enrolar, ToolType.Tinta };
 
         public static string Name(ToolType t) => t switch
         {
@@ -330,6 +342,8 @@ namespace Factory
             ToolType.Lixa => "Lixa",
             ToolType.Polir => "Polir",
             ToolType.Dobrar => "Dobrar",
+            ToolType.Rebarbar => "Rebarbar",
+            ToolType.Enrolar => "Enrolar",
             _ => "Tinta"
         };
 
@@ -343,16 +357,20 @@ namespace Factory
             ToolType.Rotador => "Roda a peça",
             ToolType.Lixa => "Alisa a madeira",
             ToolType.Dobrar => "Dobra chapas",
+            ToolType.Rebarbar => "Tira a rebarba dos cortes em metal",
+            ToolType.Enrolar => "Enrola fio de cobre à volta da peça",
             ToolType.Polir => "Dá brilho ao vidro e ao metal",
             _ => "Pinta as faces"
         };
 
         /// <summary>A ponta de diamante ou o laser, que não têm um tipo de passo só deles.</summary>
         public const int EngraveCost = 90;
-        public static int Cost(ToolStep s) => s.Marks ? EngraveCost : Cost(s.type) + (s.type == ToolType.Junta ? Claws.Cost(s.claw) : 0);
+        public static int Cost(ToolStep s) => s.Marks ? EngraveCost : Cost(s.type) + (s.type == ToolType.Junta ? Claws.Cost(s.claw) + Cost(s.fixing) : 0);
+        /// <summary>O que a rebitadora e a aparafusadora, com o alimentador, somam ao preço da máquina de juntar.</summary>
+        public static int Cost(Fixing f) => f == Fixing.Rebites ? 90 : f == Fixing.Parafusos ? 60 : 0;
         public static int Cost(ToolType t) => t switch
         {
-            ToolType.Polir => 60, ToolType.Dobrar => 120,
+            ToolType.Polir => 60, ToolType.Dobrar => 120, ToolType.Rebarbar => 70, ToolType.Enrolar => 100,
             ToolType.Lamina => 60, ToolType.Broca => 50, ToolType.Lixa => 50, ToolType.Prensa => 80, ToolType.Torno => 90, ToolType.Fresa => 110, ToolType.Rotador => 30, ToolType.Molde => 200, ToolType.Junta => 180, _ => 40
         };
 
@@ -364,6 +382,8 @@ namespace Factory
             // A lixa anda pelas faces escolhidas, uma a uma.
             : s.type == ToolType.Lixa ? s.faces switch { 1 => 1.6f, 2 => 3, _ => 4 }
             : s.type == ToolType.Dobrar ? 3.6f
+            : s.type == ToolType.Rebarbar ? 3.6f
+            : s.type == ToolType.Enrolar ? 2.4f + Winding.Turns(s) * 0.06f
             : s.type == ToolType.Polir ? s.faces switch { 1 => 2, 2 => 3.6f, _ => 5 }
             : Duration(s.type, m);
 

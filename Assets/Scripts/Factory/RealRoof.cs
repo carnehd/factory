@@ -545,7 +545,7 @@ namespace Factory
         /// Continuação da conduta de uma cabine de pintura: da flange dela para cima, e ou entra na conduta de extração que lá passa ou
         /// atravessa a cobertura. O zero é na flange.
         /// </summary>
-        internal static Model Stack(float high, bool joins) => Get($"Teto, saída da cabine {high:0.00}{(joins ? ", à conduta" : "")}", k =>
+        internal static Model Stack(float high, bool joins, float under = Purlin) => Get($"Teto, saída da cabine {high:0.00}{(joins ? ", à conduta" : under > 0 ? "" : ", à laje")}", k =>
         {
             const float r = 0.18f;
             var ring = new List<(float, float)> { (0.001f, r), (0.001f, r + 0.05f), (0.012f, r + 0.05f), (0.013f, r) };
@@ -556,8 +556,8 @@ namespace Factory
             if (joins) k(Zinc, V(0, high - 0.1f, 0), X, -Z, Y).Turn(Mold.Rough ? 40 : 32, (-0.06f, r), (0, r + 0.02f), (0.1f, r + 0.09f), (0.3f, r + 0.1f));
             else
             {
-                k(Zinc, V(0, high - Purlin - 0.02f, 0), X, Z, -Y).Turn(28, (-0.12f, r + 0.16f), (0, r + 0.16f), (0.004f, r + 0.15f), (0.05f, r + 0.02f), (0.07f, r + 0.003f));
-                Box(k, Zinc, V(0, high - Purlin / 2, 0), 0.72f, Purlin, 0.72f, 0.003f);
+                k(Zinc, V(0, high - under - 0.02f, 0), X, Z, -Y).Turn(28, (-0.12f, r + 0.16f), (0, r + 0.16f), (0.004f, r + 0.15f), (0.05f, r + 0.02f), (0.07f, r + 0.003f));
+                if (under > 0) Box(k, Zinc, V(0, high - Purlin / 2, 0), 0.72f, Purlin, 0.72f, 0.003f);
             }
         });
         /// <summary>Altura do meio e do fundo da conduta grande, a contar da cobertura, e meia largura dela.</summary>
@@ -582,52 +582,20 @@ namespace Factory
         }
 
         /// <summary>
-        /// A face de baixo de um piso de cima, num retângulo sem buracos: chapa colaborante, vigas baixas, réguas de luz, uma conduta espalmada e um
-        /// tubo de incêndio. Só há dois metros e meio até lá, por isso tudo é baixo. O zero é a face de baixo da laje.
+        /// A face de baixo de um piso de cima, num retângulo sem buracos: um teto liso e claro, só com réguas de luz. O zero é a face de baixo da laje.
         /// </summary>
         internal static void Under(On k, Rect r)
         {
-            const float rise = 0.045f, low = -rise;
-            Sheet(k, Tin, Rib, V(r.xMin, low, r.yMin), X, Z, -Y, r.width, r.height, 0.3f, rise);
-            float mid = r.center.x;
-            // As linhas são as mesmas em toda a fábrica: num retângulo cortado por um elevador continuam as do vizinho.
-            IEnumerable<int> Rows(float step, float shift, float edge)
-            {
-                for (int i = Mathf.CeilToInt((r.yMin + edge - shift) / step); i * step + shift < r.yMax - edge; i++) yield return i;
-            }
-            foreach (int i in Rows(2.4f, 0.5f, 0.08f)) Beam(k, Steel, V(r.xMin, low - 0.05f, i * 2.4f + 0.5f), V(r.xMax, low - 0.05f, i * 2.4f + 0.5f), 0.1f, 0.1f, 0.009f);
-            foreach (int i in Rows(2.4f, 1.7f, 0.1f))
-                for (int j = Mathf.CeilToInt((r.xMin + 0.8f) / 2.4f); j * 2.4f < r.xMax - 0.8f; j++)
+            Box(k, "RealPaintWhite", V(r.center.x, -0.01f, r.center.y), r.width, 0.02f, r.height, 0, 0);
+            // As réguas estão nos mesmos sítios em toda a fábrica: num retângulo cortado por um elevador continuam as do vizinho.
+            const float step = 4.8f, half = 0.9f;
+            for (int i = Mathf.CeilToInt((r.yMin + 0.2f - 1.7f) / step); i * step + 1.7f < r.yMax - 0.2f; i++)
+                for (int j = Mathf.CeilToInt((r.xMin + half + 0.1f - 1.9f) / step); j * step + 1.9f < r.xMax - half - 0.1f; j++)
                 {
-                    var c = V(j * 2.4f, low - 0.028f, i * 2.4f + 1.7f);
-                    Box(k, "RealPaintWhite", c, 1.5f, 0.055f, 0.11f, 0.006f, 0);
-                    Box(k, "Lâmpada", c - Y * 0.029f, 1.44f, 0.004f, 0.085f, 0, 0);
+                    var c = V(j * step + 1.9f, -0.045f, i * step + 1.7f);
+                    Box(k, "RealPanelGrey", c, half * 2, 0.05f, 0.14f, 0.004f, 0);
+                    Box(k, "Lâmpada", c - Y * 0.026f, half * 2 - 0.05f, 0.004f, 0.11f, 0, 0);
                 }
-            foreach (int i in Rows(7.2f, 3.5f, 0.35f))
-            {
-                float z = i * 7.2f + 3.5f;
-                Box(k, Zinc, V(mid, low - 0.055f, z), r.width, 0.11f, 0.44f, 0.003f);
-                for (float x = Mathf.Ceil(r.xMin / 1.2f) * 1.2f; x < r.xMax; x += 1.2f)
-                {
-                    if (x < r.xMin + 0.4f || x > r.xMax - 0.4f) continue;
-                    Box(k, Zinc, V(x, low - 0.055f, z), 0.03f, 0.13f, 0.47f, 0.002f);
-                    if (Mathf.RoundToInt(x / 1.2f) % 2 != 0) continue;
-                    Box(k, "RealBlack", V(x + 0.5f, low - 0.1115f, z), 0.4f, 0.004f, 0.2f, 0);
-                    for (int s = 0; s < 6; s++) Box(k, "RealAlu", V(x + 0.5f, low - 0.114f, z - 0.083f + s * 0.033f), 0.4f, 0.005f, 0.014f, 0);
-                }
-            }
-            foreach (int i in Rows(4.8f, 2.2f, 0.1f))
-            {
-                float z = i * 4.8f + 2.2f, y = low - 0.03f;
-                k("RealRed", V(r.xMin, y, z), Z, Y, X).Turn(12, (0, 0.021f), (r.width, 0.021f));
-                k(Zinc, V(r.xMin, y + 0.012f, z + 0.09f), Z, Y, X).Turn(10, (0, 0.012f), (r.width, 0.012f));
-                k(Zinc, V(r.xMin, y + 0.012f, z + 0.125f), Z, Y, X).Turn(10, (0, 0.012f), (r.width, 0.012f));
-                for (float x = Mathf.Ceil((r.xMin + 0.3f) / 2.4f) * 2.4f + 0.3f; x < r.xMax - 0.2f; x += 2.4f)
-                {
-                    k("RealBrass", V(x, y - 0.018f, z), X, Z, -Y).Turn(10, (0, 0.013f), (0.012f, 0.013f), (0.013f, 0.006f), (0.032f, 0.006f), (0.033f, 0.019f), (0.036f, 0.019f), (0.037f, 0));
-                    Box(k, Zinc, V(x + 0.6f, y + 0.012f, z + 0.05f), 0.025f, 0.03f, 0.2f, 0);
-                }
-            }
         }
 
         // ---------- Mostrar ----------

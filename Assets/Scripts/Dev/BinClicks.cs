@@ -60,8 +60,8 @@ namespace Factory
             yield return Drawer(1);
             yield return ClickUi("placed-bin-0");
             yield return Wait(0.6f);
-            var sheet = Root.Q("drawer").Q(className: "sheet");
-            Check(sheet != null && sheet.Query<Label>().ToList().Any(l => l.text == "1") && sheet.Query<Label>().ToList().Any(l => l.text == "peças fora"), "na Fábrica vê-se quantas peças deitou fora");
+            var sheet = Root.Q("band");
+            Check(sheet != null && sheet.Query<Label>().ToList().Any(l => l.text == "1") && sheet.Query<Label>().ToList().Any(l => l.text == "Peças fora"), "na Fábrica vê-se quantas peças deitou fora");
             Shot("lixo_fabrica");
             yield return Wait(0.3f);
             g.hud.ToggleFactory();

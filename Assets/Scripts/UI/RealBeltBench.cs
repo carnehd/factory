@@ -85,7 +85,34 @@ namespace Factory
         readonly List<GameObject> back = new List<GameObject>(), front = new List<GameObject>();
         MeshRenderer[] nearParts;
         bool nearSeen = true;
-        GameObject lamps;
+        GameObject lamps, ground;
+        LightBench light;
+        public LightBench Light => light;
+        DecorBench decor;
+        public DecorBench Decor => decor;
+        ServiceBench service;
+        /// <summary>O braço em manutenção, que se abre com o rato.</summary>
+        public ServiceBench Service => service;
+        DrillBench drills;
+        /// <summary>As brocas novas, com o engenho de furar.</summary>
+        public DrillBench Drills => drills;
+        ReachBench reach;
+        public ReachBench Reach => reach;
+        CrossBench cross;
+        public CrossBench Cross => cross;
+        GarageBench garage;
+        public GarageBench Garage => garage;
+        PrepBench prep;
+        public PrepBench Prep => prep;
+        VisionBench vision;
+        public VisionBench Vision => vision;
+        GlassBench glass;
+        public GlassBench Glass => glass;
+        RotateBench rotate;
+        /// <summary>Rodar peças com setas à volta.</summary>
+        public RotateBench Rotate => rotate;
+        HallOutside outside;
+        public HallOutside Outside => outside;
         public static readonly string[] WallNames = { "Antiga", "Antracite", "Chapa", "Tijolo", "Betão", "Blocos", "Preta" };
         public int Wall { get; private set; }
         public Transform Back => back[Wall].transform;
@@ -178,6 +205,16 @@ namespace Factory
             b.Show(true);
             b.Look(View.Entrada);
             b.Walls(1);
+            // Uma opção nova aqui tem de entrar também em LineMap.OldZones: sem ela, -tapete-real abre o mapa da linha.
+            if (System.Array.IndexOf(System.Environment.GetCommandLineArgs(), "-manutencao") >= 0) b.Serve();
+            if (System.Array.IndexOf(System.Environment.GetCommandLineArgs(), "-brocas") >= 0) b.Drill();
+            if (System.Array.IndexOf(System.Environment.GetCommandLineArgs(), "-alcance") >= 0) b.Reaching();
+            if (System.Array.IndexOf(System.Environment.GetCommandLineArgs(), "-cruzar") >= 0) b.Crossing();
+            if (System.Array.IndexOf(System.Environment.GetCommandLineArgs(), "-garagem") >= 0) b.Garaging();
+            if (System.Array.IndexOf(System.Environment.GetCommandLineArgs(), "-preprocessamento") >= 0) b.Preparing();
+            if (System.Array.IndexOf(System.Environment.GetCommandLineArgs(), "-inspecao-nova") >= 0) b.Inspecting();
+            if (System.Array.IndexOf(System.Environment.GetCommandLineArgs(), "-vidro") >= 0) b.Glazing();
+            if (System.Array.IndexOf(System.Environment.GetCommandLineArgs(), "-rodar") >= 0) b.Rotating();
             return b;
         }
 
@@ -204,7 +241,8 @@ namespace Factory
             nearParts = near.GetComponentsInChildren<MeshRenderer>(true);
             foreach (var r in nearParts) r.shadowCastingMode = ShadowCastingMode.Off;
             FloorMirror.Roof(props, new Rect(Left, Mid - D / 2, W, D), 6.6f);
-            System.Array.Find(FloorFinish.All, f => f.name == "Betão polido").Lay(new Rect(Left, Mid - D / 2, W, D), props);
+            outside = new HallOutside(stage, new Rect(Left, Mid - D / 2, W, D));
+            ground = System.Array.Find(FloorFinish.All, f => f.name == "Betão polido").Lay(new Rect(Left, Mid - D / 2, W, D), props);
             mirror = new FloorMirror(game.rig.cam, Stage.y);
             mirror.Set(true);
 
@@ -277,10 +315,21 @@ namespace Factory
             supply = new RealSupply<Plank>(stage, new Vector3(cells[0].x - 1.5f, 0, cells[0].y), 90, () => Raw(0), p => p.t, p => p.half);
             Lines();
             Place();
+            decor = new DecorBench(stage, Mid + D / 2, game.rig.cam, Item, Panels);
+            service = new ServiceBench(stage, game.rig, Panels);
+            drills = new DrillBench(stage, game.rig, Panels);
+            reach = new ReachBench(stage, game.rig, Panels);
+            cross = new CrossBench(stage, game.rig, Panels);
+            garage = new GarageBench(stage, game.rig, Panels);
+            prep = new PrepBench(stage, game.rig, outside.shell, Panels);
+            vision = new VisionBench(stage, game.rig, Panels);
+            glass = new GlassBench(stage, game.rig, Panels);
+            rotate = new RotateBench(stage, game.rig, Panels);
             Yard();
 
             Surround();
-            Daylight();
+            light = new LightBench(props, Room, ground, Check ? null : System.IO.Path.Combine(Application.persistentDataPath, "luz-teste.json"), Picture, Panels);
+            LightBench.Casters(stage, 1);
         }
 
         /// <summary>As seis empilhadoras, no fundo do pavilhão. Batem nas máquinas, e não entram no sítio da outra.</summary>
@@ -288,6 +337,12 @@ namespace Factory
         {
             var still = new List<Transform> { supply.entry.t, supply.rack.t, belt.t, after.t, last.t, booth.t, mixer.t, tanks.t, saw.t, control.t, exits[0].t, exits[1].t, exits[2].t };
             still.AddRange(bake.Solid);
+            still.AddRange(decor.solid);
+            still.AddRange(service.arm.solid);
+            still.AddRange(drills.solid);
+            still.AddRange(reach.solid);
+            still.AddRange(cross.solid);
+            still.AddRange(garage.solid);
             foreach (Transform p in props) if (p.name == "Máquinas" || p.name.StartsWith("Madeira")) still.Add(p);
             var yard = new ForkliftYard(stage, Room, store, still, game.GetComponent<UIDocument>().panelSettings);
             int own = yard.walls.Count;
@@ -300,8 +355,20 @@ namespace Factory
         /// <summary>À direita fica o painel das tintas, ou o do forno quando é ele que se está a ver.</summary>
         void Panels()
         {
-            paints.Visible(ShowsNew && !quiet && !baking);
-            bake.Panel.Visible(ShowsNew && !quiet && baking);
+            bool free = ShowsNew && !quiet && !light.Open && !service.On && !drills.On && !reach.On && !cross.On && !garage.On && !prep.On && !vision.On && !glass.On && !rotate.On;
+            paints.Visible(free && !baking && !decor.Open);
+            bake.Panel.Visible(free && baking && !decor.Open);
+            decor.Visible(free && decor.Open);
+            light.Visible(!quiet && light.Open);
+            service.Visible(service.On);
+            drills.Visible(drills.On);
+            reach.Visible(reach.On);
+            cross.Visible(cross.On);
+            garage.Visible(garage.On);
+            prep.Visible(prep.On);
+            vision.Visible(vision.On);
+            glass.Visible(glass.On);
+            rotate.Visible(rotate.On);
         }
 
         /// <summary>A máquina que o jogo tem agora, no mesmo sítio.</summary>
@@ -510,25 +577,15 @@ namespace Factory
 
         int shot = -1;
 
-        /// <summary>
-        /// Luz de dia num pavilhão. A luz é mais branca e as sombras mais leves do que no jogo.
-        /// </summary>
-        void Daylight()
+        /// <summary>Volta a fotografar a sala, para os metais refletirem o que lá está agora.</summary>
+        void Picture()
         {
-            RenderSettings.ambientSkyColor = new Color(1, 1.02f, 1.05f);
-            RenderSettings.ambientEquatorColor = new Color(0.58f, 0.59f, 0.6f);
-            RenderSettings.ambientGroundColor = new Color(0.26f, 0.25f, 0.24f);
-            var sun = RenderSettings.sun;
-            if (sun) { sun.color = new Color(1, 0.975f, 0.94f); sun.intensity = 1.3f; sun.shadowStrength = 0.75f; }
-            var v = new GameObject("Cor da imagem").AddComponent<Volume>();
-            v.transform.SetParent(props, false);
-            v.isGlobal = true;
-            v.priority = 10;
-            var tone = v.profile.Add<UnityEngine.Rendering.Universal.ColorAdjustments>(true);
-            tone.postExposure.value = 0.05f;
-            tone.contrast.value = 12;
-            tone.saturation.value = -3;
+            shot = probe.RenderProbe();
+            Reflected = false;
         }
+
+        /// <summary>No ensaio as receitas e a luz não ficam em disco.</summary>
+        static bool Check => System.Array.IndexOf(System.Environment.GetCommandLineArgs(), "-ensaio-tapete") >= 0;
 
         /// <summary>Troca as paredes do pavilhão. Os metais voltam a fotografar a sala, para refletirem a parede nova.</summary>
         public void Walls(int which)
@@ -542,8 +599,7 @@ namespace Factory
             }
             // As novas já têm janelas dos quatro lados.
             lamps.SetActive(which == 0);
-            shot = probe.RenderProbe();
-            Reflected = false;
+            Picture();
         }
 
         // ---------- Tábuas ----------
@@ -843,7 +899,21 @@ namespace Factory
             if (!over && UnityEngine.InputSystem.Mouse.current?.leftButton.wasPressedThisFrame == true) paints.Leave();
             drive.Tick(dt, running, over, Deaf);
             walk.Tick(dt);
-            if (!drive.Seated && !walk.On) game.rig.Roam(!over, !Deaf && !paints.Typing, Stage.y + BeltPath.Top);
+            decor.Tick();
+            light.Tick(Time.unscaledDeltaTime);
+            service.Tick(dt, service.fake != null ? false : over, Deaf);
+            drills.Tick(dt, over, Deaf);
+            reach.Tick(dt, over, Deaf);
+            cross.Tick(dt, over, Deaf);
+            garage.Tick(dt, over, Deaf);
+            prep.Tick(dt, over, Deaf);
+            vision.Tick(dt, over, Deaf);
+            glass.Tick(dt, over, Deaf);
+            rotate.Tick(dt, over, Deaf);
+            bool roaming = !drive.Seated && !walk.On && !service.On && !drills.On && !reach.On && !cross.On && !garage.On && !prep.On && !vision.On && !glass.On && !rotate.On;
+            outside.Before(game.rig);
+            if (!drive.Seated && !walk.On && !service.On && !drills.On && !reach.On && !cross.On && !garage.On && !prep.On && !vision.On && !glass.On && !rotate.On) game.rig.Roam(!over, !Deaf && !paints.Typing, Stage.y + BeltPath.Top);
+            outside.After(game.rig, roaming, !over && !Deaf);
             Vector3 eye = game.rig.cam.transform.position - Stage;
             // De fora não se desenham, mas continuam lá para a fotografia dos reflexos.
             bool inside = eye.x > 0.4f + Left && eye.z > 0.4f + Mid - D / 2;
@@ -873,17 +943,154 @@ namespace Factory
             foreach (var t in new[] { store.t, belt.t, after.t, last.t, booth.t, mixer.t, tanks.t, saw.t, control.t, exits[0].t, exits[1].t, exits[2].t }) t.gameObject.SetActive(real);
             old.SetActive(!real);
             bake.Show(real);
+            decor.t.gameObject.SetActive(real && decor.Shown);
+            service.arm.t.gameObject.SetActive(real);
+            drills.t.gameObject.SetActive(real);
+            reach.t.gameObject.SetActive(real);
+            cross.t.gameObject.SetActive(real);
+            garage.t.gameObject.SetActive(real);
+            prep.Show(real);
+            vision.Show(real);
+            glass.Show(real);
+            rotate.t.gameObject.SetActive(real);
+            Closed();
             quiet = false;
             Panels();
             drive.Show(real);
             for (int i = 0; i < 2; i++) kindButtons[i].EnableInClassList("on", i == 0 == real);
             text.text = real
-                ? "A empilhadora traz 6 barrotes de cada vez da estante para a entrada, que os manda um a um para a linha. A cor que fizeres à direita vai até à cabine, e as peças seguintes saem pintadas com ela."
-                : "A entrada, o tapete e a máquina que o jogo usa agora. Ainda não tem pintura nem controlo final com três saídas.";
+                ? "A cor que fizeres à direita pinta as peças seguintes."
+                : "O que o jogo usa agora, ainda sem pintura nem controlo.";
+        }
+
+        /// <summary>Abre a manutenção do braço: só fica o painel dela.</summary>
+        public void Serve()
+        {
+            Look(View.Geral);
+            if (!ShowsNew) Show(true);
+            if (light.Open) light.Show(false);
+            side.style.display = DisplayStyle.None;
+            drive.Bar(false);
+            service.Enter();
+        }
+
+        /// <summary>Abre as brocas novas: só fica o painel delas.</summary>
+        public void Drill()
+        {
+            Look(View.Geral);
+            if (!ShowsNew) Show(true);
+            if (light.Open) light.Show(false);
+            side.style.display = DisplayStyle.None;
+            drive.Bar(false);
+            drills.Enter();
+        }
+
+        /// <summary>Abre o alcance do braço: o de hoje e o com extensão telescópica.</summary>
+        public void Reaching()
+        {
+            Look(View.Geral);
+            if (!ShowsNew) Show(true);
+            if (light.Open) light.Show(false);
+            side.style.display = DisplayStyle.None;
+            drive.Bar(false);
+            reach.Enter();
+        }
+
+        /// <summary>Abre os três cruzamentos de tapetes: ponte, com vez e prato.</summary>
+        public void Crossing()
+        {
+            Look(View.Geral);
+            if (!ShowsNew) Show(true);
+            if (light.Open) light.Show(false);
+            side.style.display = DisplayStyle.None;
+            drive.Bar(false);
+            cross.Enter();
+        }
+
+        /// <summary>Abre a garagem de casa com as ferramentas de mão.</summary>
+        public void Garaging()
+        {
+            Look(View.Geral);
+            if (!ShowsNew) Show(true);
+            if (light.Open) light.Show(false);
+            side.style.display = DisplayStyle.None;
+            drive.Bar(false);
+            garage.Enter();
+        }
+
+        /// <summary>Abre o anexo de pré-processamento com as nove máquinas.</summary>
+        public void Preparing()
+        {
+            Look(View.Geral);
+            if (!ShowsNew) Show(true);
+            if (light.Open) light.Show(false);
+            side.style.display = DisplayStyle.None;
+            drive.Bar(false);
+            prep.Enter();
+        }
+
+        /// <summary>Abre a inspeção nova, ao lado da de agora.</summary>
+        public void Inspecting()
+        {
+            Look(View.Geral);
+            if (!ShowsNew) Show(true);
+            if (light.Open) light.Show(false);
+            side.style.display = DisplayStyle.None;
+            drive.Bar(false);
+            vision.Enter();
+        }
+
+        /// <summary>Abre o braço com as pontas para vidro: jato de água e broca de diamante.</summary>
+        public void Glazing()
+        {
+            Look(View.Geral);
+            if (!ShowsNew) Show(true);
+            if (light.Open) light.Show(false);
+            side.style.display = DisplayStyle.None;
+            drive.Bar(false);
+            glass.Enter();
+        }
+
+        /// <summary>Abre o rodar com setas: só fica o painel dele.</summary>
+        public void Rotating()
+        {
+            Look(View.Geral);
+            if (!ShowsNew) Show(true);
+            if (light.Open) light.Show(false);
+            side.style.display = DisplayStyle.None;
+            drive.Bar(false);
+            rotate.Enter();
+        }
+
+        /// <summary>Sai do painel da garagem e começa a andar a pé lá dentro.</summary>
+        void GarageWalk()
+        {
+            Look(View.Geral);
+            decor.Show(false);
+            walk.Enter();
+            walk.Put(garage.Inside);
+        }
+
+        /// <summary>Sai da manutenção ou das brocas, se lá se estava.</summary>
+        void Closed()
+        {
+            if (!service.On && !drills.On && !reach.On && !cross.On && !garage.On && !prep.On && !vision.On && !glass.On && !rotate.On) return;
+            service.Leave();
+            drills.Leave();
+            reach.Leave();
+            cross.Leave();
+            garage.Leave();
+            prep.Leave();
+            vision.Leave();
+            glass.Leave();
+            rotate.Leave();
+            side.style.display = DisplayStyle.Flex;
+            drive.Bar(true);
         }
 
         public void Look(View v)
         {
+            Closed();
             walk.Leave();
             if (drive.Seated) drive.Leave();
             drive.Forget();
@@ -914,8 +1121,23 @@ namespace Factory
             else if (v == View.Plástico) Aisle(false, -4, 6.4f);
             else if (v == View.Tinta) Aisle(false, 0.5f, 8, 54);
             baking = v is View.Forno or View.Molde;
+            decor.Show(false);
             Panels();
             for (int i = 0; i < viewButtons.Count; i++) viewButtons[i].EnableInClassList("on", i == (int)v);
+        }
+
+        /// <summary>Olha para um dos objetos da decoração.</summary>
+        public void Item(int i)
+        {
+            Closed();
+            walk.Leave();
+            if (drive.Seated) drive.Leave();
+            drive.Forget();
+            if (!ShowsNew) Show(true);
+            if (light.Open) light.Show(false);
+            if (!decor.Open) decor.Show(true);
+            decor.Look(game.rig, i);
+            foreach (var b in viewButtons) b.EnableInClassList("on", false);
         }
 
         /// <summary>Uma ou duas estantes, vistas do corredor.</summary>
@@ -946,8 +1168,12 @@ namespace Factory
             }
             left.Add(row);
             left.Add(text = Ui.Text("", "muted", "wrap", "mat-sample-text"));
-            left.Add(run = Ui.Button("Parar tudo", () => { running = !running; run.text = running ? "Parar tudo" : "Pôr a andar"; }, "small"));
-            left.Add(Ui.Button("Andar a pé", () => { if (!ShowsNew) Show(true); walk.Enter(); }, "small", "primary"));
+            text.style.minHeight = 0;
+            left.Add(row = Ui.Box("row", "segment"));
+            row.Add(run = Ui.Button("Parar tudo", () => { running = !running; run.text = running ? "Parar tudo" : "Pôr a andar"; }, "small"));
+            var stroll = Ui.Button("Andar a pé", () => { if (!ShowsNew) Show(true); decor.Show(false); walk.Enter(); }, "small", "primary");
+            stroll.style.marginTop = stroll.style.marginBottom = 0;
+            row.Add(stroll);
             left.Add(Ui.Text("Vista", "section"));
             for (int i = 0; i < ViewNames.Length; i++)
             {
@@ -956,6 +1182,10 @@ namespace Factory
                 if (i < (int)View.Estantes ? i % 3 == 0 : (i - (int)View.Estantes) % 4 == 0) left.Add(row = Ui.Box("row", "segment", "tight"));
                 viewButtons.Add(Ui.Button(ViewNames[i], () => Look((View)n), "small"));
                 row.Add(viewButtons[i]);
+                if (i == (int)View.Paredes) row.Add(Ui.Button("Manutenção", Serve, "small"));
+                if (i == (int)View.Paredes) row.Add(Ui.Button("Brocas", Drill, "small"));
+                if (i == (int)View.Paredes) { left.Add(row = Ui.Box("row", "segment", "tight")); row.Add(Ui.Button("Alcance", Reaching, "small")); row.Add(Ui.Button("Cruzar", Crossing, "small")); row.Add(Ui.Button("Garagem", Garaging, "small")); row.Add(Ui.Button("Vidro", Glazing, "small")); }
+                if (i == (int)View.Paredes) { left.Add(row = Ui.Box("row", "segment", "tight")); row.Add(Ui.Button("Pré-processamento", Preparing, "small")); row.Add(Ui.Button("Inspeção nova", Inspecting, "small")); row.Add(Ui.Button("Rodar", Rotating, "small")); foreach (var x in row.Children()) x.style.flexBasis = StyleKeyword.Auto; }
             }
             left.Add(Ui.Text("Parede", "section"));
             for (int i = 0; i < WallNames.Length; i++)
@@ -965,15 +1195,28 @@ namespace Factory
                 wallButtons.Add(Ui.Button(WallNames[i], () => Walls(n), "small"));
                 row.Add(wallButtons[i]);
             }
-            left.Add(Ui.Text("Roda do rato: aproxima onde apontas. Botão esquerdo: arrasta. Botão direito: roda. W A S D andam, Q e E descem e sobem.", "muted", "wrap"));
+            left.Add(Ui.Text("Luz", "section"));
+            left.Add(light.Switch());
+            left.Add(Ui.Text("Decoração", "section"));
+            left.Add(decor.Switch());
+            left.Add(Ui.Text("Roda do rato aproxima, esquerdo arrasta, direito roda. W A S D, Q e E andam.", "muted", "wrap"));
             left.Add(Ui.Button("Sair", () => Application.Quit(), "mat-exit"));
             ui.Add(side = left);
             drive.BuildUi(ui);
             walk.BuildUi(ui);
-            // No ensaio as receitas não ficam em disco.
-            bool check = System.Array.IndexOf(System.Environment.GetCommandLineArgs(), "-ensaio-tapete") >= 0;
-            paints = new PaintPanel(ui, new PaintBook(check ? null : System.IO.Path.Combine(Application.persistentDataPath, "tintas-teste.json")), recipe, Make);
-            bake.BuildUi(ui, check ? null : System.IO.Path.Combine(Application.persistentDataPath, "maquinas.json"));
+            light.BuildUi(ui);
+            decor.BuildUi(ui);
+            service.BuildUi(ui, () => Look(View.Geral));
+            drills.BuildUi(ui, () => Look(View.Geral));
+            reach.BuildUi(ui, () => Look(View.Geral));
+            cross.BuildUi(ui, () => Look(View.Geral));
+            garage.BuildUi(ui, () => Look(View.Geral), GarageWalk);
+            prep.BuildUi(ui, () => Look(View.Geral));
+            vision.BuildUi(ui, () => Look(View.Geral));
+            glass.BuildUi(ui, () => Look(View.Geral));
+            rotate.BuildUi(ui, () => Look(View.Geral));
+            paints = new PaintPanel(ui, new PaintBook(Check ? null : System.IO.Path.Combine(Application.persistentDataPath, "tintas-teste.json")), recipe, Make);
+            bake.BuildUi(ui, Check ? null : System.IO.Path.Combine(Application.persistentDataPath, "maquinas.json"));
         }
     }
 }

@@ -78,6 +78,7 @@ namespace Factory
             Shot("formas");
             yield return Wait(0.3f);
             yield return ClickUi("ws-pick-machines");
+            yield return ClickUi("ws-seek-kept");
             yield return Wait(0.3f);
             var tiles = Root.Query<VisualElement>().ToList().Where(e => e.name != null && e.name.StartsWith("ws-from-") && Seen(e)).ToList();
             Check(tiles.Count >= 3, $"a lista mostra {tiles.Count} formas");

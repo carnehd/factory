@@ -61,9 +61,13 @@ namespace Factory
             {
                 if (!(e is Machine m) || !m.bp.IsBooth || !m.go) continue;
                 int level = FactoryGrid.Level(m.cells[0]);
-                // Por baixo de outro piso, a conduta da cabine já chega à laje.
-                if (level < FactoryGrid.Highest(m.cells[0]) && FactoryGrid.Inside(FactoryGrid.On(level + 1, FactoryGrid.Ground(m.cells[0])))) continue;
                 Vector3 p = m.go.transform.TransformPoint(new Vector3(RealBooth.Flue.x, Booth.FlueTop, RealBooth.Flue.y + Booth.Off));
+                // Por baixo de outro piso, a conduta da cabine acaba na laje.
+                if (FactoryGrid.Inside(FactoryGrid.On(level + 1, FactoryGrid.Ground(m.cells[0]))))
+                {
+                    RealRoof.Show(RealRoof.Stack((level + 1) * Lift.LevelHeight - 0.147f - p.y, false, 0), flues.transform, Layer, p);
+                    continue;
+                }
                 float high = Hangar.Roof - p.y;
                 bool joins = pulls.Exists(l => Mathf.Abs(l.z - p.z) < 0.2f && p.x > l.from && p.x < l.to);
                 // Ao lado da conduta mas sem lhe acertar, passava-lhe por dentro: fica pela flange.
@@ -94,7 +98,8 @@ namespace Factory
             pulls.Clear();
             seen = -1;
             Modules = 0;
-            var top = new GameObject("Cobertura").transform;
+            // Os módulos ficam na camada do pai: sem isto, os reflexos do chão e dos metais viam este teto e as lâmpadas dele.
+            var top = new GameObject("Cobertura") { layer = Layer }.transform;
             top.SetParent(root.transform, false);
             top.localPosition = Vector3.up * Hangar.Roof;
 

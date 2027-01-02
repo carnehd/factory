@@ -10,7 +10,7 @@ namespace Factory
     /// </summary>
     public sealed partial class ToolVisual
     {
-        enum Point { Nenhuma, Feltro, Almofada, Pano, Diamante, Laser, Prensa }
+        enum Point { Nenhuma, Feltro, Almofada, Pano, Diamante, Laser, Prensa, Lima, Fio }
         Point worn;
         /// <summary>O que recua contra a mola e a mola; o feixe do laser e o clarão.</summary>
         Transform head, coil, beam, spark;
@@ -69,6 +69,23 @@ namespace Factory
                     spin = On("bico", k => RealPolish.BitPoint(k.On), head);
                     coil = On("mola", k => RealPolish.BitCoil(k.On));
                     coil.localPosition = RealPolish.BitSpringAt;
+                    break;
+                case Point.Lima:
+                    drop = RealEnds.BurrLen;
+                    On("corpo", k => RealEnds.Deburrer(k.On));
+                    spin = new GameObject("Lima").transform;
+                    spin.SetParent(cutter, false);
+                    spin.localPosition = Vector3.down * RealEnds.BurrLen;
+                    On("lima", k => RealEnds.Burr(k.On), spin);
+                    grit = On("faíscas", k => RealEnds.Sparks(k.On));
+                    grit.localPosition = Vector3.down * RealEnds.BurrLen;
+                    foreach (var r in grit.GetComponentsInChildren<Renderer>(true)) r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                    break;
+                case Point.Fio:
+                    drop = RealWinder.Tip;
+                    On("corpo", k => RealWinder.Guide(k.On));
+                    Guide(g);
+                    spin = null;
                     break;
                 case Point.Prensa:
                     drop = RealBend.PressLen;
@@ -196,7 +213,10 @@ namespace Factory
         {
             // Encolhe-se em vez de se esconder: a versão de longe troca-se com isso.
             if (beam) beam.localScale = spark.localScale = Vector3.zero;
+            if (grit) grit.localScale = Vector3.zero;
         }
+        /// <summary>As faíscas da lima.</summary>
+        Transform grit;
 
         /// <summary>Quanto a superfície fica abaixo do cimo da peça ao longo do desenho: numa face curva, a ponta desce com ela.</summary>
         float[][] dips;

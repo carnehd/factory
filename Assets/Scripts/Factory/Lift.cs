@@ -14,7 +14,7 @@ namespace Factory
     public abstract class Lift
     {
         /// <summary>Altura de um nível ao seguinte, com folga para as máquinas.</summary>
-        public const float LevelHeight = 2.5f;
+        public const float LevelHeight = 4;
         public const int MaxLevels = 5;
         protected const float T = BeltPath.Top;
         /// <summary>Velocidade dos tapetes que entregam e recebem as peças.</summary>

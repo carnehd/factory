@@ -58,7 +58,15 @@ namespace Factory
             wrapping = k.Build("Embalagem", t).GetComponent<MeshFilter>().sharedMesh;
         }
 
-        static string Pack(RawKind kind) => kind.substance == Substance.Areia ? RealLoad.Caixas : kind.form switch
+        /// <summary>O que é, quando não é matéria-prima: o contentor de sucata, que tem dono e volta para ele.</summary>
+        public readonly string thing;
+        public RawLoad(Transform t, float length, float width, float height, string thing)
+        {
+            (this.t, this.thing) = (t, thing);
+            Size(length, width, height);
+        }
+
+        static string Pack(RawKind kind) => kind.substance == Substance.Areia ? RealLoad.Caixas : kind == RawKind.Grain ? RealLoad.Sacos : kind == RawKind.Wire ? RealLoad.Fio : kind.form switch
         {
             RawForm.Rolo => RealLoad.Rolos,
             RawForm.Varão => RealLoad.Varões,
@@ -81,9 +89,9 @@ namespace Factory
 
         public static string FormName(RawForm f, Substance m) => f switch
         {
-            RawForm.Rolo => m == Substance.Madeira ? "Troncos" : m == Substance.Alumínio ? "Biletes" : "Tarugos",
+            RawForm.Rolo => m == Substance.Madeira ? "Troncos" : m == Substance.Alumínio ? "Biletes" : m == Substance.Cobre ? "Rolos de fio" : "Tarugos",
             RawForm.Tábua => "Tábuas",
-            RawForm.Cubo => "Cubos",
+            RawForm.Cubo => m == Substance.Plástico ? "Sacos de grão" : "Cubos",
             RawForm.Chapa => m == Substance.Madeira ? "Placas" : "Chapas",
             RawForm.Cilindro => "Cilindros",
             RawForm.Barra => "Barras",
@@ -101,6 +109,8 @@ namespace Factory
         public static string Arrives(RawKind kind)
         {
             if (kind.substance == Substance.Areia) return "Chega em caixas de madeira cheias, empilhadas em palete e cintadas.";
+            if (kind == RawKind.Grain) return "Chega em sacos, empilhados em palete. Vai da estante para o depósito do forno de plástico.";
+            if (kind == RawKind.Wire) return "Chega em rolos, em palete. Vai da estante para a enroladora.";
             bool wood = kind.substance == Substance.Madeira;
             return kind.form switch
             {
@@ -130,7 +140,7 @@ namespace Factory
             Placed++;
         }
 
-        bool Metal => kind.substance is Substance.Ferro or Substance.Alumínio;
+        bool Metal => kind.substance is Substance.Ferro or Substance.Alumínio or Substance.Cobre;
 
         void Size(float length, float width, float height)
         {

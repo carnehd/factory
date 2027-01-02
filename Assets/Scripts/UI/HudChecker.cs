@@ -13,11 +13,13 @@ namespace Factory
     /// </summary>
     public sealed partial class Hud
     {
+        /// <summary>A largura da página, em cima da fábrica, com a barra de baixo à vista.</summary>
+        const float CheckerWide = 1560;
         VisualElement page;
         Checker checking;
         /// <summary>Fechou-se a página e a máquina continua escolhida, com os botões de mover e apagar à volta.</summary>
         bool pageShut;
-        public bool PageOpen => checking != null || sorting != null;
+        public bool PageOpen => checking != null || sorting != null || eyeing != null;
 
         static readonly string[] DestNames = { "Vender", "Armazém", "Lixo" }, DestIcons = { "coin", "shelf", "trash" }, DestSaid = { "Vendida", "Guardada", "Lixo" };
         static readonly int[] keeps = { 0, 1, 2, 3, 4, 5, 10, 20, 30, 40, 50, 75, 100, 150, 200, 300, 500, 1000 };
@@ -36,7 +38,7 @@ namespace Factory
 
         void RefreshChecker()
         {
-            var k = ringKey != null && !pageShut ? shown as Checker : null;
+            var k = ringKey != null && !pageShut && !DrawerOpen ? shown as Checker : null;
             if (k != checking)
             {
                 if (checking != null) LeaveView();
@@ -61,17 +63,18 @@ namespace Factory
             acceptAll = k.wants.Count == 0;
             before.Clear();
             ClearToast();
-            page = Ui.Box("layer", "dk", "ck");
+            page = Ui.Box("dk", "ck");
             page.name = "checker";
+            page.pickingMode = PickingMode.Position;
+            Place(page, top: 20, width: CheckerWide, height: 672);
+            (page.style.left, page.style.marginLeft, page.style.backgroundColor) = (Length.Percent(50), -CheckerWide / 2, Panel);
+            Border(page, 3, Gold);
+            Round(page, 12);
             // As setas e W, A, S e D não saltam para a caixa dos números.
             page.RegisterCallback<NavigationMoveEvent>(e => { e.StopPropagation(); page.focusController?.IgnoreEvent(e); }, TrickleDown.TrickleDown);
             root.Insert(root.IndexOf(factoryUi) + 1, page);
 
             var top = Ui.Box("ck-top");
-            var back = Ui.IconButton("back", "Fábrica", ClosePage, 18, "ck-act", "first");
-            back.name = "checker-close";
-            back.tooltip = "Voltar à fábrica (Esc)";
-            top.Add(back);
             top.Add(LiveText(pageLive, () => NameOf(k), "ck-title"));
             top.Add(LiveBox(pageLive, () => StateOf(k).text + WhyOf(k), () =>
             {
@@ -85,19 +88,19 @@ namespace Factory
                 return chip;
             }));
             top.Add(Ui.Box("grow"));
-            var money = Ui.Box("ck-money");
-            money.Add(new Icon("coin", 20));
-            money.Add(LiveText(pageLive, () => Ui.Euro(game.Money)));
-            top.Add(money);
-            var wear = Ui.IconButton("wrench", "Desgaste e consumos", () => ShowCosts(k), 18, "ck-act");
-            wear.name = "checker-costs";
+            var wear = PageButton("checker-costs", "info", "Detalhes", () => ShowCosts(k), Slab, true, 40);
+            wear.tooltip = "Desgaste e consumos";
             top.Add(wear);
-            top.Add(LiveBox(pageLive, () => k.off.ToString(), () =>
+            top.Add(LiveBox(pageLive, () => k.shut.ToString(), () =>
             {
-                var power = Ui.IconButton("power", k.off ? "Ligar" : "Desligar", () => { game.SwitchThings(new[] { k }, k.off); RefreshPage(); }, 18, "ck-act");
-                power.name = "checker-power";
+                var power = PageButton("checker-power", k.shut ? "play" : "pause", k.shut ? "Arrancar" : "Parar", () => { game.SwitchThings(new[] { k }, k.shut); RefreshPage(); }, k.shut ? Gold : Stop, true, 40);
+                power.style.marginLeft = 10;
                 return power;
             }));
+            var x = Tap("checker-close", ClosePage, Panel, Inset, 6);
+            (x.style.width, x.style.height, x.style.marginLeft, x.style.flexShrink, x.tooltip) = (40, 40, 10, 0, "Voltar à fábrica (Esc)");
+            x.Add(new Icon("x", 24));
+            top.Add(x);
             page.Add(top);
 
             page.Add(BuildView(k));
@@ -153,6 +156,7 @@ namespace Factory
                 r.Add(Ui.Text(value, "value"));
                 costs.Add(r);
             }
+            Row("Preço", Ui.Euro(k.Refund));
             Row("Luz a trabalhar", Ui.Euro((int)Balance.CheckerLight) + " por dia");
             Row("Luz à espera de peças", Ui.Euro((int)Balance.CheckerIdle) + " por dia");
             Row("Desgaste", "Nenhum", null);
@@ -189,7 +193,7 @@ namespace Factory
             var order = game.orders.Current;
             var current = Ui.Box("ck-item", "ck-now");
             current.name = "checker-current";
-            current.Add(Top(order.target, "O pedido de agora", k.Current ? order.title + " · vende sempre" : "Vai para o lixo", order.price, k.Current, "checker-current-on", () => k.AcceptCurrent(!k.Current)));
+            current.Add(Top(order.target, order.title, k.Current ? "Pedido de agora, vende sempre" : "Pedido de agora, vai para o lixo", order.price, k.Current, "checker-current-on", () => k.AcceptCurrent(!k.Current)));
             acceptBox.Add(current);
 
             // Cabem as que couberem, sem deslizar.
@@ -483,7 +487,8 @@ namespace Factory
         static string To(int dest) => dest == Checker.Sell ? "para vender" : dest == Checker.Stock ? "para o armazém" : "para o lixo";
 
         static (string kind, string icon, string text) StateOf(Checker k) =>
-            k.off ? ("hm", "pause", "Desligada")
+            k.held && !k.shut ? Waiting(k)
+            : k.off ? ("hm", "pause", "Desligada")
             : k.Refusing != null ? ("no", "warn", "A peça não cabe")
             : k.Lacking >= 0 ? ("no", "warn", "Parada: nenhum tapete " + To(k.Lacking))
             : k.Blocked >= 0 ? ("no", "warn", k.Refused != null ? "O tapete não serve" : $"Saída {Checker.Sides[k.Blocked]} tapada")

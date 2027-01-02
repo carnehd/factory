@@ -157,7 +157,9 @@ Shader "Factory/Wood"
                 float3 dx = ddx(i.positionWS), dy = ddy(i.positionWS);
                 float3 r1 = cross(dy, n), r2 = cross(n, dx);
                 float det = dot(dx, r1), h = w.height * _Bump;
-                n = SafeNormalize((abs(det) + 1e-12) * n - sign(det) * (ddx(h) * r1 + ddy(h) * r2));
+                // Os declives saem em blocos de dois píxeis. Com a luz a pique da fábrica os lados ficavam com dentes escuros: ao longe o relevo apaga-se.
+                float seen = lerp(1, saturate(1.3 - max(length(dx), length(dy)) / 0.0018), saturate(_SunMatte));
+                n = SafeNormalize((abs(det) + 1e-12) * n - sign(det) * seen * (ddx(h) * r1 + ddy(h) * r2));
 
                 Surface s;
                 s.albedo = lerp(wood * _BaseColor.rgb, paint, _Paint);

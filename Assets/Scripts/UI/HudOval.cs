@@ -72,7 +72,7 @@ namespace Factory
             return string.Join("|", o.Exits.Select(e => $"{e.GetHashCode()}{e.rest}{string.Join(",", e.kinds.OrderBy(k => k.GetHashCode()))}")) + "/" + ovalExit.GetHashCode() + string.Join(",", game.warehouse.shelves.Select(s => s.kind).Distinct());
         }
 
-        static readonly Substance[] ovalOrder = { Substance.Madeira, Substance.Ferro, Substance.Alumínio, Substance.Vidro, Substance.Areia };
+        static readonly Substance[] ovalOrder = Warehouse.OnBelts;
 
         void FillOval(Oval o, Oval.Exit e)
         {
@@ -116,7 +116,7 @@ namespace Factory
             box.Add(about);
             void Pick(Action change) { change(); game.hud.RefreshRing(true); }
 
-            var had = game.warehouse.shelves.Select(s => s.kind).Concat(e.kinds).Distinct().ToList();
+            var had = game.warehouse.shelves.Select(s => s.kind).Concat(e.kinds).Where(k => !k.Bulk).Distinct().ToList();
             var grid = Ui.Box();
             (grid.style.flexDirection, grid.style.flexWrap, grid.style.justifyContent) = (FlexDirection.Row, Wrap.Wrap, Justify.SpaceBetween);
             foreach (var s in ovalOrder)
@@ -124,7 +124,7 @@ namespace Factory
                 var forms = had.FindAll(k => k.substance == s).OrderBy(k => (int)k.form).ToList();
                 if (s == Substance.Areia && forms.Count == 0) continue;
                 bool on = e.kinds.Any(k => k.substance == s);
-                var plain = forms.Count > 0 ? forms[0] : new RawKind(RawForm.Cubo, s);
+                var plain = forms.Count > 0 ? forms[0] : Warehouse.Part(RawForm.Cubo, s);
                 var c = Tap("oval-" + s, () => Pick(() =>
                 {
                     // Escolhe-se primeiro uma forma só: misturadas, as máquinas da linha não sabiam o que lhes calhava.
