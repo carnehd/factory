@@ -73,7 +73,7 @@ namespace Factory
             string name = f != null ? game.warehouse.NameOf(f) : e != null ? NameOf(e) : "";
             if (name == "") { if (walkShown != "") walkCard.style.display = DisplayStyle.None; walkShown = ""; return; }
             var (kind, icon, text) = f != null ? StateOf(f) : StateOf(e);
-            string why = e switch { Machine m => WhyOf(m), Inspector v => WhyOf(v), Checker k => WhyOf(k), _ => "" };
+            string why = e switch { Machine m => WhyOf(m), Inspector v => WhyOf(v), Checker k => WhyOf(k), Sorter o => WhyOf(o), _ => "" };
             string all = name + "|" + kind + icon + text + "|" + why;
             if (all == walkShown) return;
             walkShown = all;
@@ -83,7 +83,7 @@ namespace Factory
             if (!string.IsNullOrEmpty(text)) walkChip.Add(Ui.Chip(kind, icon, text));
             walkWhy.text = why;
             walkWhy.style.display = why == "" ? DisplayStyle.None : DisplayStyle.Flex;
-            walkKey.style.display = e is Machine or Inspector or Checker ? DisplayStyle.Flex : DisplayStyle.None;
+            walkKey.style.display = e is Machine or Inspector or Checker or Sorter ? DisplayStyle.Flex : DisplayStyle.None;
         }
 
         internal string WalkSays => walkShown;

@@ -200,6 +200,21 @@ namespace Factory
             }
         }, -28, 34, 1.25f);
 
+        /// <summary>Um canto: dois tapetes à entrada, a mudança de direção, e um à saída.</summary>
+        public VisualElement Corner(CornerKind kind) => Picture("canto" + kind, "", t =>
+        {
+            var into = new[] { new Vector2Int(-2, 0), new Vector2Int(-1, 0) };
+            var knee = new Vector2Int(0, 0);
+            var from = new[] { new Vector2Int(0, -1), new Vector2Int(0, -2) };
+            if (kind == CornerKind.Curva) { new RealBelt(new[] { into[0], into[1], knee, from[0], from[1] }, t, kind: ConveyorKind.Borracha); return; }
+            var belt = Factory.Corner.Belt[(int)kind - 1];
+            new RealBelt(into, t, kind: belt);
+            new RealBelt(from, t, kind: belt);
+            var cell = new GameObject("Canto").transform;
+            cell.SetParent(t, false);
+            CornerDevice.Make(kind, 1, 2, cell, BeltSystem.Surface(belt, 0, true));
+        }, -28, 42, 1.2f);
+
         public VisualElement Floor(int finish) => Picture("f" + finish, "", t => FloorFinish.All[finish].Sample(t), 0, 70, 1.3f);
 
         /// <summary>Um bocado de fábrica em L, com a parte nova a verde.</summary>
@@ -225,6 +240,9 @@ namespace Factory
         public VisualElement Cross(CrossKind kind) => Picture("cruzar" + kind, "", t => Crossover.Look(kind, t), kind == CrossKind.Ponte ? 62 : kind == CrossKind.Elevador ? 52 : 30, Crossover.Over(kind) ? 16 : 34, 1);
         public VisualElement Vat(VatKind kind) => Picture("tinta" + kind, "", t => Factory.Vat.Look(kind, t), kind == VatKind.Misturadora ? 205 : 198, 14, 1);
         public VisualElement Checker() => Picture("controlo", "", t => Factory.Checker.Look(t), 205, 24, 1);
+        public VisualElement Oval() => Picture("oval", "", t => Factory.Oval.Look(t, 8), 28, 30, 1.1f);
+        public VisualElement Load() => Picture("carga", "", t => RealOval.Load(t), 205, 30, 1.1f);
+        public VisualElement Sorter() => Picture("separador", "", t => Factory.Sorter.Look(t), 140, 24, 1);
         public VisualElement Buffer() => Picture("pulmao", "", t => BufferRack.Look(RackSize.First, t), -52, 22, 1);
         public VisualElement Plant(PlantKind kind) => Picture("vidro" + kind, "", t => GlassPlant.Look(kind, t), 115, 22, 1);
 

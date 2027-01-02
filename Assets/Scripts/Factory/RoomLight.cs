@@ -37,7 +37,7 @@ namespace Factory
         static bool listening;
         static Quaternion slant;
         bool? hall;
-        float lampHigh;
+        float lampHigh, power, hung;
         Rect inside;
 
         /// <summary>Quem vê a fábrica: a câmara do jogo fora da Oficina, o espelho do chão e a fotografia dos reflexos.</summary>
@@ -99,7 +99,7 @@ namespace Factory
                 spots[i].enabled = i < nx * nz;
                 if (i >= nx * nz) continue;
                 spots[i].transform.localPosition = new Vector3(inside.xMin + inside.width * (i % nx + 0.5f) / nx, High, inside.yMin + inside.height * (i / nx + 0.5f) / nz);
-                spots[i].intensity = 60 * Hall.lamps / 100 * Mathf.Min(1, inside.width / nx * inside.height / nz / Each);
+                spots[i].intensity = power = 60 * Hall.lamps / 100 * Mathf.Min(1, inside.width / nx * inside.height / nz / Each);
             }
 
             // As armaduras: veem-se no espelho do chão e por quem estiver debaixo delas.
@@ -133,21 +133,42 @@ namespace Factory
         }
         static Material lit;
 
-        /// <summary>Segue o nível que se vê, e mostra o teto a quem tem a câmara cá dentro, abaixo das lâmpadas.</summary>
+        /// <summary>Segue o nível que se vê, e mostra o teto a quem tem a câmara cá dentro, abaixo das condutas.</summary>
         void Follow()
         {
             var g = Game.I;
             Use(Sees(g.rig.cam));
             fixtures.localPosition = Vector3.zero;
-            float y = High + g.ViewLevel * Lift.LevelHeight;
-            foreach (var l in spots) if (l.transform.localPosition.y != y) l.transform.localPosition = new Vector3(l.transform.localPosition.x, y, l.transform.localPosition.z);
+            overhead ??= new Overhead(fixtures.parent);
+            overhead.Tick();
             // A pé, quem manda no que se vê é o passeio.
-            if (g.Walking || hall != true) return;
             var p = g.rig.cam.transform.position;
-            bool under = p.y < lampHigh - 0.3f && inside.Contains(new Vector2(p.x, p.z));
-            int mask = g.rig.cam.cullingMask, with = under ? mask | 1 << FloorMirror.Ceiling : mask & ~(1 << FloorMirror.Ceiling);
-            if (mask != with) g.rig.cam.cullingMask = with;
+            if (g.Walking) overhead.Show(true);
+            else if (hall == true) overhead.Show(p.y < Hangar.Roof + RealRoof.DuctLow - 0.15f && inside.Contains(new Vector2(p.x, p.z)));
+            Hang(g.ViewLevel * Lift.LevelHeight);
         }
+
+        /// <summary>
+        /// Os focos ficavam no meio das condutas, e deixavam nelas manchas brancas. Para quem anda a pé descem para baixo delas, com menos força e
+        /// mais abertos: no chão a luz é a mesma.
+        /// </summary>
+        void Hang(float floor)
+        {
+            float h = Game.I.Walking ? Mathf.Clamp(Hangar.Roof - 3 - floor, 2, High) : High, y = floor + h;
+            if (hung == h && spots.Count > 0 && spots[0].transform.localPosition.y == y) return;
+            hung = h;
+            foreach (var l in spots)
+            {
+                l.transform.localPosition = new Vector3(l.transform.localPosition.x, y, l.transform.localPosition.z);
+                l.intensity = power * (h / High) * (h / High);
+                (l.spotAngle, l.innerSpotAngle) = (Wider(116), Wider(58));
+            }
+            float Wider(float a) => h == High ? a : 2 * Mathf.Atan(Mathf.Tan(a / 2 * Mathf.Deg2Rad) * High / h) * Mathf.Rad2Deg;
+        }
+
+        /// <summary>O teto a sério, para quem está cá dentro. Os reflexos dos metais continuam a ver o das claraboias.</summary>
+        Overhead overhead;
+        internal Overhead Above => overhead;
 
         static bool dimmed;
         /// <summary>O brilho do chão, uma vez só: os materiais são os mesmos em todos os jogos abertos.</summary>
@@ -200,7 +221,7 @@ namespace Factory
             probe.mode = ReflectionProbeMode.Realtime;
             probe.refreshMode = ReflectionProbeRefreshMode.ViaScripting;
             probe.timeSlicingMode = ReflectionProbeTimeSlicingMode.NoTimeSlicing;
-            probe.cullingMask = ~0;
+            probe.cullingMask = ~(1 << Overhead.Layer);
             probe.resolution = 512;
             probe.hdr = true;
             probe.clearFlags = ReflectionProbeClearFlags.SolidColor;

@@ -285,7 +285,7 @@ namespace Factory
         static Vector3 Box(PartShape s) => s.size * PartItem.Scale;
 
         /// <summary>A mesma peça, venha virada como vier. Uma com mais um furo, ou de outra cor, já é outra.</summary>
-        static bool Same(PartShape a, PartShape b)
+        internal static bool Same(PartShape a, PartShape b)
         {
             if (ReferenceEquals(a, b)) return true;
             if (Mathf.Abs(a.volume - b.volume) > 0.001f * Mathf.Max(a.volume, b.volume)) return false;

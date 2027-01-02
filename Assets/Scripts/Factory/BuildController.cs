@@ -5,7 +5,7 @@ using UnityEngine.InputSystem;
 
 namespace Factory
 {
-    public enum BuildMode { Select, Belt, Machine, Delete, Lift, Shelf, Move, Floor, Space, Power, Store, Put, Mark, Dock, Route, Tube, Pump, Bin, Turner, Inspector, Plant, Vat, Cross, Checker, Rack }
+    public enum BuildMode { Select, Belt, Machine, Delete, Lift, Shelf, Move, Floor, Space, Power, Store, Put, Mark, Dock, Route, Tube, Pump, Bin, Turner, Inspector, Plant, Vat, Cross, Checker, Rack, Sorter, Oval, Load }
 
     /// <summary>O que se faz aos tubos de tinta.</summary>
     public enum TubeTool { Pôr, Mudar, Apagar }
@@ -72,6 +72,9 @@ namespace Factory
             (BuildMode.Move, Machine m) => Machine.Footprint(c, Rotation, m.bp),
             (BuildMode.Bin or BuildMode.Turner or BuildMode.Inspector or BuildMode.Pump, _) or (BuildMode.Move, Bin or Turner or Inspector or Pump) => new[] { c },
             (BuildMode.Checker, _) or (BuildMode.Move, Checker) => Checker.Footprint(c, Rotation),
+            (BuildMode.Sorter, _) or (BuildMode.Move, Sorter) => Sorter.Footprint(c, Rotation),
+            (BuildMode.Oval, _) => Oval.Footprint(c, Rotation, OvalLong),
+            (BuildMode.Move, Oval o) => Oval.Footprint(c, Rotation, o.length),
             (BuildMode.Plant, _) or (BuildMode.Move, GlassPlant) => GlassPlant.Footprint(c, Rotation),
             (BuildMode.Rack, _) => BufferRack.Footprint(c, Rotation, RackInHand),
             (BuildMode.Move, BufferRack r) => BufferRack.Footprint(c, Rotation, r.size),
@@ -154,6 +157,8 @@ namespace Factory
 
         /// <summary>O que está debaixo do rato sem nada na mão, para o ecrã lhe pôr o nome e o contorno.</summary>
         public Entity Hovered { get; private set; }
+        /// <summary>A placa de pé debaixo do rato.</summary>
+        public MarkData HoveredSign { get; private set; }
 
         public void SelectLine(Belt from) => Select(LineOf(from));
 
@@ -375,11 +380,15 @@ namespace Factory
             var at = mouse.position.ReadValue();
             int level = game.ViewLevel;
             bool over = SeenCell(at, out var cell);
-            if (mouse.leftButton.wasPressedThisFrame && pointerFree && over)
+            var sign = mouse.leftButton.wasPressedThisFrame && pointerFree ? SignAt(at, MouseCell(out var behind) ? grid[behind] : null) : null;
+            if (mouse.leftButton.wasPressedThisFrame && pointerFree && (over || sign != null))
             {
+                heldSign = sign;
                 (held, boxing, heldAt, boxFrom) = (true, false, at, cell);
-                heldTruck = TruckAt(at);
-                heldOn = heldTruck == null && MouseCell(out var c) && (Pickable(grid[c]) || grid[c] is Delivery) ? grid[c] : null;
+                heldTruck = sign != null ? null : TruckAt(at);
+                (heldOval, heldExit) = sign == null ? OvalAt(at) : default;
+                heldOn = heldTruck == null && sign == null && MouseCell(out var c) && (Pickable(grid[c]) || grid[c] is Delivery) ? grid[c] : null;
+                if (heldExit != null && heldTruck == null) heldOn = heldOval;
             }
             if (!held) return;
             bool more = Keyboard.current != null && Keyboard.current.shiftKey.isPressed;
@@ -425,10 +434,42 @@ namespace Factory
             else
             {
                 Drop();
-                if (heldTruck != null && game.warehouse.trucks.Contains(heldTruck)) game.hud.ShowTruck(heldTruck);
+                if (heldSign != null && game.zones.marks.Contains(heldSign)) game.hud.ShowSign(heldSign);
+                else if (heldTruck != null && game.warehouse.trucks.Contains(heldTruck)) game.hud.ShowTruck(heldTruck);
+                else if (one is Oval ring && ring == heldOval && heldExit != null) game.hud.ShowExit(ring, heldExit);
                 else if (one != null) game.hud.ShowCard(one);
                 else game.hud.ShowZone(MouseCell(out var floor) ? game.zones.all.Find(z => z.Has(floor)) : null);
             }
+        }
+
+        MarkData heldSign;
+        Oval heldOval;
+        Oval.Exit heldExit;
+
+        /// <summary>A saída de um tapete oval debaixo do rato: a placa dela vê-se por cima do que estiver atrás.</summary>
+        (Oval, Oval.Exit) OvalAt(Vector2 at)
+        {
+            if (game.ViewLevel != 0) return default;
+            var ray = game.rig.cam.ScreenPointToRay(at);
+            var thing = MouseCell(out var c) ? grid[c] : null;
+            float near = float.MaxValue;
+            (Oval, Oval.Exit) best = default;
+            foreach (var e in grid.entities)
+                if (e is Oval o && o.ExitAt(ray, out float far, thing != o) is Oval.Exit x && far < near) (near, best) = (far, (o, x));
+            return best;
+        }
+        /// <summary>A saída por cima da qual está o rato.</summary>
+        public (Oval oval, Oval.Exit exit) HoveredExit { get; private set; }
+
+        /// <summary>A placa de pé debaixo do rato, se não houver nada à frente dela.</summary>
+        MarkData SignAt(Vector2 at, Entity thing)
+        {
+            if (game.zones.marks.Count == 0) return null;
+            var ray = game.rig.cam.ScreenPointToRay(at);
+            var sign = game.zones.PostAt(ray, game.ViewLevel, out float far);
+            if (sign == null || thing == null || thing.removed) return sign;
+            var (low, high) = Hud.BoxOf(thing);
+            return new Bounds((low + high) / 2, high - low).IntersectRay(ray, out float d) && d < far ? null : sign;
         }
 
         /// <summary>A empilhadora debaixo do rato, a mais perto da câmara.</summary>
@@ -485,6 +526,15 @@ namespace Factory
             SpaceLevel = Mathf.Clamp(level, 0, Mathf.Min(FactoryGrid.Levels, Factory.Lift.MaxLevels - 1));
             SetMode(BuildMode.Space);
             game.ShowLevel(Mathf.Min(SpaceLevel, FactoryGrid.Levels - 1));
+        }
+
+        /// <summary>Escolhe um andar de cima inteiro para o tirar. Só sai ao confirmar, e só se estiver vazio.</summary>
+        public void StartDrop(int level)
+        {
+            if (level < 1 || level >= FactoryGrid.Levels) return;
+            StartSpace(level, true);
+            Zone = FactoryGrid.Bounds(level);
+            ShowSpace(Zone);
         }
 
         /// <summary>A empilhadora cujo trajeto se desenha, pelo lugar dela na lista. E se se está a apagar.</summary>
@@ -567,6 +617,8 @@ namespace Factory
             else if (e is Inspector v) Rotation = v.rot;
             else if (e is GlassPlant g) Rotation = g.rot;
             else if (e is Checker k) Rotation = k.rot;
+            else if (e is Sorter sort) Rotation = sort.rot;
+            else if (e is Oval oval) Rotation = oval.rot;
             else if (e is BufferRack rack) Rotation = rack.rot;
             else if (e is Vat q) Rotation = q.rot;
             else if (e is Crossover x) Rotation = x.rot;
@@ -621,7 +673,18 @@ namespace Factory
                 shelfGhost.SetActive(false);
             }
             // O modelo da entrada demora a fazer: faz-se uma vez e fica escondido.
-            if ((m == BuildMode.Dock || Moving is Dock) && !dockGhost) new RealEntry((dockGhost = new GameObject("Entrada a colocar")).transform).t.parent.SetParent(ghostRoot, false);
+            if (tableGhost) tableGhost.SetActive(false);
+            if (m == BuildMode.Load || Moving is Dock { open: true })
+            {
+                if (!tableGhost)
+                {
+                    tableGhost = new GameObject("Área de carga a colocar");
+                    tableGhost.transform.SetParent(ghostRoot, false);
+                    RealOval.Load(tableGhost.transform);
+                }
+                tableGhost.SetActive(false);
+            }
+            if ((m == BuildMode.Dock || Moving is Dock { open: false }) && !dockGhost) new RealEntry((dockGhost = new GameObject("Entrada a colocar")).transform).t.parent.SetParent(ghostRoot, false);
             if (dockGhost) dockGhost.SetActive(false);
             if (pumpGhost) Kit.DestroyTree(pumpGhost);
             pumpGhost = null;
@@ -653,6 +716,20 @@ namespace Factory
                 binGhost = new GameObject("Controlo a colocar");
                 binGhost.transform.SetParent(ghostRoot, false);
                 Checker.Look(binGhost.transform);
+                binGhost.SetActive(false);
+            }
+            if (m == BuildMode.Sorter || Moving is Sorter)
+            {
+                binGhost = new GameObject("Separador a colocar");
+                binGhost.transform.SetParent(ghostRoot, false);
+                Sorter.Look(binGhost.transform);
+                binGhost.SetActive(false);
+            }
+            if (m == BuildMode.Oval || Moving is Oval)
+            {
+                binGhost = new GameObject("Tapete oval a colocar");
+                binGhost.transform.SetParent(ghostRoot, false);
+                Oval.Look(binGhost.transform, ghostLong = Moving is Oval had7 ? had7.length : OvalLong);
                 binGhost.SetActive(false);
             }
             if (m == BuildMode.Rack || Moving is BufferRack)
@@ -707,6 +784,7 @@ namespace Factory
                 foreach (var p in Line.plants) GlassPlant.Look((PlantKind)p.kind, Extra());
                 foreach (var x in Line.crosses) Crossover.Look((CrossKind)x.kind, Extra(), Mathf.Clamp(x.decks, 1, FactoryGrid.Decks));
                 foreach (var _ in Line.checkers) Checker.Look(Extra());
+                foreach (var _ in Line.sorters) Sorter.Look(Extra());
                 foreach (var r in Line.racks) BufferRack.Look(new RackSize(r.length, r.width, r.height), Extra());
                 lineGhost.SetActive(false);
             }
@@ -777,6 +855,8 @@ namespace Factory
                 if (Mode == BuildMode.Cross && Hopping && kb.eKey.wasPressedThisFrame) RaiseHop(HopNow + 1);
                 if (Mode == BuildMode.Belt && kb.qKey.wasPressedThisFrame) Raise(-1);
                 if (Mode == BuildMode.Cross && Hopping && kb.qKey.wasPressedThisFrame) RaiseHop(HopNow - 1);
+                if (Mode == BuildMode.Oval && kb.eKey.wasPressedThisFrame) OvalLong++;
+                if (Mode == BuildMode.Oval && kb.qKey.wasPressedThisFrame) OvalLong--;
                 if (kb.pageUpKey.wasPressedThisFrame) game.ShowLevel(game.ViewLevel + 1);
                 if (kb.pageDownKey.wasPressedThisFrame) game.ShowLevel(game.ViewLevel - 1);
                 if (kb.digit1Key.wasPressedThisFrame) game.hud.Press(1);
@@ -793,6 +873,8 @@ namespace Factory
                 if (kb.xKey.wasPressedThisFrame || kb.deleteKey.wasPressedThisFrame) { if (Selected.Count > 0) RemoveSelected(); else if (!game.hud.RemoveShown()) game.hud.Hold(BuildMode.Delete); }
             }
             Hovered = null;
+            HoveredSign = null;
+            HoveredExit = default;
             if (mouse == null) return;
             // Um clique com o botão direito, sem rodar a câmara, larga o que se tem na mão ou o que está escolhido.
             if (mouse.rightButton.wasPressedThisFrame) (rightAt, rightMoved) = (mouse.position.ReadValue(), !pointerFree);
@@ -821,6 +903,9 @@ namespace Factory
                 case BuildMode.Inspector: TickInspector(on, press, cell); break;
                 case BuildMode.Plant: TickPlant(on, press, cell); break;
                 case BuildMode.Checker: TickChecker(on, press, cell); break;
+                case BuildMode.Sorter: TickSorter(on, press, cell); break;
+                case BuildMode.Oval: TickOval(on, press, cell); break;
+                case BuildMode.Load: TickDock(on, press, cell); break;
                 case BuildMode.Rack: TickRack(on, press, cell); break;
                 case BuildMode.Vat: TickVat(on, press, cell); break;
                 case BuildMode.Cross: TickCross(on, press, cell); break;
@@ -852,6 +937,8 @@ namespace Factory
                     }
                     if (!on && pointerFree && game.storeRoom.Hides(game.rig.cam.ScreenPointToRay(mouse.position.ReadValue()))) HoverText = "Armazém fechado. Em Armazém, em baixo, carrega em \"Ver por dentro\".";
                     else if (!held && pointerFree && TubeUnder(mouse) is Tube over) HoverText = $"Tubo de {Tubes.NameOf(over.kind)}: {(over.ink >= 0 ? Paints.Name(over.ink).ToLower() : "vazio")}, {game.tubes.Net(over).Count} células";
+                    else if (SignAt(mouse.position.ReadValue(), pointerFree && on ? grid[cell] : null) is MarkData sign && pointerFree) HoveredSign = sign;
+                    else if (pointerFree && OvalAt(mouse.position.ReadValue()) is (Oval ring, Oval.Exit way)) (Hovered, HoveredExit) = (ring, (ring, way));
                     else if (on) Hovered = grid[cell];
                     TickSelect(mouse, pointerFree);
                     break;
@@ -890,6 +977,9 @@ namespace Factory
                 if (Mode == BuildMode.Turner) return Balance.TurnerPrice;
                 if (Mode == BuildMode.Inspector) return Balance.InspectorPrice;
                 if (Mode == BuildMode.Checker) return game.CheckerPrice;
+                if (Mode == BuildMode.Sorter) return Balance.SorterPrice;
+                if (Mode == BuildMode.Oval) return Oval.Price(OvalLong);
+                if (Mode == BuildMode.Load) return Balance.OvalTable;
                 if (Mode == BuildMode.Rack) return BufferRack.Price(RackInHand);
                 if (Mode == BuildMode.Plant) return GlassPlant.Price(PlantInHand);
                 if (Mode == BuildMode.Cross) return Crossover.Price(CrossInHand, HopNow);
@@ -1083,11 +1173,11 @@ namespace Factory
                 var e = grid[path[i]];
                 bool ok = refused == null && (e == null || e is Belt || i == 0 || i == path.Count - 1);
                 int arrow = deleting || path.Count < 2 ? -1 : Dir.From(i + 1 < path.Count ? path[i + 1] - path[i] : path[i] - path[i - 1]);
-                tiles.Add((path[i], deleting || !ok ? bad : path1, arrow));
+                tiles.Add((path[i], deleting || !ok ? bad : good, arrow));
             }
             // As outras faixas de um tapete largo.
             if (Mode == BuildMode.Belt && !deleting && BeltWide > 1 && path.Count > 1)
-                foreach (var c in BeltLanes.Cells(path, BeltWide, BeltSide)) if (!path.Contains(c)) tiles.Add((c, grid.Free(c) ? path1 : bad, -1));
+                foreach (var c in BeltLanes.Cells(path, BeltWide, BeltSide)) if (!path.Contains(c)) tiles.Add((c, grid.Free(c) ? good : bad, -1));
             // Os que acabam virados para este vão ficar ligados a ele.
             if (Mode == BuildMode.Belt && !deleting && path.Count > 1)
             {
@@ -1197,24 +1287,30 @@ namespace Factory
         void TickDock(bool on, bool press, Vector2Int cell)
         {
             tiles.Clear();
-            dockGhost.SetActive(on);
+            bool load = Mode == BuildMode.Load || Moving is Dock { open: true };
+            var ghost = load ? tableGhost : dockGhost;
+            ghost.SetActive(on);
+            // A área de carga vira-se sozinha para o oval que tem ao lado.
+            if (load && on && !(grid[cell + Dir.Cell(Rotation)] is Oval)) for (int d = 0; d < 4; d++) if (grid[cell + Dir.Cell(d)] is Oval) { Rotation = d; break; }
             if (on)
             {
                 // Tal como nas estantes, procurar o caminho só quando muda alguma coisa.
                 if (cell != dockCell || Rotation != dockRot || press || Time.unscaledTime > dockAt)
                 {
                     (dockCell, dockRot, dockAt) = (cell, Rotation, Time.unscaledTime + 0.5f);
-                    dockNo = game.warehouse.RefuseDock(cell, Rotation, Moving as Dock);
+                    dockNo = game.warehouse.RefuseDock(cell, Rotation, Moving as Dock, load);
                 }
                 HoverText = dockNo ?? "";
                 foreach (var c in Factory.Dock.Footprint(cell, Rotation)) tiles.Add((c, dockNo == null ? good : bad, -1));
                 foreach (var c in Factory.Dock.Aisle(cell, Rotation)) tiles.Add((c, path1, -1));
                 // Por aqui saem as peças.
                 tiles.Add((cell + Dir.Cell(Rotation), dockNo == null ? good : bad, Rotation));
-                Factory.Dock.Place(dockGhost.transform, cell, Rotation);
+                Factory.Dock.Place(ghost.transform, cell, Rotation);
             }
             ShowTiles();
             // Acabada de pôr, fica logo escolhida: falta dizer-lhe o que recebe.
+            // Ficam várias seguidas ao longo do oval: continua na mão.
+            if (press && Mode == BuildMode.Load) game.PlaceLoad(cell, Rotation);
             if (press && Mode == BuildMode.Dock && game.PlaceDock(game.hud.Picked, cell, Rotation) is Dock fresh) { SetMode(BuildMode.Select); game.hud.ShowCard(fresh); }
         }
 
@@ -1361,6 +1457,49 @@ namespace Factory
             }
             ShowTiles();
             if (press && Mode == BuildMode.Checker && game.PlaceChecker(cell, Rotation) is Checker fresh) { SetMode(BuildMode.Select); game.hud.ShowCard(fresh); }
+        }
+
+        void TickSorter(bool on, bool press, Vector2Int cell)
+        {
+            tiles.Clear();
+            binGhost.SetActive(on);
+            if (on)
+            {
+                string no = game.RefuseSorter(cell, Rotation, Moving as Sorter);
+                HoverText = no ?? "";
+                foreach (var (c, way) in Sorter.Ways(cell, Rotation)) tiles.Add((c, no == null ? good : bad, way));
+                binGhost.transform.SetPositionAndRotation(FactoryGrid.World(cell), Dir.Yaw(Rotation));
+            }
+            ShowTiles();
+            if (press && Mode == BuildMode.Sorter && game.PlaceSorter(cell, Rotation) is Sorter fresh) { SetMode(BuildMode.Select); game.hud.ShowCard(fresh, false); }
+        }
+
+        /// <summary>O comprimento, em células, do tapete oval que se tem na mão.</summary>
+        public int OvalLong { get => ovalLong; set => ovalLong = Mathf.Clamp(value, Oval.Shortest, Oval.Longest); }
+        int ovalLong = Oval.Usual, ghostLong;
+        GameObject tableGhost;
+
+        void TickOval(bool on, bool press, Vector2Int cell)
+        {
+            tiles.Clear();
+            var had = Moving as Oval;
+            int length = had?.length ?? OvalLong;
+            if (length != ghostLong)
+            {
+                ghostLong = length;
+                for (int i = binGhost.transform.childCount - 1; i >= 0; i--) Object.Destroy(binGhost.transform.GetChild(i).gameObject);
+                Oval.Look(binGhost.transform, length);
+            }
+            binGhost.SetActive(on);
+            if (on)
+            {
+                string no = game.RefuseOval(length, cell, Rotation, had);
+                HoverText = no ?? "";
+                foreach (var c in Oval.Footprint(cell, Rotation, length)) tiles.Add((c, no == null ? good : bad, -1));
+                Oval.Place(binGhost.transform, cell, Rotation, length);
+            }
+            ShowTiles();
+            if (press && Mode == BuildMode.Oval && game.PlaceOval(length, cell, Rotation) != null) game.hud.OvalPlaced();
         }
 
         /// <summary>O cruzamento que se tem na mão. O rato fica no meio dele.</summary>
@@ -1845,6 +1984,7 @@ namespace Factory
                 foreach (var p in Line.plants) Extra(p.cell, p.rot);
                 foreach (var x in Line.crosses) Extra(x.cell, x.rot);
                 foreach (var k in Line.checkers) Extra(k.cell, k.rot);
+                foreach (var k in Line.sorters) Extra(k.cell, k.rot);
                 foreach (var r in Line.racks) Extra(r.cell, r.rot);
                 if (press && game.PutLine(Line, level, spot, Rotation))
                 {
@@ -1951,7 +2091,10 @@ namespace Factory
             {
                 if (!ZoneReady) return;
                 var r = Zone.Value;
-                if (SpaceStore ? SpaceBack ? game.GiveStore(r) : game.BuyStore(r) : SpaceBack ? game.GiveSpace(SpaceLevel, r) : game.BuySpace(SpaceLevel, r)) StartSpace(SpaceLevel, SpaceBack, SpaceStore);
+                if (!(SpaceStore ? SpaceBack ? game.GiveStore(r) : game.BuyStore(r) : SpaceBack ? game.GiveSpace(SpaceLevel, r) : game.BuySpace(SpaceLevel, r))) return;
+                // Sem o andar já não há nada para diminuir: volta-se ao de baixo.
+                if (SpaceBack && SpaceLevel >= FactoryGrid.Levels) SetMode(BuildMode.Select);
+                else StartSpace(SpaceLevel, SpaceBack, SpaceStore);
                 return;
             }
             if (Mode == BuildMode.Mark)
@@ -1980,7 +2123,7 @@ namespace Factory
                 // Ainda a escolher: pinta o que se pode pegar.
                 tiles.Clear();
                 var e = on ? grid[cell] : null;
-                if (e is Machine || e is Shelf || e is LiftStation || e is Delivery || e is Dock || e is Pump || e is Bin || e is Turner || e is Inspector || e is GlassPlant || e is Checker || e is Vat || e is Crossover || e is BufferRack)
+                if (e is Machine || e is Shelf || e is LiftStation || e is Delivery || e is Dock || e is Pump || e is Bin || e is Turner || e is Inspector || e is GlassPlant || e is Checker || e is Sorter || e is Oval || e is Vat || e is Crossover || e is BufferRack)
                 {
                     foreach (var c in e.cells) if (FactoryGrid.Level(c) == game.ViewLevel) tiles.Add((c, good, -1));
                     HoverText = "Clica para pegar. Depois clica no sítio novo.";
@@ -2000,6 +2143,8 @@ namespace Factory
             else if (held is Inspector) TickInspector(on, press, cell);
             else if (held is GlassPlant) TickPlant(on, press, cell);
             else if (held is Checker) TickChecker(on, press, cell);
+            else if (held is Sorter) TickSorter(on, press, cell);
+            else if (held is Oval) TickOval(on, press, cell);
             else if (held is BufferRack) TickRack(on, press, cell);
             else if (held is Vat) TickVat(on, press, cell);
             else if (held is Crossover) TickCross(on, press, cell);

@@ -141,7 +141,7 @@ namespace Factory
         /// <summary>Abre os Detalhes do que está à frente. Falso se não os tem.</summary>
         public bool Read()
         {
-            if (Ahead is not (Machine or Inspector or Checker)) return false;
+            if (Ahead is not (Machine or Inspector or Checker or Sorter)) return false;
             Reading = true;
             waited = 0;
             speed = default;
@@ -217,7 +217,7 @@ namespace Factory
         {
             var cam = game.rig.cam;
             // De dentro vê-se tudo, incluindo o teto e os níveis de cima.
-            cam.cullingMask = ~(1 << FloorMirror.Daylight);
+            cam.cullingMask = Overhead.Seen(~(1 << FloorMirror.Daylight));
             Storey.Show(-1);
             float bob = Mathf.Sin(stride * Mathf.PI * 2 / 0.75f) * 0.012f * Mathf.Clamp01(speed.magnitude / 2);
             cam.transform.SetPositionAndRotation(At + Vector3.up * (high + bob), Quaternion.Euler(Pitch, Yaw, 0));

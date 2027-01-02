@@ -17,7 +17,7 @@ namespace Factory
         Checker checking;
         /// <summary>Fechou-se a página e a máquina continua escolhida, com os botões de mover e apagar à volta.</summary>
         bool pageShut;
-        public bool PageOpen => checking != null;
+        public bool PageOpen => checking != null || sorting != null;
 
         static readonly string[] DestNames = { "Vender", "Armazém", "Lixo" }, DestIcons = { "coin", "shelf", "trash" }, DestSaid = { "Vendida", "Guardada", "Lixo" };
         static readonly int[] keeps = { 0, 1, 2, 3, 4, 5, 10, 20, 30, 40, 50, 75, 100, 150, 200, 300, 500, 1000 };

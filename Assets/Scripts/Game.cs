@@ -945,6 +945,14 @@ namespace Factory
         }
 
         /// <summary>Compra outra entrada de linha.</summary>
+        public Dock PlaceLoad(Vector2Int c, int rot)
+        {
+            if (warehouse.RefuseDock(c, rot, null, true) is string no) { hud.Toast(no, true); return null; }
+            if (Money < Balance.OvalTable) { hud.Toast(Short(Balance.OvalTable), true); return null; }
+            Spend(Balance.OvalTable);
+            return PutDock(warehouse.docks[0].Wanted, c, rot, Balance.OvalTable, 0, true);
+        }
+
         public Dock PlaceDock(RawKind kind, Vector2Int c, int rot)
         {
             if (warehouse.RefuseDock(c, rot) is string no) { hud.Toast(no, true); return null; }
@@ -953,9 +961,9 @@ namespace Factory
             return PutDock(kind, c, rot, Dock.Price);
         }
 
-        internal Dock PutDock(RawKind kind, Vector2Int c, int rot, int paid, int id = 0)
+        internal Dock PutDock(RawKind kind, Vector2Int c, int rot, int paid, int id = 0, bool open = false)
         {
-            var d = new Dock(world, c, rot, paid) { Wanted = kind, id = id };
+            var d = new Dock(world, c, rot, paid, open) { Wanted = kind, id = id };
             warehouse.docks.Add(d);
             grid.Add(d);
             RefreshBelts();
@@ -1328,6 +1336,58 @@ namespace Factory
             return k;
         }
 
+        // ---------- Separador ----------
+
+        /// <summary>Porque é que o separador não pode ficar aqui, ou null.</summary>
+        public string RefuseSorter(Vector2Int c, int rot, Sorter moving = null)
+        {
+            foreach (var p in Sorter.Footprint(c, rot)) if (grid.Barred(p, moving)) return "Aqui não cabe. O separador precisa de 2 células livres.";
+            return null;
+        }
+
+        public Sorter PlaceSorter(Vector2Int c, int rot)
+        {
+            if (RefuseSorter(c, rot) is string no) { hud.Toast(no, true); return null; }
+            if (Money + UnderPrice(Sorter.Footprint(c, rot)) < Balance.SorterPrice) { hud.Toast(Short(Balance.SorterPrice), true); return null; }
+            Spend(Balance.SorterPrice);
+            return PutSorter(new Sorter(c, rot, world, Balance.SorterPrice));
+        }
+
+        Sorter PutSorter(Sorter k)
+        {
+            Sit(k);
+            if (grid[k.FeedCell] is Belt b && b.outs == 0) b.outs = 1 << k.rot;
+            RefreshBelts();
+            return k;
+        }
+
+        // ---------- Tapete oval ----------
+
+        /// <summary>Porque é que um tapete oval deste comprimento não pode ficar aqui, ou null.</summary>
+        public string RefuseOval(int length, Vector2Int c, int rot, Oval moving = null)
+        {
+            if (FactoryGrid.Level(c) != 0) return "O tapete oval fica só no rés do chão, onde andam as empilhadoras.";
+            var cells = Oval.Footprint(c, rot, length);
+            foreach (var p in cells) if (!FactoryGrid.Inside(p) || grid.Barred(p, moving)) return $"Aqui não cabe. O tapete oval precisa de {length} por 3 células livres.";
+            return warehouse.RefuseSpace(cells);
+        }
+
+        public Oval PlaceOval(int length, Vector2Int c, int rot)
+        {
+            if (RefuseOval(length, c, rot) is string no) { hud.Toast(no, true); return null; }
+            if (Money + UnderPrice(Oval.Footprint(c, rot, length)) < Oval.Price(length)) { hud.Toast(Short(Oval.Price(length)), true); return null; }
+            Spend(Oval.Price(length));
+            return PutOval(new Oval(c, rot, length, world, Oval.Price(length)));
+        }
+
+        Oval PutOval(Oval o)
+        {
+            Sit(o);
+            RefreshBelts();
+            o.Sync(true);
+            return o;
+        }
+
         // ---------- Pulmão ----------
 
         /// <summary>Porque é que um pulmão com estas medidas não pode ficar aqui, ou null.</summary>
@@ -1492,6 +1552,8 @@ namespace Factory
             if (e is Turner u) return RefuseTurner(c, u) == null;
             if (e is Inspector v) return RefuseInspector(c, v) == null;
             if (e is Checker k) return RefuseChecker(c, rot, k) == null;
+            if (e is Oval ov) return RefuseOval(ov.length, c, rot, ov) == null;
+            if (e is Sorter so) return RefuseSorter(c, rot, so) == null;
             if (e is GlassPlant q) return RefusePlant(q.kind, c, rot, q) == null;
             if (e is BufferRack r) return RefuseRack(r.size, c, rot, r) == null;
             if (e is Machine b && tubes.Refuse(b.bp, c, rot) != null) return false;
@@ -1504,7 +1566,7 @@ namespace Factory
         {
             if (!CanMove(e, c, rot))
             {
-                hud.Toast(e is Shelf k ? warehouse.RefuseMove(k, c, rot) : e is Dock n ? warehouse.RefuseDock(c, rot, n) : e is Pump w ? tubes.RefusePump(c, w.Ink, w) : e is Vat vat ? tubes.RefuseVat(vat.kind, c, rot, vat) : e is Crossover bridge ? RefuseCross(bridge.kind, c, rot, bridge) : e is Bin bin ? RefuseBin(c, bin) : e is Turner mesa ? RefuseTurner(c, mesa) : e is Inspector look ? RefuseInspector(c, look) : e is Checker judge ? RefuseChecker(c, rot, judge) : e is BufferRack tall ? RefuseRack(tall.size, c, rot, tall) : e is GlassPlant cold ? RefusePlant(cold.kind, c, rot, cold) : e is Machine u && tubes.Refuse(u.bp, c, rot) is string over ? over : e is LiftStation ? "Aqui não cabe. O elevador precisa do mesmo espaço livre em todos os níveis." : e is Delivery ? "Aqui não cabe. A entrega ocupa 2 por 3 células." : e is Machine o && FloorNo(o.bp, c, rot) is string no ? no : e is Machine { bp: { IsBooth: true } } ? "Aqui não cabe. A cabine ocupa 2 por 2 células." : "Aqui não cabe. São precisas 2 células livres.", true);
+                hud.Toast(e is Oval oval ? RefuseOval(oval.length, c, rot, oval) : e is Shelf k ? warehouse.RefuseMove(k, c, rot) : e is Dock n ? warehouse.RefuseDock(c, rot, n) : e is Pump w ? tubes.RefusePump(c, w.Ink, w) : e is Vat vat ? tubes.RefuseVat(vat.kind, c, rot, vat) : e is Crossover bridge ? RefuseCross(bridge.kind, c, rot, bridge) : e is Bin bin ? RefuseBin(c, bin) : e is Turner mesa ? RefuseTurner(c, mesa) : e is Inspector look ? RefuseInspector(c, look) : e is Checker judge ? RefuseChecker(c, rot, judge) : e is Sorter sorts ? RefuseSorter(c, rot, sorts) : e is BufferRack tall ? RefuseRack(tall.size, c, rot, tall) : e is GlassPlant cold ? RefusePlant(cold.kind, c, rot, cold) : e is Machine u && tubes.Refuse(u.bp, c, rot) is string over ? over : e is LiftStation ? "Aqui não cabe. O elevador precisa do mesmo espaço livre em todos os níveis." : e is Delivery ? "Aqui não cabe. A entrega ocupa 2 por 3 células." : e is Machine o && FloorNo(o.bp, c, rot) is string no ? no : e is Machine { bp: { IsBooth: true } } ? "Aqui não cabe. A cabine ocupa 2 por 2 células." : "Aqui não cabe. São precisas 2 células livres.", true);
                 return null;
             }
             if (e is Delivery) return MoveDelivery(c, rot);
@@ -1561,6 +1623,20 @@ namespace Factory
                 var data = judge2.Data(c);
                 RemoveEntity(judge2);
                 moved = PutChecker(new Checker(data, c, rot, world));
+            }
+            else if (e is Oval ring)
+            {
+                // As peças voltam às estantes, e as áreas de carga ficam onde estavam.
+                ring.Return(warehouse.Store);
+                RemoveEntity(ring);
+                moved = PutOval(new Oval(c, rot, ring.length, world, ring.Refund) { id = ring.id });
+            }
+            else if (e is Sorter sorter)
+            {
+                // Leva as regras e as contas.
+                var data = sorter.Data(c);
+                RemoveEntity(sorter);
+                moved = PutSorter(new Sorter(data, c, rot, world));
             }
             else if (e is BufferRack rack)
             {
@@ -1734,6 +1810,7 @@ namespace Factory
                 warehouse.docks.Remove(d);
             }
             (e as GlassPlant)?.Return();
+            (e as Oval)?.Return(warehouse.Store);
             grid.Remove(e);
             if (e is Shelf s)
             {
@@ -2015,6 +2092,13 @@ namespace Factory
         public void RenameZone(ZoneData z, string name) => z.name = string.IsNullOrWhiteSpace(name) ? "Zona" : name.Trim();
 
         public void RemoveMark(MarkData m) => zones.Remove(m);
+
+        /// <summary>Muda o que uma placa de pé diz, e a cor dela. Não se paga outra vez.</summary>
+        public void WriteSign(MarkData m, string text, int color)
+        {
+            (m.text, m.color) = (string.IsNullOrWhiteSpace(text) ? "Aviso" : text.Trim(), color);
+            zones.Show(m);
+        }
 
         /// <summary>Pinta ou põe uma marcação e paga-a. Falso se não puder ficar aqui ou se faltar dinheiro.</summary>
         public bool AddMark(MarkData m)
@@ -2305,7 +2389,7 @@ namespace Factory
             if (o.no != null) { hud.Toast(o.no, true); return false; }
             FactoryGrid.Shrink(o.cells);
             Reland();
-            hud.Toast($"Menos {(o.cells.Count == 1 ? "1 célula" : o.cells.Count + " células")}.", false);
+            hud.Toast(level >= FactoryGrid.Levels ? $"Andar {level + 1} removido." : $"Menos {(o.cells.Count == 1 ? "1 célula" : o.cells.Count + " células")}.", false);
             return true;
         }
 

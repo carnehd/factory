@@ -273,6 +273,8 @@ namespace Factory
         }
 
         /// <param name="open">Telhado de vidro, para se ver pintar de cima.</param>
+        /// <summary>Por onde sobe a conduta: o Overhead continua-a até à cobertura.</summary>
+        internal static readonly Vector2 Flue = new Vector2(-0.78f, 0.1f);
         internal static void Roof(Link k, float until = RealPlumbing.Roof, bool open = false)
         {
             Vector3 c = new Vector3((X0 + X1) / 2, Top, (Z0 + Z1) / 2);
@@ -298,7 +300,7 @@ namespace Factory
                 for (int i = 0; i < 16; i++) k.On(Bolt, c + new Vector3((i / 15f - 0.5f) * (w - 0.1f), 0.013f, s * (d / 2 - 0.02f)), X, Z, Y).Turn(10, (0, 0.006f), (0.002f, 0.005f), (0.003f, 0));
             }
             // Conduta de extração até ao teto, com cintas.
-            Vector3 p = new Vector3(-0.78f, Top, 0.1f);
+            Vector3 p = new Vector3(Flue.x, Top, Flue.y);
             k.On(Galva, p, X, Z, Y).Plate(Mold.Rect(0.46f, 0.46f, 0.012f), 0.004f, 0.012f, 0.002f, 1);
             foreach (int a in Sides) foreach (int b in Sides) k.On(Bolt, p + new Vector3(a * 0.205f, 0.012f, b * 0.205f), X, Z, Y).Bolt(0.017f, a + b);
             const float r = 0.18f;

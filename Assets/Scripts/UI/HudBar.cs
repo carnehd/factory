@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using UnityEngine;
 using UnityEngine.InputSystem;
 using UnityEngine.UIElements;
@@ -9,7 +10,7 @@ namespace Factory
     /// <summary>A barra de baixo e a faixa que se abre por cima dela, com o que se pode pôr ou mudar.</summary>
     public sealed partial class Hud
     {
-        enum Strip { None, Machines, Belts, Store, Space, Change, Entry, Lift, Least, Paint, Exit, Booth, Pump, Turn, More, Tune, Rack }
+        enum Strip { None, Machines, Belts, Store, Space, Change, Entry, Least, Paint, Exit, Booth, Pump, Turn, More, Rack, Sign }
         static bool IsGroup(Strip s) => (s >= Strip.Machines && s <= Strip.Space) || s == Strip.More;
 
         VisualElement barBox, stripBox, entryWhy;
@@ -106,7 +107,7 @@ namespace Factory
             if (groupButtons.TryGetValue(strip, out var from) && stripBox.layout.width > 1)
             {
                 float room = bottomBox.layout.width - (OrdersOpen ? 372 : 0) - stripBox.layout.width, least = 312 * by;
-                stripBox.style.marginLeft = strip == Strip.Machines ? least : Mathf.Max(least, Mathf.Min(barBox.layout.x + from.layout.x, room));
+                stripBox.style.marginLeft = Filed ? least : Mathf.Max(least, Mathf.Min(barBox.layout.x + from.layout.x, room));
             }
             if (toast.resolvedStyle.display == DisplayStyle.None) return;
             // Por baixo do pedido, ao meio do que está livre.
@@ -120,6 +121,7 @@ namespace Factory
 
         void PressGroup(Strip g)
         {
+            if (sorting != null) ShowCard(null);
             if (opened != Window.None) Open(Window.None);
             if (MenuOpen) ShowMenu(false);
             ShowHelp(false);
@@ -127,9 +129,11 @@ namespace Factory
             var build = game.build;
             if (g == Strip.Belts)
             {
-                // Os tapetes pegam-se logo, do último tipo usado.
-                if (build.Mode == BuildMode.Belt) { build.SetMode(BuildMode.Select); CloseStrip(); return; }
-                build.SetMode(BuildMode.Belt);
+                // Os tapetes pegam-se logo, do último tipo usado. Com a fila já fechada, a tecla volta a abri-la, para mudar de tipo.
+                bool held = GroupInHand == g;
+                if (held && strip == g) { build.SetMode(BuildMode.Select); CloseStrip(); return; }
+                if (!held) build.SetMode(BuildMode.Belt);
+                beltTab = TabInHand;
                 OpenStrip(g, false);
                 return;
             }
@@ -143,7 +147,7 @@ namespace Factory
         void Let()
         {
             game.build.Drop();
-            if (shown != null || shownTruck != null || shownZone != null) ShowCard(null);
+            if (shown != null || shownTruck != null || shownZone != null || shownSign != null) ShowCard(null);
         }
 
         void OpenStrip(Strip s, bool pin)
@@ -166,7 +170,7 @@ namespace Factory
 
         Strip GroupInHand => game.build.Mode switch
         {
-            BuildMode.Machine or BuildMode.Tube or BuildMode.Pump or BuildMode.Bin or BuildMode.Turner or BuildMode.Inspector or BuildMode.Plant or BuildMode.Vat or BuildMode.Checker or BuildMode.Rack => Strip.Machines, BuildMode.Belt or BuildMode.Lift or BuildMode.Cross => Strip.Belts, BuildMode.Shelf or BuildMode.Dock or BuildMode.Route => Strip.Store,
+            BuildMode.Machine or BuildMode.Tube or BuildMode.Pump or BuildMode.Bin or BuildMode.Turner or BuildMode.Inspector or BuildMode.Plant or BuildMode.Vat or BuildMode.Checker or BuildMode.Sorter or BuildMode.Rack => Strip.Machines, BuildMode.Belt or BuildMode.Lift or BuildMode.Cross or BuildMode.Oval or BuildMode.Load => Strip.Belts, BuildMode.Shelf or BuildMode.Dock or BuildMode.Route => Strip.Store,
             BuildMode.Floor or BuildMode.Space or BuildMode.Mark => Strip.Space, BuildMode.Move or BuildMode.Delete => Strip.More, _ => Strip.None
         };
 
@@ -196,12 +200,20 @@ namespace Factory
                 if (e == barBox || e == stripBox) { inside = true; break; }
                 foreach (var g in groupButtons) if (g.Value == e) over = g.Key;
             }
+            // Entre os cartões não há nada por trás, mas ainda é a fila.
+            if (!inside && strip == Strip.Belts && Mouse.current != null && root.panel != null)
+            {
+                var at = Mouse.current.position.ReadValue();
+                var p = RuntimePanelUtils.ScreenToPanel(root.panel, new Vector2(at.x, Screen.height - at.y));
+                inside = InFile(p);
+            }
             if (over != quiet) quiet = Strip.None;
             if (over == Strip.None || over == strip || over == quiet || (pinned && IsGroup(strip)) || opened != Window.None || MenuOpen || Pressing) overGroup = Strip.None;
             else if (over != overGroup) (overGroup, overSince) = (over, now);
             else if (now - overSince > 0.09f)
             {
                 Let();
+                if (over == Strip.Belts) beltTab = TabInHand;
                 OpenStrip(over, false);
                 visited = true;
             }
@@ -212,8 +224,17 @@ namespace Factory
                 // Começou a usar o que tem na mão: a faixa já não faz falta.
                 else if (!visited && Pressing && Under() == null) CloseStrip();
             }
-            if (strip == Strip.Entry && shown is Dock d && !Pressing && EntryKey(d) != stripKey) RefreshStrip();
+            if (strip == Strip.Entry && shown is Dock { open: false } d && !Pressing && EntryKey(d) != stripKey) RefreshStrip();
             if (strip == Strip.Booth && shown is Machine { bp: { IsBooth: true } } m && !Pressing && InkKey(m) != stripKey) RefreshStrip();
+        }
+
+        /// <summary>O rato está na fila, contando os cantos entre as linhas dela: ir de um cartão a uma escolha por cima não a fecha.</summary>
+        bool InFile(Vector2 p)
+        {
+            Vector2 low = Vector2.one * float.MaxValue, high = -low;
+            foreach (var row in stripBox.Children())
+                foreach (var part in row.pickingMode == PickingMode.Ignore ? row.Children() : new[] { row }) (low, high) = (Vector2.Min(low, part.worldBound.min), Vector2.Max(high, part.worldBound.max));
+            return p.x > low.x - 20 && p.x < high.x + 20 && p.y > low.y - 20 && p.y < high.y + 20;
         }
 
         // ---------- O que a faixa mostra ----------
@@ -253,14 +274,15 @@ namespace Factory
             float at = stripBox.Q<ScrollView>()?.scrollOffset.x ?? 0;
             stripBox.Clear();
             stripLive.Clear();
-            DressFile(strip == Strip.Machines && !details);
+            DressFile(Filed);
             stripKey = strip == Strip.Entry && shown is Dock k ? EntryKey(k) : strip == Strip.Booth && shown is Machine { bp: { IsBooth: true } } b ? InkKey(b) : null;
-            stripBox.style.display = details ? DisplayStyle.None : DisplayStyle.Flex;
+            stripBox.style.display = DisplayStyle.Flex;
             entryWhy.style.display = DisplayStyle.None;
-            if (details) return;
             if (strip == Strip.Machines) { MachinesFile(); return; }
+            if (strip == Strip.Belts) { BeltsFile(null); return; }
+            if (strip == Strip.Change) { if (game.build.Selected.OfType<Belt>().ToList() is { Count: > 0 } l) BeltsFile(l); return; }
             VisualElement row = stripBox;
-            if (IsGroup(strip) || strip == Strip.Change || strip == Strip.Exit)
+            if (IsGroup(strip) || strip == Strip.Exit)
             {
                 var scroll = new ScrollView(ScrollViewMode.Horizontal) { verticalScrollerVisibility = ScrollerVisibility.Hidden };
                 scroll.AddToClassList("strip-scroll");
@@ -272,20 +294,17 @@ namespace Factory
             }
             switch (strip)
             {
-                case Strip.Belts: BeltsStrip(row); break;
                 case Strip.Store: StoreStrip(row); break;
                 case Strip.Space: SpaceStrip(row); break;
                 case Strip.More: MoreStrip(row); break;
-                case Strip.Change: ChangeStrip(row); break;
                 case Strip.Entry: if (shown is Dock d) EntryStrip(row, d); break;
-                case Strip.Lift: if (shown is LiftStation l) LiftStrip(row, l); break;
-                case Strip.Tune: if (shown is LiftStation tuned) TuneStrip(row, tuned); break;
                 case Strip.Least: if (shown is Shelf s) LeastStrip(row, s); break;
                 case Strip.Exit: ExitStrip(row); break;
                 case Strip.Booth: if (shown is Machine { bp: { IsBooth: true } } m) BoothStrip(row, m); break;
                 case Strip.Pump: if (shown is Pump p) PumpStrip(row, p); break;
                 case Strip.Rack: if (shown is BufferRack k2) RackStrip(row, k2); break;
                 case Strip.Turn: if (shown is Turner u) TurnStrip(row, u); break;
+                case Strip.Sign: if (shownSign != null) SignStrip(row, shownSign); break;
                 case Strip.Paint: if (shownZone != null) PaintStrip(row, shownZone); break;
             }
         }
@@ -319,106 +338,6 @@ namespace Factory
 
         /// <summary>Pega numa ferramenta da faixa. A faixa fecha, para se ver o chão.</summary>
         void Take(Action pick) { CloseStrip(); pick(); }
-
-        string KindTip(int i) => $"{Conveyor.Names[i]}. {Conveyor.About[i]}\n{BeltRules.Blocked((ConveyorKind)i)}.\nBom para: {Lower(BeltRules.Good[i])}.\nAtenção: {Lower(BeltRules.Bad[i])}.";
-
-        /// <summary>Os tipos, os níveis e os cantos, para os tapetes novos ou para os escolhidos. Null é uma mistura.</summary>
-        void BeltChoices(VisualElement row, string kindId, string levelId, string cornerId, int? kind, int? level, int? corner, Action<int> onKind, Action<int> onLevel, Action<int> onCorner, Action<VisualElement> between = null)
-        {
-            for (int i = 0; i < Conveyor.Names.Length; i++)
-            {
-                int ii = i;
-                var b = Piece(kindId + i, thumbs.Belt((ConveyorKind)i), null, Conveyor.Names[i], Ui.Euro(Balance.BeltPrice((ConveyorKind)i)), () => onKind(ii), "thin");
-                b.tooltip = KindTip(i);
-                b.EnableInClassList("on", kind == i);
-                row.Add(b);
-            }
-            Rule(row);
-            var levels = Boxed(row, "Nível");
-            for (int i = 0; i < Balance.BeltLevels; i++)
-            {
-                int ii = i;
-                var b = Ui.Button("", () => onLevel(ii), "level");
-                b.name = levelId + i;
-                var arrows = Ui.Box("arrows");
-                for (int a = 0; a <= i; a++) arrows.Add(new Icon("chev", 13));
-                b.Add(arrows);
-                b.Add(Ui.Text(kind is int k ? Balance.BeltSpeed((ConveyorKind)k, i).ToString("0.0", Pt) + "/s" : (i + 1).ToString()));
-                b.tooltip = $"Nível {i + 1}" + (kind is int kk ? ": " + Pace(Balance.BeltSpeed((ConveyorKind)kk, i)) : "");
-                b.EnableInClassList("on", level == i);
-                levels.Add(b);
-            }
-            between?.Invoke(row);
-            var corners = Boxed(row, "Cantos", "corners");
-            for (int i = 0; i <= Factory.Corner.Names.Length; i++)
-            {
-                int ii = i;
-                var b = Ui.Button(i == 0 ? "Curva" : Factory.Corner.Names[i - 1], () => onCorner(ii), "text");
-                b.name = cornerId + i;
-                if (i > 0) b.tooltip = Factory.Corner.About[i - 1];
-                b.EnableInClassList("on", corner == i);
-                corners.Add(b);
-            }
-        }
-
-        void BeltsStrip(VisualElement row)
-        {
-            var build = game.build;
-            bool held = build.Mode == BuildMode.Belt;
-            BeltChoices(row, "belt-", "belt-level-", "corner-", (int)build.Kind, build.BeltLevel, (int)build.Corner,
-                i => Take(() => { build.Kind = (ConveyorKind)i; if (!held) build.SetMode(BuildMode.Belt); }),
-                i => { build.BeltLevel = i; RefreshStrip(); },
-                i => { build.Corner = (CornerKind)i; RefreshStrip(); },
-                to =>
-                {
-                    var wide = Boxed(to, "Largura");
-                    for (int w = 1; w <= 3; w++)
-                    {
-                        int ww = w;
-                        var b = Ui.Button(w.ToString(), () => { build.BeltWide = ww; RefreshStrip(); }, "level", "slim");
-                        b.name = "belt-new-wide-" + (w - 1);
-                        b.tooltip = w == 1 ? "1 célula" : w + " células";
-                        b.EnableInClassList("on", build.BeltWide == w);
-                        wide.Add(b);
-                    }
-                    if (build.BeltWide == 1) return;
-                    foreach (int s in new[] { -1, 1 })
-                    {
-                        var b = Ui.Button(s < 0 ? "Esq." : "Dir.", () => { build.BeltSide = s; RefreshStrip(); }, "level", "slim");
-                        b.name = s < 0 ? "belt-side-left" : "belt-side-right";
-                        b.tooltip = s < 0 ? "Cresce para a esquerda" : "Cresce para a direita";
-                        b.EnableInClassList("on", build.BeltSide == s);
-                        wide.Add(b);
-                    }
-                });
-            Rule(row);
-            foreach (var (id, kind, name, say) in new[]
-                     {
-                         ("cross-hop", CrossKind.Elevador, "Mini elevador", "Uma mesa sobe a peça, um tapete curto passa-a por cima, e outra mesa desce-a. Só ocupa 3 células, com o outro tapete no meio, e serve para peças pequenas. Passam menos peças por minuto do que na ponte. E e Q mudam a altura."),
-                         ("cross-bridge", CrossKind.Ponte, "Ponte", $"Um tapete passa por cima do outro, e nenhum para. Precisa de 7 células a direito, com o outro tapete no meio. Por baixo passam peças até {Crossover.Clear / PartItem.Scale * 100:0} cm de altura."),
-                         ("cross-turns", CrossKind.Vez, "Com vez", "Dois tapetes cruzam-se na mesma célula, e passa uma peça de cada vez. É o mais barato."),
-                         ("cross-plate", CrossKind.Prato, "Prato", "O mesmo, com um prato que roda para a linha que tem a vez.")
-                     })
-            {
-                var c = Piece(id, thumbs.Cross(kind), null, name, Ui.Euro(Crossover.Price(kind)), () => Take(() => build.StartCross(kind)), "thin");
-                c.tooltip = say;
-                c.EnableInClassList("on", build.Mode == BuildMode.Cross && build.CrossInHand == kind);
-                row.Add(c);
-            }
-            row.Add(Piece("mode-lift", thumbs.Elevator(build.Lifting), null, "Elevador", Ui.Euro(Balance.LiftPrice(build.Lifting, 2)), () => Take(() => build.SetMode(BuildMode.Lift)), "thin"));
-        }
-
-        void ChangeStrip(VisualElement row)
-        {
-            if (!(Belts is List<Belt> l)) return;
-            int? Same(Func<Belt, int> of) => l.TrueForAll(b => of(b) == of(l[0])) ? of(l[0]) : (int?)null;
-            BeltChoices(row, "group-kind-", "group-level-", "group-corner-", Same(b => (int)b.kind), Same(b => b.level), Same(b => (int)b.corner),
-                i => { game.ChangeBelts(l, (ConveyorKind)i, null); RefreshStrip(); },
-                i => { game.ChangeBelts(l, null, null, i); RefreshStrip(); },
-                i => { game.ChangeBelts(l, null, (CornerKind)i); RefreshStrip(); });
-            Rule(row);
-            row.Add(Piece("belt-details", null, "gauge", "Detalhes", null, () => { details = true; RefreshStrip(); RefreshOptions(); }, "thin"));
-        }
 
         void StoreStrip(VisualElement row)
         {
@@ -474,26 +393,6 @@ namespace Factory
         }
 
         // ---------- A faixa do que está escolhido ----------
-
-        void LiftStrip(VisualElement row, LiftStation l)
-        {
-            for (int f = 0; f < l.Levels; f++)
-            {
-                int ff = f;
-                var choices = l.Choices(f);
-                if (choices.Count == 0) continue;
-                var box = Boxed(row, $"Do nível {f + 1} vai para");
-                void Add(string text, int target)
-                {
-                    var b = Ui.Button(text, () => { game.SetRoute(l, ff, target); RefreshStrip(); }, "text", "tall");
-                    b.name = $"route-{ff}-{target}";
-                    b.EnableInClassList("on", l.Route(ff) == target);
-                    box.Add(b);
-                }
-                foreach (int o in choices) Add("Nível " + (o + 1), o);
-                Add("Fechada", -1);
-            }
-        }
 
         /// <summary>O mínimo de uma estante, para a reposição automática.</summary>
         void LeastStrip(VisualElement row, Shelf s)
@@ -587,6 +486,33 @@ namespace Factory
             string where = m.bp.steps[0].faces switch { 1 => ", só o topo", 2 => ", só os lados", _ => "" };
             int now = m.Chosen < 0 ? -1 : m.Inks[m.Chosen];
             row.Add(Ui.Text(m.Thirst ?? "Pinta de " + InkName(now).ToLower() + where + (game.orders.Current.paint is int p && p >= 0 && p != now ? $". O pedido atual quer {Paints.Name(p).ToLower()}." : "."), "muted", "strip-say"));
+        }
+
+        /// <summary>O texto e a cor de uma placa de pé. A placa muda enquanto se escreve.</summary>
+        void SignStrip(VisualElement row, MarkData m)
+        {
+            var words = Boxed(row, "Texto da placa");
+            var text = new TextField { name = "sign-text", maxLength = Zones.NameLength };
+            text.AddToClassList("mark-field");
+            text.SetValueWithoutNotify(m.text);
+            IVisualElementScheduledItem soon = null;
+            void Write() { soon?.Pause(); soon = null; if (game.zones.marks.Contains(m)) { game.WriteSign(m, text.value, m.color); contourKey = null; } }
+            // Espera um instante, para não refazer a placa a cada letra.
+            text.RegisterValueChangedCallback(e => { soon?.Pause(); soon = text.schedule.Execute(Write); soon.ExecuteLater(150); });
+            text.RegisterCallback<FocusOutEvent>(_ => { if (soon != null) Write(); });
+            text.RegisterCallback<KeyDownEvent>(e => { if (e.keyCode is KeyCode.Return or KeyCode.KeypadEnter) { Write(); CloseStrip(); RefreshRing(true); } }, TrickleDown.TrickleDown);
+            words.Add(text);
+            var box = Boxed(row, "Cor");
+            for (int i = 0; i < Zones.Colors.Length; i++)
+            {
+                int c = i;
+                var b = Ui.Button("", () => { game.WriteSign(m, text.value, c); RefreshStrip(); }, "swatch");
+                b.name = "sign-color-" + i;
+                b.tooltip = Zones.Colors[i].name;
+                b.style.backgroundColor = Pal.Get(Zones.Colors[i].pal);
+                b.EnableInClassList("on", m.color == i);
+                box.Add(b);
+            }
         }
 
         void PaintStrip(VisualElement row, ZoneData z)

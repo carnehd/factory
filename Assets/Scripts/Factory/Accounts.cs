@@ -143,6 +143,8 @@ namespace Factory
             Turner t => t.Busy,
             Inspector v => v.Busy,
             Checker c => c.Busy,
+            Sorter o => o.Busy,
+            Oval o => o.Busy,
             GlassPlant g => g.Busy,
             BufferRack r => r.Busy,
             _ => false
@@ -162,6 +164,8 @@ namespace Factory
                 case Vat v: return new Rates { light = v.Mixes ? working ? Balance.MixerLight : Balance.MixerIdle : working ? Balance.TankLight : Balance.TankIdle };
                 case Crossover x: return new Rates { light = working ? Balance.CrossLight[(int)x.kind] : Balance.CrossIdle };
                 case Turner _: return new Rates { light = working ? Balance.TurnerLight : Balance.TurnerIdle };
+                case Sorter _: return new Rates { light = working ? Balance.SorterLight : Balance.SorterIdle };
+                case Oval _: return new Rates { light = working ? Balance.OvalLight : Balance.OvalIdle, upkeep = Balance.OvalUpkeep };
                 case Checker _: return new Rates { light = working ? Balance.CheckerLight : Balance.CheckerIdle };
                 case Inspector _: return new Rates { light = working ? Balance.InspectorLight : Balance.InspectorIdle };
                 case GlassPlant g: return new Rates { light = working ? g.Cools ? Balance.CoolerLight : Balance.CrusherLight : Balance.PlantIdle, upkeep = Balance.PlantUpkeep };

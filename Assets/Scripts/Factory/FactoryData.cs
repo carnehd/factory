@@ -64,6 +64,10 @@ namespace Factory
         [Serializable] public sealed class CheckerData { public Vector2Int cell; public int rot, paid, id, sold, stocked, wrong; public bool current = true; public List<WantData> wants = new List<WantData>(); public string why, piece;
             /// <summary>Para onde vai cada saída, e o histórico: por objeto, 3 contas e o dinheiro de hoje e as mesmas do total; e 5 números por peça.</summary>
             public int[] to; public int day, next; public List<PieceData> kinds = new List<PieceData>(); public List<int> sums = new List<int>(), last = new List<int>(); public List<string> whys = new List<string>(); }
+        /// <summary>Um separador: as regras, quantas saíram por cada lado, a última peça com a regra que a apanhou, e as peças que já viu.</summary>
+        [Serializable] public sealed class OvalData { public Vector2Int cell; public int rot, length, paid, id; public List<OvalExit> exits = new List<OvalExit>(); }
+        [Serializable] public sealed class OvalExit { public Vector2Int at; public int dir, sent; public bool rest; public List<int> kinds = new List<int>(); }
+        [Serializable] public sealed class SorterData { public Vector2Int cell; public int rot, paid, id, rule = -1; public SorterRules rules = new SorterRules(); public int[] by; public string last; public List<PieceData> seen = new List<PieceData>(); }
         [Serializable] public sealed class PlantData { public Vector2Int cell; public int kind, rot, paid, made, id; public float sand, kilos; public List<HotData> parts = new List<HotData>(); }
         /// <summary>Uma peça num pulmão: a forma, a contar de 0 em shapes, e a prateleira e a fila. Com lane -1 vai no tapete dele, em z.</summary>
         [Serializable] public sealed class RackPart { public int s, shelf, lane; public float z, heat, share, twist; }
@@ -85,7 +89,7 @@ namespace Factory
         [Serializable] public sealed class TruckKindData { public int type, color; public List<FloorData> track = new List<FloorData>(); }
         [Serializable] public sealed class TruckData { public List<LoadData> loads = new List<LoadData>(); }
         /// <summary>Na primeira entrada, o que está na mesa vai em "dock", como antes.</summary>
-        [Serializable] public sealed class EntryData { public Vector2Int cell; public int rot, form, substance, paid, id, sent; public bool stopped; public List<LoadData> table = new List<LoadData>(); }
+        [Serializable] public sealed class EntryData { public Vector2Int cell; public int rot, form, substance, paid, id, sent; public bool stopped, open; public List<LoadData> table = new List<LoadData>(); }
         [Serializable] public sealed class OrderData { public string title; public int delivered, special, form, substance, quantity, price; public List<ToolStep> steps; }
 
         public int version;
@@ -192,6 +196,8 @@ namespace Factory
         public List<PlantData> plants = new List<PlantData>();
         public List<CheckerData> checkers = new List<CheckerData>();
         public List<RackData> racks = new List<RackData>();
+        public List<SorterData> sorters = new List<SorterData>();
+        public List<OvalData> ovals = new List<OvalData>();
 
         static LoadData Load(RawKind k, int count, int bay = -1, int paid = 0) => new LoadData { form = (int)k.form, substance = (int)k.substance, count = count, bay = bay, paid = paid };
         static bool Real<T>(int v) where T : Enum => Enum.IsDefined(typeof(T), v);
@@ -232,6 +238,8 @@ namespace Factory
                 else if (e is Inspector v) d.inspectors.Add(v.Data(v.cell));
                 else if (e is GlassPlant y) d.plants.Add(y.Data(y.cell));
                 else if (e is Checker k) d.checkers.Add(k.Data(k.cell));
+                else if (e is Oval oval) d.ovals.Add(oval.Data());
+                else if (e is Sorter sort) d.sorters.Add(sort.Data(sort.cell));
                 else if (e is BufferRack r) d.racks.Add(r.Data(r.cell));
                 else if (e is LiftStation l) d.lifts.Add(l.Data(l.origin));
                 else if (e is Shelf s) d.shelves.Add(new ShelfData { cell = s.origin, rot = s.rot, form = (int)s.kind.form, substance = (int)s.kind.substance, loads = Enumerable.Range(0, Shelf.Slots).Select(i => s.LoadAt(i)?.count ?? 0).ToArray(), id = s.id, least = s.least, endless = s.endless });
@@ -256,7 +264,7 @@ namespace Factory
             foreach (var s in g.dock.Stock()) d.dock.Add(Load(s.Key, s.Value));
             foreach (var e in w.docks)
             {
-                var n = new EntryData { cell = e.cell, rot = e.rot, form = (int)e.Wanted.form, substance = (int)e.Wanted.substance, paid = e.Refund, id = e.id, sent = e.Sent, stopped = e.Stopped };
+                var n = new EntryData { cell = e.cell, rot = e.rot, form = (int)e.Wanted.form, substance = (int)e.Wanted.substance, paid = e.Refund, id = e.id, sent = e.Sent, stopped = e.Stopped, open = e.open };
                 if (e != g.dock) foreach (var s in e.Stock()) n.table.Add(Load(s.Key, s.Value));
                 d.entries.Add(n);
             }
@@ -344,12 +352,18 @@ namespace Factory
                 s.id = Id(l.id);
                 g.grid.Add(s);
             });
+            foreach (var o in ovals ?? new List<OvalData>()) Try("tapete oval", () =>
+            {
+                Need(o.length >= Oval.Shortest && o.length <= Oval.Longest, "tamanho desconhecido");
+                Room(Oval.Footprint(o.cell, o.rot, o.length), FactoryGrid.Inside);
+                g.grid.Add(new Oval(o, g.world) { id = Id(o.id) });
+            });
             foreach (var e in (entries ?? new List<EntryData>()).Skip(1)) Try("entrada", () =>
             {
                 var kind = Kind(e.form, e.substance);
                 Need(FactoryGrid.Level(e.cell) == 0, "só há entradas no rés do chão");
                 Room(Dock.Footprint(e.cell, e.rot), FactoryGrid.Inside);
-                var made = g.PutDock(kind, e.cell, e.rot, Mathf.Max(1, e.paid), Id(e.id));
+                var made = g.PutDock(kind, e.cell, e.rot, Mathf.Max(1, e.paid), Id(e.id), e.open);
                 made.Sent = e.sent;
                 made.Halt(e.stopped);
                 foreach (var s in e.table ?? new List<LoadData>()) if (s.count > 0) Over(Kind(s.form, s.substance), made.Unload(Kind(s.form, s.substance), s.count));
@@ -407,6 +421,11 @@ namespace Factory
             {
                 Room(Checker.Footprint(k.cell, k.rot), FactoryGrid.Inside);
                 g.grid.Add(new Checker(k, k.cell, k.rot, g.world) { id = Id(k.id) });
+            });
+            foreach (var k in sorters ?? new List<SorterData>()) Try("separador", () =>
+            {
+                Room(Sorter.Footprint(k.cell, k.rot), FactoryGrid.Inside);
+                g.grid.Add(new Sorter(k, k.cell, k.rot, g.world) { id = Id(k.id) });
             });
             foreach (var r in racks ?? new List<RackData>()) Try("pulmão", () =>
             {

@@ -7,7 +7,7 @@ namespace Factory
     /// Entrada da linha. A empilhadora pousa 6 peças na mesa, as correntes levam-nas ao meio e saem uma a uma pelo
     /// pórtico. Cada entrada recebe um só material. A primeira é grátis e não se apaga; as outras compram-se.
     /// </summary>
-    public sealed class Dock : Entity, IEmitter
+    public sealed partial class Dock : Entity, IEmitter
     {
         /// <summary>Onde está numa fábrica nova, e a célula onde começa o tapete dela.</summary>
         public static readonly Vector2Int Home = new Vector2Int(1, 7), Out = new Vector2Int(2, 7);
@@ -64,7 +64,7 @@ namespace Factory
         /// <summary>Sítio onde a carga encosta à mesa.</summary>
         public Vector3 Edge => FactoryGrid.World(cell) - Dir.World(rot) * 1.55f;
         public float Facing => rot * 90;
-        public int Triangles => model.Triangles;
+        public int Triangles => model?.Triangles ?? 0;
 
         /// <summary>Peças que ainda estão na mesa, sem a que vai a sair.</summary>
         public int Count { get { int n = middle.Count; foreach (var s in lanes) foreach (var l in s) n += l.parts.Count; return n; } }
@@ -72,13 +72,17 @@ namespace Factory
         /// <summary>A primeira, no sítio do costume.</summary>
         public Dock(Transform parent) : this(parent, Home, 1) { }
 
-        public Dock(Transform parent, Vector2Int cell, int rot, int paid = 0)
+        public Dock(Transform parent, Vector2Int cell, int rot, int paid = 0, bool open = false)
         {
-            this.paid = paid;
-            go = new GameObject("Entrada");
+            (this.paid, this.open) = (paid, open);
+            go = new GameObject(open ? "Área de carga" : "Entrada");
             go.transform.SetParent(parent, false);
-            model = new RealEntry(go.transform);
-            Crowd.Thin(go.transform);
+            if (open) RealOval.Load(go.transform);
+            else
+            {
+                model = new RealEntry(go.transform);
+                Crowd.Thin(go.transform);
+            }
             Sit(cell, rot);
         }
 
@@ -124,17 +128,21 @@ namespace Factory
             Lights();
         }
 
-        void Lights() => model.Show(Stopped ? 2 : Count > 0 || leaving != null ? 0 : 1);
+        void Lights() => model?.Show(Stopped ? 2 : Count > 0 || leaving != null ? 0 : 1);
 
         /// <summary>O que este raio toca no quadro da entrada.</summary>
-        public RealEntry.Touch Hit(Ray ray, float slack, out float far) => model.Hit(ray, slack, out far);
+        public RealEntry.Touch Hit(Ray ray, float slack, out float far)
+        {
+            far = float.MaxValue;
+            return model == null ? RealEntry.Touch.None : model.Hit(ray, slack, out far);
+        }
 
         internal Vector3 StopWorld => model.StopWorld;
         internal Vector3 ScreenWorld => model.ScreenWorld;
 
         // ---------- Para os tapetes ----------
 
-        public bool EmitsTo(Vector2Int c, int dir) => dir == rot && c == OutCell;
+        public bool EmitsTo(Vector2Int c, int dir) => !open && dir == rot && c == OutCell;
         public override bool IsInput(Vector2Int c, int d) => false;
         public override bool CanEnter(Vector2Int c, int d) => false;
         public override void Reserve(PartItem i, Vector2Int c) { }
@@ -285,6 +293,7 @@ namespace Factory
 
         public override void Tick(float dt)
         {
+            if (open) { TickOpen(dt); return; }
             if (Stopped) { Draw(); return; }
             if (leaving == null && middle.Count == 0 && lanes[0].Count + lanes[1].Count == 0) { Draw(); return; }
             float step = Roll * dt;
@@ -372,6 +381,7 @@ namespace Factory
             if (!changed || drawn == Time.frameCount) return;
             drawn = Time.frameCount;
             changed = false;
+            if (open) { DrawOpen(); return; }
             for (int s = 0; s < 2; s++)
             {
                 foreach (var l in lanes[s]) foreach (var h in l.parts) Set(h, (s == 0 ? -1 : 1) * l.x, carry >= 0 && s == side ? raised * RealEntry.Rise : 0);

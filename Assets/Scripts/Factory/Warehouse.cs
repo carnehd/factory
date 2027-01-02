@@ -275,7 +275,7 @@ namespace Factory
         {
             if (trucks.Exists(f => !f.track.Any && f.Feeds)) return null;
             foreach (var d in docks)
-                if (!d.off && Reaches(d) && Stored(d.Wanted) > 0 && !trucks.Exists(f => f.Feeds && f.Serves(d.Stand) && shelves.Exists(s => s.Gives(d.Wanted) && s.Count > 0 && f.Serves(s))))
+                if (!d.open && !d.off && Reaches(d) && Stored(d.Wanted) > 0 && !trucks.Exists(f => f.Feeds && f.Serves(d.Stand) && shelves.Exists(s => s.Gives(d.Wanted) && s.Count > 0 && f.Serves(s))))
                     return $"Nenhum trajeto leva {RawLoad.Name(d.Wanted)} à {NameOf(d).ToLower()}. Desenha-o até lá.";
             for (int i = 0; i < Yard.Bays; i++)
                 if (yard.CanPick(i) && yard.LoadAt(i).kind is var k && RoomFor(k, Vector3.zero) != null && !trucks.Exists(f => f.Works && Links(f, k)))
@@ -368,23 +368,29 @@ namespace Factory
 
         // ---------- Entradas ----------
 
-        public string NameOf(Dock d) => docks.Count == 1 ? "Entrada" : "Entrada " + (docks.IndexOf(d) + 1);
+        public string NameOf(Dock d)
+        {
+            var same = docks.FindAll(o => o.open == d.open);
+            string name = d.open ? "Área de carga" : "Entrada";
+            return same.Count == 1 ? name : name + " " + (same.IndexOf(d) + 1);
+        }
 
         /// <summary>Porque é que uma entrada não pode ficar aqui, ou null se pode. old = a que se está a mudar.</summary>
-        public string RefuseDock(Vector2Int cell, int rot, Dock old = null)
+        public string RefuseDock(Vector2Int cell, int rot, Dock old = null, bool open = false)
         {
             moving = old;
-            string no = NoDock(cell, rot);
+            string no = NoDock(cell, rot, old?.open ?? open);
             moving = null;
             extra.Clear();
             return no;
         }
 
-        string NoDock(Vector2Int cell, int rot)
+        string NoDock(Vector2Int cell, int rot, bool open)
         {
             if (FactoryGrid.Level(cell) != 0) return "As entradas ficam só no rés do chão.";
             var cells = Dock.Footprint(cell, rot);
-            if (cells.Exists(c => !FactoryGrid.Inside(c) || Taken(c))) return "Aqui não cabe. A entrada ocupa 3 por 2 células livres.";
+            if (cells.Exists(c => !FactoryGrid.Inside(c) || Taken(c))) return $"Aqui não cabe. A {(open ? "área de carga" : "entrada")} ocupa 3 por 2 células livres.";
+            if (open && !(grid[cell + Dir.Cell(rot)] is Oval o && o.Fits(cell + Dir.Cell(rot), rot))) return "Encosta a área de carga a um lado direito de um tapete oval.";
             if (!FactoryGrid.Inside(cell + Dir.Cell(rot))) return "À frente tem de haver lugar para um tapete.";
             if (Dock.Aisle(cell, rot).Exists(c => !Walk(c))) return "Falta espaço atrás: a empilhadora precisa de 3 por 3 células livres.";
             if (cells.Exists(KeepClearOfOthers)) return "Aqui tapava o caminho até outra entrada.";
@@ -393,6 +399,17 @@ namespace Factory
             var now = Flood();
             if (!now.Contains(Dock.StandAt(cell, rot))) return "Daqui ao armazém não há caminho livre para a empilhadora.";
             return StillOpen(now) ? null : "Aqui fechava o caminho até outra entrada.";
+        }
+
+        /// <summary>Porque é que uma coisa grande não pode ficar nestas células, por causa das empilhadoras, ou null.</summary>
+        public string RefuseSpace(List<Vector2Int> cells)
+        {
+            if (cells.Exists(KeepClear)) return "Aqui tapava o caminho das empilhadoras.";
+            if (cells.Exists(c => trucks.Exists(f => f.Uses(c)))) return "Vem aí uma empilhadora. Espera que ela passe.";
+            extra.UnionWith(cells);
+            bool open = StillOpen(Flood());
+            extra.Clear();
+            return open ? null : "Aqui fechava o caminho das empilhadoras.";
         }
 
         bool KeepClearOfOthers(Vector2Int c) => docks.Exists(d => d != moving && Dock.Aisle(d.cell, d.rot).Contains(c));
@@ -422,6 +439,7 @@ namespace Factory
             int Has(Dock d) => d.Count + Coming(d) * LoadSize;
             foreach (var d in docks)
             {
+                if (d.open && !d.Ask(from, who)) continue;
                 // Com a estante ao lado, uma só chega: as duas no mesmo corredor atrapalhavam-se.
                 if (Coming(d) > 0 && (StockOf(d.Wanted, from, who)?.go.transform.position - d.StandWorld)?.magnitude < 9) continue;
                 if (d.off || d.Stopped || Has(d) > low || !Reaches(d) || !who.Serves(d.Stand) || StockOf(d.Wanted, from, who) == null) continue;

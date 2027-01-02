@@ -40,7 +40,7 @@ namespace Factory
                 if (game.Driving || game.Walking || game.Serving) return true;
                 var b = game.build;
                 if (b == null) return false;
-                return b.Mode == BuildMode.Shelf || b.Mode == BuildMode.Route || b.Mode == BuildMode.Dock || (b.Mode == BuildMode.Space && b.SpaceStore)
+                return b.Mode == BuildMode.Shelf || b.Mode == BuildMode.Route || b.Mode == BuildMode.Dock || b.Mode == BuildMode.Load || (b.Mode == BuildMode.Space && b.SpaceStore)
                     || b.Moving is Shelf || b.Moving is Dock || game.hud?.Shown is Shelf;
             }
         }

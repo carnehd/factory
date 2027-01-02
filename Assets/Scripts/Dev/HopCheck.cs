@@ -270,7 +270,8 @@ namespace Factory
             g.PlaceBin(C(7, 11), 0);
             g.rig.LookAt(new Vector3(7, 0.6f, 6), 11, 20, 45);
             yield return Wait(0.6f);
-            if (!Seen(Root.Q("cross-hop"))) yield return ClickUi("bar-belts");
+            yield return ClickUi("bar-belts");
+            yield return ClickUi("belt-tab-2");
             yield return Wait(0.3f);
             Shot("faixa");
             yield return Wait(0.2f);

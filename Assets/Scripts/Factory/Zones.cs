@@ -256,7 +256,7 @@ namespace Factory
         }
 
         public void Show(ZoneData z) { Hide(z); shown[z] = Draw(z, game.world); }
-        void Show(MarkData m) { Hide(m); shown[m] = Draw(m, game.world); }
+        internal void Show(MarkData m) { Hide(m); shown[m] = Draw(m, game.world); }
 
         bool Hole(int level, Vector2Int cell) => level > 0 && (game.grid[FactoryGrid.On(level, cell)] is LiftStation || game.grid[FactoryGrid.On(level, cell)] is BufferRack r && r.Pierces(level));
 
@@ -372,15 +372,48 @@ namespace Factory
             return best < 0 ? text : text.Substring(0, best) + "\n" + text.Substring(best + 1);
         }
 
+        const float PostHigh = 0.46f, PostUp = 1.12f;
+        static Stencil.Art PostArt(MarkData m, out float text, out float wide)
+        {
+            var art = Stencil.Text(Wrapped(string.IsNullOrWhiteSpace(m.text) ? "Aviso" : m.text.Trim()));
+            text = Mathf.Min(PostHigh - 0.06f, 1.3f / art.aspect);
+            wide = Mathf.Max(0.5f, text * art.aspect + 0.12f);
+            return art;
+        }
+
+        /// <summary>Os cantos da chapa de uma placa de pé, com o meio no chão em baixo dela e virada como ela.</summary>
+        internal static (Vector3 foot, Quaternion turn, Vector3 low, Vector3 high) PostBox(MarkData m)
+        {
+            PostArt(m, out _, out float wide);
+            return (new Vector3(m.at.x - 0.5f, m.level * Lift.LevelHeight, m.at.y - 0.5f), Dir.Yaw(m.rot), new Vector3(-wide / 2 - 0.03f, PostUp - PostHigh / 2 - 0.03f, -0.05f), new Vector3(wide / 2 + 0.03f, PostUp + PostHigh / 2 + 0.03f, 0.05f));
+        }
+
+        /// <summary>A placa de pé em que este raio bate primeiro, na chapa ou no poste, ou null.</summary>
+        public MarkData PostAt(Ray ray, int level, out float far)
+        {
+            MarkData best = null;
+            far = float.MaxValue;
+            foreach (var m in marks)
+            {
+                if (m.Kind != MarkKind.Placa || m.level != level) continue;
+                var (foot, turn, low, high) = PostBox(m);
+                var back = Quaternion.Inverse(turn);
+                var r = new Ray(back * (ray.origin - foot), back * ray.direction);
+                var plate = new Bounds((low + high) / 2, high - low);
+                var pole = new Bounds(new Vector3(0, low.y / 2, 0), new Vector3(0.16f, low.y, 0.16f));
+                if (plate.IntersectRay(r, out float d) | pole.IntersectRay(r, out float e)) { d = Mathf.Min(plate.IntersectRay(r) ? d : far, pole.IntersectRay(r) ? e : far); if (d < far) (best, far) = (m, d); }
+            }
+            return best;
+        }
+
         static void Post(MarkData m, Transform parent)
         {
-            const float high = 0.46f, y = 1.12f;
+            const float high = PostHigh, y = PostUp;
             var root = new GameObject("Placa de pé").transform;
             root.SetParent(parent, false);
             root.localPosition = new Vector3(m.at.x - 0.5f, 0, m.at.y - 0.5f);
             root.localRotation = Dir.Yaw(m.rot);
-            var art = Stencil.Text(Wrapped(string.IsNullOrWhiteSpace(m.text) ? "Aviso" : m.text.Trim()));
-            float text = Mathf.Min(high - 0.06f, 1.3f / art.aspect), wide = Mathf.Max(0.5f, text * art.aspect + 0.12f);
+            var art = PostArt(m, out float text, out float wide);
             var k = new Kit();
             k.Cyl(Vector3.zero, 0.15f, 0.13f, 0.03f, 16, Pal.Charcoal);
             k.Rod(new Vector3(0, 0.02f, 0), new Vector3(0, y + high / 2 - 0.04f, 0), 0.022f, 10, Pal.Steel);
