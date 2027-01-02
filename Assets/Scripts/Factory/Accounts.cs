@@ -138,7 +138,7 @@ namespace Factory
 
         internal static bool Working(Entity e) => e switch
         {
-            Machine m => !m.Serving && !m.Core.Empty && !m.Core.Blocked && !m.Core.Waiting && !m.Core.WaitingFirst,
+            Machine m => !m.Serving && !m.Core.Empty && !m.Core.Blocked && !m.Core.Dry && !m.Core.Waiting && !m.Core.WaitingFirst,
             Belt b => b.occupant != null || b.inside != null,
             LiftStation l => l.Carrying > 0,
             Pump p => p.Feeds > 0,

@@ -48,7 +48,8 @@ namespace Factory
         [Serializable] public sealed class TubeData { public Vector2Int cell; public int kind, links, at; /* A válvula: 0 não tem; senão, os lados ligados mais 1. */ public int valve; }
         [Serializable] public sealed class VatData { public Vector2Int cell; public int kind, rot, ink, recipe, paid, id; public bool closed; /* Os litros mais 1; 0 é de um ficheiro de antes, em que estava sempre cheio. */ public float fill; }
         [Serializable] public sealed class CrossData { public Vector2Int cell; public int kind, rot, paid, made, id, decks; }
-        [Serializable] public sealed class PumpData { public Vector2Int cell; public int rot, ink, paid, id; }
+        /// <summary>used são os litros que já faltam no tambor: uma fábrica guardada antes de a tinta se gastar abre com as bombas cheias.</summary>
+        [Serializable] public sealed class PumpData { public Vector2Int cell; public int rot, ink, paid, id; public float used; }
         [Serializable] public sealed class BinData { public Vector2Int cell; public int rot, paid, gone, id; }
         [Serializable] public sealed class TurnerData { public Vector2Int cell; public int rot, turns, paid, made, id; }
         /// <summary>Uma peça que passou numa inspeção: a forma, em texto, e a que pedido corresponde.</summary>
@@ -239,7 +240,7 @@ namespace Factory
                     if (i < 0) { i = d.designs.Count; d.designs.Add(m.bp); }
                     d.machines.Add(new MachineData { cell = m.center, rot = m.rot, design = i, paid = m.Paid, made = m.Made, id = m.id, tap = m.Chosen + 1, arm = m.Arm, drive = m.Drive, oil = m.oil + 1, eye = m.eye + 1, caught = m.caught, clamp = m.clamp, grain = m.grain?.Stock ?? 0, levels = (int[])m.levels.Clone(), aside = m.aside, wear = (float[])m.wear.Clone(), passed = Passed(m.Core, d.seen, texts) });
                 }
-                else if (e is Pump p) d.pumps.Add(new PumpData { cell = p.cell, rot = p.rot, ink = p.Ink, paid = p.Refund, id = p.id });
+                else if (e is Pump p) d.pumps.Add(new PumpData { cell = p.cell, rot = p.rot, ink = p.Ink, paid = p.Paid, id = p.id, used = p.Used });
                 else if (e is Crossover x) d.crosses.Add(new CrossData { cell = x.cell, kind = (int)x.kind, rot = x.rot, paid = x.Refund, made = x.Made, id = x.id, decks = x.Hops ? x.decks : 0 });
                 else if (e is Vat q) d.vats.Add(new VatData { cell = q.cell, kind = (int)q.kind, rot = q.rot, ink = q.Ink + 1, recipe = q.Recipe + 1, closed = q.Closed, paid = q.Refund, id = q.id, fill = q.Mixes ? 0 : q.Litres + 1 });
                 else if (e is Bin t) d.bins.Add(new BinData { cell = t.cell, rot = t.rot, paid = t.Refund, gone = t.Gone, id = t.id });
@@ -401,7 +402,7 @@ namespace Factory
             foreach (var p in pumps ?? new List<PumpData>()) Try("bomba de tinta", () =>
             {
                 Room(new[] { p.cell }, FactoryGrid.Inside);
-                g.grid.Add(new Pump(Mathf.Max(0, p.ink), p.cell, p.rot, g.world, Mathf.Max(0, p.paid)) { id = Id(p.id) });
+                g.grid.Add(new Pump(Mathf.Max(0, p.ink), p.cell, p.rot, g.world, Mathf.Max(0, p.paid), p.used) { id = Id(p.id) });
             });
             foreach (var x in crosses ?? new List<CrossData>()) Try("cruzamento de tapetes", () =>
             {

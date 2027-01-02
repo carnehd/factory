@@ -97,7 +97,7 @@ namespace Factory.Dev
             tubes = G.tubes;
             (m, pump) = (Cabin, ThePump);
             Check(Sheet() == sheet, "volta a abrir igual: " + Difference(sheet, Sheet()));
-            Check(m.Thirst == null && m.bp.steps[0].color == 3 && pump.Ink == 3 && pump.Refund == Balance.PumpPrice, "com a cor do tubo e o preço da bomba");
+            Check(m.Thirst == null && m.bp.steps[0].color == 3 && pump.Ink == 3 && pump.Paid == Balance.PumpPrice, "com a cor do tubo e o preço da bomba");
 
             // Um ramal que se tira.
             money = G.Money;
@@ -253,8 +253,10 @@ namespace Factory.Dev
 
             // Pagar.
             money = G.Money;
-            foreach (var p in G.grid.entities.OfType<Pump>().ToList()) G.RemoveEntity(p);
-            Check(G.Money == money + 2 * Balance.PumpPrice && Cabin.Thirst != null, "apagar a bomba devolve o preço e deixa a cabine sem tinta");
+            var pumps = G.grid.entities.OfType<Pump>().ToList();
+            int worth = pumps.Sum(p => p.Refund);
+            foreach (var p in pumps) G.RemoveEntity(p);
+            Check(pumps.Count == 2 && G.Money == money + worth && Cabin.Thirst != null, "apagar a bomba devolve o preço, sem a tinta gasta, e deixa a cabine sem tinta");
             SetMoney(5);
             Check(!G.PlaceTube(Way(C(2, 10), C(4, 10)), soft) && G.Money == 5 && tubes.At(C(2, 10)) == null, "sem dinheiro para o tubo todo, não põe nada");
             Check(G.PlacePump(0, C(2, 12), 0) == null && G.Money == 5, "nem a bomba");

@@ -618,9 +618,9 @@ namespace Factory
                     result = Processor.ApplyCached(main.Shape, bp.steps[0]);
                     // Uma caixa de areia não se pinta: passa e segue. As outras esperam aqui, se a tinta tiver acabado.
                     swapped = result.missed;
-                    dry = !swapped && !host.Wet(result.main);
+                    dry = !swapped && !inked && !host.Wet(result.main);
                     entering = dry;
-                    if (!swapped && !dry) booth.Begin(main);
+                    if (!swapped && !dry) { inked = true; booth.Begin(main); }
                 }
             }
             if (main != null && !entering)
@@ -628,6 +628,7 @@ namespace Factory
                 if (!swapped && booth.Done)
                 {
                     swapped = true;
+                    inked = false;
                     booth.Finish();
                     main.SetShape(result.main);
                 }
@@ -646,6 +647,9 @@ namespace Factory
         }
         /// <summary>Só na cabine: a peça está à espera de tinta.</summary>
         bool dry;
+        public bool Dry => dry && entering;
+        /// <summary>A tinta desta peça já foi gasta. Vai no ficheiro, para uma pintura a meio não a gastar outra vez ao abrir.</summary>
+        bool inked;
 
         /// <summary>Só na cabine de pintura: a peça seguinte já sai com a cor nova.</summary>
         public void Recolour(MachineBlueprint to)
@@ -867,7 +871,7 @@ namespace Factory
             if (main != null)
                 to.Add(picker != null && entering ? new Moving { item = main, a = 0 }
                     : entering ? new Moving { item = main, a = -1, x = t }
-                    : booth != null ? new Moving { item = main, a = swapped ? 1 : 0, at = main.t.localPosition }
+                    : booth != null ? new Moving { item = main, a = swapped ? 1 : 0, b = inked ? 1 : 0, at = main.t.localPosition }
                     : joins ? new Moving { item = main, shape = joint.main, a = 1 }
                     : new Moving { item = main, a = swapped ? step + 1 : step });
             if (second != null) to.Add(new Moving { item = second, spot = 1, x = secondT, at = secondFrom });
@@ -893,6 +897,7 @@ namespace Factory
                     if (f.a < 0 || booth != null && f.a == 0)
                     {
                         // Na cabine, a que estava a ser pintada volta a ficar debaixo da pistola, por pintar.
+                        inked = booth != null && f.a == 0 && f.b == 1;
                         (entering, step, t) = (true, 0, f.a < 0 ? f.x : Booth.Spot + Edge);
                         item.t.localPosition = middle + Vector3.forward * (booth != null ? t - Edge : Mathf.Min(0, t - Edge));
                         return;

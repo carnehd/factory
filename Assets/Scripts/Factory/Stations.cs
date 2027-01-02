@@ -189,9 +189,14 @@ namespace Factory
         internal int free = -1;
 
         /// <summary>Porque é que a cabine não pode pintar, ou null.</summary>
-        public string Thirst => !bp.IsBooth ? null : Piped == 0 ? "Falta o tubo de tinta" : Chosen < 0 ? "Escolhe a cor" : inks[Chosen] >= 0 ? null : Drained ? "Acabou a tinta do depósito" : "À espera da tinta";
+        public string Thirst => !bp.IsBooth ? null : Piped == 0 ? "Falta o tubo de tinta" : Chosen < 0 ? "Escolhe a cor" : inks[Chosen] >= 0 ? null : DryPump != null ? "Acabou a tinta da bomba" : Drained ? "Acabou a tinta do depósito" : "À espera da tinta";
         /// <summary>O tubo escolhido vem de um depósito que ficou sem tinta.</summary>
         public bool Drained => tap?.giver is Vat { Mixes: false, Ink: >= 0, Litres: <= 0 };
+
+        /// <summary>A bomba que ficou sem tinta e por isso deixa esta cabine parada, ou null.</summary>
+        public Pump DryPump => bp.IsBooth && Chosen >= 0 && inks[Chosen] < 0 ? Game.I.tubes.DryPump(tap) : null;
+        /// <summary>Está parada por falta de tinta ou de tubo, sem nenhuma peça a ser pintada.</summary>
+        public bool Thirsty => Thirst != null && (core.Empty || core.Dry);
 
         /// <param name="now">O tubo de cada entrada, ou null.</param>
         internal void Feed(Tube[] now)

@@ -271,7 +271,7 @@ namespace Factory
         /// <summary>O que falta dizer sobre uma máquina parada, ou "".</summary>
         string WhyOf(Machine m) =>
             m.off ? m.eyeStopped ? "A câmara viu uma peça errada. Liga a máquina para a deixares passar." : ""
-            : m.Thirst != null && m.Core.Empty ? m.Piped == 0 ? "Puxa um tubo de uma bomba até à cabine." : m.Chosen < 0 ? "Tem mais do que um tubo: escolhe em Cor." : m.Drained ? "Clica no depósito e em Encher." : "O tubo ainda vem vazio."
+            : m.Thirsty ? m.DryPump != null ? "Clica na bomba e carrega em Encher." : m.Piped == 0 ? "Puxa um tubo de uma bomba até à cabine." : m.Chosen < 0 ? "Tem mais do que um tubo: escolhe em Cor." : m.Drained ? "Clica no depósito e em Encher." : "O tubo ainda vem vazio."
             : (m.Core.Far ?? m.Refusing) is string far && far.StartsWith("o braço") ? $"{Capital(far)}. {m.ArmFix}"
             : m.Refusing is string big ? $"Está uma peça parada à entrada: {big}."
             : m.Drying > 0 && m.Core.Empty ? $"A peça que está à entrada ainda tem a tinta molhada. Seca ao ar em {Mathf.CeilToInt(m.Drying)} s. Um túnel de secagem antes desta máquina é mais rápido."

@@ -105,6 +105,8 @@ namespace Factory
         /// <summary>O que leva um depósito, em litros, o preço de cada litro, e quantos lhe chegam por segundo de um tubo.</summary>
         public const int TankLitres = 100, InkPrice = 1;
         public const float TankFlow = 2;
+        /// <summary>Litros que leva o tambor de uma bomba. Uma bomba nova já vem cheia.</summary>
+        public const float DrumLitres = 200;
         /// <summary>Litros de tinta por cada metro quadrado de peça.</summary>
         public const float InkPerArea = 0.15f;
         /// <summary>Luz de uma bomba ligada a uma cabine, e de uma que não está ligada a nenhuma.</summary>

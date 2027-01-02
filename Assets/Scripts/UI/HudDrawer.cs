@@ -144,7 +144,7 @@ namespace Factory
                 if (state.kind != "no") continue;
                 problems.Add(new Problem
                 {
-                    e = e, name = NameOf(e), why = state.text, go = () => GoTo(e),
+                    e = e, name = NameOf(e), why = state.text, go = () => GoTo(e is Machine { DryPump: Pump dry } ? dry : e),
                     order = e is Shelf s ? s.kind : e is Dock { open: false } d && w.Reaches(d) && w.HasShelf(d.Wanted) && w.Stored(d.Wanted) + w.Outside(d.Wanted) == 0 ? d.Wanted : (RawKind?)null
                 });
             }

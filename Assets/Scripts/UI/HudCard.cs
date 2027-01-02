@@ -64,7 +64,7 @@ namespace Factory
             : m.off ? m.eyeStopped ? ("no", "warn", "Parada: peça errada") : ("hm", "pause", "Desligada")
             : m.Core.Plastic?.Skipped is string bad ? ("no", "warn", "Este molde não faz a peça")
             : m.Starved ? m.grain.Trouble is string none ? ("no", "warn", none) : ("hm", "truck", m.bp.Winds ? "À espera de fio" : "À espera de grão")
-            : m.Thirst is string dry && m.Core.Empty ? (m.Chosen < 0 ? "no" : "hm", m.Chosen < 0 ? "warn" : "pause", dry)
+            : m.Thirsty ? m.Chosen < 0 || m.DryPump != null ? ("no", "warn", m.Thirst) : ("hm", "pause", m.Thirst)
             : m.Refusing is string far && far.StartsWith("o braço") || m.Core.Far != null ? ("no", "warn", (m.Core.Far ?? m.Refusing).Contains("ao cimo") ? "Peça alta demais para o braço" : "O braço não chega")
             : m.Refusing != null ? ("no", "warn", m.bp.IsBooth ? "A peça não cabe" : m.bp.IsGlass || m.Refusing.Contains("ventosas") || m.Refusing.Contains("íman") ? "A peça não serve" : "Material errado")
             : m.Drying > 0 && m.Core.Empty ? ("hm", "drop", $"A tinta ainda está molhada: {Mathf.CeilToInt(m.Drying)} s")
@@ -170,8 +170,7 @@ namespace Factory
         (string kind, string icon, string text) StateOf(Pump p)
         {
             if (!(game.tubes.At(p.cell) is Tube t)) return ("hm", "pause", "Falta o tubo");
-            int n = game.tubes.Net(t).Count;
-            return p.Feeds == 0 ? ("hm", "pause", "O tubo não chega a uma cabine") : ("ok", "play", $"{Paints.Name(p.Ink)}, {n} células de tubo");
+            return p.Litres <= 0 ? ("no", "warn", "Acabou a tinta: " + Paints.Name(p.Ink).ToLower()) : p.Feeds == 0 ? ("hm", "pause", "O tubo não chega a uma cabine") : ("ok", "play", $"{Paints.Name(p.Ink)}, {Ui.Litres(p.Litres)} de {Ui.Litres(Balance.DrumLitres)}");
         }
 
         static (string kind, string icon, string text) StateOf(LiftStation l) =>
@@ -409,8 +408,9 @@ namespace Factory
                     Move();
                 }
                 else if (e is Delivery) Move();
-                else if (e is Pump)
+                else if (e is Pump pump)
                 {
+                    Add("fill", "coin", "Encher", () => { game.FillPump(pump); RefreshRing(true); });
                     Add("colour", "drop", "Cor", () => OpenStrip(strip == Strip.Pump ? Strip.None : Strip.Pump, true));
                     Add("tube", "route", "Puxar tubo", () => game.build.StartTube(TubeTool.Pôr, game.build.TubeKind));
                     Move();
