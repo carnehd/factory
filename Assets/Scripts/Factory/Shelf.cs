@@ -39,6 +39,8 @@ namespace Factory
             this.endless = endless;
             this.origin = origin;
             this.rot = rot & 3;
+            // O cobre não vem em cubos: mostra um molho de varões, chapas e fio.
+            if (kind.substance == Substance.Cobre) (shows[0], shows[1], shows[2], shows[3]) = (RawForm.Varão, RawForm.Varão, RawForm.Chapa, RawForm.Rolo);
             cells.AddRange(Footprint(origin, rot));
             go = new GameObject("Estante de " + RawLoad.Name(kind));
             go.transform.SetParent(parent, false);
@@ -140,6 +142,20 @@ namespace Factory
             var l = loads[slot];
             loads[slot] = null;
             return l;
+        }
+
+        /// <summary>Tira só uma peça de uma carga, numa palete só dela. O resto fica na estante.</summary>
+        internal RawLoad TakeOne(int slot)
+        {
+            var l = loads[slot];
+            if (l == null || l.count < 2) return Take(slot);
+            var one = new RawLoad(l.kind, 1, go.transform);
+            one.t.localPosition = SlotAt(slot);
+            bool held = busy[slot];
+            Put(slot, new RawLoad(l.kind, l.count - 1, go.transform));
+            busy[slot] = held;
+            l.Destroy();
+            return one;
         }
 
         /// <summary>Guarda peças soltas, primeiro nas cargas incompletas. Devolve as que não couberam.</summary>

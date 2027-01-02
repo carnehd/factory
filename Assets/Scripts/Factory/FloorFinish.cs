@@ -24,11 +24,11 @@ namespace Factory
         public static readonly FloorFinish[] All =
         {
             new FloorFinish("Betão gasto", "FloorWorn", 8, true, 0, "Juntas cortadas e esbeiçadas, fissuras, óleo e marcas de pneus. Quase não brilha.", "O chão com que a fábrica começa."),
-            new FloorFinish("Betão polido", "FloorPolished", 8, true, 0, "Liso, com a pedra do betão à vista. Reflete as máquinas e a luz do teto.", "Primeira melhoria: claro e limpo."),
-            new FloorFinish("Resina cinza", "FloorResin", 4, true, 1, "Sem juntas e muito brilhante, com faixas amarelas a marcar o corredor e as máquinas.", "Montagem e trabalho de precisão."),
+            new FloorFinish("Betão polido", "FloorPolished", 8, true, 0, "Liso, com a pedra do betão à vista e um brilho suave.", "Primeira melhoria: claro e limpo."),
+            new FloorFinish("Resina cinza", "FloorResin", 4, true, 1, "Sem juntas e acetinada, com faixas amarelas a marcar o corredor e as máquinas.", "Montagem e trabalho de precisão."),
             new FloorFinish("Resina verde", "FloorResin", 4, true, 2, "Verde nas zonas de trabalho e cinza no corredor, com faixas brancas e amarelas.", "Separa pela cor as zonas da fábrica."),
             new FloorFinish("Blocos de madeira", "FloorWood", 4, false, 0, "Blocos ao alto, oleados, com os anéis da madeira à vista. As peças que caem não se estragam.", "Zona de madeira ou de peças pesadas."),
-            new FloorFinish("Chão reforçado", "FloorSteel", 4, false, 0, "Chapas aparafusadas com relevo antiderrapante, gastas e brilhantes no topo.", "Níveis de cima, rampas e cais.")
+            new FloorFinish("Chão reforçado", "FloorSteel", 4, false, 0, "Chapas aparafusadas com relevo antiderrapante, gastas no topo.", "Níveis de cima, rampas e cais.")
         };
 
         static readonly Color Grey = new Color(0.60f, 0.62f, 0.635f), Green = new Color(0.36f, 0.49f, 0.39f), Yellow = new Color(0.95f, 0.71f, 0.10f), White = new Color(0.93f, 0.93f, 0.90f);
@@ -191,8 +191,10 @@ namespace Factory
             int me = System.Array.IndexOf(All, this);
             var map = new int[w, h];
             for (int x = 0; x < w; x++) for (int z = 0; z < h; z++) map[x, z] = painted > 0 && (x == w - 1 || z == 0) ? 0 : me;
-            var edge = new Rect(0.25f, 0.3f, w - 0.65f, h - 0.3f);
-            LayZones(map, me, Vector2Int.zero, edge, new List<Rect>(), parent);
+            // O betão gasto mostra-se onde as juntas se cruzam e há fissuras: é o que o distingue do polido.
+            var at = me == 0 ? new Vector2Int(2, 2) : Vector2Int.zero;
+            var edge = new Rect(at.x + 0.25f, at.y + 0.3f, w - 0.65f, h - 0.3f);
+            LayZones(map, me, at, edge, new List<Rect>(), parent);
             if (painted > 0) All[0].LayZones(map, 0, Vector2Int.zero, edge, new List<Rect>(), parent);
         }
 
@@ -261,8 +263,8 @@ namespace Factory
     /// </summary>
     public sealed class FloorMirror
     {
-        static readonly int map = Shader.PropertyToID("_FloorMirrorMap"), size = Shader.PropertyToID("_FloorMirrorSize");
-        /// <summary>Camada das claraboias e vigas, que só se veem no reflexo.</summary>
+        static readonly int map = Shader.PropertyToID("_FloorMirrorMap"), size = Shader.PropertyToID("_FloorMirrorSize"), pass = Shader.PropertyToID("_MirrorPass");
+        /// <summary>Camada das claraboias e vigas, que só se veem nos reflexos dos metais.</summary>
         public const int Ceiling = 30;
         /// <summary>Camada da luz das janelas: só a veem o chão polido e os metais. Quem joga vê o céu pelo vidro.</summary>
         public const int Daylight = 28;
@@ -284,7 +286,7 @@ namespace Factory
             cam.depth = main.depth - 10;
             cam.clearFlags = CameraClearFlags.SolidColor;
             cam.backgroundColor = Color.clear;
-            cam.cullingMask = main.cullingMask | 1 << Ceiling | 1 << Daylight;
+            cam.cullingMask = Near(main.cullingMask);
             cam.allowMSAA = false;
             var data = cam.gameObject.AddComponent<UniversalAdditionalCameraData>();
             data.renderPostProcessing = false;
@@ -292,10 +294,16 @@ namespace Factory
             // Obrigavam a desenhar as sombras outra vez, e num reflexo desfocado mal se notam.
             data.renderShadows = false;
             data.requiresDepthOption = CameraOverrideOption.Off;
-            RenderPipelineManager.beginCameraRendering += (_, c) => { if (c == cam) { Extras(false); Rough(true); } };
-            RenderPipelineManager.endCameraRendering += (_, c) => { if (c == cam) { Extras(true); Rough(false); } };
+            RenderPipelineManager.beginCameraRendering += (_, c) => { if (c == cam) { Extras(false); Rough(true); Shader.SetGlobalVector(pass, new Vector4(1, this.height)); } };
+            RenderPipelineManager.endCameraRendering += (_, c) => { if (c == cam) { Extras(true); Rough(false); Shader.SetGlobalVector(pass, Vector4.zero); } };
             Set(false);
         }
+
+        /// <summary>
+        /// O teto e a luz das janelas ficam de fora: estão longe do chão, e um chão a sério só devolve deles uma claridade espalhada, que já
+        /// vem da fotografia da sala (RoomLight). Vistos ao espelho eram manchas brancas, e de cima nem há teto que as explique.
+        /// </summary>
+        static int Near(int mask) => mask & ~(1 << Ceiling | 1 << Daylight | 1 << Overhead.Layer);
 
         static float bias;
         /// <summary>O reflexo é desfocado: com muitas máquinas chegam-lhe as versões de longe.</summary>
@@ -370,7 +378,7 @@ namespace Factory
             }
             Shader.SetGlobalTexture(map, rt);
             Shader.SetGlobalVector(size, new Vector4(1f / w, 1f / h, 1, height));
-            int mask = main.cullingMask | 1 << Ceiling | 1 << Daylight;
+            int mask = Near(main.cullingMask);
             // Os níveis por baixo deste não se podem refletir nele.
             for (int l = Mathf.RoundToInt(height / Lift.LevelHeight) - 1; l > 0; l--) mask &= ~(1 << FactoryGrid.Layer(l));
             cam.cullingMask = mask;

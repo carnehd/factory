@@ -3,10 +3,10 @@ using UnityEngine;
 namespace Factory
 {
     /// <summary>Com que é que o braço de juntar pega na peça 2. Vai em número para o ficheiro: os novos entram no fim.</summary>
-    public enum Claw { Dedos, Ventosas, Íman }
+    public enum Claw { Dedos, Ventosas, Íman, Macia }
 
     /// <summary>
-    /// As garras que pegam por cima: ventosas para faces planas e lisas, e íman para ferro. Escolhem-se ao criar a máquina de juntar e ficam
+    /// As garras que pegam por cima: ventosas para faces planas e lisas, íman para ferro, e a pinça macia para vidro de qualquer forma. Escolhem-se ao criar a máquina de juntar e ficam
     /// com ela. São mais rápidas do que os dedos, mas só pegam no que conseguem segurar.
     /// </summary>
     public static class Claws
@@ -17,20 +17,48 @@ namespace Factory
         /// <summary>Altura livre de que a garra precisa por cima da peça.</summary>
         const float High = 0.45f;
 
-        public static float Length(Claw c) => c == Claw.Ventosas ? RealGrab.CupLen : RealGrab.MagLen;
+        public static float Length(Claw c) => c == Claw.Macia ? RealEnds.SoftLen : c == Claw.Ventosas ? RealGrab.CupLen : RealGrab.MagLen;
         /// <summary>Quanto demoram os movimentos do braço, a contar com os dedos.</summary>
-        public static float Pace(Claw c) => c switch { Claw.Ventosas => 0.8f, Claw.Íman => 0.6f, _ => 1 };
-        public static int Cost(Claw c) => c switch { Claw.Ventosas => 60, Claw.Íman => 80, _ => 0 };
+        public static float Pace(Claw c) => c switch { Claw.Ventosas => 0.8f, Claw.Íman => 0.6f, Claw.Macia => 0.7f, _ => 1 };
+        public static int Cost(Claw c) => c switch { Claw.Ventosas => 60, Claw.Íman => 80, Claw.Macia => 70, _ => 0 };
         /// <summary>A face de que as ventosas precisam, para se dizer.</summary>
         public static string CupFace => $"{Mathf.Round(200 * (CupX + CupR)):0} por {Mathf.Round(200 * (CupZ + CupR)):0} cm";
-        public static string Name(Claw c) => c switch { Claw.Ventosas => "Ventosas", Claw.Íman => "Íman", _ => "Dedos" };
+        public static string Name(Claw c) => c switch { Claw.Ventosas => "Ventosas", Claw.Íman => "Íman", Claw.Macia => "Pinça macia", _ => "Dedos" };
+
+        // ---------- Pinça macia ----------
+
+        /// <summary>A largura que os dedos de borracha ainda abraçam, em unidades da peça.</summary>
+        public const float SoftWide = 0.26f;
+        /// <summary>Distância do eixo à face de dentro da ponta de um dedo aberto estes graus, em metros.</summary>
+        static float Inner(float a) => RealEnds.FingerOut - 0.04f * Mathf.Cos(a * Mathf.Deg2Rad) + 0.18f * Mathf.Sin(a * Mathf.Deg2Rad) - 0.016f;
+        /// <summary>Quantos graus abre um dedo para tocar a esta distância do eixo, em unidades da peça.</summary>
+        internal static float SoftAngle(float half)
+        {
+            float a = 0, b = RealEnds.FingerOpen;
+            for (int i = 0; i < 12; i++) { float m = (a + b) * 0.5f; if (Inner(m) < half * S) a = m; else b = m; }
+            return a;
+        }
+
+        static string Soft(PartShape p)
+        {
+            foreach (var b in p.bodies) if (b.substance != Substance.Vidro) return $"a pinça macia só pega em vidro, e a peça é de {b.substance.ToString().ToLower()}";
+            float wide = Mathf.Max(p.size.x, p.size.z);
+            return wide > SoftWide + 0.002f ? $"a pinça macia abre até {SoftWide * 100:0} cm, e a peça tem {wide * 100:0} cm de largura" : null;
+        }
+
+        /// <summary>A que altura ficam as pontas dos dedos: a meio da peça ou, nas altas, até onde a palma deixa.</summary>
+        static Grip SoftHold(PartShape s)
+        {
+            float h = s.size.y, tip = Mathf.Max(h * 0.5f - 0.25f, h * -0.1f), a = tip - 0.01f, b = tip + 0.05f;
+            return new Grip { palm = tip, tip = tip, left = Joint.Reach(s, 0, -1, a, b), right = Joint.Reach(s, 0, 1, a, b), near = Joint.Reach(s, 2, -1, a, b), ahead = Joint.Reach(s, 2, 1, a, b) };
+        }
 
         /// <summary>Porque é que esta garra não pega nesta peça, ou null. front diz que ela trabalha rodada um quarto de volta.</summary>
         public static string Refuses(PartShape p, Claw c, out bool front)
         {
             front = false;
             if (c == Claw.Dedos) return null;
-            return c == Claw.Íman ? Magnet(p) : Cups(p, out front);
+            return c == Claw.Macia ? Soft(p) : c == Claw.Íman ? Magnet(p) : Cups(p, out front);
         }
         public static string Refuses(PartShape p, Claw c) => Refuses(p, c, out _);
 
@@ -106,11 +134,26 @@ namespace Factory
         }
 
         /// <summary>Por onde a garra pega: por cima, ao meio da peça.</summary>
-        internal static Grip Hold(PartShape second, bool front) => new Grip { palm = second.size.y * 0.5f, tip = second.size.y * 0.5f, front = front };
+        internal static Grip Hold(PartShape second, Claw c, bool front) => c == Claw.Macia ? SoftHold(second) : new Grip { palm = second.size.y * 0.5f, tip = second.size.y * 0.5f, front = front };
 
         /// <summary>A garra bate na peça 1 ao pousar a 2?</summary>
         internal static bool Hits(PartShape first, JointResult r, Claw c)
         {
+            if (c == Claw.Macia)
+            {
+                // Os quatro dedos, com a folga de abrir, e a palma por cima.
+                var g = r.grip;
+                foreach (var (d, half) in new[] { (Vector3.left, g.left), (Vector3.right, g.right), (Vector3.back, g.near), (Vector3.forward, g.ahead) })
+                    for (int i = 0; i <= 3; i++)
+                        for (int k = -1; k <= 1; k++)
+                            for (int y = 0; y <= 5; y++)
+                                if (first.Locate(new V3d(r.at + d * (half + 0.01f + 0.11f * i / 3) + new Vector3(d.z, 0, d.x) * (k * 0.03f) + Vector3.up * (g.tip + 0.012f + 0.3f * y / 5))) == Solid.Bsp.Inside) return true;
+                for (int x = -2; x <= 2; x++)
+                    for (int z = -2; z <= 2; z++)
+                        for (int y = 0; y <= 4; y++)
+                            if (first.Locate(new V3d(r.at + new Vector3(x * 0.07f, g.tip + 0.31f + 0.4f * y / 4, z * 0.07f))) == Solid.Bsp.Inside) return true;
+                return false;
+            }
             float hx = c == Claw.Íman ? MagR : CupX + CupR, hz = c == Claw.Íman ? MagR : CupZ + CupR, low = r.at.y + r.second.size.y * 0.5f + 0.015f;
             if (r.grip.front) (hx, hz) = (hz, hx);
             for (int x = -4; x <= 4; x++)

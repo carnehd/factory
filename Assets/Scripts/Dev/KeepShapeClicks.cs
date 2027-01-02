@@ -37,6 +37,7 @@ namespace Factory
             yield return Wait(0.6f);
             yield return ClickUi("ws-material");
             yield return ClickUi("ws-other");
+            yield return ClickUi("ws-seek-kept");
             yield return Wait(0.3f);
             VisualElement[] Cards() => Root.Q("ws-seek-grid").Query<Button>().ToList().Where(b => b.name.StartsWith("ws-after-")).ToArray();
             Check(Cards().Length == 0 && g.library.items.Count > 1, $"com {g.library.items.Count} máquinas desenhadas e nenhuma forma guardada, a lista está vazia");
@@ -90,8 +91,9 @@ namespace Factory
             g.OpenWorkshop(null);
             yield return Wait(0.5f);
             yield return ClickUi("ws-other");
+            yield return ClickUi("ws-seek-kept");
             yield return Wait(0.4f);
-            Check(Cards().Length == 2, $"a lista mostra só as guardadas ({Cards().Length})");
+            Check(Cards().Length == 2, $"em Guardadas por mim estão só essas ({Cards().Length})");
             yield return ClickUi("ws-after-Tampo furado");
             yield return Wait(0.5f);
             Check(RealPiece.Alike(w.Entering(0), made) && Root.Q("ws-after-Tampo furado").ClassListContains("on"), "clicar numa põe essa forma a entrar na máquina");

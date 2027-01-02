@@ -33,7 +33,7 @@ namespace Factory
                 else { paint.Use(first); paint.Help(false); }
             }
             if (v == null) return;
-            paint.Place(DrawerOpen ? 328 : 16);
+            paint.Place(16);
             int id = paintSeen = paint.Colour, cost = id >= 0 ? game.FlushCost(v, id) : 0;
             bool mix = id >= 0 && !Paints.IsBase(id);
             string say = id >= 0 && !mix ? "Escolhe pelo menos duas cores."

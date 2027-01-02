@@ -39,10 +39,10 @@ namespace Factory
             }
             var go = Add("start-continue", "play", "Continuar", last == null ? null : last.name, game.Continue, "first");
             go.SetEnabled(last != null);
-            Add("start-new", "plus", "Novo jogo", null, () => { if (!game.NewGame()) StartSays("Não consegui criar o jogo novo. Não mudei nada."); });
-            var load = Add("start-load", "folder", "Carregar", null, () => ShowSaved(startList == null));
+            Add("start-new", "plus", "Novo jogo", null, () => ShowLevels(startList?.name != "start-levels"));
+            var load = Add("start-load", "folder", "Carregar", null, () => ShowSaved(startList?.name != "start-list"));
             load.SetEnabled(SavedGames.All(game.Root).Count > 0);
-            foreach (var (id, icon, name) in new[] { ("start-many", "people", "Multijogador"), ("start-settings", "gear", "Definições") })
+            foreach (var (id, icon, name) in new[] { ("start-many", "people", "Multijogador") })
             {
                 Button b = null;
                 b = Add(id, icon, name, null, () =>
@@ -52,6 +52,7 @@ namespace Factory
                     say.schedule.Execute(() => say.text = "").StartingIn(2000);
                 });
             }
+            Add("start-settings", "gear", "Definições", null, () => ShowStartOptions(startList?.name != "start-options"));
             startUi.Add(startNote = Ui.Text("", "start-note"));
             StartSays(game.StartTrouble);
         }
@@ -66,8 +67,7 @@ namespace Factory
         /// <summary>A lista dos jogos guardados, do mais recente para o mais antigo.</summary>
         void ShowSaved(bool on)
         {
-            startList?.RemoveFromHierarchy();
-            startList = null;
+            ShutStart();
             startUi.Q("start-load").EnableInClassList("on", on);
             if (!on) return;
             startUi.Add(startList = Ui.Box("panel", "dk", "start-list"));
@@ -94,7 +94,7 @@ namespace Factory
 
         public void TickStart()
         {
-            if (startList != null && Keyboard.current != null && Keyboard.current.escapeKey.wasPressedThisFrame) ShowSaved(false);
+            if (startList != null && Keyboard.current != null && Keyboard.current.escapeKey.wasPressedThisFrame) ShutStart();
         }
     }
 }

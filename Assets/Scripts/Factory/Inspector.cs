@@ -112,6 +112,10 @@ namespace Factory
         public bool Holding => kind >= 0 && Stopping && !let;
         /// <summary>A peça que está a meio, ou null.</summary>
         public InspectionLog.Kind Current => kind >= 0 ? log.kinds[kind] : null;
+        /// <summary>A peça que está na máquina, desde que entra até acabar de sair. Sem nenhuma, a última que passou, ou null.</summary>
+        public InspectionLog.Kind Look => (item ?? going) is PartItem p ? log.kinds[log.KindOf(p.Shape)] : log.entries.Count > 0 ? log.kinds[log.entries[log.entries.Count - 1].kind] : null;
+        /// <summary>Está uma peça na máquina.</summary>
+        public bool Here => item != null || going != null;
         public bool Busy => item != null && !Holding && !Blocked || going != null;
         /// <summary>A peça já pode seguir e não tem por onde sair.</summary>
         public bool Blocked => stuck > 0.5f;

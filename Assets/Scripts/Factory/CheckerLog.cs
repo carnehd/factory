@@ -179,12 +179,47 @@ namespace Factory
                     case Inspector v: c = v.OutCell; break;
                     case Crossover x: c = x.Through(c, dir); break;
                     case Delivery _: return LineEnd.Camiões;
-                    case Bin _: return LineEnd.Triturador;
+                    case Bin or Skip: return LineEnd.Triturador;
+                    case Packing _: return LineEnd.Camiões;
                     default: return LineEnd.NãoSeSabe;
                 }
             }
             // Anda em círculo.
             return LineEnd.Nada;
+        }
+
+        /// <summary>O mesmo, dito numa frase curta: a primeira coisa a que o tapete chega.</summary>
+        public static string Say(Vector2Int c, int dir)
+        {
+            var grid = Game.I.grid;
+            for (int i = 0; i < 4000; i++)
+            {
+                if (!(grid[c] is Entity e) || !e.IsInput(c, dir)) return "Não acaba em nada";
+                switch (e)
+                {
+                    case Belt b:
+                        int to = b.SingleOut;
+                        if (to < 0) { for (int d = 0; d < 4; d++) if (b.HasOut(d)) return "O tapete divide-se"; return "Não acaba em nada"; }
+                        (c, dir) = (b.Ahead(to), to);
+                        break;
+                    case Turner t: c = t.OutCell; break;
+                    case Inspector v: c = v.OutCell; break;
+                    case Crossover x: c = x.Through(c, dir); break;
+                    case Delivery _: return "Acaba nos camiões";
+                    case Bin _: return "Acaba no lixo";
+                    case Skip _: return "Vai para a sucata";
+                    case Packing _: return "Vai para a embalagem";
+                    case OffcutRack _: return "Vai para a estante de sobras";
+                    case BufferRack _: return "Vai para o pulmão";
+                    case Checker _: return "Vai para o controlo";
+                    case Sorter _: return "Vai para outro separador";
+                    case LiftStation _: return "Vai para o elevador";
+                    case GlassPlant g: return g.Dries ? "Vai secar" : g.Cools ? "Vai arrefecer" : "Vai para reciclar";
+                    case Machine m: return m.bp.IsBooth ? "Vai para a pintura" : "Vai para " + m.bp.name;
+                    default: return "";
+                }
+            }
+            return "Anda à roda";
         }
     }
 }

@@ -62,6 +62,8 @@ namespace Factory
         public struct Rates
         {
             public double light, water, upkeep, rent;
+            /// <summary>As mesmas, com o que a dificuldade desta fábrica cobra.</summary>
+            internal Rates Due { get { double k = Levels.Bills(Levels.Now); return k == 1 ? this : new Rates { light = light * k, water = water * k, upkeep = upkeep * k, rent = rent * k }; } }
             public int Total => (int)Math.Round(light) + (int)Math.Round(water) + (int)Math.Round(upkeep) + (int)Math.Round(rent);
         }
 
@@ -96,6 +98,7 @@ namespace Factory
                 t.water += r.water * part;
                 t.upkeep += r.upkeep * part;
                 t.rent += r.rent * part;
+                foreach (var e in game.grid.entities) if (e is Machine m) m.Watch(game.Steps);
                 game.zones.Step(part, Every * Game.SimStep);
                 Blend(r);
             }
@@ -128,6 +131,8 @@ namespace Factory
         }
 
         public void Scrapped(int price) { data.today.scrap += price; data.today.wrong++; }
+        /// <summary>A sucata de um contentor. As peças já contaram quando saíram da linha.</summary>
+        public void SoldScrap(int price) => data.today.scrap += price;
 
         // ---------- Quanto custa ----------
 
@@ -138,34 +143,45 @@ namespace Factory
             LiftStation l => l.Carrying > 0,
             Pump p => p.Feeds > 0,
             Crossover x => x.Busy,
-            Vat v => v.Feeds > 0 && v.Ink >= 0,
+            Vat v => v.Feeds > 0 && v.Gives >= 0,
             Bin b => b.Busy,
+            Feeder f => f.Busy,
             Turner t => t.Busy,
             Inspector v => v.Busy,
             Checker c => c.Busy,
+            Sorter o => o.Busy,
+            Oval o => o.Busy,
             GlassPlant g => g.Busy,
+            Skip s => s.Busy,
+            OffcutRack s => s.Busy,
+            Packing s => s.Busy,
             BufferRack r => r.Busy,
             _ => false
         };
 
         /// <summary>Luz, água e manutenção de uma coisa num dia inteiro, sem contar com o chão.</summary>
-        internal static Rates Of(Entity e, bool working)
+        internal static Rates Of(Entity e, bool working) => Whole(e, working).Due;
+
+        static Rates Whole(Entity e, bool working)
         {
             switch (e)
             {
                 case Machine m:
                     bool oven = m.bp.IsFurnace;
-                    return new Rates { light = working ? oven ? Balance.OvenLight : m.bp.IsGlass ? Balance.GlassLight : Balance.MachineLight : Balance.MachineIdle, water = !working ? 0 : oven ? Balance.OvenWater : m.bp.IsGlass ? Balance.GlassWater : 0, upkeep = m.HasArm ? 0 : Balance.MachineUpkeep };
+                    return new Rates { light = (working ? oven ? Balance.OvenLight : m.bp.IsPlastic ? Balance.PlasticLight : m.bp.IsGlass ? Balance.GlassLight : Balance.MachineLight : Balance.MachineIdle) * Balance.ImproveLight[m.levels[1]], water = !working ? 0 : oven ? Balance.OvenWater : m.bp.IsPlastic ? Balance.PlasticWater : m.bp.IsGlass ? Balance.GlassWater : 0, upkeep = m.HasArm ? 0 : Balance.MachineUpkeep };
                 case Belt _: return new Rates { light = working ? Balance.BeltLight : Balance.BeltIdle, upkeep = Balance.BeltUpkeep };
                 case LiftStation _: return new Rates { light = working ? Balance.LiftLight : Balance.LiftIdle, upkeep = Balance.LiftUpkeep };
                 case Pump _: return new Rates { light = working ? Balance.PumpLight : Balance.PumpIdle };
                 case Vat v: return new Rates { light = v.Mixes ? working ? Balance.MixerLight : Balance.MixerIdle : working ? Balance.TankLight : Balance.TankIdle };
                 case Crossover x: return new Rates { light = working ? Balance.CrossLight[(int)x.kind] : Balance.CrossIdle };
                 case Turner _: return new Rates { light = working ? Balance.TurnerLight : Balance.TurnerIdle };
+                case Sorter _: return new Rates { light = working ? Balance.SorterLight : Balance.SorterIdle };
+                case Oval _: return new Rates { light = working ? Balance.OvalLight : Balance.OvalIdle, upkeep = Balance.OvalUpkeep };
                 case Checker _: return new Rates { light = working ? Balance.CheckerLight : Balance.CheckerIdle };
                 case Inspector _: return new Rates { light = working ? Balance.InspectorLight : Balance.InspectorIdle };
-                case GlassPlant g: return new Rates { light = working ? g.Cools ? Balance.CoolerLight : Balance.CrusherLight : Balance.PlantIdle, upkeep = Balance.PlantUpkeep };
+                case GlassPlant g: return new Rates { light = working ? g.Tunnel ? Balance.CoolerLight : Balance.CrusherLight : Balance.PlantIdle, upkeep = Balance.PlantUpkeep };
                 case BufferRack _: return new Rates { light = working ? Balance.RackLight : Balance.RackIdle, upkeep = Balance.RackUpkeep };
+                case Packing box: return new Rates { light = (working ? Balance.PackLight : Balance.PackIdle) * 2 };
                 case Bin _: return new Rates { light = working ? Balance.BinLight : Balance.BinIdle };
                 default: return default;
             }
@@ -184,14 +200,14 @@ namespace Factory
             foreach (var c in game.floors.Laid) if (FactoryGrid.Inside(c.Key) && !game.power.IsOff(c.Key)) r.light -= Balance.CellLight * (1 - Balance.Floors[c.Value].light);
             foreach (var e in game.grid.entities)
             {
-                var x = Of(e, Working(e));
+                var x = Whole(e, Working(e));
                 if (e.off) x.light = x.water = 0;
                 var floor = Balance.Floors[game.floors[e.cells[0]]];
                 r.light += x.light * floor.light;
                 r.water += x.water;
                 r.upkeep += x.upkeep * (e is Machine ? floor.upkeep : 1);
             }
-            return r;
+            return r.Due;
         }
 
         /// <summary>O mesmo, com a luz e a água do último minuto.</summary>
@@ -227,7 +243,7 @@ namespace Factory
                 if (e == null || e.cells[0] != at) continue;
                 var x = Of(e, true);
                 if (e.off) x.light = 0;
-                if (e is Machine { HasArm: true }) x.upkeep = Balance.ArmDay;
+                if (e is Machine { HasArm: true } arm) x.upkeep = Balance.ArmDay * arm.Strain;
                 save += x.light * (from.light - to.light) + (e is Machine ? x.upkeep * (from.upkeep - to.upkeep) : 0);
             }
             return (int)Math.Round(save);

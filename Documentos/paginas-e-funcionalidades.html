@@ -1,0 +1,1057 @@
+<!DOCTYPE html>
+<html lang="pt-PT">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Factory: páginas e funcionalidades</title>
+<link rel="stylesheet" href="estilo.css">
+</head>
+<body>
+<!-- Esta página é a versão oficial deste documento desde 29 de dezembro de 2026. Muda-se aqui, neste ficheiro. -->
+<nav class="indice" id="indice"><a class="voltar" href="index.html">Todos os documentos</a></nav>
+<main>
+<h1 id="factory-páginas-e-funcionalidades">Factory: páginas e funcionalidades</h1>
+<p><time datetime="2026-12-25">25 de dezembro de 2026</time></p>
+<p>O jogo tem treze páginas desenhadas até agora. As imagens são propostas de desenho, não capturas do jogo a correr, e os preços e números que mostram podem não ser os do jogo.</p>
+<div class="tabela"><table><thead>
+<tr><th>Página</th><th>Como se abre</th><th>Para que serve</th></tr></thead><tbody>
+<tr><td>Menu inicial</td><td>Ao arrancar o jogo</td><td>Continuar, começar ou carregar um jogo, jogar com amigos e mudar definições</td></tr>
+<tr><td>Dificuldade</td><td>Novo jogo</td><td>Escolher o nível antes de começar uma fábrica</td></tr>
+<tr><td>Multijogador</td><td>Menu inicial</td><td>Jogar com amigos na mesma fábrica</td></tr>
+<tr><td>Definições</td><td>Menu inicial, ou menu de jogo</td><td>Mudar som, imagem, controlos e jogo</td></tr>
+<tr><td>Ecrã de jogo</td><td>Continuar, ou Começar num jogo novo</td><td>Ver a fábrica e chegar a todos os menus</td></tr>
+<tr><td>Máquinas</td><td>Cartão 1</td><td>Escolher uma máquina e pô-la na fábrica</td></tr>
+<tr><td>Detalhes da máquina</td><td>Clicar numa máquina, Detalhes</td><td>Ver o estado, a produção e o desgaste de uma máquina</td></tr>
+<tr><td>Oficina</td><td>Desenhar nova, ou Editar numa máquina</td><td>Desenhar uma máquina, passo a passo</td></tr>
+<tr><td>Peças</td><td>Cartão 7, Mais</td><td>Ver todas as peças e os seus componentes</td></tr>
+<tr><td>Pedidos</td><td>Cartão 5</td><td>Ver o que os clientes pedem e quanto pagam</td></tr>
+<tr><td>Material</td><td>Cartão 6</td><td>Encomendar matéria-prima</td></tr>
+<tr><td>Entrada</td><td>Clicar numa entrada da fábrica</td><td>Escolher o material que entra na linha</td></tr>
+<tr><td>Melhorias</td><td>Melhorar numa máquina, ou Mais</td><td>Melhorar uma máquina ou a fábrica</td></tr>
+</tbody>
+</table></div>
+<p><strong>Estado a 31 de dezembro de 2026:</strong> todas as páginas deste documento estão no jogo principal, menos o que está nesta lista.</p>
+<ul>
+<li><strong>Multijogador:</strong> não existe. O botão diz Em breve.</li>
+<li><strong>Encomendas soltas, contratos e requisitos das peças:</strong> faltam as regras do jogo.</li>
+<li><strong>Sobras e estantes de peças na entrada:</strong> ainda não existem no jogo. Aparecem fechadas.</li>
+<li><strong>Som:</strong> as barras aparecem fechadas, porque o jogo ainda não tem sons.</li>
+<li><strong>Tamanho do texto e dicas:</strong> ficaram de fora. Com letra maior, as páginas deixavam de caber.</li>
+<li><strong>Percentagens dos desenhos:</strong> nas páginas das máquinas o jogo usa palavras, dias e euros.</li>
+</ul>
+<h2 id="menu-inicial-e-ecrã-de-jogo">Menu inicial e ecrã de jogo</h2>
+<h3 id="menu-inicial">Menu inicial</h3>
+<p><a class="foto" href="imagens/menus/001-menu-inicial-com-multijogador-e-definicoes.jpg"><img src="imagens/menus/001-menu-inicial-com-multijogador-e-definicoes.jpg" alt="Menu inicial com Multijogador e Definições" width="1292" height="727" loading="lazy"></a></p>
+<ul>
+<li><strong>Continuar:</strong> volta ao último jogo. É o botão principal, a amarelo.</li>
+<li><strong>Novo jogo:</strong> abre a escolha da dificuldade, para começar uma fábrica do zero.</li>
+<li><strong>Carregar:</strong> abre um jogo guardado.</li>
+<li><strong>Multijogador:</strong> abre a página para jogar com amigos.</li>
+</ul>
+<ul>
+<li><strong>Definições:</strong> abre as definições. Substitui a roda dentada que estava no canto deste ecrã.</li>
+</ul>
+<h3 id="escolher-a-dificuldade">Escolher a dificuldade</h3>
+<p>Há quatro níveis, e a página mostra o que muda em cada um. Só o Normal usa os valores que o jogo já tem. Os outros níveis e números são uma proposta por testar.</p>
+<p><a class="foto" href="imagens/menus/002-escolher-a-dificuldade-com-o-nivel-normal-escolhid.jpg"><img src="imagens/menus/002-escolher-a-dificuldade-com-o-nivel-normal-escolhid.jpg" alt="Escolher a dificuldade, com o nível Normal escolhido" width="1426" height="802" loading="lazy"></a></p>
+<div class="tabela"><table><thead>
+<tr><th>O que muda</th><th>Fácil</th><th>Normal</th><th>Difícil</th><th>Livre</th></tr></thead><tbody>
+<tr><td>Dinheiro para começar</td><td>3000 €</td><td>1500 €</td><td>750 €</td><td>Sem limite</td></tr>
+<tr><td>O que os pedidos pagam</td><td>Mais 25%</td><td>Normal</td><td>Menos 20%</td><td>Normal</td></tr>
+<tr><td>Contas de cada dia</td><td>Metade</td><td>Normais</td><td>Mais 50%</td><td>Não há</td></tr>
+<tr><td>Desgaste dos tapetes</td><td>Metade</td><td>Normal</td><td>O dobro</td><td>Não há</td></tr>
+</tbody>
+</table></div>
+<ul>
+<li><strong>Nível:</strong> o escolhido fica com contorno amarelo, e uma frase curta explica-o.</li>
+<li><strong>Começar:</strong> cria a fábrica com esse nível.</li>
+<li><strong>X:</strong> volta ao menu inicial.</li>
+</ul>
+<h3 id="multijogador">Multijogador</h3>
+<p>Esta página é uma proposta: ainda não foi comparada com o código do jogo.</p>
+<p><a class="foto" href="imagens/menus/003-pagina-multijogador.jpg"><img src="imagens/menus/003-pagina-multijogador.jpg" alt="Página Multijogador" width="1577" height="887" loading="lazy"></a></p>
+<ul>
+<li><strong>Abrir a minha fábrica:</strong> deixa os amigos entrar e construir contigo.</li>
+<li><strong>Entrar com código:</strong> entra na fábrica de um amigo com o código que ele enviou.</li>
+<li><strong>Amigos a jogar agora:</strong> mostra as fábricas abertas e quantos jogadores têm, com um botão para entrar.</li>
+</ul>
+<h3 id="abrir-a-minha-fábrica">Abrir a minha fábrica</h3>
+<p><a class="foto" href="imagens/menus/004-abrir-a-fabrica-aos-amigos.jpg"><img src="imagens/menus/004-abrir-a-fabrica-aos-amigos.jpg" alt="Abrir a fábrica aos amigos" width="1573" height="885" loading="lazy"></a></p>
+<ul>
+<li><strong>Fábrica:</strong> escolhe-se o jogo guardado que se quer abrir.</li>
+<li><strong>Código:</strong> copia-se e envia-se aos amigos.</li>
+<li><strong>Os amigos podem construir:</strong> desligado, os amigos só veem a fábrica.</li>
+<li><strong>Jogadores:</strong> até quatro, com botões para convidar.</li>
+<li><strong>Começar:</strong> abre a fábrica com quem já entrou.</li>
+</ul>
+<h3 id="definições-som">Definições: Som</h3>
+<p>As definições têm quatro separadores. Repor volta aos valores de origem. As opções são uma proposta.</p>
+<p><a class="foto" href="imagens/menus/005-definicoes-separador-som.jpg"><img src="imagens/menus/005-definicoes-separador-som.jpg" alt="Definições, separador Som" width="1584" height="891" loading="lazy"></a></p>
+<ul>
+<li><strong>Volumes:</strong> geral, música, máquinas e avisos, cada um com a sua barra.</li>
+<li><strong>Segundo plano:</strong> escolhe se o som continua quando se muda de janela.</li>
+</ul>
+<h3 id="definições-imagem">Definições: Imagem</h3>
+<p><a class="foto" href="imagens/menus/006-definicoes-separador-imagem.jpg"><img src="imagens/menus/006-definicoes-separador-imagem.jpg" alt="Definições, separador Imagem" width="1586" height="892" loading="lazy"></a></p>
+<ul>
+<li><strong>Ecrã, resolução e qualidade:</strong> escolhem-se em listas.</li>
+<li><strong>Tamanho do texto:</strong> aumenta ou diminui as letras dos menus.</li>
+<li><strong>Sincronização vertical:</strong> liga ou desliga.</li>
+</ul>
+<h3 id="definições-controlos">Definições: Controlos</h3>
+<p><a class="foto" href="imagens/menus/007-definicoes-separador-controlos.jpg"><img src="imagens/menus/007-definicoes-separador-controlos.jpg" alt="Definições, separador Controlos" width="1588" height="893" loading="lazy"></a></p>
+<ul>
+<li><strong>Teclas:</strong> mover a câmara, rodar a peça, apagar e fechar o menu.</li>
+<li><strong>Velocidade da câmara:</strong> ajusta-se numa barra.</li>
+</ul>
+<h3 id="definições-jogo">Definições: Jogo</h3>
+<p><a class="foto" href="imagens/menus/008-definicoes-separador-jogo.jpg"><img src="imagens/menus/008-definicoes-separador-jogo.jpg" alt="Definições, separador Jogo" width="1579" height="888" loading="lazy"></a></p>
+<ul>
+<li><strong>Língua:</strong> muda a língua do jogo.</li>
+<li><strong>Gravar sozinho:</strong> escolhe de quanto em quanto tempo o jogo se grava.</li>
+<li><strong>Dicas e avisos:</strong> ligam-se ou desligam-se.</li>
+</ul>
+<h3 id="ecrã-de-jogo">Ecrã de jogo</h3>
+<p><a class="foto" href="imagens/menus/009-ecra-de-jogo-com-o-menu-inferior.jpg"><img src="imagens/menus/009-ecra-de-jogo-com-o-menu-inferior.jpg" alt="Ecrã de jogo com o menu inferior" width="994" height="559" loading="lazy"></a></p>
+<ul>
+<li><strong>Dinheiro:</strong> sempre visível no canto superior esquerdo.</li>
+<li><strong>Pedido atual:</strong> ao centro, com as peças entregues e o total, por exemplo 3 de 8.</li>
+<li><strong>Definições:</strong> roda dentada no canto superior direito.</li>
+<li><strong>Menu inferior:</strong> sete cartões numerados: Máquinas, Tapetes, Armazém, Espaço, Pedidos, Material e Mais. O cartão aberto fica a amarelo e as opções dele aparecem por cima.</li>
+<li><strong>Cartões de adicionar:</strong> a imagem enche o cartão, com o zoom preciso para se perceber o que é, e por baixo só está o nome. O preço aparece na etiqueta, ao passar o rato por cima. Vale para as máquinas, os tapetes, os cantos, os cruzamentos, os elevadores, as estantes, as entradas, as empilhadoras, o espaço, o chão, as zonas e as marcas. No jogo principal desde 31 de dezembro.
+<a class="foto" href="imagens/menus/120-cartoes-de-adicionar-de-perto.jpg"><img src="imagens/menus/120-cartoes-de-adicionar-de-perto.jpg" alt="Oito filas de cartões: pintura, cantos, cruzar, elevadores, estantes, empilhadoras, chão e marcas" width="1600" height="1056" loading="lazy"></a></li>
+</ul>
+<h3 id="clicar-numa-máquina">Clicar numa máquina</h3>
+<p><a class="foto" href="imagens/menus/010-botoes-editar-mover-vender-e-melhorar-em-losangos.jpg"><img src="imagens/menus/010-botoes-editar-mover-vender-e-melhorar-em-losangos.jpg" alt="Botões Editar, Mover, Vender e Melhorar, em losangos, sobre a máquina" width="988" height="556" loading="lazy"></a></p>
+<ul>
+<li><strong>Editar:</strong> abre a máquina na Oficina.</li>
+<li><strong>Mover:</strong> muda a máquina de sítio.</li>
+<li><strong>Vender:</strong> vende a máquina.</li>
+<li><strong>Melhorar:</strong> abre as melhorias dessa máquina.</li>
+</ul>
+<p>O losango debaixo do rato fica a amarelo.</p>
+<h3 id="mais-opções-em-círculo">Mais opções em círculo</h3>
+<p>Os losangos ficam em círculo à volta da máquina, com Editar sempre em cima. A imagem compara 4, 5, 6, 7 e 8 opções. O número ainda não está escolhido, e as quatro opções novas são exemplos.</p>
+<p><a class="foto" href="imagens/menus/011-losangos-em-circulo-com-4-5-6-7-e-8-opcoes.jpg"><img src="imagens/menus/011-losangos-em-circulo-com-4-5-6-7-e-8-opcoes.jpg" alt="Losangos em círculo com 4, 5, 6, 7 e 8 opções" width="674" height="701" loading="lazy"></a></p>
+<ul>
+<li><strong>Detalhes:</strong> abre a página de detalhes da máquina. Aparece a partir de 5 opções.</li>
+<li><strong>Duplicar:</strong> faz uma cópia da máquina. Aparece a partir de 6.</li>
+<li><strong>Parar:</strong> para a máquina. Aparece a partir de 7.</li>
+<li><strong>Reparar:</strong> trata do desgaste. Aparece só com 8.</li>
+</ul>
+<h3 id="ao-lado-do-tapete">Ao lado do tapete</h3>
+<p>Só nas máquinas de um braço com ferramentas. Está no jogo principal.</p>
+<p><a class="foto" href="imagens/menus/113-maquina-ao-lado-do-tapete.jpg"><img src="imagens/menus/113-maquina-ao-lado-do-tapete.jpg" alt="Losangos de uma máquina posta entre dois tapetes, com o botão Na linha" width="1600" height="900" loading="lazy"></a></p>
+<ul>
+<li><strong>Ao lado:</strong> a máquina passa a tirar as peças do tapete de trás, sem o parar, e põe o resultado no tapete da frente.</li>
+<li><strong>Na linha:</strong> volta a receber as peças pelo tapete que acaba nela.</li>
+<li><strong>Tecla E:</strong> faz o mesmo enquanto a máquina está na mão, ao pôr ou ao mover. No chão aparecem as duas faixas onde ficam os tapetes.</li>
+</ul>
+<h3 id="fonte-de-material">Fonte de material</h3>
+<p>Máquina de uma célula, só para testes. Não custa nada e nunca acaba. Está no jogo principal.</p>
+<p><a class="foto" href="imagens/menus/114-fonte-de-material.jpg"><img src="imagens/menus/114-fonte-de-material.jpg" alt="Menu da fonte de material, com o material, a forma e as peças por minuto" width="1600" height="900" loading="lazy"></a></p>
+<ul>
+<li><strong>Material:</strong> madeira, ferro, alumínio, vidro ou areia.</li>
+<li><strong>Forma:</strong> só aparecem as que o material tem. O vidro só há em chapa e a areia só em caixa.</li>
+<li><strong>Peças por minuto:</strong> 6, 12, 20, 30 ou 60. Com o tapete cheio, espera.</li>
+<li><strong>Losango Material:</strong> abre e fecha este menu. A próxima fonte começa com o que se escolheu na última.</li>
+<li><strong>Duplicar:</strong> põe na mão outra igual, com o mesmo material, forma, velocidade e direção. Fica na mão para se porem várias; Esc larga-a.</li>
+</ul>
+<h3 id="deposito-de-tinta">Depósito de tinta</h3>
+<p><strong>Estado a 30 de dezembro de 2026:</strong> aprovado e no jogo principal.</p>
+<p><a class="foto" href="imagens/menus/117-deposito-de-tinta-encher.jpg"><img src="imagens/menus/117-deposito-de-tinta-encher.jpg" alt="Depósito de tinta escolhido, com as seis cores e o botão Encher" width="1600" height="900" loading="lazy"></a></p>
+<ul>
+<li><strong>Ao pô-lo no chão:</strong> abre logo a faixa com as seis cores. Um clique numa cor enche-o.</li>
+<li><strong>Encher:</strong> põe os litros que faltam, a 1 € cada. Se o dinheiro não chegar, enche até onde der.</li>
+<li><strong>Mudar de cor:</strong> deita fora a tinta que lá estava e a que está nos tubos, e enche com a nova.</li>
+<li><strong>Estado:</strong> diz a cor e os litros. Avisa quando está quase vazio e quando a tinta acaba.</li>
+<li><strong>Fechar e Abrir:</strong> fechado, não recebe nem dá tinta.</li>
+<li><strong>Cabine de pintura:</strong> leva até 12 tubos, 3 de cada lado. No botão Cor escolhe-se qual deles pinta. Se a tinta do depósito acabar, a cabine para e diz porquê.</li>
+</ul>
+<h2 id="máquinas">Máquinas</h2>
+<p>Uma fila com o que mais se usa e uma página com todas as máquinas. Cada cartão mostra o nome e o preço.</p>
+<h3 id="favoritas">Favoritas</h3>
+<p><a class="foto" href="imagens/menus/012-fila-das-maquinas-com-criar-maquina-seis-favoritas.jpg"><img src="imagens/menus/012-fila-das-maquinas-com-criar-maquina-seis-favoritas.jpg" alt="Fila das máquinas, com Criar máquina, seis favoritas e Ver todas" width="1020" height="574" loading="lazy"></a></p>
+<ul>
+<li><strong>Criar máquina:</strong> é sempre o primeiro cartão. Abre a Oficina com uma máquina vazia.</li>
+<li><strong>Favoritas:</strong> as máquinas a que se deu uma estrela. Um clique deixa a máquina na mão, pronta a pôr no chão.</li>
+<li><strong>Ver todas:</strong> é sempre o último cartão. Abre a página com todas as máquinas.</li>
+</ul>
+<h3 id="filtros">Filtros</h3>
+<p><a class="foto" href="imagens/menus/013-fila-das-maquinas-com-as-favoritas-filtradas-por-f.jpg"><img src="imagens/menus/013-fila-das-maquinas-com-as-favoritas-filtradas-por-f.jpg" alt="Fila das máquinas, com as favoritas filtradas por ferro" width="1140" height="641" loading="lazy"></a></p>
+<ul>
+<li><strong>Material:</strong> Madeira, Ferro, Alumínio e Vidro. Filtra só as favoritas.</li>
+<li><strong>Categorias:</strong> Pintura, Vidro, Controlo e Apoio. São máquinas que já vêm com o jogo, sem ser preciso criá-las.</li>
+</ul>
+<h3 id="máquinas-do-jogo">Máquinas do jogo</h3>
+<p><a class="foto" href="imagens/menus/014-fila-das-maquinas-categoria-pintura.jpg"><img src="imagens/menus/014-fila-das-maquinas-categoria-pintura.jpg" alt="Fila das máquinas, categoria Pintura" width="980" height="551" loading="lazy"></a></p>
+<ul>
+<li><strong>Pintura:</strong> Cabine de pintura, Bomba de tinta, Misturadora, Depósito, Tubo de plástico e Tubo de aço. Os tubos pagam-se por célula.</li>
+<li><strong>Vidro:</strong> Arrefecer vidro e Reciclar vidro.</li>
+<li><strong>Controlo:</strong> Inspeção e Controlo.</li>
+<li><strong>Apoio:</strong> Mesa giratória e Lixo.</li>
+</ul>
+<h3 id="todas-as-máquinas">Todas as máquinas</h3>
+<p><a class="foto" href="imagens/menus/015-pagina-com-todas-as-maquinas-pesquisa-filtros-e-a.jpg"><img src="imagens/menus/015-pagina-com-todas-as-maquinas-pesquisa-filtros-e-a.jpg" alt="Página com todas as máquinas, pesquisa, filtros e a máquina escolhida à direita" width="1008" height="567" loading="lazy"></a></p>
+<ul>
+<li><strong>Separadores:</strong> Todas, As minhas e as quatro categorias do jogo, com quantas há em cada um.</li>
+<li><strong>Procurar:</strong> pelo nome, com ou sem acentos, e pelo material.</li>
+<li><strong>Estrela:</strong> põe ou tira a máquina das favoritas. Só se liga nesta página.</li>
+<li><strong>Máquina escolhida:</strong> o preço, quantas estão no chão, e os botões Pôr no chão, Editar, Copiar e Apagar.</li>
+<li><strong>Apagar:</strong> pergunta uma vez. As que já estão no chão ficam lá.</li>
+</ul>
+<p><a class="foto" href="imagens/menus/016-pagina-de-todas-as-maquinas-categoria-pintura-com.jpg"><img src="imagens/menus/016-pagina-de-todas-as-maquinas-categoria-pintura-com.jpg" alt="Página de todas as máquinas, categoria Pintura, com um tubo escolhido" width="1228" height="691" loading="lazy"></a></p>
+<ul>
+<li><strong>Máquinas do jogo:</strong> têm uma explicação curta e quantas células ocupam. Não se editam nem se apagam.</li>
+<li><strong>Tubos:</strong> puxam-se, mudam-se e apagam-se aqui.</li>
+<li><strong>Apagar tubos:</strong> um clique apaga uma célula. Com Shift apaga o percurso todo, até à ponta ou ao próximo ramal.</li>
+</ul>
+<p>As máquinas criadas e os preços delas são exemplos.</p>
+<h3 id="pôr-na-fábrica">Pôr na fábrica</h3>
+<p><a class="foto" href="imagens/menus/017-por-uma-maquina-no-chao-da-fabrica.jpg"><img src="imagens/menus/017-por-uma-maquina-no-chao-da-fabrica.jpg" alt="Pôr uma máquina no chão da fábrica" width="992" height="558" loading="lazy"></a></p>
+<ul>
+<li><strong>Pré-visualização:</strong> a máquina aparece transparente no chão, com o nome e o preço. A base verde indica que cabe ali.</li>
+<li><strong>Comandos:</strong> clique põe, R roda e Esc larga.</li>
+</ul>
+<h2 id="detalhes-da-máquina">Detalhes da máquina</h2>
+<p>Esta página só mostra informação: o único botão é o X para fechar. É uma proposta, com números de exemplo.</p>
+<h3 id="máquina-a-trabalhar">Máquina a trabalhar</h3>
+<p><a class="foto" href="imagens/menus/018-detalhes-de-uma-maquina-a-trabalhar.jpg"><img src="imagens/menus/018-detalhes-de-uma-maquina-a-trabalhar.jpg" alt="Detalhes de uma máquina a trabalhar" width="1324" height="745" loading="lazy"></a></p>
+<ul>
+<li><strong>Entra e sai:</strong> o material que a máquina recebe, a peça que faz e quantas estão à espera de cada lado.</li>
+<li><strong>Passos:</strong> as ferramentas por ordem e quantos dos 10 passos estão usados.</li>
+<li><strong>Produção:</strong> peças feitas, progresso do pedido e tempo por peça.</li>
+<li><strong>Desgaste:</strong> uma barra com a percentagem, verde enquanto é baixo.</li>
+<li><strong>Outros dados:</strong> há quanto tempo trabalha, melhorias e preço.</li>
+</ul>
+<h3 id="máquina-sem-material">Máquina sem material</h3>
+<p><a class="foto" href="imagens/menus/019-detalhes-de-uma-maquina-sem-material.jpg"><img src="imagens/menus/019-detalhes-de-uma-maquina-sem-material.jpg" alt="Detalhes de uma máquina sem material" width="1333" height="750" loading="lazy"></a></p>
+<ul>
+<li><strong>Aviso a vermelho:</strong> aparece junto ao nome, no material em falta e no tempo de espera.</li>
+</ul>
+<h3 id="máquina-parada">Máquina parada</h3>
+<p><a class="foto" href="imagens/menus/020-detalhes-de-uma-maquina-parada.jpg"><img src="imagens/menus/020-detalhes-de-uma-maquina-parada.jpg" alt="Detalhes de uma máquina parada" width="1388" height="781" loading="lazy"></a></p>
+<ul>
+<li><strong>Estado a amarelo:</strong> a página mostra há quanto tempo a máquina está parada.</li>
+</ul>
+<h3 id="máquina-muito-gasta">Máquina muito gasta</h3>
+<p><a class="foto" href="imagens/menus/021-detalhes-de-uma-maquina-muito-gasta.jpg"><img src="imagens/menus/021-detalhes-de-uma-maquina-muito-gasta.jpg" alt="Detalhes de uma máquina muito gasta" width="1317" height="741" loading="lazy"></a></p>
+<ul>
+<li><strong>Aviso de desgaste:</strong> a barra passa a vermelho a partir dos 80%, um limite proposto.</li>
+</ul>
+<h3 id="por-aprovar-detalhes-com-reparar-velocidade-e-consumos">Por aprovar: detalhes com reparar, velocidade e consumos</h3>
+<p>A mesma página, com quatro funções a mais e lugar para 14 passos. Se ficar, substitui as quatro imagens acima. As quantidades, os tempos, os preços e os consumos são exemplos.</p>
+<p><a class="foto" href="imagens/menus/022-detalhes-da-maquina-a-trabalhar-com-o-desgaste-das.jpg"><img src="imagens/menus/022-detalhes-da-maquina-a-trabalhar-com-o-desgaste-das.jpg" alt="Detalhes da máquina a trabalhar, com o desgaste das três peças do braço, reparar, velocidade e consumos" width="1342" height="755" loading="lazy"></a></p>
+<ul>
+<li><strong>Desgaste do braço:</strong> cada máquina tem um só braço, que muda de ponta em cada passo. Há uma barra para cada peça que se gasta: rolamento, motor e correia.</li>
+<li><strong>Reparar:</strong> troca já as peças gastas, pelo preço que o botão mostra.</li>
+<li><strong>À mão:</strong> troca as mesmas peças por cerca de metade do preço, mas é o jogador que as troca.</li>
+<li><strong>Velocidade:</strong> um cursor de 30% a 100%. Até 80% o desgaste é normal, até 95% é o dobro e acima disso é quatro vezes maior.</li>
+<li><strong>Consumos por dia:</strong> luz, manutenção e quanto custa cada peça.</li>
+<li><strong>Passos:</strong> os 14 cabem numa só fila.</li>
+</ul>
+<p><a class="foto" href="imagens/menus/023-detalhes-de-uma-maquina-muito-gasta-com-o-rolament.jpg"><img src="imagens/menus/023-detalhes-de-uma-maquina-muito-gasta-com-o-rolament.jpg" alt="Detalhes de uma máquina muito gasta, com o rolamento a vermelho e o botão Reparar a amarelo" width="1324" height="745" loading="lazy"></a></p>
+<ul>
+<li><strong>Máquina muito gasta:</strong> a peça gasta fica a vermelho e Reparar passa a botão principal, a amarelo.</li>
+</ul>
+<h2 id="oficina">Oficina</h2>
+<p>Aqui desenha-se uma máquina como uma sequência de passos, do material até à peça pronta. Cada máquina tem no máximo 10 passos.</p>
+<h3 id="passos-da-máquina">Passos da máquina</h3>
+<p><a class="foto" href="imagens/menus/024-oficina-com-os-passos-da-maquina.jpg"><img src="imagens/menus/024-oficina-com-os-passos-da-maquina.jpg" alt="Oficina com os passos da máquina" width="1778" height="1000" loading="lazy"></a></p>
+<ul>
+<li><strong>Linha de passos:</strong> começa no material e mostra como fica a peça depois de cada ferramenta.</li>
+<li><strong>Resultado:</strong> no canto superior direito vê-se a peça final, se serve no pedido, o tempo por peça e o preço da máquina.</li>
+<li><strong>Testar:</strong> experimenta a máquina antes de a guardar.</li>
+<li><strong>Guardar:</strong> guarda a máquina, que passa a aparecer em As minhas.</li>
+<li><strong>Anular e refazer:</strong> setas junto ao nome da máquina.</li>
+</ul>
+<h3 id="formas-guardadas">Formas guardadas</h3>
+<p>No jogo principal desde 31 de dezembro. Escolhe-se aqui a peça que entra na máquina, ou uma das duas numa máquina de juntar.</p>
+<p><a class="foto" href="imagens/menus/122-formas-das-maquinas-e-aviso.jpg"><img src="imagens/menus/122-formas-das-maquinas-e-aviso.jpg" alt="As duas partes da lista de formas e o aviso de que a máquina de origem mudou" width="1320" height="900" loading="lazy"></a></p>
+<ul>
+<li><strong>Das máquinas:</strong> a peça final de cada máquina da fábrica aberta, com o nome dela. Aparece sozinha, muda com a máquina e sai quando ela sai. Duas máquinas com a mesma peça dão um só cartão.</li>
+<li><strong>Guardadas por mim:</strong> as que se guardaram com Guardar forma, de qualquer passo ou sobra. Só estas têm caixote para apagar.</li>
+<li><strong>Quando a máquina de origem muda:</strong> a peça já escolhida fica como estava. Ao abrir a máquina que a usa, um aviso em cima dá a escolher Atualizar ou Manter.</li>
+</ul>
+<h3 id="juntar-uma-ferramenta">Juntar uma ferramenta</h3>
+<p><a class="foto" href="imagens/menus/025-oficina-escolha-da-ferramenta.jpg"><img src="imagens/menus/025-oficina-escolha-da-ferramenta.jpg" alt="Oficina, escolha da ferramenta" width="1742" height="980" loading="lazy"></a></p>
+<ul>
+<li><strong>Seis ferramentas:</strong> Lâmina, Broca, Fresa, Torno, Lixar e Rodar. Cada uma mostra quanto acrescenta ao preço da máquina.</li>
+</ul>
+<h3 id="opções-de-um-passo">Opções de um passo</h3>
+<p><a class="foto" href="imagens/menus/026-oficina-opcoes-do-passo-lamina.jpg"><img src="imagens/menus/026-oficina-opcoes-do-passo-lamina.jpg" alt="Oficina, opções do passo Lâmina" width="1712" height="963" loading="lazy"></a></p>
+<ul>
+<li><strong>Direção do corte:</strong> deitado, de pé ou diagonal.</li>
+<li><strong>Altura:</strong> sobe e desce com os botões − e +.</li>
+<li><strong>Mais e apagar:</strong> mais opções do passo, ou retirá-lo da máquina.</li>
+</ul>
+<h3 id="escolher-o-material">Escolher o material</h3>
+<p><a class="foto" href="imagens/menus/027-oficina-escolha-do-material.jpg"><img src="imagens/menus/027-oficina-escolha-do-material.jpg" alt="Oficina, escolha do material" width="1675" height="942" loading="lazy"></a></p>
+<ul>
+<li><strong>Materiais:</strong> Madeira, Ferro, Alumínio e Vidro.</li>
+<li><strong>Formas:</strong> na madeira há Cubo, Cilindro, Barra, Varão, Tronco, Tábua e Placa, cada uma com o seu preço. Os nomes de algumas formas mudam com o material.</li>
+</ul>
+<h3 id="receber-de-outra-máquina">Receber de outra máquina</h3>
+<p><a class="foto" href="imagens/menus/028-oficina-peca-vinda-de-outra-maquina.jpg"><img src="imagens/menus/028-oficina-peca-vinda-de-outra-maquina.jpg" alt="Oficina, peça vinda de outra máquina" width="1742" height="980" loading="lazy"></a></p>
+<ul>
+<li><strong>De outra máquina:</strong> em vez de matéria-prima, usa uma peça que outra máquina já faz, como a Rampa ou o Meio bloco.</li>
+</ul>
+<h3 id="peça-pedida">Peça pedida</h3>
+<p><a class="foto" href="imagens/menus/029-detalhes-da-peca-pedida.jpg"><img src="imagens/menus/029-detalhes-da-peca-pedida.jpg" alt="Detalhes da peça pedida" width="1680" height="945" loading="lazy"></a></p>
+<ul>
+<li><strong>Detalhes:</strong> clicar na peça do canto abre as medidas em centímetros, o material de origem, as entregas e o valor de cada peça.</li>
+</ul>
+<h3 id="quando-a-peça-não-serve">Quando a peça não serve</h3>
+<p><a class="foto" href="imagens/menus/030-peca-que-ainda-nao-serve-com-93.jpg"><img src="imagens/menus/030-peca-que-ainda-nao-serve-com-93.jpg" alt="Peça que ainda não serve, com 93%" width="1676" height="943" loading="lazy"></a></p>
+<ul>
+<li><strong>Comparação:</strong> a peça pedida e a tua aparecem lado a lado.</li>
+<li><strong>Semelhança:</strong> uma barra mostra a percentagem. Tem de chegar a 95%.</li>
+</ul>
+<h3 id="pedido-com-vários-componentes">Pedido com vários componentes</h3>
+<p><a class="foto" href="imagens/menus/031-pedido-do-foguetao-com-quatro-componentes.jpg"><img src="imagens/menus/031-pedido-do-foguetao-com-quatro-componentes.jpg" alt="Pedido do Foguetão com quatro componentes" width="1673" height="941" loading="lazy"></a></p>
+<ul>
+<li><strong>Componentes:</strong> cada um tem a sua contagem de entregas. No Foguetão são Corpo, Aleta, Escotilha e Nariz.</li>
+<li><strong>Aviso do que falta:</strong> por exemplo, “Falta pintar de vermelho”.</li>
+</ul>
+<h3 id="por-aprovar-até-14-passos">Por aprovar: até 14 passos</h3>
+<p>Cada máquina passa a ter lugar para 14 passos, em vez de 10. Os preços e os tempos são exemplos.</p>
+<p><a class="foto" href="imagens/menus/032-oficina-com-14-passos-em-duas-filas.jpg"><img src="imagens/menus/032-oficina-com-14-passos-em-duas-filas.jpg" alt="Oficina com 14 passos em duas filas" width="1573" height="885" loading="lazy"></a></p>
+<ul>
+<li><strong>Tamanho dos passos:</strong> até dois passos ficam como na página de cima. A partir de três ficam mais pequenos, e a partir de sete passam a duas filas.</li>
+<li><strong>Máquina cheia:</strong> com 14 passos o botão Juntar desaparece e a contagem fica amarela.</li>
+</ul>
+<h3 id="por-aprovar-escolher-as-duas-peças-na-máquina-de-juntar">Por aprovar: escolher as duas peças na máquina de juntar</h3>
+<p>Na máquina de juntar escolhem-se as duas peças, no lugar do material. As quantidades e os preços são exemplos.</p>
+<p><a class="foto" href="imagens/menus/033-escolha-da-peca-1-na-maquina-de-juntar-com-o-armaz.jpg"><img src="imagens/menus/033-escolha-da-peca-1-na-maquina-de-juntar-com-o-armaz.jpg" alt="Escolha da peça 1 na máquina de juntar, com o Armazém aberto" width="1593" height="896" loading="lazy"></a></p>
+<ul>
+<li><strong>Peça 1 e peça 2:</strong> a primeira fica parada e o braço põe a segunda. O botão do meio troca uma com a outra.</li>
+<li><strong>Armazém:</strong> mostra as peças já feitas e o material das estantes. Escolher serve para desenhar e não gasta nada.</li>
+<li><strong>Formas e outra máquina:</strong> funcionam como em Escolher o material.</li>
+<li><strong>Medidas e Virar:</strong> as medidas só mudam nas formas genéricas. Virar põe a peça noutra posição.</li>
+<li><strong>Aceita:</strong> a máquina só recebe os materiais das duas peças escolhidas.</li>
+<li><strong>Pôr as do pedido:</strong> aparece quando as peças escolhidas não são as que o pedido quer.</li>
+</ul>
+<p><a class="foto" href="imagens/menus/034-opcoes-do-passo-de-juntar.jpg"><img src="imagens/menus/034-opcoes-do-passo-de-juntar.jpg" alt="Opções do passo de juntar" width="1579" height="888" loading="lazy"></a></p>
+<ul>
+<li><strong>Como se juntam:</strong> cola, pregos, encaixe ou solda.</li>
+<li><strong>Onde encosta:</strong> por cima, à frente ou atrás. Em Mais, roda-se e desvia-se a segunda peça.</li>
+<li><strong>Aviso:</strong> se as peças não ficarem presas, o canto da peça final diz porquê.</li>
+</ul>
+<h3 id="por-aprovar-desenhar-na-fresa">Por aprovar: desenhar na fresa</h3>
+<p>Abre-se ao escolher Desenho num passo de Fresa e ocupa o ecrã todo. O pedido fica ao lado da peça, do mesmo tamanho, para se copiar a forma à vista. As medidas e as percentagens são exemplos.</p>
+<p><a class="foto" href="imagens/menus/035-ecra-de-desenhar-na-fresa-com-as-opcoes-a-esquerda.jpg"><img src="imagens/menus/035-ecra-de-desenhar-na-fresa-com-as-opcoes-a-esquerda.jpg" alt="Ecrã de desenhar na fresa, com as opções à esquerda, o pedido ao meio e a peça já cortada à direita" width="1577" height="887" loading="lazy"></a></p>
+<ul>
+<li><strong>Desenho livre:</strong> arrastar desenha à mão e clicar põe pontos. Ao largar, a peça fica cortada. Nada corrige o traço nem mostra o contorno do pedido.</li>
+<li><strong>Pedido:</strong> arrastar roda-o, e De cima volta a pô-lo direito. A barra mostra quanto a peça toda já é igual.</li>
+<li><strong>Aproximar:</strong> a roda do rato aproxima os dois lados ao mesmo tempo.</li>
+<li><strong>Opções:</strong> o lado da peça, a ponta e a largura, o corte (rasgo, caixa ou recorte), o traço e as medidas.</li>
+<li><strong>Régua:</strong> mostra os centímetros nos dois lados. Começa desligada.</li>
+<li><strong>Pronto:</strong> volta à Oficina com o passo feito.</li>
+</ul>
+<p><a class="foto" href="imagens/menus/036-a-meio-de-um-desenho-em-caixa-com-o-pedido-rodado.jpg"><img src="imagens/menus/036-a-meio-de-um-desenho-em-caixa-com-o-pedido-rodado.jpg" alt="A meio de um desenho em caixa, com o pedido rodado e o aviso para fechar a linha" width="1570" height="883" loading="lazy"></a></p>
+<ul>
+<li><strong>Caixa e recorte:</strong> só cortam depois de a linha fechar. Até lá, um aviso por baixo da peça lembra-o.</li>
+</ul>
+<h3 id="por-aprovar-procurar-uma-peça-de-outra-máquina">Por aprovar: procurar uma peça de outra máquina</h3>
+<p>Abre-se em De outra máquina, na escolha do material. Serve para encontrar depressa uma peça quando já há muitas. Se ficar, substitui a imagem de Receber de outra máquina. As peças e as medidas são exemplos.</p>
+<p><a class="foto" href="imagens/menus/037-oficina-com-o-painel-de-outra-maquina-aberto-a-cai.jpg"><img src="imagens/menus/037-oficina-com-o-painel-de-outra-maquina-aberto-a-cai.jpg" alt="Oficina com o painel De outra máquina aberto, a caixa de pesquisa, os filtros por material e dez peças com as medidas" width="1447" height="814" loading="lazy"></a></p>
+<ul>
+<li><strong>Pesquisa:</strong> procura pelo nome, sem ligar a acentos nem a maiúsculas. Pode escrever-se logo que o painel abre.</li>
+<li><strong>Material:</strong> Todos, Madeira, Ferro, Alumínio ou Vidro, com o número de peças de cada um. Funciona junto com a pesquisa.</li>
+<li><strong>Cartões:</strong> cada peça mostra o nome e as medidas. Quando a máquina também deixa sobras, diz se é a peça feita ou qual das sobras.</li>
+<li><strong>Páginas:</strong> dez peças de cada vez. As setas ou a roda do rato passam às seguintes.</li>
+<li><strong>Matéria-prima:</strong> volta à escolha dos materiais em bruto.</li>
+</ul>
+<p><a class="foto" href="imagens/menus/038-pesquisa-por-alum-com-cinco-pecas-encontradas-e-um.jpg"><img src="imagens/menus/038-pesquisa-por-alum-com-cinco-pecas-encontradas-e-um.jpg" alt="Pesquisa por alum, com cinco peças encontradas e uma escolhida a amarelo" width="1438" height="809" loading="lazy"></a></p>
+<ul>
+<li><strong>Escolher:</strong> a peça fica a amarelo e aparece logo na bancada e nos passos.</li>
+<li><strong>Sem resultados:</strong> diz que não há nenhuma e deixa ver em todos os materiais ou limpar a pesquisa.</li>
+</ul>
+<h2 id="peças">Peças</h2>
+<p>É um catálogo com as 19 peças do jogo, lido da esquerda para a direita: área, peça e componentes. Esta página é uma proposta nova: não existia no código lido a 24 de dezembro.</p>
+<h3 id="peça-simples">Peça simples</h3>
+<p><a class="foto" href="imagens/menus/039-pecas-area-madeira-com-a-rampa-furada-escolhida.jpg"><img src="imagens/menus/039-pecas-area-madeira-com-a-rampa-furada-escolhida.jpg" alt="Peças, área Madeira com a Rampa furada escolhida" width="1394" height="784" loading="lazy"></a></p>
+<ul>
+<li><strong>Área:</strong> Madeira com 10 peças, Vidro com 3, Ferro com 2 e Para montar com 4.</li>
+<li><strong>Peça:</strong> clicar numa mostra-a à direita, com o valor. A escolha fica a amarelo, com uma seta para a coluna seguinte.</li>
+<li><strong>Como se faz:</strong> em baixo aparecem o material e as ferramentas, por ordem. A Rampa furada é Cubo de madeira, Lâmina e Broca.</li>
+</ul>
+<h3 id="outra-área">Outra área</h3>
+<p><a class="foto" href="imagens/menus/040-pecas-area-vidro-com-o-copo-escolhido.jpg"><img src="imagens/menus/040-pecas-area-vidro-com-o-copo-escolhido.jpg" alt="Peças, área Vidro com o Copo escolhido" width="1676" height="943" loading="lazy"></a></p>
+<ul>
+<li><strong>Mudar de área:</strong> clica-se noutra na coluna da esquerda. Não há botão de voltar.</li>
+</ul>
+<h3 id="peça-para-montar">Peça para montar</h3>
+<p><a class="foto" href="imagens/menus/041-pecas-componentes-do-foguetao.jpg"><img src="imagens/menus/041-pecas-componentes-do-foguetao.jpg" alt="Peças, componentes do Foguetão" width="1412" height="794" loading="lazy"></a></p>
+<ul>
+<li><strong>Componentes:</strong> a coluna da direita mostra cada um, o material de origem e quantos são precisos quando é mais de um. O Foguetão leva 4 Aletas.</li>
+</ul>
+<h3 id="componente-aberto">Componente aberto</h3>
+<p><a class="foto" href="imagens/menus/042-pecas-como-se-faz-o-nariz-do-foguetao.jpg"><img src="imagens/menus/042-pecas-como-se-faz-o-nariz-do-foguetao.jpg" alt="Peças, como se faz o Nariz do Foguetão" width="1314" height="739" loading="lazy"></a></p>
+<ul>
+<li><strong>Clicar num componente:</strong> mostra em baixo como se faz. O Nariz é Varão de madeira, Lâmina, Torno e Tinta.</li>
+</ul>
+<h3 id="muitos-componentes">Muitos componentes</h3>
+<p><a class="foto" href="imagens/menus/043-pecas-os-sete-componentes-do-lampiao.jpg"><img src="imagens/menus/043-pecas-os-sete-componentes-do-lampiao.jpg" alt="Peças, os sete componentes do Lampião" width="1340" height="754" loading="lazy"></a></p>
+<ul>
+<li><strong>Duas colunas:</strong> o Lampião tem 7 componentes, que cabem todos no mesmo ecrã.</li>
+</ul>
+<h2 id="pedidos">Pedidos</h2>
+<h3 id="lista-de-pedidos">Lista de pedidos</h3>
+<p><a class="foto" href="imagens/menus/044-lista-de-pedidos.jpg"><img src="imagens/menus/044-lista-de-pedidos.jpg" alt="Lista de pedidos" width="1271" height="715" loading="lazy"></a></p>
+<ul>
+<li><strong>Ordem:</strong> Agora, A seguir e Depois. Há também um pedido sempre disponível, que paga menos.</li>
+<li><strong>Cada cartão:</strong> peça, quantidade e valor por peça. O pedido atual tem uma barra com o progresso.</li>
+<li><strong>Feitos:</strong> mostra os pedidos já concluídos.</li>
+</ul>
+<h3 id="pedido-aberto">Pedido aberto</h3>
+<p><a class="foto" href="imagens/menus/045-pedido-aberto.jpg"><img src="imagens/menus/045-pedido-aberto.jpg" alt="Pedido aberto" width="1156" height="650" loading="lazy"></a></p>
+<ul>
+<li><strong>Peça:</strong> desenho com as medidas e uma dica sobre como a fazer.</li>
+<li><strong>Dados:</strong> entregas, valor de cada peça e material de origem.</li>
+<li><strong>Ver a máquina:</strong> leva à máquina que faz a peça.</li>
+<li><strong>Passar à frente:</strong> salta este pedido.</li>
+</ul>
+<h3 id="por-aprovar-encomendas-soltas-e-contratos">Por aprovar: encomendas soltas e contratos</h3>
+<p>Três separadores por cima dos cartões: A fazer, que é a lista de cima, Soltas e Contratos. O número ao lado do nome diz quantas encomendas estão aceites e quantos contratos estão ligados. As peças, as quantidades e os preços são exemplos.</p>
+<p><a class="foto" href="imagens/menus/046-pedidos-separador-soltas-com-uma-encomenda-aceite.jpg"><img src="imagens/menus/046-pedidos-separador-soltas-com-uma-encomenda-aceite.jpg" alt="Pedidos, separador Soltas, com uma encomenda aceite e três por aceitar" width="1209" height="680" loading="lazy"></a></p>
+<ul>
+<li><strong>Soltas:</strong> encomendas sem prazo, que se fazem ao lado do pedido atual. Aceitam-se e largam-se no próprio cartão.</li>
+<li><strong>Aceite:</strong> o cartão fica com contorno verde e uma barra com o que já foi entregue.</li>
+<li><strong>Repetida:</strong> a mesma encomenda outra vez paga menos 10%, e o cartão avisa.</li>
+</ul>
+<p><a class="foto" href="imagens/menus/047-pedidos-separador-contratos-com-dois-ligados-um-de.jpg"><img src="imagens/menus/047-pedidos-separador-contratos-com-dois-ligados-um-de.jpg" alt="Pedidos, separador Contratos, com dois ligados, um desligado e um fechado" width="1221" height="687" loading="lazy"></a></p>
+<ul>
+<li><strong>Contratos:</strong> compram todos os dias, até um limite, a 70% do preço. Cada um liga-se e desliga-se no cartão.</li>
+<li><strong>Guardar:</strong> quantas peças ficam primeiro no armazém. Só depois se entrega ao contrato, e a seguir às soltas.</li>
+<li><strong>Fechado:</strong> o contrato de uma peça abre quando o pedido dela acaba.</li>
+<li><strong>Clicar num cartão:</strong> abre o painel de Pedido aberto, com Aceitar, Largar ou Ligar contrato. Se ainda não houver máquina para a peça, aparece Desenhar máquina.</li>
+</ul>
+<h3 id="por-aprovar-requisitos-de-cada-peça">Por aprovar: requisitos de cada peça</h3>
+<p>Cada peça de um pedido pode ter uma zona de requisitos, que diz o que não pode ter e o que tem de ter. É opcional. Cola, pregos e madeira são exemplos, tal como as peças, as medidas e os preços.</p>
+<p><a class="foto" href="imagens/menus/048-pedido-aberto-da-cruz-de-ferro-que-nao-pode-ter-co.jpg"><img src="imagens/menus/048-pedido-aberto-da-cruz-de-ferro-que-nao-pode-ter-co.jpg" alt="Pedido aberto da Cruz de ferro, que não pode ter cola, pregos nem madeira" width="1316" height="740" loading="lazy"></a></p>
+<ul>
+<li><strong>Não pode ter:</strong> a vermelho.</li>
+<li><strong>Tem de ter:</strong> a verde.</li>
+<li><strong>Peça sem requisitos:</strong> a zona não aparece e o painel fica como em Pedido aberto.</li>
+</ul>
+<p><a class="foto" href="imagens/menus/049-pedido-do-foguetao-com-quatro-pecas-e-os-requisito.jpg"><img src="imagens/menus/049-pedido-do-foguetao-com-quatro-pecas-e-os-requisito.jpg" alt="Pedido do Foguetão com quatro peças e os requisitos da Aleta" width="1330" height="748" loading="lazy"></a></p>
+<ul>
+<li><strong>Pedido com várias peças:</strong> a coluna da esquerda mostra cada peça e as entregas. Clicar numa abre as medidas e os requisitos dela.</li>
+<li><strong>Sinais na coluna:</strong> marcam as peças que têm requisitos.</li>
+</ul>
+<p><a class="foto" href="imagens/menus/050-lista-de-pedidos-com-o-sinal-de-requisitos-em-dois.jpg"><img src="imagens/menus/050-lista-de-pedidos-com-o-sinal-de-requisitos-em-dois.jpg" alt="Lista de pedidos com o sinal de requisitos em dois cartões" width="1234" height="694" loading="lazy"></a></p>
+<ul>
+<li><strong>Na lista:</strong> um sinal pequeno no canto do cartão, vermelho, verde ou os dois. É igual nas soltas e nos contratos.</li>
+<li><strong>Por decidir:</strong> que requisitos existem, o que acontece se a peça não os cumprir, e se estes pedidos pagam mais. “Não pode ter madeira” só faz sentido se o jogador puder escolher o material.</li>
+</ul>
+<h3 id="pedidos-aceites-no-canto-do-ecrã">Pedidos aceites, no canto do ecrã</h3>
+<p>Um quadro no canto superior direito do ecrã de jogo, sempre à vista. Mostra só o importante; o resto abre com um clique.</p>
+<p><a class="foto" href="imagens/menus/051-ecra-de-jogo-com-tres-pedidos-aceites-no-canto-sup.jpg"><img src="imagens/menus/051-ecra-de-jogo-com-tres-pedidos-aceites-no-canto-sup.jpg" alt="Ecrã de jogo com três pedidos aceites no canto superior direito" width="1113" height="626" loading="lazy"></a></p>
+<ul>
+<li><strong>Cada pedido:</strong> a peça, quantas já se entregaram e uma barra.</li>
+<li><strong>Componentes:</strong> aparecem por baixo, cada um com a sua conta. Os acabados ficam a verde.</li>
+<li><strong>Triângulo vermelho:</strong> falta alguma coisa para continuar.</li>
+<li><strong>Seta de cima:</strong> esconde o quadro e deixa só o número de pedidos.</li>
+</ul>
+<p><a class="foto" href="imagens/menus/052-quadro-dos-pedidos-com-os-detalhes-da-mesa-pequena.jpg"><img src="imagens/menus/052-quadro-dos-pedidos-com-os-detalhes-da-mesa-pequena.jpg" alt="Quadro dos pedidos com os detalhes da Mesa pequena abertos" width="1088" height="612" loading="lazy"></a></p>
+<ul>
+<li><strong>Detalhes:</strong> abrem na seta do pedido, um de cada vez. Mostram quanto paga cada um, o que ainda falta ganhar e o material.</li>
+<li><strong>Quadro mais simples (no jogo principal desde 31 de dezembro):</strong> fechado, mostra só a imagem do pedido, o nome e quantos já estão. A seta abre as peças: uma por linha, em grande e só com o nome por baixo (num projeto, também quantas já estão). Clicar numa mostra as três medidas e deixa rodá-la a arrastar; clicar outra vez fecha. Em baixo há um só botão: Encomendar material, Ver máquina ou Desenhar máquina. Os preços e as medidas do pedido ficam na página Pedidos. Substitui o que está descrito acima e abaixo sobre a barra, o triângulo, a seta de cima, os detalhes e os botões. <a href="imagens/menus/121-quadro-do-pedido-em-lista.jpg">Ver imagem</a>.</li>
+<li><strong>Lupa no quadro (no jogo principal desde 2 de janeiro):</strong> por cima da seta. Abre a peça do pedido em grande no centro do ecrã, com as medidas: arrasta-se para a rodar, e a roda do rato ou os botões mais e menos aproximam-na. Um clique na imagem do quadro faz o mesmo. Fecha com Esc, com o X ou com um clique fora. <a href="imagens/menus/142-quadro-do-pedido-lupa.jpg">Ver imagem</a>.</li>
+<li><strong>Sem avisos à direita:</strong> os problemas contam-se no número vermelho do cartão Mais e veem-se na Fábrica, em Problemas. A opção de desligar os avisos saiu das Definições.</li>
+<li><strong>Botões:</strong> Medidas e mais um, conforme o caso: Ver máquina, Desenhar máquina ou Encomendar.</li>
+</ul>
+<p>Os pedidos, as quantidades e os preços são exemplos.</p>
+<h2 id="material">Material</h2>
+<h3 id="escolher-e-encomendar">Escolher e encomendar</h3>
+<p><a class="foto" href="imagens/menus/053-escolher-e-encomendar-material.jpg"><img src="imagens/menus/053-escolher-e-encomendar-material.jpg" alt="Escolher e encomendar material" width="1209" height="680" loading="lazy"></a></p>
+<ul>
+<li><strong>Materiais:</strong> Madeira, Ferro, Alumínio, Vidro e Areia, cada um com as suas formas e preços.</li>
+<li><strong>Quantidade:</strong> botões − e +, com o número de cargas e o desconto. No exemplo, 12 cubos têm menos 5%.</li>
+<li><strong>Encomendar:</strong> o botão mostra o preço total.</li>
+<li><strong>Nas estantes:</strong> quanto há de cada material e quanto cabe.</li>
+</ul>
+<h3 id="depois-de-encomendar">Depois de encomendar</h3>
+<p><a class="foto" href="imagens/menus/054-material-depois-de-encomendar.jpg"><img src="imagens/menus/054-material-depois-de-encomendar.jpg" alt="Material depois de encomendar" width="1156" height="650" loading="lazy"></a></p>
+<ul>
+<li><strong>A caminho:</strong> cada encomenda mostra em que fase vai, desde Encomendado até chegar às estantes.</li>
+<li><strong>Repetir:</strong> faz a mesma encomenda outra vez.</li>
+</ul>
+<h3 id="falta-uma-estante">Falta uma estante</h3>
+<p><a class="foto" href="imagens/menus/055-aviso-de-que-falta-uma-estante.jpg"><img src="imagens/menus/055-aviso-de-que-falta-uma-estante.jpg" alt="Aviso de que falta uma estante" width="1198" height="674" loading="lazy"></a></p>
+<ul>
+<li><strong>Aviso:</strong> sem uma estante para aquele material, não dá para encomendar.</li>
+<li><strong>Pôr estante:</strong> o botão principal passa a resolver o problema.</li>
+</ul>
+<h2 id="entrada">Entrada</h2>
+<p>A entrada é o ponto da fábrica por onde o material passa para a linha. A página tem três estados.</p>
+<h3 id="a-trabalhar">A trabalhar</h3>
+<p><a class="foto" href="imagens/menus/056-entrada-a-trabalhar.jpg"><img src="imagens/menus/056-entrada-a-trabalhar.jpg" alt="Entrada a trabalhar" width="1392" height="783" loading="lazy"></a></p>
+<ul>
+<li><strong>O que recebe:</strong> escolhe-se o material e a forma.</li>
+<li><strong>Contagem:</strong> peças na mesa, nas estantes e já enviadas para a linha.</li>
+<li><strong>Ações:</strong> Encomendar, Mover e Parar. Esvaziar mesa só fica ativo com a entrada parada.</li>
+</ul>
+<h3 id="acabou-o-material">Acabou o material</h3>
+<p><a class="foto" href="imagens/menus/057-entrada-sem-material.jpg"><img src="imagens/menus/057-entrada-sem-material.jpg" alt="Entrada sem material" width="1388" height="781" loading="lazy"></a></p>
+<ul>
+<li><strong>Aviso a vermelho:</strong> aparece junto ao nome da entrada.</li>
+<li><strong>Encomendar:</strong> passa a botão principal, já com o material que falta.</li>
+</ul>
+<h3 id="parada">Parada</h3>
+<p><a class="foto" href="imagens/menus/058-entrada-parada.jpg"><img src="imagens/menus/058-entrada-parada.jpg" alt="Entrada parada" width="1376" height="774" loading="lazy"></a></p>
+<ul>
+<li><strong>Arrancar:</strong> passa a botão principal.</li>
+<li><strong>Esvaziar mesa:</strong> retira as peças que lá ficaram.</li>
+</ul>
+<h3 id="por-aprovar-receber-sobras-e-peças-guardadas">Por aprovar: receber sobras e peças guardadas</h3>
+<p>Três botões ao lado de “O que esta entrada recebe”: Material, que é a página de cima, Sobras e Peças guardadas. Os nomes e as quantidades são exemplos.</p>
+<p><a class="foto" href="imagens/menus/059-entrada-1-a-receber-sobras-com-seis-sobras-nas-est.jpg"><img src="imagens/menus/059-entrada-1-a-receber-sobras-com-seis-sobras-nas-est.jpg" alt="Entrada 1 a receber sobras, com seis sobras nas estantes" width="1369" height="770" loading="lazy"></a></p>
+<ul>
+<li><strong>Sobras:</strong> o que fica dos cortes e ainda serve.</li>
+<li><strong>Cartões:</strong> cada um diz quantas há nas estantes. Veem-se todas ou só as de um material.</li>
+<li><strong>Trocar:</strong> um clique no cartão. As peças que estavam na mesa voltam à estante.</li>
+<li><strong>Ver a máquina:</strong> fica no lugar de Encomendar, porque sobras e peças feitas não se encomendam. Leva à máquina de onde a peça veio.</li>
+</ul>
+<p><a class="foto" href="imagens/menus/060-entrada-1-a-receber-pecas-guardadas.jpg"><img src="imagens/menus/060-entrada-1-a-receber-pecas-guardadas.jpg" alt="Entrada 1 a receber peças guardadas" width="1333" height="750" loading="lazy"></a></p>
+<ul>
+<li><strong>Peças guardadas:</strong> peças já feitas que estão nas estantes e podem voltar à linha.</li>
+<li><strong>Ver mais:</strong> aparece quando há mais de oito.</li>
+<li><strong>Quando acabam:</strong> o estado fica vermelho e diz Acabaram as sobras ou Acabaram as peças.</li>
+</ul>
+<h2 id="inspecao">Inspeção</h2>
+<p>Mostra cada peça que passa e, se eu quiser, para-a. No jogo principal desde 2 de janeiro:</p>
+<ul>
+<li><strong>A peça aparece logo que entra na máquina,</strong> em 3D e com as medidas, também em Deixar seguir. Quando sai, fica à vista a última que passou, até entrar outra.</li>
+<li><strong>Elementos:</strong> abre a peça em grande, já separada. Cada elemento sai pelo lado por onde entrou e leva o número que tem na lista ao lado. A lista diz as medidas (largura × comprimento × altura) e de que é feito. O botão Separar junta e separa. Numa peça de um só elemento o botão diz Ver em grande.</li>
+<li><strong>Um elemento sozinho:</strong> passar o rato por um mostra as medidas dele a amarelo. Clicar nele, na lista ou na peça, mostra só esse. Ver todos volta à peça.</li>
+<li><strong>Ir para a máquina:</strong> cada elemento tem um botão com um braço, que fecha a janela e mostra escolhida a máquina que lhe deu a forma. Se duas fazem a mesma forma, leva à primeira. A cabine não conta, porque só pinta. Um material comprado tem um camião no lugar do braço, e uma forma que nenhuma máquina faz tem o botão apagado; passar o rato diz porquê. Numa peça de um só elemento o botão está em cima e chama-se Ver máquina. <a href="imagens/menus/145-inspecao-ir-para-a-maquina.jpg">Ver imagem</a>.</li>
+<li><strong>Medir:</strong> clica-se em dois pontos e vê-se a distância entre eles, e quanto é em largura, comprimento e altura. O rato cola-se aos cantos e aos centros dos furos e das faces redondas, que têm um ponto branco. A distância é sempre a da peça junta, mesmo com ela separada.</li>
+<li><strong>Serve também na lupa dos pedidos,</strong> que é a mesma janela.</li>
+</ul>
+<p><a class="foto" href="imagens/menus/143-inspecao-elementos.jpg"><img src="imagens/menus/143-inspecao-elementos.jpg" alt="A peça separada em 14 elementos numerados, com a lista das medidas ao lado" width="1600" height="900" loading="lazy"></a></p>
+<p><a class="foto" href="imagens/menus/144-inspecao-medir.jpg"><img src="imagens/menus/144-inspecao-medir.jpg" alt="A régua entre dois cantos da base, com a distância" width="1600" height="900" loading="lazy"></a></p>
+<h2 id="por-aprovar-controlo">Por aprovar: Controlo</h2>
+<p>Abre-se ao clicar na máquina de controlo. Decide para onde vai cada peça e mostra o que já rendeu.</p>
+<p><a class="foto" href="imagens/menus/061-pagina-do-controlo-com-a-maquina-e-os-tres-tapetes.jpg"><img src="imagens/menus/061-pagina-do-controlo-com-a-maquina-e-os-tres-tapetes.jpg" alt="Página do Controlo com a máquina e os três tapetes à esquerda, os objetos que aceita ao meio e as vendas à direita" width="1216" height="684" loading="lazy"></a></p>
+<ul>
+<li><strong>Tapetes:</strong> cada um dos três vai para Vender, Armazém ou Lixo. Por baixo do nome lê-se onde acaba.</li>
+<li><strong>Objetos que aceita:</strong> liga-se e desliga-se cada um. O que está desligado vai para o lixo.</li>
+<li><strong>Quantos guarda:</strong> escolhe-se o número para o armazém, ou Todas. O resto é vendido.</li>
+<li><strong>Pedido de agora:</strong> está sempre em primeiro e é sempre vendido.</li>
+<li><strong>Vendas e histórico:</strong> de hoje ou desde o início, peça a peça ou por objeto. Clicar numa peça mostra o que lhe aconteceu e porquê.</li>
+<li><strong>Detalhes e Parar:</strong> ficam em cima, como na Entrada.</li>
+</ul>
+<p>Quando não há tapete para uma peça, a máquina para e diz o que falta. Um tapete que acaba no sítio errado fica a vermelho, com o que é preciso ligar.</p>
+<p><a class="foto" href="imagens/menus/062-o-controlo-parado-porque-nenhum-tapete-vende-com-o.jpg"><img src="imagens/menus/062-o-controlo-parado-porque-nenhum-tapete-vende-com-o.jpg" alt="O Controlo parado porque nenhum tapete vende, com o aviso a vermelho em cima e no tapete da frente" width="1209" height="680" loading="lazy"></a></p>
+<p>Os preços e as quantidades são exemplos.</p>
+<h2 id="separador">Separador</h2>
+<p>Abre-se ao clicar no separador, a máquina de 2 x 1 células com três saídas. Escolhe-se, com regras, para onde vai cada peça.</p>
+<p><strong>Estado a 29 de dezembro de 2026:</strong> aprovado e no jogo principal, com o modelo do Miguel. Custa 400 €, está aberto desde o início e gasta 15 € de luz por dia a trabalhar e 2 € à espera (valores do Rui, por confirmar). As regras guardam-se com o jogo. Certa é a peça igual à do pedido de agora ou à de um já conhecido. Detalhes mostra a luz, a maior peça que cabe e quanto se recebe ao vender.</p>
+<p><a class="foto" href="imagens/menus/107-separador-com-tres-regras.jpg"><img src="imagens/menus/107-separador-com-tres-regras.jpg" alt="Menu do separador com a máquina à esquerda, três regras ao meio e as peças à direita" width="1600" height="900" loading="lazy"></a></p>
+<ul>
+<li><strong>Saídas:</strong> Esquerda, Em frente e Direita, cada uma com a sua cor, onde acaba e quantas peças já levou.</li>
+<li><strong>Última peça:</strong> a que acabou de ser lida e a regra que valeu.</li>
+<li><strong>Regras:</strong> cada uma lê-se como uma frase, com a seta da saída. Vale a primeira que der certo, de cima para baixo.</li>
+<li><strong>O resto:</strong> a saída das peças que não entram em nenhuma regra. Está sempre no fim.</li>
+<li><strong>Peças:</strong> mostra para onde vai cada uma e por que regra. Clicar numa abre essa regra.</li>
+</ul>
+<p><a class="foto" href="imagens/menus/108-separador-com-uma-regra-aberta.jpg"><img src="imagens/menus/108-separador-com-uma-regra-aberta.jpg" alt="Regra 2 aberta: é vermelho e não é madeira, ou pesa mais de 50 kg, com a escolha das cores à direita" width="1600" height="900" loading="lazy"></a></p>
+<ul>
+<li><strong>Escolher:</strong> por peça criada, forma, cor, material, peso ou estado (certa ou errada). As peças têm pesquisa pelo nome.</li>
+<li><strong>Várias na mesma linha:</strong> contam como “ou”, por exemplo Azul ou Verde.</li>
+<li><strong>É / não é:</strong> um clique troca. No peso, troca entre “mais de” e “até”.</li>
+<li><strong>E também, OU então:</strong> juntam uma condição obrigatória ou uma alternativa.</li>
+<li><strong>Apanha:</strong> as peças que a regra leva. As que uma regra de cima já levou ficam apagadas.</li>
+<li><strong>Setas e caixote:</strong> sobem, descem ou apagam a regra.</li>
+</ul>
+<p>Uma regra simples faz-se em três cliques: Nova regra, a peça e a saída.</p>
+<p><a class="foto" href="imagens/menus/109-separador-sem-tapete-numa-saida.jpg"><img src="imagens/menus/109-separador-sem-tapete-numa-saida.jpg" alt="Separador parado, com o aviso Falta um tapete e a saída da direita a vermelho" width="1600" height="900" loading="lazy"></a></p>
+<p>Se uma saída em uso não tiver tapete, a máquina para e diz qual falta.</p>
+<h3 id="separador-arrastar">Regras a arrastar</h3>
+<p>Aprovado e no jogo principal desde 30 de dezembro. Faz as mesmas regras da página, sem a abrir.</p>
+<p><a class="foto" href="imagens/menus/115-separador-arrastar-uma-peca.jpg"><img src="imagens/menus/115-separador-arrastar-uma-peca.jpg" alt="Seta de um cubo de ferro até à saída da direita, com o menu O que vai para aqui" width="1600" height="900" loading="lazy"></a></p>
+<ul>
+<li><strong>Arrastar:</strong> uma peça que vem a chegar, até uma das saídas. Sem peças no tapete, arrasta-se da máquina e escolhe-se uma das que já passaram.</li>
+<li><strong>Menu:</strong> Só esta peça, Tudo deste material, Todas desta forma ou Tudo o resto. Um clique e fecha.</li>
+<li><strong>Tirar ou mudar:</strong> o que já vai para a saída aparece escolhido, e outro clique tira-o. Para mudar de lado, arrasta-se para a outra saída.</li>
+<li><strong>Vale a última escolha:</strong> a mesma coisa nunca vai para dois lados. Uma peça escolhida sozinha conta antes do material e da forma.</li>
+<li><strong>Pausa:</strong> a barra de espaço para a fábrica, e outra vez continua à mesma velocidade. Em pausa também se fazem regras. Na Oficina, o espaço faz o ensaio.</li>
+<li><strong>Shift:</strong> arrastar com Shift seleciona, como nos outros sítios.</li>
+</ul>
+<p>As peças, os pesos e as quantidades são exemplos.</p>
+<h2 id="embalagens-e-grampo">Por aprovar: Embalagens e Grampo</h2>
+<p>No jogo principal desde 1 de janeiro.</p>
+<h3>Embalagem (450 €), em Máquinas, Apoio</h3>
+<ul>
+<li>Há uma só, de 3 × 2 células. O tapete entra pela do meio. Não pode ter tubos de tinta por cima, porque os mastros sobem mais do que isso. Debaixo de um andar já cabe, no jogo principal desde 2 de janeiro.</li>
+<li><strong>Tamanho da caixa:</strong> escolhe-se no menu dela. Há três prontos (Pequena 40 × 40 × 30 cm, Média 60 × 60 × 60, Grande 110 × 110 × 110), e o comprimento, a largura e a altura mudam-se de 10 em 10 cm, entre 30 e 110. O menu diz a maior peça que cabe. Uma caixa que já tem peças acaba como está, e a seguinte vem com o tamanho novo.</li>
+<li>A caixa fica parada enquanto se enche: é o braço que leva cada peça ao lugar dela.</li>
+<li>Fecha-se sozinha quando enche, quando tem as que faltam para o pedido, quando chega outra peça, ou 60 segundos depois da última. O botão Fechar caixa fecha-a logo.</li>
+<li><strong>Palete:</strong> um segundo braço empilha as caixas fechadas numa palete ao lado. Quantas leva escolhe-se em Caixas por palete: no máximo 2 das grandes, 12 das médias ou 18 das pequenas.</li>
+<li>A empilhadora leva a palete inteira, e recebe-se aí. A palete vai quando tem essas caixas, quando acaba o pedido, quando a caixa seguinte é de outro tamanho, ou 2 minutos depois da última. O botão Levar palete manda-a logo. Precisa de 2 células livres à direita da máquina.</li>
+<li>A pequena de 2 × 2, que só existiu no jogo com correções, deixou de haver. Ao abrir a fábrica passa a esta, se houver lugar, e senão o dinheiro é devolvido.</li>
+</ul>
+<h3>Grampo (120 €), em Melhorar, na página de cada máquina de braço</h3>
+<ul>
+<li>Dois mordentes apertam a peça pelos lados enquanto se corta ou se fura. Esses passos ficam 25% mais rápidos. A linha diz quantos segundos poupa em cada peça. O corte fica igual.</li>
+<li>A mesa fica sem a régua de encosto. Aberto, deixa passar peças até 73 cm de largura.</li>
+<li>Se num passo a serra passar por onde ele aperta, fica aberto e esse passo demora o de sempre.</li>
+<li>Onde não serve, a linha diz porquê em vez de o vender: mesa com saída de sobras, passos que precisam dos lados da mesa (torno, enrolar, dobrar, rebarbar e outros) e cortes que lhe tocariam.</li>
+<li>Se o desenho mudar e ele deixar de caber, fica guardado e volta à mesa quando couber.</li>
+</ul>
+<p><a class="foto" href="imagens/menus/138-embalagem-tamanho.jpg"><img src="imagens/menus/138-embalagem-tamanho.jpg" alt="O menu da embalagem, com o tamanho da caixa e as caixas por palete" width="1600" height="900" loading="lazy"></a></p>
+<p><a class="foto" href="imagens/menus/139-embalagem-palete.jpg"><img src="imagens/menus/139-embalagem-palete.jpg" alt="Duas caixas grandes empilhadas na palete, com o braço por cima" width="1600" height="900" loading="lazy"></a></p>
+<p><a class="foto" href="imagens/menus/136-grampo.jpg"><img src="imagens/menus/136-grampo.jpg" alt="Página Melhorar máquina com a linha do grampo comprado, que poupa 0,3 segundos" width="1600" height="900" loading="lazy"></a></p>
+<p><a class="foto" href="imagens/menus/137-grampo-nao-serve.jpg"><img src="imagens/menus/137-grampo-nao-serve.jpg" alt="Página Melhorar de uma máquina com saída de sobras, onde a linha do grampo diz porque não serve" width="1600" height="900" loading="lazy"></a></p>
+<h2 id="plastico-e-fio">Por aprovar: Forno de plástico e Enroladora</h2>
+<p>No jogo principal desde 1 de janeiro. As duas ficam só no rés do chão, porque é a empilhadora que lhes traz o material.</p>
+<h3>Forno de plástico (350 €)</h3>
+<ul>
+<li>Na Oficina: material Plástico, Juntar, Forno de plástico.</li>
+<li>Escolhe-se quantas peças faz de cada vez (1, 2 ou 4), a forma, se é cheia ou oca, a grossura da parede, os cantos e as medidas. Se o molde não a pode fazer, diz porquê.</li>
+<li>Ocupa 4 células: três em linha e o depósito atrás. A peça sai pela frente.</li>
+<li>O depósito leva 12 sacos de grão, e com 6 ou menos a empilhadora traz mais. Cada peça gasta só o volume dela. O grão custa 6 € por saco.</li>
+<li>A peça sai quente, como a do forno de vidro.</li>
+</ul>
+<h3>Enrolar (100 €, numa máquina de braço)</h3>
+<ul>
+<li>Enrola fio de cobre à volta de uma peça, que roda segura pelos braços pequenos do torno. A peça pode ser de qualquer material menos vidro.</li>
+<li>Escolhe-se à volta de que eixo, o fio (fino, médio ou grosso, igual em toda a máquina), as voltas (10 a 200), a largura e o sítio da zona. O botão Entre os batentes põe a zona na parte mais estreita.</li>
+<li>A peça tem de ser mais larga dos dois lados da zona, senão o fio escorrega. Com voltas a mais, o fio transborda. Nos dois casos diz porquê, e a peça passa sem gastar fio.</li>
+<li>O rolo fica ao lado da máquina, no lugar da saída 2: a máquina passa a ocupar 3 células e as sobras saem com a peça.</li>
+<li>Um rolo custa 28 € e tem 1000 m de fio médio. No fim, a empilhadora troca-o. Sem fio, a máquina espera. Os metros que restam veem-se na página da máquina.</li>
+</ul>
+<p><a class="foto" href="imagens/menus/133-forno-de-plastico.jpg"><img src="imagens/menus/133-forno-de-plastico.jpg" alt="Forno de plástico na Oficina, com as escolhas do molde e as medidas" width="1600" height="900" loading="lazy"></a></p>
+<p><a class="foto" href="imagens/menus/134-enroladora.jpg"><img src="imagens/menus/134-enroladora.jpg" alt="Máquina de braço a enrolar fio de cobre numa bobina, com o rolo ao lado" width="1600" height="900" loading="lazy"></a></p>
+<h2 id="acessorios-do-braco">Por aprovar: Acessórios do braço</h2>
+<p>No jogo principal desde 1 de janeiro.</p>
+<h3>Na Oficina, máquina de juntar</h3>
+<ul>
+<li><strong>Parafusos</strong> (mais 60 €): juntam madeira, ferro e alumínio, também misturados. Não entram no vidro. Um alimentador ao lado do braço manda os parafusos por um tubo.</li>
+<li><strong>Rebites</strong> (mais 90 €): só chapas de alumínio, uma por cima da outra, até 8 cm as duas juntas.</li>
+<li><strong>Pinça macia</strong> (mais 70 €): quatro dedos de borracha que pegam em vidro redondo, até 26 cm.</li>
+</ul>
+<h3>Na Oficina, máquina de braço</h3>
+<ul>
+<li><strong>Rebarbar</strong> (70 €): passa a lima pela beira dos cortes e furos em ferro e alumínio. Não muda a forma nem as medidas. A peça fica marcada como Sem rebarba, e um corte feito depois volta a deixar rebarba. Por agora nenhum pedido a exige.</li>
+</ul>
+<h3>Em Melhorar, na página de cada máquina</h3>
+<ul>
+<li><strong>Óleo de corte</strong> (80 €, com 10 L): só em máquinas que cortam. Com óleo, trabalhar metal gasta metade do braço. Cada corte gasta 0,02 L, e encher custa 2 € por litro. Vazio, a máquina trabalha na mesma.</li>
+<li><strong>Câmara no braço</strong> (150 €): compara a peça acabada com a que a máquina foi desenhada para fazer. Luz verde se está certa, vermelha se não. O botão ao lado escolhe o que faz a uma peça errada: só avisa, pára a máquina ou deita fora.</li>
+</ul>
+<p><a class="foto" href="imagens/menus/131-parafusos.jpg"><img src="imagens/menus/131-parafusos.jpg" alt="Máquina de juntar com a aparafusadora, o alimentador e o tubo dos parafusos" width="1600" height="900" loading="lazy"></a></p>
+<p><a class="foto" href="imagens/menus/132-oleo-e-camara.jpg"><img src="imagens/menus/132-oleo-e-camara.jpg" alt="Página Melhorar máquina com as linhas do óleo de corte e da câmara" width="1600" height="900" loading="lazy"></a></p>
+<h2 id="secagem-e-valvula">Por aprovar: Secagem e válvula</h2>
+<p>No jogo principal desde 1 de janeiro, em Máquinas, Pintura.</p>
+<ul>
+<li><strong>Tinta molhada:</strong> a peça sai da cabine a brilhar e fica baça quando seca. Ao ar leva 10 segundos. Se chegar molhada a outra máquina, espera à porta até secar, e a máquina diz quanto falta. Nunca se estraga. O lixo, as estantes, o separador, a inspeção e a saída aceitam-na molhada.</li>
+<li><strong>Túnel de secagem</strong> (2 × 1 células, 250 €): seca a tinta em 2 segundos. As peças entram por uma ponta e saem pela outra. Não pode ter tubos de tinta por cima.</li>
+<li><strong>Válvula</strong> (30 €): põe-se com um clique num tubo de tinta, e não ocupa chão. Num tubo a direito, abre e fecha. Num ramal, escolhe a cor que passa ou a cabine para onde vai. Trocar de cor perde a tinta que está no tubo, ao preço de sempre. Não cabe por cima de uma máquina com braço.</li>
+</ul>
+<p><a class="foto" href="imagens/menus/129-tunel-de-secagem.jpg"><img src="imagens/menus/129-tunel-de-secagem.jpg" alt="Túnel de secagem entre a cabine de pintura e o resto da linha, com uma peça molhada a chegar e uma seca a sair" width="1600" height="900" loading="lazy"></a></p>
+<p><a class="foto" href="imagens/menus/130-valvula-dos-tubos.jpg"><img src="imagens/menus/130-valvula-dos-tubos.jpg" alt="Válvula num ramal de tubos, com o menu dela: vermelho, azul ou fechada" width="1600" height="900" loading="lazy"></a></p>
+<h2 id="fim-da-linha">Por aprovar: Fim da linha</h2>
+<p>No jogo principal desde 1 de janeiro, em Máquinas, Apoio. Um clique na base da máquina abre o menu, à direita.</p>
+<ul>
+<li><strong>Contentor de sucata</strong> (1 célula, 60 €, só no rés do chão): o tapete acaba nele e leva 30 peças. Cheio, ou com o botão Levar já, a empilhadora leva-o para fora, a sucata é paga e ele volta vazio. Precisa de 2 células livres atrás. Por peça inteira: madeira e vidro 1 €, ferro 2 €, alumínio 3 €; meia peça vale metade.</li>
+<li><strong>Estante de sobras</strong> (2 células, 80 €): guarda 12 sobras do mesmo material, até 67 × 133 × 77 cm. Entram por trás. Em Guardar ficam lá; em Devolver saem para o tapete da frente, uma a uma. Vazia, aceita outro material.</li>
+</ul>
+<p><a class="foto" href="imagens/menus/127-contentor-de-sucata.jpg"><img src="imagens/menus/127-contentor-de-sucata.jpg" alt="Contentor de sucata no fim de um tapete, com o menu dele e o botão Levar já" width="1600" height="900" loading="lazy"></a></p>
+<p><a class="foto" href="imagens/menus/128-estante-de-sobras.jpg"><img src="imagens/menus/128-estante-de-sobras.jpg" alt="Estante de sobras cheia, com o menu dela e os botões Guardar e Devolver" width="1600" height="900" loading="lazy"></a></p>
+<h2 id="automatizacao">Por aprovar: Automatização</h2>
+<p>No jogo principal desde 1 de janeiro. Seis peças que dão um sinal, ligado ou desligado, e um menu Automático em cada máquina e em cada célula de tapete para o usar.</p>
+<ul>
+<li><strong>No tapete</strong> (Tapetes, Acessórios): laser, contador e câmara. Prendem-se a uma célula, e R passa-os para o outro lado.</li>
+<li><strong>No chão</strong> (Máquinas, Controlo): leitor de pedidos, semáforo com sirene e botão. Ocupam 1 célula.</li>
+<li><strong>Laser:</strong> liga com uma peça à frente. Com 2, 5 ou 10 segundos, só liga se ela lá ficar parada: é o tapete cheio.</li>
+<li><strong>Contador:</strong> liga ao chegar ao número escolhido. Fica ligado ou recomeça, e põe-se a zero à mão.</li>
+<li><strong>Semáforo:</strong> verde, a não ser com o que escolheres para o vermelho e para o amarelo. De origem fica vermelho com um problema na fábrica.</li>
+<li><strong>Botão:</strong> liga e desliga no menu, no losango ou, a andar a pé, com a tecla E.</li>
+<li><strong>Leitor de pedidos:</strong> lê o pedido atual. Um botão põe todas as entradas e fontes a seguir o pedido: mudam de material e largam só o que falta.</li>
+</ul>
+<p><a class="foto" href="imagens/menus/123-automatico-de-uma-fonte.jpg"><img src="imagens/menus/123-automatico-de-uma-fonte.jpg" alt="Menu Automático de uma fonte, que só trabalha com o Botão 1 ligado" width="1600" height="900" loading="lazy"></a></p>
+<p><strong>Automático:</strong> a máquina, ou só aquela célula do tapete, trabalha quando os sinais escolhidos estão ligados ou desligados. Parada, diz por qual espera. Nas entradas e fontes escolhe-se também se seguem o pedido.</p>
+<p><a class="foto" href="imagens/menus/124-camara-o-que-procura.jpg"><img src="imagens/menus/124-camara-o-que-procura.jpg" alt="A câmara com a página das regras do separador, à procura de madeira" width="1600" height="900" loading="lazy"></a></p>
+<p><strong>Câmara:</strong> usa a página de regras do separador, sem as saídas. Liga quando a última peça é a que procura.</p>
+<p><a class="foto" href="imagens/menus/126-separador-com-um-sinal.jpg"><img src="imagens/menus/126-separador-com-um-sinal.jpg" alt="Separador com a regra Material do pedido e Semáforo 1 desligado" width="1600" height="900" loading="lazy"></a></p>
+<p><strong>Separador:</strong> as regras têm mais dois grupos. Pedido: peça do pedido ou material do pedido. Sinal: qualquer uma das seis peças, ligada ou desligada.</p>
+<p><a class="foto" href="imagens/menus/125-semaforo.jpg"><img src="imagens/menus/125-semaforo.jpg" alt="Menu do semáforo, com o que o põe vermelho e amarelo" width="1600" height="900" loading="lazy"></a></p>
+<h2 id="por-aprovar-fábrica">Por aprovar: Fábrica</h2>
+<p>Abre-se em Mais. Mostra tudo o que há na fábrica, com os problemas primeiro, e um clique leva a câmara até lá.</p>
+<p><a class="foto" href="imagens/menus/063-lista-da-fabrica-a-esquerda-no-separador-problemas.jpg"><img src="imagens/menus/063-lista-da-fabrica-a-esquerda-no-separador-problemas.jpg" alt="Lista da Fábrica à esquerda, no separador Problemas, com uma máquina escolhida e os quatro losangos à volta" width="1124" height="632" loading="lazy"></a></p>
+<ul>
+<li><strong>Separadores:</strong> Problemas, Máquinas, Tapetes, Armazém e Espaço, cada um com a quantidade. Abre em Problemas quando há algum; senão, em Máquinas.</li>
+<li><strong>Problemas:</strong> cada cartão diz o motivo. O número também aparece no botão Mais. Sem problemas, lê-se Tudo a trabalhar.</li>
+<li><strong>Clicar num cartão:</strong> a câmara vai até lá. Nas máquinas aparecem os quatro losangos: Editar, Mover, Vender e Melhorar.</li>
+<li><strong>Faixa de baixo:</strong> mostra o estado e os números do que está escolhido. Se houver problema, tem o botão para o resolver: Encomendar, Reparar ou Pôr tapete.</li>
+</ul>
+<p>As máquinas iguais juntam-se num só cartão, com a quantidade. As setas da faixa passam de uma para outra, a começar pelas que têm problema.</p>
+<p><a class="foto" href="imagens/menus/064-separador-maquinas-com-as-maquinas-iguais-juntas-n.jpg"><img src="imagens/menus/064-separador-maquinas-com-as-maquinas-iguais-juntas-n.jpg" alt="Separador Máquinas, com as máquinas iguais juntas num cartão e as setas para passar de uma para outra" width="1003" height="564" loading="lazy"></a></p>
+<p>O Armazém junta as estantes, as entradas e as empilhadoras.</p>
+<p><a class="foto" href="imagens/menus/065-separador-armazem-com-uma-entrada-escolhida-e-marc.jpg"><img src="imagens/menus/065-separador-armazem-com-uma-entrada-escolhida-e-marc.jpg" alt="Separador Armazém, com uma entrada escolhida e marcada na fábrica" width="930" height="523" loading="lazy"></a></p>
+<p>Os nomes, os números e os lugares são exemplos.</p>
+<h2 id="por-aprovar-tapetes">Tapetes</h2>
+<p>Abre no cartão 2 do menu inferior. Quatro separadores juntam tudo o que leva peças de um lado para o outro.</p>
+<p><strong>Estado a 29 de dezembro de 2026:</strong> aprovado e no jogo principal. Os cartões têm a medida e a letra dos cartões das máquinas, por isso os nomes compridos aparecem encurtados e o nome completo fica na explicação.</p>
+<h3 id="tapetes">Tapetes</h3>
+<p><a class="foto" href="imagens/menus/066-tapetes-separador-tapetes-com-os-sete-tipos.jpg"><img src="imagens/menus/066-tapetes-separador-tapetes-com-os-sete-tipos.jpg" alt="Tapetes, separador Tapetes, com os sete tipos" width="924" height="520" loading="lazy"></a></p>
+<ul>
+<li><strong>Sete tipos:</strong> Simples, Tela de borracha, Rolos de aço, Roldanas, Lâminas de aço, Malha de arame e Modular azul. Cada cartão mostra a superfície de perto e o nome. O preço por célula aparece ao passar o rato por cima. No jogo principal desde 31 de dezembro.
+<li><strong>Telas de borracha:</strong> a do Simples e a da Tela de borracha são pretas e mates, sem brilho das lâmpadas. Só na imagem do cartão levam mais luz, para se ver a diferença entre a lisa e a de espinhas. No jogo principal desde 31 de dezembro.</li>
+<a class="foto" href="imagens/menus/119-tapetes-de-perto.jpg"><img src="imagens/menus/119-tapetes-de-perto.jpg" alt="Os sete cartões dos tapetes vistos de perto, com o preço das roldanas na etiqueta do rato" width="1600" height="900" loading="lazy"></a></li>
+<li><strong>Explicação curta:</strong> para que serve o tapete escolhido, o que o estraga e o que acontece quando a saída tapa.</li>
+<li><strong>Velocidade:</strong> três à escolha, em células por segundo.</li>
+<li><strong>Largura:</strong> 1, 2 ou 3 células, a crescer para a esquerda ou para a direita.</li>
+<li><strong>Pôr no chão:</strong> fecha o menu e deixa o tapete na mão.</li>
+</ul>
+<h3 id="cantos">Cantos</h3>
+<p><a class="foto" href="imagens/menus/067-tapetes-separador-cantos-com-as-cinco-formas-de-vi.jpg"><img src="imagens/menus/067-tapetes-separador-cantos-com-as-cinco-formas-de-vi.jpg" alt="Tapetes, separador Cantos, com as cinco formas de virar" width="985" height="554" loading="lazy"></a></p>
+<ul>
+<li><strong>Cinco formas de virar:</strong> Curva, Elevação, Prato giratório, Mesa de esferas e Braço desviador. São grátis.</li>
+<li><strong>Escolha:</strong> é o canto que o tapete usa quando vira, até se escolher outro.</li>
+<li><strong>Posição da peça:</strong> na Curva, no Prato e no Braço a peça roda com o caminho. Na Elevação e nas Esferas não roda: segue de lado e entra assim na máquina seguinte.</li>
+</ul>
+<h3 id="dividir-e-juntar">Dividir e juntar</h3>
+<p>Quando um tapete se liga ao meio de outro, a célula onde se encontram passa a ser uma mesa de rodas. Cada roda vira-se para a saída da peça. As saídas são usadas à vez. No jogo principal desde 30 de dezembro.</p>
+<h3 id="cruzar">Cruzar</h3>
+<p><a class="foto" href="imagens/menus/068-tapetes-separador-cruzar-com-ponte-com-vez-e-prato.jpg"><img src="imagens/menus/068-tapetes-separador-cruzar-com-ponte-com-vez-e-prato.jpg" alt="Tapetes, separador Cruzar, com Ponte, Com vez e Prato" width="1184" height="666" loading="lazy"></a></p>
+<ul>
+<li><strong>Mini elevador:</strong> uma mesa sobe a peça, um tapete curto passa-a por cima e outra mesa desce-a. Ocupa 3 células.</li>
+<li><strong>Ponte:</strong> um tapete passa por cima do outro, e nenhum para. Precisa de 7 células a direito.</li>
+<li><strong>Com vez:</strong> os dois cruzam-se na mesma célula, e passa uma peça de cada vez.</li>
+<li><strong>Prato:</strong> um prato roda para a linha que tem a vez.</li>
+</ul>
+<h3 id="elevadores">Elevadores</h3>
+<p><a class="foto" href="imagens/menus/069-tapetes-separador-elevadores-com-mesa-garfos-espir.jpg"><img src="imagens/menus/069-tapetes-separador-elevadores-com-mesa-garfos-espir.jpg" alt="Tapetes, separador Elevadores, com Mesa, Garfos, Espiral e Rampas" width="994" height="559" loading="lazy"></a></p>
+<ul>
+<li><strong>Quatro tipos:</strong> Mesa, Garfos, Espiral e Rampas.</li>
+<li><strong>Explicação curta:</strong> peças por minuto, células que ocupa e preço de cada nível a mais.</li>
+<li><strong>Sentido:</strong> na Espiral e nas Rampas escolhe-se se sobe ou desce.</li>
+</ul>
+<h3 id="tapete-oval">Oval</h3>
+<p><strong>Estado a 29 de dezembro de 2026:</strong> no jogo principal. É o quinto separador dos Tapetes.</p>
+<p><a class="foto" href="imagens/menus/111-tapetes-separador-oval.jpg"><img src="imagens/menus/111-tapetes-separador-oval.jpg" alt="Tapetes, separador Oval, com o tapete oval e a área de carga" width="1600" height="900" loading="lazy"></a></p>
+<ul>
+<li><strong>Tapete oval:</strong> ocupa 3 células de largura e de 6 a 30 de comprimento. O comprimento escolhe-se nos botões, ou com E e Q quando está na mão.</li>
+<li><strong>Área de carga:</strong> 3 por 2 células, só com rolos, encostada a um lado direito do oval. Podem ficar várias seguidas. Aceita qualquer material, e a empilhadora vai à que estiver vazia.</li>
+<li><strong>Saída:</strong> faz-se com um tapete normal encostado ao oval, a andar para fora. Aparecem o empurrador amarelo e a placa.</li>
+<li><strong>Losangos do oval:</strong> Saídas, Pôr carga, Mover, Desligar e Vender.</li>
+</ul>
+<h3 id="menu-da-saida-do-oval">Menu de uma saída do oval</h3>
+<p>Abre-se com um clique na placa, no empurrador ou no tapete à frente da saída.</p>
+<p><a class="foto" href="imagens/menus/110-tapete-oval-menu-de-uma-saida.jpg"><img src="imagens/menus/110-tapete-oval-menu-de-uma-saida.jpg" alt="Menu da Saída 1 do tapete oval, com a madeira escolhida" width="1600" height="900" loading="lazy"></a></p>
+<ul>
+<li><strong>Números:</strong> passam de uma saída para outra.</li>
+<li><strong>Materiais:</strong> pode escolher-se mais do que um. Se houver estantes do mesmo material em várias formas, escolhem-se também as formas.</li>
+<li><strong>Tudo o resto:</strong> leva o que nenhuma outra saída leva.</li>
+<li><strong>Avisos:</strong> saída sem material escolhido, material sem saída (as peças ficam a dar voltas), saída cheia, falta de área de carga ou de estante.</li>
+</ul>
+<h3 id="acessorios-dos-tapetes">Acessórios</h3>
+<p><strong>Estado a 30 de dezembro de 2026:</strong> aprovado e no jogo principal. É o sexto separador dos Tapetes.</p>
+<p><a class="foto" href="imagens/menus/116-tapetes-separador-acessorios.jpg"><img src="imagens/menus/116-tapetes-separador-acessorios.jpg" alt="Tapetes, separador Acessórios, com o cartão do ecrã" width="1600" height="900" loading="lazy"></a></p>
+<ul>
+<li><strong>Ecrã, 80 €:</strong> fica preso à berma do tapete e mostra a velocidade, em células por segundo, e as peças que passam por minuto. Lê-se dos dois lados.</li>
+<li><strong>Pôr e tirar:</strong> um clique numa célula do tapete põe-no, R passa-o para o outro lado, e outro clique tira-o e devolve o dinheiro.</li>
+<li><strong>Barra do ecrã:</strong> verde a andar, amarela parado, vermelha avariado.</li>
+<li><strong>Onde fica:</strong> em células planas e a direito. Não fica em cantos, cruzamentos, subidas nem por baixo de outro tapete, e dois do mesmo lado precisam de uma célula entre eles.</li>
+</ul>
+<h3 id="pôr-tapetes-no-chão">Pôr tapetes no chão</h3>
+<p><a class="foto" href="imagens/menus/070-tapete-a-ser-posto-no-chao-a-arrastar-com-o-numero.jpg"><img src="imagens/menus/070-tapete-a-ser-posto-no-chao-a-arrastar-com-o-numero.jpg" alt="Tapete a ser posto no chão, a arrastar, com o número de tapetes e o preço" width="852" height="479" loading="lazy"></a></p>
+<ul>
+<li><strong>Arrastar:</strong> põe uma linha inteira; um clique põe um só tapete.</li>
+<li><strong>Preço:</strong> quantos tapetes são e quanto custam, antes de largar.</li>
+<li><strong>Chão:</strong> verde onde cabe, vermelho onde não cabe.</li>
+<li><strong>Por cima de um tapete que já existe:</strong> muda-o para o tipo escolhido.</li>
+</ul>
+<h3 id="clicar-num-tapete">Clicar num tapete</h3>
+<p><a class="foto" href="imagens/menus/071-painel-da-linha-1-com-desgaste-ritmo-resistencia-l.jpg"><img src="imagens/menus/071-painel-da-linha-1-com-desgaste-ritmo-resistencia-l.jpg" alt="Painel da Linha 1, com desgaste, ritmo, resistência, largura e botões" width="900" height="506" loading="lazy"></a></p>
+<ul>
+<li><strong>Linha toda ou Só este:</strong> escolhe se as mudanças valem para a linha ou só para um tapete.</li>
+<li><strong>Números:</strong> a que velocidade anda, o desgaste, os dias que ainda dura e o peso que leva sem se gastar mais.</li>
+<li><strong>Ritmo:</strong> mais depressa gasta mais. Verde é o normal, amarelo gasta 2 vezes mais e vermelho 4.</li>
+<li><strong>Resistência e Largura:</strong> cada nível mostra o preço.</li>
+<li><strong>Botões:</strong> Tipo, Manutenção e Mover no painel. Se o tapete avariar, Manutenção passa a Reparar. Parar, Guardar e Vender ficam nos losangos à volta da linha.</li>
+<li><strong>Pôr um ecrã nesta célula:</strong> o último botão põe ou tira o ecrã da célula em que se clicou.</li>
+<li><strong>Desgaste:</strong> por palavras e com uma barra, sem percentagens.</li>
+</ul>
+<h3 id="clicar-num-elevador">Clicar num elevador</h3>
+<p><a class="foto" href="imagens/menus/072-painel-do-elevador-mesa-com-pecas-por-minuto-e-o-q.jpg"><img src="imagens/menus/072-painel-do-elevador-mesa-com-pecas-por-minuto-e-o-q.jpg" alt="Painel do elevador Mesa, com peças por minuto e o que faz cada nível" width="901" height="507" loading="lazy"></a></p>
+<ul>
+<li><strong>Peças por minuto:</strong> três níveis, com o preço de cada um.</li>
+<li><strong>Cada nível:</strong> se as peças que entram ali sobem ou descem, ou se a entrada está fechada. Com mais de dois níveis, diz para qual vão.</li>
+<li><strong>O resto:</strong> igual ao painel dos tapetes.</li>
+</ul>
+<p>Preços e velocidades são os do jogo a 27 de dezembro de 2026. O dinheiro, a linha e o elevador são exemplos.</p>
+<h2 id="por-aprovar-armazém">Por aprovar: Armazém</h2>
+<p>Abre no cartão 3 do menu inferior. Mostra o que está guardado e junta tudo o que guarda ou leva material. Com o Armazém aberto, as estantes ficam logo à vista.</p>
+<h3 id="o-que-há">O que há</h3>
+<p><a class="foto" href="imagens/menus/073-armazem-separador-o-que-ha-com-o-material-e-as-pec.jpg"><img src="imagens/menus/073-armazem-separador-o-que-ha-com-o-material-e-as-pec.jpg" alt="Armazém, separador O que há, com o material e as peças guardadas" width="1148" height="646" loading="lazy"></a></p>
+<ul>
+<li><strong>Cartões:</strong> um por cada material ou peça, com o desenho, quantas há e quantas cabem. O que está a acabar vem primeiro, com um aviso vermelho.</li>
+<li><strong>Mostrar:</strong> tudo, só material, só peças ou só sobras.</li>
+<li><strong>Barra:</strong> verde é o que há, azul o que vem a caminho e vermelho o que está a acabar.</li>
+<li><strong>Ver estante:</strong> abre o painel dessa estante.</li>
+<li><strong>Encomendar:</strong> abre o Material, já com o que falta. Só aparece no material.</li>
+</ul>
+<h3 id="estantes">Estantes</h3>
+<p><a class="foto" href="imagens/menus/074-armazem-separador-estantes-com-cinco-materiais-pec.jpg"><img src="imagens/menus/074-armazem-separador-estantes-com-cinco-materiais-pec.jpg" alt="Armazém, separador Estantes, com cinco materiais, peças e sobras, e pulmão" width="946" height="532" loading="lazy"></a></p>
+<ul>
+<li><strong>Material:</strong> Madeira, Ferro, Alumínio, Vidro e Areia. Cada estante leva 24 peças de uma só forma, que se escolhe antes de a pôr.</li>
+<li><strong>Peças e sobras:</strong> uma estante para peças feitas e para o que sobra dos cortes.</li>
+<li><strong>Pulmão:</strong> guarda peças a meio da linha. Escolhem-se o comprimento, a largura e a altura, e o preço muda com elas.</li>
+</ul>
+<h3 id="entradas">Entradas</h3>
+<p><a class="foto" href="imagens/menus/075-armazem-separador-entradas-com-duas-entradas-e-uma.jpg"><img src="imagens/menus/075-armazem-separador-entradas-com-duas-entradas-e-uma.jpg" alt="Armazém, separador Entradas, com duas entradas e uma nova" width="1028" height="578" loading="lazy"></a></p>
+<ul>
+<li><strong>As que já existem:</strong> o material que cada uma recebe e um aviso se houver um problema. Abrir leva à página da Entrada.</li>
+<li><strong>Nova entrada:</strong> põe-se no chão, por 300 €.</li>
+</ul>
+<h3 id="empilhadoras">Empilhadoras</h3>
+<p><a class="foto" href="imagens/menus/076-armazem-separador-empilhadoras-com-os-tipos.jpg"><img src="imagens/menus/076-armazem-separador-empilhadoras-com-os-tipos.jpg" alt="Armazém, separador Empilhadoras, com os tipos" width="967" height="544" loading="lazy"></a></p>
+<ul>
+<li><strong>Oito tipos:</strong> todos grátis, até 8 empilhadoras na fábrica.</li>
+<li><strong>Explicação curta:</strong> o que cada uma faz e quantas já há.</li>
+<li><strong>Juntar à fábrica:</strong> aparece logo no armazém.</li>
+</ul>
+<h3 id="pôr-no-chão">Pôr no chão</h3>
+<p><a class="foto" href="imagens/menus/077-estante-na-mao-com-o-corredor-a-frente-marcado-a-v.jpg"><img src="imagens/menus/077-estante-na-mao-com-o-corredor-a-frente-marcado-a-v.jpg" alt="Estante na mão, com o corredor à frente marcado a verde" width="876" height="493" loading="lazy"></a></p>
+<ul>
+<li><strong>Corredor:</strong> as estantes e as entradas precisam de espaço livre para a empilhadora. Fica marcado no chão enquanto se escolhe o sítio.</li>
+<li><strong>Cores:</strong> verde onde cabe, vermelho onde não cabe, com o motivo escrito.</li>
+</ul>
+<h3 id="clicar-numa-estante">Clicar numa estante</h3>
+<p><a class="foto" href="imagens/menus/078-painel-de-uma-estante-de-cubos-de-madeira-com-18-d.jpg"><img src="imagens/menus/078-painel-de-uma-estante-de-cubos-de-madeira-com-18-d.jpg" alt="Painel de uma estante de cubos de madeira, com 18 de 24" width="923" height="519" loading="lazy"></a></p>
+<ul>
+<li><strong>Quantidade:</strong> quanto há, quanto cabe e para que entrada vai.</li>
+<li><strong>Encomenda sozinha:</strong> quando houver menos de 6, 12, 18 ou 24. Precisa da Reposição automática, das Melhorias da fábrica.</li>
+<li><strong>Botões:</strong> Encomendar, Mover e Apagar. Ao apagar, o material passa para outra estante igual; se não couber, avisa quanto se perde.</li>
+</ul>
+<h3 id="clicar-numa-empilhadora">Clicar numa empilhadora</h3>
+<p><a class="foto" href="imagens/menus/079-painel-da-empilhadora-contrapeso-com-o-que-esta-a.jpg"><img src="imagens/menus/079-painel-da-empilhadora-contrapeso-com-o-que-esta-a.jpg" alt="Painel da empilhadora Contrapeso, com o que está a fazer e três botões" width="901" height="507" loading="lazy"></a></p>
+<ul>
+<li><strong>O que está a fazer:</strong> numa frase.</li>
+<li><strong>Conduzir:</strong> entra-se na empilhadora. As duas pequenas andam sempre sozinhas e não têm este botão.</li>
+<li><strong>Trajeto:</strong> desenha-se no chão por onde ela anda.</li>
+<li><strong>Tirar:</strong> sai da fábrica. Fica sempre pelo menos uma.</li>
+</ul>
+<p><a class="foto" href="imagens/menus/080-trajeto-de-uma-empilhadora-desenhado-a-azul-no-cha.jpg"><img src="imagens/menus/080-trajeto-de-uma-empilhadora-desenhado-a-azul-no-cha.jpg" alt="Trajeto de uma empilhadora desenhado a azul no chão" width="871" height="490" loading="lazy"></a></p>
+<h3 id="clicar-num-pulmão">Clicar num pulmão</h3>
+<p><a class="foto" href="imagens/menus/081-painel-do-pulmao-com-18-de-60-pecas-e-tres-modos.jpg"><img src="imagens/menus/081-painel-do-pulmao-com-18-de-60-pecas-e-tres-modos.jpg" alt="Painel do pulmão, com 18 de 60 peças e três modos" width="924" height="520" loading="lazy"></a></p>
+<ul>
+<li><strong>Automático:</strong> guarda quando a linha à frente para e devolve quando há lugar.</li>
+<li><strong>Só guardar e Devolver tudo:</strong> para encher ou esvaziar de propósito.</li>
+<li><strong>Botões:</strong> Desligar, Mover e Apagar.</li>
+</ul>
+<p>Preços, tipos e o número de peças por estante de material são os do jogo a 27 de dezembro de 2026. As quantidades, as peças e o dinheiro são exemplos. A estante de peças e sobras ainda não existe no jogo.</p>
+<h2 id="por-aprovar-espaço">Por aprovar: Espaço</h2>
+<p>Abre no cartão 4 do menu inferior. Junta tudo o que muda o chão e o tamanho da fábrica.</p>
+<h3 id="aumentar">Aumentar</h3>
+<p><a class="foto" href="imagens/menus/082-espaco-separador-aumentar-com-a-fabrica-as-estante.jpg"><img src="imagens/menus/082-espaco-separador-aumentar-com-a-fabrica-as-estante.jpg" alt="Espaço, separador Aumentar, com a fábrica, as estantes e os níveis de cima" width="1033" height="581" loading="lazy"></a></p>
+<ul>
+<li><strong>Onde:</strong> a fábrica, a zona das estantes ou um nível de cima, até ao nível 5.</li>
+<li><strong>Preço:</strong> na fábrica e nas estantes, cada célula fica mais cara à medida que a fábrica cresce. Nos níveis de cima o preço é fixo.</li>
+<li><strong>Níveis de cima:</strong> precisam de fábrica por baixo. Um nível novo começa com 3 × 3 células ou mais. Só se constrói depois de existir o nível anterior.</li>
+<li><strong>Diminuir:</strong> só onde não há nada em cima. O dinheiro não volta.</li>
+<li><strong>Altura de cada andar:</strong> 4 metros, de chão a chão, no jogo principal desde 2 de janeiro (eram 2,5). Ficam livres 3,86. Com um andar por cima, os tapetes sobem duas alturas em vez de uma. O fundo de cada andar é um teto liso e claro, só com réguas de luz.</li>
+<li><strong>Remover andar:</strong> escolhe o andar de cima inteiro, com um clique. Também está no caixote ao lado dos botões dos níveis, em cima. Só sai depois de carregar em Tirar. Se tiver coisas lá, ou outro andar por cima, diz porquê e não deixa. Está no jogo principal.</li>
+</ul>
+<p><a class="foto" href="imagens/menus/112-remover-um-andar-inteiro.jpg"><img src="imagens/menus/112-remover-um-andar-inteiro.jpg" alt="Remover andar: o andar inteiro a verde, com Cancelar e Tirar" width="1600" height="900" loading="lazy"></a></p>
+<p><a class="foto" href="imagens/menus/083-area-nova-escolhida-no-chao-encostada-a-fabrica-co.jpg"><img src="imagens/menus/083-area-nova-escolhida-no-chao-encostada-a-fabrica-co.jpg" alt="Área nova escolhida no chão, encostada à fábrica, com o preço" width="882" height="496" loading="lazy"></a></p>
+<ul>
+<li><strong>Escolher a área:</strong> arrasta-se no chão, encostada ao que já existe. Fica a verde se puder ser, e a vermelho com o motivo escrito.</li>
+<li><strong>Comprar:</strong> o preço aparece antes de confirmar.</li>
+</ul>
+<h3 id="chão">Chão</h3>
+<p><a class="foto" href="imagens/menus/084-espaco-separador-chao-com-os-seis-tipos.jpg"><img src="imagens/menus/084-espaco-separador-chao-com-os-seis-tipos.jpg" alt="Espaço, separador Chão, com os seis tipos" width="1001" height="563" loading="lazy"></a></p>
+<ul>
+<li><strong>Seis tipos:</strong> Betão gasto, Betão polido, Resina cinza, Resina verde, Blocos de madeira e Chão reforçado.</li>
+<li><strong>Explicação curta:</strong> a vantagem do chão escolhido.</li>
+<li><strong>Reflexos:</strong> como num chão a sério. O betão polido tem um brilho suave e a resina é acetinada. O reflexo é nítido junto à base das coisas, desfaz-se com a altura e nota-se mais ao longe. As luzes do teto e as janelas só deixam uma claridade espalhada. No jogo principal desde 31 de dezembro.</li>
+</ul>
+<p><a class="foto" href="imagens/menus/085-doze-celulas-escolhidas-para-pintar-com-resina-ver.jpg"><img src="imagens/menus/085-doze-celulas-escolhidas-para-pintar-com-resina-ver.jpg" alt="Doze células escolhidas para pintar com resina verde" width="892" height="502" loading="lazy"></a></p>
+<ul>
+<li><strong>Pintar uma área:</strong> arrasta-se no chão, mesmo por baixo das máquinas.</li>
+<li><strong>Preço:</strong> só se pagam as células que mudam.</li>
+</ul>
+<h3 id="zonas">Zonas</h3>
+<p><a class="foto" href="imagens/menus/086-espaco-separador-zonas-com-tres-zonas-e-uma-nova.jpg"><img src="imagens/menus/086-espaco-separador-zonas-com-tres-zonas-e-uma-nova.jpg" alt="Espaço, separador Zonas, com três zonas e uma nova" width="1212" height="682" loading="lazy"></a></p>
+<ul>
+<li><strong>Zonas que já existem:</strong> a cor, o nome e o tamanho. Ver zona abre o painel dela.</li>
+<li><strong>Nova zona:</strong> custa 10 €. Arrasta-se no chão e escreve-se logo o nome.</li>
+</ul>
+<h3 id="clicar-numa-zona">Clicar numa zona</h3>
+<p><a class="foto" href="imagens/menus/087-painel-da-zona-corte-com-pecas-luz-tempo-parada-e.jpg"><img src="imagens/menus/087-painel-da-zona-corte-com-pecas-luz-tempo-parada-e.jpg" alt="Painel da zona Corte, com peças, luz, tempo parada e oito cores" width="940" height="529" loading="lazy"></a></p>
+<ul>
+<li><strong>Números:</strong> peças de hoje, luz de hoje e tempo parada.</li>
+<li><strong>Nome e cor:</strong> o nome muda-se no lápis, a cor num clique.</li>
+<li><strong>Desligar:</strong> para tudo o que está na zona.</li>
+<li><strong>Mover:</strong> leva a zona com as máquinas que lá estão.</li>
+<li><strong>Apagar:</strong> tira só a zona. As máquinas ficam.</li>
+</ul>
+<h3 id="marcas">Marcas</h3>
+<p><a class="foto" href="imagens/menus/088-espaco-separador-marcas-com-faixa-seta-numero-simb.jpg"><img src="imagens/menus/088-espaco-separador-marcas-com-faixa-seta-numero-simb.jpg" alt="Espaço, separador Marcas, com faixa, seta, número, símbolo, placa e apagar" width="1156" height="650" loading="lazy"></a></p>
+<ul>
+<li><strong>Pintadas no chão:</strong> faixa, seta, número e símbolo.</li>
+<li><strong>Placa de pé:</strong> com o texto que se escrever. Depois de posta, um clique nela mostra Editar (texto e cor) e Apagar; no jogo principal desde 29 de dezembro.</li>
+<li><strong>Opções:</strong> oito cores, e três estilos de faixa.</li>
+<li><strong>Apagar marcas:</strong> um clique em cada uma. Não devolve o dinheiro.</li>
+</ul>
+<p><a class="foto" href="imagens/menus/089-seta-a-ser-pintada-no-chao-com-o-preco.jpg"><img src="imagens/menus/089-seta-a-ser-pintada-no-chao-com-o-preco.jpg" alt="Seta a ser pintada no chão, com o preço" width="901" height="507" loading="lazy"></a></p>
+<ul>
+<li><strong>Comandos:</strong> clique pinta, R roda e Esc larga. A faixa pinta-se a arrastar.</li>
+</ul>
+<p>Preços e vantagens são os do jogo a 27 de dezembro de 2026. O tamanho da fábrica, as zonas, os números delas e o dinheiro são exemplos.</p>
+<h2 id="por-aprovar-contas">Por aprovar: Contas</h2>
+<p>Abre-se em Mais, ou com um clique no dinheiro. Mostra se a fábrica ganha ou perde, e em quê.</p>
+<h3 id="hoje">Hoje</h3>
+<p><a class="foto" href="imagens/menus/090-contas-separador-hoje-com-o-lucro-do-dia-e-o-que-e.jpg"><img src="imagens/menus/090-contas-separador-hoje-com-o-lucro-do-dia-e-o-que-e.jpg" alt="Contas, separador Hoje, com o lucro do dia e o que entrou e saiu" width="1276" height="718" loading="lazy"></a></p>
+<ul>
+<li><strong>Lucro de hoje:</strong> as vendas menos o material, a luz, a água, a manutenção e a renda.</li>
+<li><strong>A pagar no fim do dia:</strong> a luz, a água, a manutenção e a renda pagam-se todas de uma vez, quando o dia acaba.</li>
+<li><strong>Lucro de amanhã:</strong> o que se espera se a fábrica continuar como está.</li>
+<li><strong>Desligar uma zona:</strong> leva às zonas, no Espaço, para gastar menos luz.</li>
+<li><strong>Obras:</strong> máquinas, tapetes e espaço. Não contam para o lucro.</li>
+</ul>
+<h3 id="dias">Dias</h3>
+<p><a class="foto" href="imagens/menus/091-contas-separador-dias-com-o-que-entrou-e-saiu-em-d.jpg"><img src="imagens/menus/091-contas-separador-dias-com-o-que-entrou-e-saiu-em-d.jpg" alt="Contas, separador Dias, com o que entrou e saiu em doze dias" width="1362" height="766" loading="lazy"></a></p>
+<ul>
+<li><strong>Gráfico:</strong> o que entrou e o que saiu em cada dia, com o lucro por baixo.</li>
+<li><strong>Dia escolhido:</strong> as contas todas desse dia, à direita. Escolhe-se ao passar o rato, ou com as setas do teclado.</li>
+</ul>
+<h3 id="produtos">Produtos</h3>
+<p><a class="foto" href="imagens/menus/092-contas-separador-produtos-com-as-pecas-por-ordem-d.jpg"><img src="imagens/menus/092-contas-separador-produtos-com-as-pecas-por-ordem-d.jpg" alt="Contas, separador Produtos, com as peças por ordem do que renderam" width="1362" height="766" loading="lazy"></a></p>
+<ul>
+<li><strong>Ordem:</strong> da peça que rendeu mais para a que rendeu menos.</li>
+<li><strong>Cada peça:</strong> quantas se venderam, o preço médio e o total.</li>
+</ul>
+<h3 id="em-dívida">Em dívida</h3>
+<p><a class="foto" href="imagens/menus/093-contas-de-uma-fabrica-em-divida-com-o-que-falta-e.jpg"><img src="imagens/menus/093-contas-de-uma-fabrica-em-divida-com-o-que-falta-e.jpg" alt="Contas de uma fábrica em dívida, com o que falta e um botão para a encomenda simples" width="1243" height="699" loading="lazy"></a></p>
+<ul>
+<li><strong>O que muda:</strong> a fábrica continua a trabalhar, mas só se volta a comprar depois de pagar. O material que falta para o pedido atual ainda se pode encomendar.</li>
+<li><strong>Como sair:</strong> o botão aceita a encomenda simples, que está sempre disponível.</li>
+</ul>
+<p>As parcelas e as regras são as do jogo a 27 de dezembro de 2026. Os valores são exemplos.</p>
+<h2 id="por-aprovar-menu-de-jogo">Por aprovar: menu de jogo</h2>
+<p>Abre-se com Esc ou na roda dentada, durante o jogo. Tem o mesmo aspeto do menu inicial.</p>
+<h3 id="o-menu">O menu</h3>
+<p><a class="foto" href="imagens/menus/094-menu-de-jogo-com-o-nome-da-fabrica-e-oito-botoes.jpg"><img src="imagens/menus/094-menu-de-jogo-com-o-nome-da-fabrica-e-oito-botoes.jpg" alt="Menu de jogo, com o nome da fábrica e oito botões" width="1840" height="1035" loading="lazy"></a></p>
+<ul>
+<li><strong>Em cima:</strong> o nome da fábrica, o dia e há quanto tempo foi guardada.</li>
+<li><strong>Continuar:</strong> volta ao jogo. Esc faz o mesmo.</li>
+<li><strong>Guardar:</strong> guarda logo. O jogo também se guarda sozinho.</li>
+<li><strong>Definições:</strong> as mesmas do menu inicial.</li>
+<li><strong>Andar a pé:</strong> entra-se na fábrica a pé.</li>
+<li><strong>Ajuda:</strong> ainda por desenhar.</li>
+<li><strong>Tempo:</strong> a fábrica para enquanto o menu está aberto. É uma proposta: no jogo de agora continua a andar.</li>
+</ul>
+<h3 id="carregar">Carregar</h3>
+<p><a class="foto" href="imagens/menus/095-jogos-guardados-com-a-fabrica-2-escolhida.jpg"><img src="imagens/menus/095-jogos-guardados-com-a-fabrica-2-escolhida.jpg" alt="Jogos guardados, com a Fábrica 2 escolhida" width="1653" height="930" loading="lazy"></a></p>
+<ul>
+<li><strong>Lista:</strong> cada fábrica com o dia, a data e o dinheiro. A que está aberta fica assinalada.</li>
+<li><strong>Abrir:</strong> escolhe-se a fábrica e confirma-se. A de agora fica guardada.</li>
+</ul>
+<h3 id="sair">Sair</h3>
+<p><a class="foto" href="imagens/menus/096-pergunta-antes-de-sair-quando-o-jogo-nao-se-conseg.jpg"><img src="imagens/menus/096-pergunta-antes-de-sair-quando-o-jogo-nao-se-conseg.jpg" alt="Pergunta antes de sair, quando o jogo não se conseguiu guardar" width="1920" height="1080" loading="lazy"></a></p>
+<ul>
+<li><strong>Pergunta:</strong> aparece uma vez, tanto em Sair do jogo como em Menu inicial.</li>
+<li><strong>Se não conseguir guardar:</strong> avisa a vermelho e diz quanto tempo de jogo se perde.</li>
+</ul>
+<p>As fábricas guardadas são exemplos.</p>
+<h2 id="por-aprovar-selecionar-várias-coisas">Por aprovar: selecionar várias coisas</h2>
+<p>Aparece ao escolher várias máquinas, tapetes ou outros objetos ao mesmo tempo. Arrasta-se no chão por cima do que se quer; com Shift, junta-se mais.</p>
+<h3 id="o-painel">O painel</h3>
+<p><a class="foto" href="imagens/menus/097-painel-selecionado-com-duas-maquinas-tres-tapetes.jpg"><img src="imagens/menus/097-painel-selecionado-com-duas-maquinas-tres-tapetes.jpg" alt="Painel Selecionado, com duas máquinas, três tapetes e um lixo, as peças nessa área e quatro botões" width="956" height="538" loading="lazy"></a></p>
+<ul>
+<li><strong>Tudo, Máquinas, Tapetes e Objetos:</strong> quatro botões no cimo do painel, no jogo principal desde 1 de janeiro. Ao escolher uma área está aceso Tudo. Cada um dos outros deixa só esse tipo, no chão e no painel. Em Máquinas entram também as estantes, as entradas, os lixos e o resto do equipamento, e em Tapetes os cruzamentos e os ovais.</li>
+<li><strong>Objetos:</strong> são as peças, tanto a matéria-prima como as que se fizeram. Cada uma fica com um contorno, que anda com ela. O painel mostra só a lista das peças; um clique num tipo deixa só esse. Apagar tira-as dos tapetes, pergunta uma vez e não devolve dinheiro. As que estão dentro das máquinas ou nas estantes não se apagam aqui, e as guardadas num pulmão fechado não aparecem.</li>
+<li><strong>Contorno:</strong> cada máquina ou objeto escolhido fica com um contorno amarelo. Com mais de 150, fica só a cor no chão.</li>
+<li><strong>O que está selecionado:</strong> cada tipo com a quantidade, por exemplo 2 máquinas, 3 tapetes e 1 lixo.</li>
+<li><strong>Peças nesta área:</strong> o desenho, o nome e a quantidade de cada peça.</li>
+<li><strong>Duplicar:</strong> faz uma cópia de tudo e deixa-a na mão, para pôr noutro sítio.</li>
+<li><strong>Mover:</strong> muda tudo de sítio, grátis.</li>
+<li><strong>Agrupar:</strong> junta tudo num grupo.</li>
+<li><strong>Apagar:</strong> pergunta uma vez antes de apagar e devolve o dinheiro.</li>
+</ul>
+<p><a class="foto" href="imagens/menus/140-selecionar-so-maquinas.jpg"><img src="imagens/menus/140-selecionar-so-maquinas.jpg" alt="Painel Selecionado com o botão Máquinas aceso, e só as duas máquinas com o contorno amarelo" width="1600" height="900" loading="lazy"></a></p>
+<p><a class="foto" href="imagens/menus/141-selecionar-so-objetos.jpg"><img src="imagens/menus/141-selecionar-so-objetos.jpg" alt="Painel Selecionado com o botão Objetos aceso, só com a lista das peças, e cada peça com o contorno amarelo" width="1600" height="900" loading="lazy"></a></p>
+<h3 id="grupo">Grupo</h3>
+<p><a class="foto" href="imagens/menus/098-painel-de-um-grupo-com-o-nome-linha-das-rampas-e-o.jpg"><img src="imagens/menus/098-painel-de-um-grupo-com-o-nome-linha-das-rampas-e-o.jpg" alt="Painel de um grupo com o nome Linha das rampas e o botão Separar" width="937" height="527" loading="lazy"></a></p>
+<ul>
+<li><strong>Escolher:</strong> um clique numa das coisas do grupo escolhe todas.</li>
+<li><strong>Nome:</strong> muda-se no lápis.</li>
+<li><strong>Separar:</strong> desfaz o grupo.</li>
+</ul>
+<h3 id="copiar-e-colar">Copiar e colar</h3>
+<p>No jogo principal desde 30 de dezembro.</p>
+<p><a class="foto" href="imagens/menus/118-painel-selecionado-com-copiar-e-colar.jpg"><img src="imagens/menus/118-painel-selecionado-com-copiar-e-colar.jpg" alt="Painel Selecionado com seis botões: Copiar, Colar, Duplicar, Mover, Agrupar e Apagar" width="1600" height="900" loading="lazy"></a></p>
+<ul>
+<li><strong>Ctrl+C ou Copiar:</strong> copia o que está selecionado, ou a coisa em que se clicou. Nada muda de sítio.</li>
+<li><strong>Ctrl+V ou Colar:</strong> põe a cópia na mão. Dá para colar quantas vezes se quiser, também noutro andar.</li>
+<li><strong>Shift e clique:</strong> põe uma e deixa outra na mão.</li>
+<li><strong>O que vai:</strong> tudo o que se seleciona, com as definições. Não vão as peças, a tinta dos depósitos nem os tubos de tinta.</li>
+<li><strong>Numa linha de tapetes:</strong> os dois botões estão no painel dela.</li>
+</ul>
+<h3 id="duplicar-e-mover">Duplicar e mover</h3>
+<p><a class="foto" href="imagens/menus/099-copia-de-uma-linha-na-mao-sobre-o-chao-verde-com-o.jpg"><img src="imagens/menus/099-copia-de-uma-linha-na-mao-sobre-o-chao-verde-com-o.jpg" alt="Cópia de uma linha na mão, sobre o chão verde, com o preço" width="908" height="511" loading="lazy"></a></p>
+<ul>
+<li><strong>Preço:</strong> aparece junto da cópia. A cópia vem sem peças em cima.</li>
+<li><strong>Chão:</strong> verde onde cabe, vermelho onde não cabe.</li>
+<li><strong>Comandos:</strong> clique põe, R roda e Esc larga.</li>
+</ul>
+<p>Máquinas, peças e preços são exemplos.</p>
+<h2 id="melhorias">Melhorias</h2>
+<p>Há melhorias para cada máquina e para a fábrica inteira. As da máquina são uma proposta, com valores de exemplo: não existiam no código lido a 24 de dezembro.</p>
+<h3 id="melhorar-uma-máquina">Melhorar uma máquina</h3>
+<p><a class="foto" href="imagens/menus/100-arvore-de-melhorias-da-maquina.jpg"><img src="imagens/menus/100-arvore-de-melhorias-da-maquina.jpg" alt="Árvore de melhorias da máquina" width="1392" height="783" loading="lazy"></a></p>
+<ul>
+<li><strong>Velocidade:</strong> menos segundos por peça.</li>
+<li><strong>Energia:</strong> menor custo por dia.</li>
+<li><strong>Manutenção:</strong> menor custo por dia.</li>
+<li><strong>Níveis:</strong> três em cada linha. O atual está a verde, o seguinte a amarelo com o preço, e o último fica bloqueado até lá chegar.</li>
+</ul>
+<h3 id="depois-de-melhorar">Depois de melhorar</h3>
+<p><a class="foto" href="imagens/menus/101-arvore-depois-de-comprar-melhorias.jpg"><img src="imagens/menus/101-arvore-depois-de-comprar-melhorias.jpg" alt="Árvore depois de comprar melhorias" width="1442" height="811" loading="lazy"></a></p>
+<ul>
+<li><strong>Progresso:</strong> os níveis comprados ficam a verde e o seguinte desbloqueia.</li>
+</ul>
+<h3 id="melhorias-da-fábrica">Melhorias da fábrica</h3>
+<p><a class="foto" href="imagens/menus/102-melhorias-da-fabrica.jpg"><img src="imagens/menus/102-melhorias-da-fabrica.jpg" alt="Melhorias da fábrica" width="1333" height="750" loading="lazy"></a></p>
+<ul>
+<li><strong>Reposição automática:</strong> cada estante tem um mínimo. Abaixo dele, o material encomenda-se sozinho.</li>
+<li><strong>Manutenção automática:</strong> trata sozinha do desgaste dos tapetes.</li>
+</ul>
+<h3 id="outros-formatos-para-melhorar-uma-máquina">Outros formatos para melhorar uma máquina</h3>
+<p>São quatro alternativas à árvore, com as mesmas três melhorias.</p>
+<h4 id="a-cartões">A. Cartões</h4>
+<p>Três cartões por cima do menu inferior, com a fábrica à vista.</p>
+<p><a class="foto" href="imagens/menus/103-formato-a-cartoes.jpg"><img src="imagens/menus/103-formato-a-cartoes.jpg" alt="Formato A, cartões" width="1156" height="650" loading="lazy"></a></p>
+<h4 id="b-hexágonos">B. Hexágonos</h4>
+<p>Os níveis em hexágonos, com os detalhes do escolhido à direita.</p>
+<p><a class="foto" href="imagens/menus/104-formato-b-hexagonos.jpg"><img src="imagens/menus/104-formato-b-hexagonos.jpg" alt="Formato B, hexágonos" width="1428" height="803" loading="lazy"></a></p>
+<h4 id="c-painel-ao-lado">C. Painel ao lado</h4>
+<p>O painel fica à direita e a máquina continua visível.</p>
+<p><a class="foto" href="imagens/menus/105-formato-c-painel-ao-lado.jpg"><img src="imagens/menus/105-formato-c-painel-ao-lado.jpg" alt="Formato C, painel ao lado" width="1316" height="740" loading="lazy"></a></p>
+<h4 id="d-nível-único">D. Nível único</h4>
+<p>Uma só compra sobe as três melhorias ao mesmo tempo.</p>
+<p><a class="foto" href="imagens/menus/106-formato-d-nivel-unico.jpg"><img src="imagens/menus/106-formato-d-nivel-unico.jpg" alt="Formato D, nível único" width="1468" height="826" loading="lazy"></a></p>
+<h2 id="por-desenhar-e-por-decidir">Por desenhar e por decidir</h2>
+<p><strong>Ainda sem desenho:</strong> Armazém, Espaço, Contas, menu de jogo e ajuda.</p>
+<p><strong>Decisões em aberto:</strong></p>
+<ul>
+<li>Quantas opções aparecem ao clicar numa máquina, de 4 a 8, e quais?</li>
+<li>Os detalhes da máquina abrem com duplo clique, com o botão Detalhes, ou com os dois?</li>
+<li>O que faz o desgaste e como se repara? A proposta é a máquina ficar mais lenta a partir dos 80% e parar aos 100%, até ser reparada.</li>
+<li>No multijogador, os amigos constroem juntos na mesma fábrica?</li>
+<li>Os quatro níveis de dificuldade e os seus números ficam assim?</li>
+<li>A página Peças deve mostrar também como as partes se juntam: encaixe, cola, pregos e solda?</li>
+<li>Que formato usar para melhorar uma máquina: a árvore, A, B, C ou D?</li>
+<li>O botão “Passar à frente” dos Pedidos deve chamar-se “Saltar pedido”?</li>
+<li>A forma plana de madeira chama-se Placa na Oficina e no Material, mas Chapa na Entrada. Que nome fica?</li>
+</ul>
+</main>
+<script src="pagina.js"></script>
+</body>
+</html>

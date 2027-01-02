@@ -71,7 +71,7 @@ namespace Factory
             yield return Drawer(1);
             yield return ClickUi("placed-turner-0");
             yield return Wait(0.6f);
-            var sheet = Root.Q("drawer").Q(className: "sheet");
+            var sheet = Root.Q("band");
             Check(sheet != null && sheet.Query<Label>().ToList().Any(l => l.text == Turner.Names[1]), "na Fábrica vê-se quanto roda");
             Shot("mesa_fabrica");
             yield return Wait(0.3f);

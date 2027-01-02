@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using UnityEngine;
 
 namespace Factory
@@ -11,6 +12,9 @@ namespace Factory
     static class HundredTrial
     {
         public static bool On => Array.IndexOf(Environment.GetCommandLineArgs(), "-cem") >= 0;
+
+        /// <summary>A pasta só dela, para não mexer nas fábricas guardadas. Começa vazia.</summary>
+        internal static string Folder() => Directory.CreateDirectory(Path.Combine(Application.persistentDataPath, "teste-cem-por-coluna")).FullName;
 
         public const int Columns = 20, Each = 100;
         /// <summary>Células de uma máquina à seguinte, com um tapete pelo meio, e de uma coluna à do lado.</summary>

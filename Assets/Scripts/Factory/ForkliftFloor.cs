@@ -122,13 +122,13 @@ namespace Factory
                 if (e is Shelf s) { yard.Shelf(s.go.transform); continue; }
                 if (e is Dock d)
                 {
-                    foreach (var c in d.cells) Box(c, 1.6f);
+                    foreach (var c in d.cells) Box(c, d.open ? 0.6f : 1.6f);
                     // Onde a carga encosta à mesa: aí pode-se largar.
                     Vector3 p = d.Edge - Dir.World(d.rot) * 0.7f;
                     yard.decks.Add(new ForkliftYard.Slab(new Vector2(p.x, p.z), new Vector2(1.2f, 0.55f), d.rot * 90, Table - 0.1f, Table));
                     continue;
                 }
-                foreach (var c in e.cells) if (FactoryGrid.Level(c) == 0) Box(FactoryGrid.Ground(c), e is Belt && FactoryGrid.Deck(c) == 0 ? 0.6f : 2.2f);
+                foreach (var c in e.cells) if (FactoryGrid.Level(c) == 0) Box(FactoryGrid.Ground(c), e is Oval || e is Belt && FactoryGrid.Deck(c) == 0 ? 0.6f : 2.2f);
             }
             Walls(Store, yard.room, yard.walls);
         }
@@ -192,6 +192,8 @@ namespace Factory
                 Vector3 off = Quaternion.Euler(0, -d.Facing, 0) * (l.at - d.Edge);
                 if (Mathf.Abs(off.x) > 0.6f || off.z < -1.25f || off.z > -0.2f) continue;
                 if (l.at.y < Table - 0.06f) return "Sobe os garfos até à altura da mesa";
+                if (d.open && d.Count == 0) d.Wanted = r.kind;
+                if (d.open && d.Wanted != r.kind) return "Esta área de carga ainda tem outro material";
                 if (d.Wanted != r.kind) return $"{Store.NameOf(d)} está a receber {RawLoad.Name(d.Wanted)}";
                 if (!d.Room(r.kind, r.count)) return "A mesa está cheia. Espera um pouco";
                 var dd = d;

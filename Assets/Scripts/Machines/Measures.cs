@@ -11,9 +11,9 @@ namespace Factory
     public static class Measures
     {
         /// <summary>Só estas pontas têm medidas na peça. As outras rodam, pintam, ou já guardam tudo em centímetros.</summary>
-        public static bool Needs(ToolStep s) => s.type is ToolType.Lamina or ToolType.Broca or ToolType.Fresa or ToolType.Torno or ToolType.Prensa;
+        public static bool Needs(ToolStep s) => s.type is ToolType.Lamina or ToolType.Broca or ToolType.Fresa or ToolType.Torno or ToolType.Prensa or ToolType.Enrolar;
         /// <summary>Estas pontas, quando não servem para a peça, dizem porquê no cartão da máquina.</summary>
-        public static bool Tells(ToolStep s) => Needs(s) || s.Rubs || s.type == ToolType.Dobrar;
+        public static bool Tells(ToolStep s) => Needs(s) || s.Rubs || s.type is ToolType.Dobrar or ToolType.Rebarbar;
         public static bool Missing(ToolStep s) => Needs(s) && s.made.x <= 0;
 
         /// <summary>A peça em que os números deste passo valem.</summary>
@@ -105,7 +105,10 @@ namespace Factory
         {
             if (s.Rubs) return Sanding.Why(p, s);
             if (s.type == ToolType.Dobrar) return Bending.Why(p, s);
+            if (s.type == ToolType.Rebarbar) return Deburring.Why(p);
+            if (s.type == ToolType.Enrolar) return Winding.Why(p, s);
             if (s.Marks) return Engraving.Why(p);
+            if (s.type == ToolType.Molde && p.substance == Substance.Plástico) return Plastic.Why(s) ?? "o molde não faz esta peça";
             if (GlassCell.Jets(s) || s.ring) return GlassCell.Why(s);
             if (p.Has(Substance.Areia)) return "a areia solta não se trabalha";
             float tall = p.size.y;

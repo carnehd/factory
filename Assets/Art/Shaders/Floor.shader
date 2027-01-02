@@ -76,8 +76,6 @@ Shader "Factory/Floor"
             // A fábrica vista ao espelho. Nome próprio e fora do material: é igual para todos os chãos.
             TEXTURE2D(_FloorMirrorMap); SAMPLER(sampler_FloorMirrorMap);
             float4 _FloorMirrorSize;
-            // Ligado só no mapa de testes, por LineMap, até ser aprovado para o jogo.
-            half _FloorFair;
 
             struct Attributes
             {
@@ -114,14 +112,23 @@ Shader "Factory/Floor"
                 return o;
             }
 
-            /// O reflexo, mais desfocado quanto mais baço for o chão.
-            half4 Mirrored(float2 screen, half2 slope, half rough)
+            /// O reflexo do que está perto do chão. Cada ponto devolve a luz num cone, mais aberto quanto mais baço for o chão: junto à base
+            /// das coisas o reflexo é nítido, e vai-se desfazendo com a altura. No alfa sai quanto dele ainda se reconhece; o resto é o da sala.
+            /// facing: 1 a olhar a pique, 0 a olhar de rasante.
+            half4 Mirrored(float2 screen, float2 lean, half rough, float3 positionWS, half facing)
             {
                 // A câmara espelhada vê tudo de pernas para o ar.
-                float2 uv = float2(screen.x, 1 - screen.y) + slope * float2(0.05, 0.12);
-                // Num chão a sério o reflexo estica-se na vertical.
-                float lod = 1 + rough * 13 / (1 + rough * 3);
-                float2 spread = _FloorMirrorSize.xy * exp2(lod) * float2(0.7, 1.9);
+                float2 uv = float2(screen.x, 1 - screen.y);
+                float4 look = FloorLook();
+                float cone = rough * rough, tall = 0.5 * abs(UNITY_MATRIX_P._m11), away = distance(_WorldSpaceCameraPos, positionWS);
+                // A que altura está o que se vai refletir, e que parte do caminho da luz fica para lá do chão.
+                float high = -log2(max(SAMPLE_TEXTURE2D_LOD(_FloorMirrorMap, sampler_FloorMirrorMap, uv, 3.5).a, 0.001)) / MirrorFade;
+                float past = high / max(facing, 0.1), reach = past / (away + past);
+                uv += lean * float2(_FloorMirrorSize.x / _FloorMirrorSize.y, 1) * (2 * reach * tall);
+                // Num chão a sério o reflexo estica-se na vertical, tanto mais quanto mais de rasante se olha.
+                float wide = max(facing, 0.3), radius = min(look.y * cone * reach * tall, 0.12);
+                float2 spread = radius * float2(wide * _FloorMirrorSize.x / _FloorMirrorSize.y, 1);
+                float lod = clamp(log2(max(1, 0.8 * sqrt(wide) * radius / _FloorMirrorSize.y)), 0.5, 6);
                 static const float2 taps[8] =
                 {
                     float2(-0.33, -0.94), float2(0.71, -0.62), float2(-0.95, -0.19), float2(0.18, -0.21),
@@ -129,7 +136,8 @@ Shader "Factory/Floor"
                 };
                 half4 c = 0;
                 for (int i = 0; i < 8; i++) c += SAMPLE_TEXTURE2D_LOD(_FloorMirrorMap, sampler_FloorMirrorMap, uv + taps[i] * spread, lod);
-                return c * 0.125;
+                c *= 0.125;
+                return half4(c.rgb / max(c.a, 0.001), look.z * pow(saturate(c.a), look.w * cone / MirrorFade));
             }
 
             half4 Frag(Varyings i) : SV_Target
@@ -165,40 +173,22 @@ Shader "Factory/Floor"
                 float size = rsqrt(max(max(dot(t, t), dot(bt, bt)), 1e-24)) * sign(dot(px, a));
                 half2 slope = (detail.rg * 2 - 1) * _Relief;
                 float3 lean = (t * slope.x + bt * slope.y) * size;
+                float3 flat = n;
                 n = normalize(n + lean);
-                half4 c = Shade(s, n, i.positionWS, i.positionCS, i.fogAndLight);
+                s.smoothness = Calm(s.smoothness, n);
+                half4 seen = 0;
 
                 // O espelho só serve o chão à altura dele.
                 if (_Mirror * _FloorMirrorSize.z > 0 && abs(i.positionWS.y - _FloorMirrorSize.w) < 0.05)
                 {
                     float3 view = GetWorldSpaceNormalizeViewDir(i.positionWS);
-                    half rough = 1 - s.smoothness;
-                    half3 f0 = lerp(half3(0.04, 0.04, 0.04), s.albedo, s.metallic);
-                    half3 fresnel = f0 + (max(half3(s.smoothness, s.smoothness, s.smoothness), f0) - f0) * Pow4(1 - saturate(dot(n, view)));
                     // Inclinação vista do ecrã: para os lados e para longe.
                     float3 right = SafeNormalize(cross(float3(0, 1, 0), view));
                     float2 bend = float2(dot(lean, right), dot(lean, cross(right, float3(0, 1, 0))));
-                    half4 seen = Mirrored(GetNormalizedScreenSpaceUV(i.positionCS), bend, rough);
-                    // Onde a câmara espelhada viu alguma coisa, troca o reflexo genérico pelo verdadeiro.
-                    half3 plain = GlossyEnvironmentReflection(reflect(-view, n), rough, 1);
-                    half3 share = min(fresnel * _Mirror * (1 - rough * rough), 0.5) * _FloorMirrorSize.z;
-                    half3 taken = plain * fresnel;
-                    // Tira-se só o reflexo genérico que lá foi posto. Na sombra e nos cantos ele já vinha reduzido, e
-                    // tirar o valor inteiro dava menos que zero: o chão ficava preto, com manchas, por baixo das coisas.
-                    if (_FloorFair > 0)
-                    {
-                        BRDFData brdf;
-                        half alpha = 1;
-                        InitializeBRDFData(s.albedo, s.metallic, half3(0, 0, 0), saturate(s.smoothness), alpha, brdf);
-                        float3 r = reflect(-view, n);
-                        bool room = _RoomProbe.w > 0 && all(i.positionWS > _RoomMin.xyz - 1) && all(i.positionWS < _RoomMax.xyz + 1);
-                        half3 put = GlossyEnvironmentReflection(room ? half3(normalize(RoomReflection(r, i.positionWS))) : half3(r), brdf.perceptualRoughness, 1);
-                        half shade = CreateAmbientOcclusionFactor(GetNormalizedScreenSpaceUV(i.positionCS), s.occlusion).indirectAmbientOcclusion;
-                        taken = put * EnvironmentBRDFSpecular(brdf, Pow4(1 - saturate(dot(n, view)))) * shade;
-                    }
-                    c.rgb = max(0, c.rgb - taken * seen.a) * (1 - share * seen.a) + seen.rgb * share;
+                    seen = Mirrored(GetNormalizedScreenSpaceUV(i.positionCS), bend, 1 - s.smoothness, i.positionWS, saturate(dot(flat, view)));
+                    seen.a *= saturate(_Mirror);
                 }
-                return c;
+                return Shade(s, n, i.positionWS, i.positionCS, i.fogAndLight, seen);
             }
             ENDHLSL
         }

@@ -73,7 +73,7 @@ namespace Factory
             yield return ClickUi("large-face");
             Check(view.Zoom == view.first, "volta à vista do princípio");
             yield return ClickUi("large-close");
-            Check(!g.hud.LargeOpen && !Seen(box) && g.hud.OrdersOpen, "o X fecha e a coluna Pedidos fica");
+            Check(!g.hud.LargeOpen && !Seen(box) && g.hud.OrdersOpen, "o X fecha e o pedido aberto fica");
             yield return ClickUi("order-part-3");
             yield return Wait(0.3f);
             yield return ClickUi("orders-zoom");

@@ -10,8 +10,8 @@ namespace Factory
 
     /// <summary>
     /// A misturadora e o depósito de tinta. A misturadora ocupa 2 células: numa acabam até três tubos com as cores de base, e da outra
-    /// sai a cor misturada, como de uma bomba. O depósito ocupa 1 célula: enche com a cor que lhe chega e dá-a aos outros tubos dele.
-    /// Fechado, guarda a cor que tem, e a misturadora pode ir fazer outra.
+    /// sai a cor misturada, como de uma bomba. O depósito ocupa 1 célula: enche-se com a cor que se escolher, ou com a que lhe chega por
+    /// um tubo, e dá-a aos outros tubos dele até se acabar. Fechado, guarda a cor que tem, e a misturadora pode ir fazer outra.
     /// </summary>
     public sealed class Vat : Entity
     {
@@ -22,8 +22,14 @@ namespace Factory
         readonly int paid;
         readonly VatBody body;
 
-        /// <summary>A cor que dá agora, ou -1.</summary>
+        /// <summary>A cor que tem, ou -1.</summary>
         public int Ink { get; private set; } = -1;
+        /// <summary>Só o depósito: a tinta que lá está.</summary>
+        public float Litres { get; private set; }
+        /// <summary>A cor que dá agora aos tubos, ou -1. Um depósito vazio não dá nenhuma.</summary>
+        public int Gives => Mixes || Litres > 0 ? Ink : -1;
+        /// <summary>O que dava da última vez que se viram os tubos.</summary>
+        internal int gave = -1;
         /// <summary>Só a misturadora: a cor que se escolheu fazer, ou -1.</summary>
         public int Recipe { get; internal set; } = -1;
         /// <summary>Só o depósito: não deixa entrar mais tinta.</summary>
@@ -56,11 +62,17 @@ namespace Factory
             body = new VatBody(kind, go.transform);
             FactoryGrid.Paint(go, FactoryGrid.Level(cell));
             body.Show(-1, null);
+            body.Level(0, 0);
             if (Mixes) body.Meters(new[] { -1, -1, -1, -1, -1 });
         }
 
         /// <summary>Só o aspeto, para as fotografias e para a que se tem na mão.</summary>
-        public static void Look(VatKind kind, Transform root) => new VatBody(kind, root).Show(kind == VatKind.Misturadora ? Paints.Known[0].id : Paints.Known[2].id, null);
+        public static void Look(VatKind kind, Transform root)
+        {
+            var b = new VatBody(kind, root);
+            b.Show(kind == VatKind.Misturadora ? Paints.Known[0].id : Paints.Known[2].id, null);
+            b.Level(0.8f, 0);
+        }
 
         /// <summary>O que lhe falta para fazer a cor pedida, ou null.</summary>
         public string Lacks
@@ -88,9 +100,42 @@ namespace Factory
             body.Show(ink, Mixes && Recipe >= 0 ? Paints.Parts(Recipe) : null);
         }
         bool filled;
+
+        /// <summary>Quantos litros faltam para ficar cheio desta cor. A tinta de outra cor deita-se fora.</summary>
+        public float Room(int ink) => Balance.TankLitres - (ink == Ink ? Litres : 0);
+
+        /// <summary>Só o depósito: fica com estes litros desta cor.</summary>
+        /// <param name="now">O nível fica já no sítio, em vez de subir à vista.</param>
+        internal void Put(int ink, float litres, bool now = false)
+        {
+            Fill(ink);
+            Litres = Mathf.Clamp(litres, 0, Balance.TankLitres);
+            if (now || Game.I == null || Game.I.simSpeed <= 0) body.Level(Share, 0);
+        }
+        float Share => Litres / Balance.TankLitres;
+
+        /// <summary>Chega-lhe tinta por um tubo. Devolve o que tinha de outra cor, que se perde.</summary>
+        internal float Receive(int ink)
+        {
+            float lost = ink != Ink ? Litres : 0;
+            if (ink != Ink) { Fill(ink); Litres = 0; }
+            Litres = Mathf.Max(Litres, 0.001f);
+            return lost;
+        }
+
+        internal void Add(float litres) => Litres = Mathf.Min(Litres + litres, Balance.TankLitres);
+
+        /// <summary>Tira-lhe tinta. Devolve a que havia.</summary>
+        internal float Draw(float litres)
+        {
+            float got = Mathf.Min(litres, Litres);
+            Litres -= got;
+            return got;
+        }
+
         internal void Redraw() { filled = false; Fill(Ink); }
 
-        public override void Tick(float dt) { if (Mixes && Ink >= 0) body.Tick(dt); }
+        public override void Tick(float dt) { if (!Mixes) body.Level(Share, dt); else if (Ink >= 0) body.Tick(dt); }
         public override void OnRemoved() => body.Dispose();
 
         public override bool CanEnter(Vector2Int c, int dir) => false;
@@ -156,7 +201,7 @@ namespace Factory
         }
 
         /// <summary>Bocas por ordem, as que ficam mais perto do sítio de onde cada tubo vem.</summary>
-        static int[] Pick(List<float> want, float[] xs)
+        internal static int[] Pick(List<float> want, float[] xs)
         {
             int n = Mathf.Min(want.Count, xs.Length);
             int[] best = Enumerable.Range(0, n).ToArray(), now = new int[n];
@@ -183,6 +228,10 @@ namespace Factory
         static readonly Dictionary<int, Material> stirred = new Dictionary<int, Material>();
 
         readonly Transform root, paint, shaft;
+        /// <summary>Só o depósito: a tinta que se vê pelo vidro, com 1 de altura, e até onde chega.</summary>
+        readonly MeshRenderer pool;
+        static Mesh round;
+        float level = -1;
         readonly List<(MeshRenderer r, int i, bool dry)> inks = new List<(MeshRenderer, int, bool)>();
         readonly List<(MeshRenderer r, int i, int port)> meters = new List<(MeshRenderer, int, int)>();
         static readonly string[] portInks = { "RealInkRed", "RealInkYellow", "RealInkBlue", "RealInkWhite", "RealInkBlack" };
@@ -215,6 +264,13 @@ namespace Factory
             {
                 body = Part.Get("Depósito de tinta", Tank).Show(root, g);
                 eye = g.First;
+                if (!round) Kit.Share(round = Pool());
+                pool = Kit.Show("Tinta", root, round, Mats.Sample(Wet)).GetComponent<MeshRenderer>();
+                pool.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                pool.receiveShadows = false;
+                pool.enabled = false;
+                g.Near(pool);
+                g.Far(pool);
             }
             else
             {
@@ -239,7 +295,7 @@ namespace Factory
             foreach (var r in root.GetComponentsInChildren<MeshRenderer>())
             {
                 var mats = r.sharedMaterials;
-                for (int i = 0; i < mats.Length; i++) if (mats[i] == Mats.Sample(Wet) || mats[i] == Mats.Sample(Dry)) inks.Add((r, i, mats[i] == Mats.Sample(Dry)));
+                for (int i = 0; i < mats.Length && r != pool; i++) if (mats[i] == Mats.Sample(Wet) || mats[i] == Mats.Sample(Dry)) inks.Add((r, i, mats[i] == Mats.Sample(Dry)));
                 for (int i = 0; i < mats.Length && kind == VatKind.Misturadora; i++) for (int p = 0; p < portInks.Length; p++) if (mats[i] == Mats.Sample(portInks[p])) meters.Add((r, i, p));
             }
         }
@@ -260,8 +316,8 @@ namespace Factory
         static void Tank(Link k)
         {
             float was = RealTanks.More;
-            RealTanks.More = More;
-            try { RealTanks.Tank(k, Wet, 1.02f + More, 0); } finally { RealTanks.More = was; }
+            (RealTanks.More, RealTanks.Window) = (More, true);
+            try { RealTanks.Tank(k, Wet, 0, 0); } finally { (RealTanks.More, RealTanks.Window) = (was, false); }
             // Da bomba ao coletor por cima da tampa, que deixa entrar por uma boca e sair pela outra.
             const float top = 1.8f, z = -0.25f;
             float axle = 0.005f + RealPlumbing.Axle;
@@ -275,6 +331,26 @@ namespace Factory
                 k.On(RealPlumbing.Galva, new Vector3(x * 0.4f, 1.62f, z), X, Z, Y).Plate(Mold.Rect(0.03f, 0.03f, 0.004f), 0, top - 1.62f - 0.02f, 0.001f, 1);
             }
             RealPlumbing.Band(k, Wet, new Vector3(up.x, 1.15f, up.z), Y, RealPlumbing.R, 0.12f);
+        }
+
+        static Mesh Pool()
+        {
+            var m = new Mold();
+            m.Axes(default, X, Z, Y).Turn(56, (0, RealTanks.Rad - 0.014f), (1, RealTanks.Rad - 0.014f), (1, 0));
+            return m.Mesh("Tinta do depósito");
+        }
+
+        /// <summary>A tinta sobe ou desce até esta parte do depósito. Sem tempo, fica já lá.</summary>
+        public void Level(float share, float dt)
+        {
+            if (!pool) return;
+            float now = dt <= 0 || level < 0 ? share : Mathf.MoveTowards(level, share, 0.5f * dt);
+            if (now == level) return;
+            level = now;
+            pool.enabled = level > 0.0005f;
+            float low = RealTanks.Low - 0.06f, high = Mathf.Lerp(RealTanks.Low, RealTanks.Full, level);
+            pool.transform.localPosition = Y * low;
+            pool.transform.localScale = new Vector3(1, high - low, 1);
         }
 
         public void Meters(int[] now)
@@ -296,6 +372,7 @@ namespace Factory
                 mats[i] = ink < 0 ? Mats.Sample(RealPlumbing.Metal) : RealInk.Ready(ink);
                 r.sharedMaterials = mats;
             }
+            if (pool && ink >= 0) pool.sharedMaterial = RealInk.Ready(ink);
             if (screen == null) return;
             foreach (var r in wet) r.enabled = ink >= 0;
             if (ink >= 0) foreach (var r in wet) r.sharedMaterial = Stirred(ink);

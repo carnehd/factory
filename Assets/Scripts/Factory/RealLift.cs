@@ -13,7 +13,7 @@ namespace Factory
     public static class RealLift
     {
         /// <summary>Altura do tapete e distância entre dois níveis (BeltPath.Top e Lift.LevelHeight).</summary>
-        public const float T = 0.45f, Level = 2.5f;
+        public const float T = 0.45f, Level = Lift.LevelHeight;
         internal static readonly Vector3 X = Vector3.right, Y = Vector3.up, Z = Vector3.forward;
         internal static readonly int[] Sides = { -1, 1 };
         internal static Vector3 V(float x, float y, float z) => new Vector3(x, y, z);

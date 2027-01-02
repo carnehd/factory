@@ -223,9 +223,9 @@ namespace Factory.Dev
             // Mais alto do que o andar.
             {
                 G.SetLevels(2);
-                var size = new RackSize(200, 100, 300);
+                var size = new RackSize(200, 100, 450);
                 var r = G.PlaceRack(size, C(17, 17), 0);
-                Check(r != null && r.cells.Count == 6 + 3 && r.Pierces(1) && Floors.Holes(G.grid, 1).Count == 1 && G.grid[FactoryGrid.On(1, C(16, 18))] == r, "com 300 cm fura o andar de cima e ocupa lá o lugar da estante");
+                Check(r != null && r.cells.Count == 6 + 3 && r.Pierces(1) && Floors.Holes(G.grid, 1).Count == 1 && G.grid[FactoryGrid.On(1, C(16, 18))] == r, "com 450 cm fura o andar de cima e ocupa lá o lugar da estante");
                 Check(G.SetLevels(1) && r.cells.Count == 6 && G.grid[FactoryGrid.On(1, C(16, 18))] == null, "sem o andar de cima, fica só com as células dele");
                 G.SetLevels(2);
                 Check(r.cells.Count == 9 && Floors.Holes(G.grid, 1).Count == 1, "com o andar outra vez, volta a furá-lo");

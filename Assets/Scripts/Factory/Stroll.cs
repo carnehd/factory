@@ -141,7 +141,9 @@ namespace Factory
         /// <summary>Abre os Detalhes do que está à frente. Falso se não os tem.</summary>
         public bool Read()
         {
-            if (Ahead is not (Machine or Inspector or Checker)) return false;
+            // O botão carrega-se logo.
+            if (Ahead is SenseBox { sense: { kind: SenseKind.Botão } } button) { button.sense.Press(); return true; }
+            if (Ahead is not (Machine or Inspector or Checker or Sorter)) return false;
             Reading = true;
             waited = 0;
             speed = default;
@@ -217,7 +219,7 @@ namespace Factory
         {
             var cam = game.rig.cam;
             // De dentro vê-se tudo, incluindo o teto e os níveis de cima.
-            cam.cullingMask = ~(1 << FloorMirror.Daylight);
+            cam.cullingMask = Overhead.Seen(~(1 << FloorMirror.Daylight));
             Storey.Show(-1);
             float bob = Mathf.Sin(stride * Mathf.PI * 2 / 0.75f) * 0.012f * Mathf.Clamp01(speed.magnitude / 2);
             cam.transform.SetPositionAndRotation(At + Vector3.up * (high + bob), Quaternion.Euler(Pitch, Yaw, 0));
@@ -227,7 +229,7 @@ namespace Factory
 
         // ---------- O que se tem à frente ----------
 
-        static float High(Entity e) => e is Belt or Bin or Turner or Crossover { Spans: false } ? 0.85f : e is Crossover x ? 0.65f + x.decks * FactoryGrid.DeckHeight : 2.3f;
+        static float High(Entity e) => e is Belt or Bin or Turner or Crossover { Spans: false } ? 0.85f : e is Feeder ? 1.4f : e is SenseBox ? 1.5f : e is Skip ? 1.2f : e is Crossover x ? 0.65f + x.decks * FactoryGrid.DeckHeight : 2.3f;
 
         /// <summary>Segue o olhar até à primeira coisa em que ele bate.</summary>
         void See()

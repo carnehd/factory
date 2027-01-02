@@ -129,7 +129,7 @@ namespace Factory
             {
                 title = Title, hint = "Catorze formas de madeira, ferro, alumínio e vidro. Faz cada uma, pinta cinco delas e junta-as pela ordem da lista.",
                 raw = all[0].raw, quantity = 1, price = 4000, join = last.step, target = last.made, lastHint = last.how,
-                parts = parts.ToArray(), partNames = all.ConvertAll(p => p.name).ToArray(), partRaws = all.ConvertAll(p => p.raw).ToArray(), partHints = all.ConvertAll(p => p.how).ToArray(),
+                parts = parts.ToArray(), partNames = all.ConvertAll(p => p.name).ToArray(), partRaws = all.ConvertAll(p => p.raw).ToArray(), partHints = all.ConvertAll(p => p.how).ToArray(), partTools = all.ConvertAll(p => p.steps).ToArray(),
                 stages = steps.ConvertAll(s => s.made).ToArray(), stageNames = steps.ConvertAll(s => s.name).ToArray(), stageHints = steps.ConvertAll(s => s.how).ToArray()
             };
         }

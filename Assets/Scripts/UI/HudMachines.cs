@@ -22,7 +22,8 @@ namespace Factory
         static readonly (Substance of, Color dot)[] Stuffs =
         {
             (Substance.Madeira, new Color32(0xD6, 0xA2, 0x6A, 255)), (Substance.Ferro, new Color32(0xA4, 0xAB, 0xB3, 255)),
-            (Substance.Alumínio, new Color32(0xE6, 0xEB, 0xF0, 255)), (Substance.Vidro, new Color32(0xC8, 0xF1, 0xF5, 255))
+            (Substance.Alumínio, new Color32(0xE6, 0xEB, 0xF0, 255)), (Substance.Vidro, new Color32(0xC8, 0xF1, 0xF5, 255)),
+            (Substance.Cobre, new Color32(0xE0, 0x8C, 0x5C, 255)), (Substance.Plástico, new Color32(0x5B, 0x92, 0xE6, 255))
         };
 
         /// <summary>Uma máquina da lista: uma do jogador ou uma das que já vêm com o jogo.</summary>
@@ -42,7 +43,8 @@ namespace Factory
 
         int Count(Predicate<Entity> which) => game.grid.entities.FindAll(which).Count;
 
-        List<Listed> AllMachines()
+        /// <param name="begin">Quem ainda não tem favoritas fica com as primeiras.</param>
+        List<Listed> AllMachines(bool begin = true)
         {
             var all = new List<Listed>();
             for (int i = 0; i < game.library.items.Count; i++)
@@ -54,7 +56,7 @@ namespace Factory
                 {
                     id = bp.id, tag = "machine-" + i, name = bp.name, price = Ui.Euro(bp.Cost), bp = bp, there = () => Count(e => e is Machine x && x.bp.id == bp.id),
                     // A imagem é a da peça que ela faz. Sem peça, é a da própria máquina.
-                    pic = () => made != null ? thumbs.Made(bp.id, PairPart.FinalKey(bp, game.library), made) : thumbs.Machine(bp),
+                    pic = () => MadeBy(bp, made),
                     take = () => game.build.SetMode(BuildMode.Machine, bp)
                 };
                 foreach (var (of, _) in Stuffs) if (made != null ? made.Has(of) : bp.rawOf == of) m.of.Add(of);
@@ -69,18 +71,29 @@ namespace Factory
             Add(1, "machine-booth", "Cabine de pintura", paint.Cost, "Pinta qualquer peça por inteiro. " + Takes(2, 2), () => thumbs.Machine(paint), () => Count(e => e is Machine { bp: { IsBooth: true } }), () => build.SetMode(BuildMode.Machine, paint));
             Add(1, "machine-pump", "Bomba de tinta", Balance.PumpPrice, "Empurra uma cor pelo tubo até à cabine. " + Takes(1, 1), thumbs.Pump, () => Count(e => e is Pump), () => build.StartPump(ink));
             Add(1, "machine-mixer", "Misturadora", Vat.Price(VatKind.Misturadora), "Junta 2 ou 3 cores nas partes que escolheres. " + Takes(2, 1), () => thumbs.Vat(VatKind.Misturadora), () => Count(e => e is Vat { kind: VatKind.Misturadora }), () => build.StartVat(VatKind.Misturadora));
-            Add(1, "machine-tank", "Depósito", Vat.Price(VatKind.Depósito), "Guarda uma cor e dá-a a outro tubo. " + Takes(1, 1), () => thumbs.Vat(VatKind.Depósito), () => Count(e => e is Vat { kind: VatKind.Depósito }), () => build.StartVat(VatKind.Depósito));
+            Add(1, "machine-tank", "Depósito", Vat.Price(VatKind.Depósito), $"Enche-se com {Balance.TankLitres} litros de uma cor, e dá-a às cabines. " + Takes(1, 1), () => thumbs.Vat(VatKind.Depósito), () => Count(e => e is Vat { kind: VatKind.Depósito }), () => build.StartVat(VatKind.Depósito));
             foreach (var kind in new[] { TubeKind.Plástico, TubeKind.Aço })
                 Add(1, "tube-" + (int)kind, "Tubo de " + Tubes.NameOf(kind), 0, $"Leva a tinta pelo teto. Chega a {Balance.TubeReach[(int)kind]} células.", () => thumbs.Tube(kind), null, () => build.StartTube(TubeTool.Pôr, kind), Ui.Euro(Tubes.Price(kind)) + " por célula");
+            Add(1, "machine-valve", "Válvula", Balance.ValvePrice, "Fecha um tubo de tinta, ou troca a cor que passa num ramal.", thumbs.Valve, () => game.tubes.Valves, () => build.StartTube(TubeTool.Válvula, build.TubeKind));
+            Add(1, "machine-dryer", "Túnel secagem", GlassPlant.Price(PlantKind.Secar), $"Seca a tinta em 2 segundos. Ao ar leva {Balance.DrySeconds:0}. " + Takes(2, 1), () => thumbs.Plant(PlantKind.Secar), () => Count(e => e is GlassPlant { kind: PlantKind.Secar }), () => build.StartPlant(PlantKind.Secar));
             Add(2, "machine-cooler", "Arrefecer vidro", GlassPlant.Price(PlantKind.Arrefecer), "O vidro que sai do forno arrefece em 4 segundos. " + Takes(2, 1), () => thumbs.Plant(PlantKind.Arrefecer), () => Count(e => e is GlassPlant { kind: PlantKind.Arrefecer }), () => build.StartPlant(PlantKind.Arrefecer));
             Add(2, "machine-crusher", "Reciclar vidro", GlassPlant.Price(PlantKind.Reciclar), "Mói peças de vidro e devolve metade da areia. " + Takes(2, 1), () => thumbs.Plant(PlantKind.Reciclar), () => Count(e => e is GlassPlant { kind: PlantKind.Reciclar }), () => build.StartPlant(PlantKind.Reciclar));
             foreach (var m in all) if (m.group == 2) m.of.Add(Substance.Vidro);
             Add(3, "machine-inspector", "Inspeção", Balance.InspectorPrice, "Mostra cada peça que passa e pode pará-la. " + Takes(1, 1), thumbs.Inspector, () => Count(e => e is Inspector), () => build.SetMode(BuildMode.Inspector));
             Add(3, "machine-checker", "Controlo", game.CheckerPrice, "Separa as peças: vender, armazém ou lixo. " + Takes(3, 2), thumbs.Checker, () => Count(e => e is Checker), () => build.SetMode(BuildMode.Checker));
+            Add(3, "machine-sorter", "Separador", Balance.SorterPrice, "Manda cada peça para a esquerda, em frente ou para a direita, com as tuas regras. " + Takes(2, 1), thumbs.Sorter, () => Count(e => e is Sorter), () => build.SetMode(BuildMode.Sorter));
+            void Signal(string id, SenseKind k, string say) => Add(3, id, k == SenseKind.Leitor ? "Leitor" : Sense.Names[(int)k], Sense.Price(k), say + " " + Takes(1, 1), () => thumbs.Sense(k), () => Count(e => e is SenseBox x && x.sense.kind == k), () => build.StartSense(k));
+            Signal("machine-reader", SenseKind.Leitor, "Lê cada pedido e diz à fábrica que peças, que material e quantas faltam.");
+            Signal("machine-beacon", SenseKind.Semáforo, "Verde, amarelo ou vermelho, conforme os sinais que escolheres. O farol acende no vermelho.");
+            Signal("machine-button", SenseKind.Botão, "Liga ou desliga à mão o que estiver à espera dele.");
             Add(4, "machine-turner", "Mesa giratória", Balance.TurnerPrice, "Roda as peças deitadas, sem braço. " + Takes(1, 1), () => thumbs.Turner(build.TurnBy), () => Count(e => e is Turner), () => build.SetMode(BuildMode.Turner));
             Add(4, "machine-rack", "Pulmão", 0, "Guarda peças quando a linha para. O tamanho escolhe-se ao pôr.", thumbs.Buffer, () => Count(e => e is BufferRack), () => build.StartRack(build.RackInHand), "Desde " + Ui.Euro(BufferRack.Price(new RackSize(100, 100, 150))));
             Add(4, "machine-bin", "Lixo", Balance.BinPrice, "As peças que entram desaparecem. Nunca enche. " + Takes(1, 1), thumbs.Bin, () => Count(e => e is Bin), () => build.SetMode(BuildMode.Bin));
-            if (game.favourites.Unset)
+            Add(4, "machine-packing", "Embalagem", Gear.Price(GearKind.EmbalarGrande), "Arruma as peças em caixas do tamanho que escolheres e junta-as numa palete, que a empilhadora leva para vender. Não pode ter um andar por cima. " + Takes(3, 2), () => thumbs.Gear(GearKind.EmbalarGrande), () => Count(e => e is Packing), () => build.StartGear(GearKind.EmbalarGrande));
+            Add(4, "machine-skip", "Sucata", Gear.Price(GearKind.Sucata), "Recebe sobras e peças erradas e vende-as. Cheio, a empilhadora leva-o e ele volta vazio. " + Takes(1, 1), () => thumbs.Gear(GearKind.Sucata), () => Count(e => e is Skip), () => build.StartGear(GearKind.Sucata));
+            Add(4, "machine-offcuts", "Sobras", Gear.Price(GearKind.Sobras), "Guarda 12 sobras do mesmo material e devolve-as à linha quando mandares. " + Takes(2, 1), () => thumbs.Gear(GearKind.Sobras), () => Count(e => e is OffcutRack), () => build.StartGear(GearKind.Sobras));
+            Add(4, "machine-feeder", "Fonte de material", 0, "Para testes: larga peças para um tapete. Escolhes o material, a forma e quantas por minuto. " + Takes(1, 1), thumbs.Feeder, () => Count(e => e is Feeder), () => build.SetMode(BuildMode.Feeder));
+            if (begin && game.favourites.Unset)
                 // Quem ainda não escolheu começa com as que mais usa na fábrica e, a seguir, as primeiras da lista.
                 game.favourites.Begin(all.Where(m => m.bp != null).OrderByDescending(m => m.there()).Take(6).Select(m => m.id));
             return all;
@@ -216,15 +229,17 @@ namespace Factory
         }
 
         /// <summary>A imagem de uma máquina, sobre o cinzento do desenho.</summary>
-        static VisualElement Photo(Listed m, float tall)
+        /// <param name="near">De perto, a encher o cartão.</param>
+        VisualElement Photo(Listed m, float tall, bool near = false)
         {
             var back = Ui.Box();
             back.style.height = tall;
             back.style.backgroundColor = Shade;
             back.style.flexShrink = 0;
-            var pic = m.pic();
+            var pic = near ? thumbs.Near(m.pic) : m.pic();
             pic.AddToClassList("piece-pic");
             pic.style.bottom = 0;
+            if (near) Fill(pic);
             back.Add(pic);
             return back;
         }
@@ -276,15 +291,15 @@ namespace Factory
                 var b = game.build;
                 return b.Mode switch
                 {
-                    BuildMode.Machine => b.Placing.name, BuildMode.Pump => "Bomba de tinta", BuildMode.Turner => "Mesa giratória", BuildMode.Inspector => "Inspeção", BuildMode.Checker => "Controlo", BuildMode.Rack => "Pulmão", BuildMode.Bin => "Lixo",
-                    BuildMode.Vat => b.VatInHand.ToString(), BuildMode.Plant => b.PlantInHand == PlantKind.Arrefecer ? "Arrefecer vidro" : "Reciclar vidro",
-                    BuildMode.Tube when b.Tubing == TubeTool.Pôr => "Tubo de " + Tubes.NameOf(b.TubeKind), _ => null
+                    BuildMode.Machine => b.Placing.name, BuildMode.Pump => "Bomba de tinta", BuildMode.Turner => "Mesa giratória", BuildMode.Inspector => "Inspeção", BuildMode.Feeder => "Fonte de material", BuildMode.Sense when !Sense.OnBelt(b.SenseInHand) => Sense.Names[(int)b.SenseInHand], BuildMode.Checker => "Controlo", BuildMode.Sorter => "Separador", BuildMode.Rack => "Pulmão", BuildMode.Bin => "Lixo", BuildMode.Gear => Gear.Names[(int)b.GearInHand],
+                    BuildMode.Vat => b.VatInHand.ToString(), BuildMode.Plant => b.PlantInHand == PlantKind.Secar ? "Túnel de secagem" : b.PlantInHand == PlantKind.Arrefecer ? "Arrefecer vidro" : "Reciclar vidro",
+                    BuildMode.Tube when b.Tubing == TubeTool.Válvula => "Válvula", BuildMode.Tube when b.Tubing == TubeTool.Pôr => "Tubo de " + Tubes.NameOf(b.TubeKind), _ => null
                 };
             }
         }
 
         /// <summary>A largura que sobra para a fila, entre o que está aberto aos lados.</summary>
-        float FileWide => bottomBox.layout.width - 312 * ((DrawerOpen ? 1 : 0) + (AboutOpen || BulkOpen ? 1 : 0)) - (OrdersOpen ? 372 : 0);
+        float FileWide => bottomBox.layout.width - (DrawerOpen ? DrawerWide + 12 : AboutOpen || BulkOpen ? 312 : 0);
         static int FileRoom(float wide) => Mathf.Clamp(Mathf.FloorToInt((wide + D(14)) / D(235)) - 2, 1, 12);
 
         /// <summary>A fila não tem painel por trás: só os cartões e os filtros por cima deles.</summary>
@@ -443,17 +458,14 @@ namespace Factory
                 var c = Card(m.tag, () => Take(m, Origin.File), Dark, Dark, Edge);
                 c.RegisterCallback<PointerEnterEvent>(_ => Border(c, D(3), EdgeOver));
                 c.RegisterCallback<PointerLeaveEvent>(_ => Border(c, D(3), Edge));
-                c.Add(Photo(m, D(172)));
+                c.tooltip = Costs(m.name, m.price);
+                c.Add(Photo(m, D(207), true));
                 var name = Cut(Say(m.name, D(29)));
                 name.AddToClassList("file-name");
                 name.style.unityTextAlign = TextAnchor.UpperCenter;
                 name.style.marginTop = D(11);
                 name.style.paddingLeft = name.style.paddingRight = D(8);
                 c.Add(name);
-                var price = Say(m.price, D(29), Gold);
-                price.style.unityTextAlign = TextAnchor.UpperCenter;
-                price.style.marginTop = D(3);
-                c.Add(price);
             }
             var every = Card("add-machine", () => Open(Window.Add), new Color(Panel.r, Panel.g, Panel.b, 0.96f), Inset, Edge);
             Big(every, "grid", D(88), "Ver todas");
@@ -497,7 +509,7 @@ namespace Factory
         /// <summary>O escuro por cima da fábrica enquanto se escolhe uma máquina, e a fila à medida do lugar que tem.</summary>
         void TickFile()
         {
-            bool dark = (strip == Strip.Machines || opened == Window.Add) && !MenuOpen;
+            bool dark = (strip is Strip.Machines or Strip.Belts or Strip.Store or Strip.Space or Strip.Orders || opened != Window.None) && !MenuOpen;
             if (veil == null)
             {
                 veil = Ui.Box();
@@ -509,7 +521,7 @@ namespace Factory
                 factoryUi.Insert(0, veil);
             }
             veil.style.opacity = dark ? 0.5f : 0;
-            if (strip == Strip.Machines && !Pressing && Mathf.Abs(FileWide - stripBox.resolvedStyle.width) > 1 && FileWide > 100) RefreshStrip();
+            if (Filed && !Clicking && Mathf.Abs(FileWide - stripBox.resolvedStyle.width) > 1 && FileWide > 100) RefreshStrip();
         }
 
         /// <summary>Para os ensaios: abre a fila ou a página onde este botão está. Uma máquina que não é favorita passa a sê-lo.</summary>
@@ -551,10 +563,27 @@ namespace Factory
         }
 
         /// <summary>A janela das outras páginas veste-se com o amarelo e o escuro desta, e volta ao que era.</summary>
-        void DressPage(bool on)
+        void DressPage(Window w)
         {
             var s = window.style;
-            if (on)
+            if (w is not (Window.None or Window.Add))
+            {
+                // Ao meio, só com o tamanho de que precisa, para se continuar a ver a fábrica.
+                var (wide, tall) = SizeOf(w);
+                s.backgroundColor = Panel;
+                Border(window, 2, Gold);
+                Round(window, 8);
+                (s.paddingLeft, s.paddingRight, s.paddingTop, s.paddingBottom) = (16, 16, 12, 14);
+                // O pedido fica encostado à barra, no lugar da fila de onde se abriu.
+                bool low = w == Window.Order;
+                (s.left, s.right, s.top, s.bottom) = (Length.Percent(50), StyleKeyword.Auto, low ? StyleKeyword.Auto : 88, low ? 122 : StyleKeyword.Auto);
+                (s.width, s.height, s.color) = (wide, tall > 0 ? tall : new StyleLength(StyleKeyword.Auto), Words);
+                s.translate = new Translate(Length.Percent(-50), 0);
+                Ui.Narrow(window);
+                return;
+            }
+            (s.width, s.height, s.translate, s.color) = (StyleKeyword.Null, StyleKeyword.Null, StyleKeyword.Null, StyleKeyword.Null);
+            if (w == Window.Add)
             {
                 s.backgroundColor = Panel;
                 Border(window, P(4), Gold);
@@ -776,15 +805,18 @@ namespace Factory
                 c.RegisterCallback<PointerEnterEvent>(_ => Border(c, P(3), EdgeOver));
                 c.RegisterCallback<PointerLeaveEvent>(_ => Border(c, P(3), Edge));
             }
-            c.Add(Photo(m, P(on ? 145 : 147)));
+            c.tooltip = Costs(m.name, m.price);
+            // A imagem fica com tudo o que o nome não ocupa.
+            var photo = Photo(m, 0, true);
+            (photo.style.height, photo.style.flexGrow, photo.style.flexShrink, photo.style.flexBasis) = (StyleKeyword.Auto, 1, 1, 0);
+            c.Add(photo);
             var name = Cut(Say(m.name, P(28)));
             name.style.unityTextAlign = TextAnchor.UpperCenter;
             name.style.marginTop = P(5);
+            name.style.marginBottom = P(8);
+            name.style.flexShrink = 0;
             name.style.paddingLeft = name.style.paddingRight = P(6);
             c.Add(name);
-            var price = Say(m.price, P(27), on ? Panel : Gold);
-            price.style.unityTextAlign = TextAnchor.UpperCenter;
-            c.Add(price);
             if (wiping)
             {
                 // A escolher para apagar, no lugar da estrela está o visto.

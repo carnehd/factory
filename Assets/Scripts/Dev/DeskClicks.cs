@@ -71,6 +71,7 @@ namespace Factory
 
             foreach (var b in g.library.items) KeepShape(b, 0, b.name);
             yield return ClickUi("ws-other");
+            yield return ClickUi("ws-seek-kept");
             yield return Pic("outra");
             var seek = Root.Q<TextField>("ws-seek");
             int Cards() => Root.Q("ws-seek-grid").Query<Button>().ToList().Count(b => b.name.StartsWith("ws-after-"));

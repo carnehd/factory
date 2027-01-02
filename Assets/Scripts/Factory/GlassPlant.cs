@@ -8,7 +8,7 @@ using Object = UnityEngine.Object;
 namespace Factory
 {
     /// <summary>As máquinas de vidro que se compram prontas. Vão em número para o ficheiro: as novas entram no fim.</summary>
-    public enum PlantKind { Arrefecer, Reciclar }
+    public enum PlantKind { Arrefecer, Reciclar, Secar }
 
     /// <summary>
     /// O túnel de arrefecer e a máquina de reciclar vidro. Ocupam 2 células a direito: a peça entra pela primeira. No túnel o vidro
@@ -26,7 +26,7 @@ namespace Factory
         /// <summary>Quilos de vidro numa peça de 1 × 1 × 1.</summary>
         const float Kilos = 540;
         public const int Box = Warehouse.LoadSize;
-        public static readonly string[] Names = { "Arrefecer vidro", "Reciclar vidro" };
+        public static readonly string[] Names = { "Arrefecer vidro", "Reciclar vidro", "Túnel de secagem" };
 
         sealed class Ride { public PartItem item; public float x; }
 
@@ -36,6 +36,7 @@ namespace Factory
         readonly int paid;
         readonly CoolerBody cooler;
         readonly CrusherBody crusher;
+        readonly DryerBody dryer;
         PartItem reserved;
         /// <summary>O que vai dentro, com a da frente primeiro. x é o meio da peça, em células a contar da borda da entrada.</summary>
         readonly List<Ride> line = new List<Ride>();
@@ -50,6 +51,9 @@ namespace Factory
         public override int Refund => paid;
         public override bool Leaving => next != null;
         public bool Cools => kind == PlantKind.Arrefecer;
+        public bool Dries => kind == PlantKind.Secar;
+        /// <summary>As peças entram por uma ponta e saem inteiras pela outra.</summary>
+        public bool Tunnel => kind != PlantKind.Reciclar;
 
         /// <summary>Tem uma peça arrefecida que não tem por onde sair.</summary>
         public bool Blocked => stuck > 0.5f;
@@ -57,10 +61,10 @@ namespace Factory
         public bool Patient => Blocked && Refused == null && stuck < 30 && Game.I.grid[OutCell] is Entity e && e.IsInput(OutCell, rot);
         /// <summary>O motivo por que o tapete da saída não aceita a peça, ou null.</summary>
         public string Refused => Blocked && Game.I.grid[OutCell] is Belt b ? b.Refusing : null;
-        public bool Busy => Cools ? line.Count > 0 && !Blocked : Grinding && !Full;
+        public bool Busy => Tunnel ? line.Count > 0 && !Blocked : Grinding && !Full;
 
         public static Vector2Int[] Footprint(Vector2Int cell, int rot) => new[] { cell, cell + Dir.Cell(rot) };
-        public static int Price(PlantKind k) => k == PlantKind.Arrefecer ? Balance.CoolerPrice : Balance.CrusherPrice;
+        public static int Price(PlantKind k) => k == PlantKind.Secar ? Balance.DryerPrice : k == PlantKind.Arrefecer ? Balance.CoolerPrice : Balance.CrusherPrice;
 
         public GlassPlant(PlantKind kind, Vector2Int cell, int rot, Transform parent, int? cost = null, int made = 0)
         {
@@ -70,15 +74,15 @@ namespace Factory
             go.transform.SetParent(parent, false);
             go.transform.localPosition = FactoryGrid.World(cell);
             go.transform.localRotation = Dir.Yaw(rot);
-            if (Cools) cooler = new CoolerBody(go.transform); else crusher = new CrusherBody(go.transform);
+            if (Dries) dryer = new DryerBody(go.transform); else if (Cools) cooler = new CoolerBody(go.transform); else crusher = new CrusherBody(go.transform);
             FactoryGrid.Paint(go, FactoryGrid.Level(cell));
-            if (!Cools) Game.I.warehouse.crushers.Add(this);
+            if (!Tunnel) Game.I.warehouse.crushers.Add(this);
         }
 
         /// <summary>Só o aspeto, para as fotografias e para a que se tem na mão.</summary>
         public static void Look(PlantKind kind, Transform root)
         {
-            if (kind == PlantKind.Arrefecer) new CoolerBody(root).Dispose(true); else new CrusherBody(root).Dispose(true);
+            if (kind == PlantKind.Secar) new DryerBody(root); else if (kind == PlantKind.Arrefecer) new CoolerBody(root).Dispose(true); else new CrusherBody(root).Dispose(true);
         }
 
         // ---------- Gravar ----------
@@ -87,7 +91,7 @@ namespace Factory
         {
             id = d.id;
             (ground, kilos) = (Mathf.Max(0, d.sand), Mathf.Max(0, d.kilos));
-            if (!Cools) return;
+            if (!Tunnel) return;
             foreach (var p in d.parts ?? new List<FactoryData.HotData>())
             {
                 var r = new Ride { item = new PartItem(ShapeText.Read(p.shape), parent), x = Mathf.Clamp(p.x, 0, 1.9f) };
@@ -109,9 +113,9 @@ namespace Factory
 
         // ---------- Peças ----------
 
-        public bool EmitsTo(Vector2Int c, int dir) => Cools && dir == rot && c == OutCell;
+        public bool EmitsTo(Vector2Int c, int dir) => Tunnel && dir == rot && c == OutCell;
         public override bool IsInput(Vector2Int c, int dir) => c == cell && dir == rot;
-        public override bool CanEnter(Vector2Int c, int dir) => IsInput(c, dir) && reserved == null && (Cools ? line.Count == 0 || line[line.Count - 1].x > Apart : eating == null && !Full);
+        public override bool CanEnter(Vector2Int c, int dir) => IsInput(c, dir) && reserved == null && (Tunnel ? line.Count == 0 || line[line.Count - 1].x > Apart : eating == null && !Full);
         public override void Reserve(PartItem i, Vector2Int c) => reserved = i;
         internal override IEnumerable<PartItem> Pieces { get { foreach (var r in line) yield return r.item; if (eating != null) yield return eating; } }
         public override void Unreserve(PartItem i) { if (reserved == i) reserved = null; }
@@ -119,7 +123,13 @@ namespace Factory
         /// <summary>Porque é que esta peça não entra, ou null.</summary>
         public static string Refuses(PlantKind kind, PartItem i)
         {
-            if (i.Shape.bodies.Exists(b => b.substance != Substance.Vidro)) return kind == PlantKind.Arrefecer ? "só arrefece vidro" : "só recicla vidro";
+            if (kind == PlantKind.Secar)
+            {
+                i.Halves(out _, out float half);
+                if (half > DryerBody.Half) return $"a peça tem {Measures.Cm(half * 2 / PartItem.Scale)} de largura e a boca do túnel {Measures.Cm(DryerBody.Half * 2 / PartItem.Scale)}";
+                return i.HalfHeight * 2 > DryerBody.High ? $"a peça tem {Measures.Cm(i.HalfHeight * 2 / PartItem.Scale)} de altura e a boca do túnel {Measures.Cm(DryerBody.High / PartItem.Scale)}" : null;
+            }
+            if (i.Shape.bodies.Exists(b => b.substance != Substance.Vidro && (kind != PlantKind.Arrefecer || b.substance != Substance.Plástico))) return kind == PlantKind.Arrefecer ? "só arrefece vidro e plástico" : "só recicla vidro";
             if (kind == PlantKind.Reciclar) return null;
             i.Halves(out _, out float across);
             if (across > RealCooler.HalfOpen) return $"a peça tem {Measures.Cm(across * 2 / PartItem.Scale)} de largura e a boca do túnel {Measures.Cm(RealCooler.HalfOpen * 2 / PartItem.Scale)}";
@@ -136,14 +146,14 @@ namespace Factory
             (refused, refusedAt) = (Refuses(kind, i), Game.I.Steps);
             if (said) return;
             said = true;
-            Game.I.hud.Toast($"Uma peça de {i.Shape.substance.ToString().ToLower()} parou antes da máquina de {Names[(int)kind].ToLower()}: {refused}.", true);
+            Game.I.hud.Toast(Dries ? $"Uma peça parou antes do túnel de secagem: {refused}." : $"Uma peça de {i.Shape.substance.ToString().ToLower()} parou antes da máquina de {Names[(int)kind].ToLower()}: {refused}.", true);
         }
 
         public override void Enter(PartItem i, Vector2Int c, int dir, float overshoot)
         {
             reserved = null;
             i.offset = Vector3.zero;
-            if (Cools)
+            if (Tunnel)
             {
                 var r = new Ride { item = i, x = overshoot };
                 line.Add(r);
@@ -172,7 +182,7 @@ namespace Factory
 
         public override void Tick(float dt)
         {
-            if (Cools) Cool(dt); else Grind(dt);
+            if (Tunnel) Cool(dt); else Grind(dt);
         }
 
         // ---------- Arrefecer ----------
@@ -195,7 +205,8 @@ namespace Factory
                 foreach (var r in line)
                 {
                     r.x += go;
-                    if (!off) r.item.Chill(dt * (Balance.CoolerRate - 1));
+                    if (off) continue;
+                    if (Dries) r.item.Dry(dt * (Balance.DryerRate - 1)); else r.item.Chill(dt * (Balance.CoolerRate - 1));
                 }
                 if (first.x >= 2)
                 {
@@ -209,6 +220,11 @@ namespace Factory
                 foreach (var r in line) Put(r);
             }
             else stuck = 0;
+            if (Dries)
+            {
+                dryer.Tick(dt, go, off ? 1 : Blocked && !Patient ? 2 : 0, line.Count, i => (line[i].x - 1, line[i].item));
+                return;
+            }
             moved = Mathf.Repeat(moved + go, RealCooler.Loop);
             cooler.Tick(dt, go > 0 ? RealLight.Trabalha : RealLight.Parada, moved, line.Count, i => (line[i].x - 1, line[i].item));
         }
@@ -275,7 +291,7 @@ namespace Factory
         public string Held()
         {
             var w = Game.I.warehouse;
-            if (Cools || !Ready && !Full) return null;
+            if (Tunnel || !Ready && !Full) return null;
             return !Ready ? "Falta a célula livre à frente"
                 : !w.Reaches(this) ? "A empilhadora não chega cá"
                 : !w.HasShelf(RawKind.Sand) ? "Falta uma estante de areia"
@@ -350,6 +366,75 @@ namespace Factory
                 box.t.localPosition = BoxWorld;
                 box.t.localRotation = Dir.Yaw(rot);
             }
+        }
+    }
+
+    /// <summary>O modelo do túnel de secagem: o tapete, as tiras das bocas, que se afastam com as peças, e as duas ventoinhas.</summary>
+    sealed class DryerBody
+    {
+        /// <summary>Metade da largura e a altura livres na boca.</summary>
+        public const float Half = RealDry.Wall - 0.055f, High = RealDry.MouthTop - BeltPath.Top - 0.02f;
+        readonly Transform joint;
+        readonly Transform[] curtains = new Transform[2], fans = new Transform[2], lamps = new Transform[3];
+        readonly Renderer near;
+        int lamp = -1;
+        float moved, time, spin = 1;
+
+        public DryerBody(Transform root)
+        {
+            var t = new GameObject("Modelo").transform;
+            t.SetParent(root, false);
+            t.localPosition = Vector3.forward * 0.5f;
+            var g = new Part.Group();
+            Transform Show(string n, Action<Link> make) => Part.Get("Secar, " + n, make).Show(t, g);
+            Show("túnel", k => RealDry.Tunnel(k.On));
+            joint = Show("emenda", k => RealLine.Joint(k.On));
+            for (int s = 0; s < 2; s++)
+            {
+                (curtains[s] = Show("tiras", k => RealDry.Curtain(k.On))).localPosition = new Vector3(0, RealDry.CurtainY, s == 0 ? RealDry.CurtainIn : RealDry.CurtainOut);
+                (fans[s] = Show("pás", k => RealDry.Blades(k.On))).localPosition = new Vector3(0, RealDry.FanY, (s == 0 ? -1 : 1) * RealDry.FanZ);
+            }
+            for (int i = 0; i < 3; i++) { int n = i; (lamps[i] = Show("luz " + n, k => RealLine.Glow(k.On, n))).localPosition = RealDry.DryLamp; }
+            g.Close(t.gameObject);
+            near = curtains[0].GetComponentInChildren<Renderer>();
+            Light(0);
+            Pose(0, null);
+        }
+
+        void Light(int to)
+        {
+            if (to == lamp) return;
+            lamp = to;
+            for (int i = 0; i < 3; i++) lamps[i].gameObject.SetActive(i == to);
+        }
+
+        void Pose(int count, Func<int, (float x, PartItem item)> at)
+        {
+            for (int s = 0; s < 2; s++)
+            {
+                float push = 0;
+                for (int i = 0; i < count; i++)
+                {
+                    var (x, item) = at(i);
+                    item.Halves(out float along, out _);
+                    float d = x - curtains[s].localPosition.z;
+                    push = Mathf.Max(push, Mathf.SmoothStep(0, 1, Mathf.InverseLerp(-along - 0.05f, -along + 0.1f, d)) - Mathf.SmoothStep(0, 1, Mathf.InverseLerp(along, along + 0.28f, d)));
+                }
+                curtains[s].localRotation = Quaternion.Euler(-push * 74 + Mathf.Sin(time * 5 + s) * 1.5f * (1 - push) * spin, 0, 0);
+                fans[s].localRotation = Quaternion.Euler(0, time * 900 * (s == 0 ? 1 : -1), 0);
+            }
+            joint.localPosition = RealLine.JointAt(moved, -1, 1, out var q);
+            joint.localRotation = q;
+        }
+
+        /// <param name="light">0 a trabalhar, 1 desligado, 2 parado com a saída tapada.</param>
+        public void Tick(float dt, float go, int light, int count, Func<int, (float x, PartItem item)> at)
+        {
+            Light(light);
+            spin = Mathf.MoveTowards(spin, light == 1 ? 0 : 1, dt / 2);
+            time = Mathf.Repeat(time + dt * spin, 1000 * Mathf.PI);
+            moved += go;
+            if (near.isVisible) Pose(count, at);
         }
     }
 

@@ -13,7 +13,7 @@ namespace Factory
     /// </list>
     /// Os passos são os da fresa (só recortes) e os da broca (com o miolo a sair inteiro): a forma sai do Processor.
     /// </summary>
-    public sealed class GlassCell
+    public sealed class GlassCell : IWorkCell
     {
         const float S = PartItem.Scale, T = BeltPath.Top;
         /// <summary>Metros por segundo: os tapetes, o corte, a ponta no ar, a broca a entrar, e o braço das ventosas, de lado e a pique.</summary>
@@ -659,7 +659,7 @@ namespace Factory
         // ---------- Gravar ----------
 
         /// <summary>A que está na mesa vai no fim: se já acabou o último passo, junta-se logo às que esperam pelas ventosas.</summary>
-        internal void Pack(List<Moving> to)
+        void IWorkCell.Pack(List<Moving> to)
         {
             Vector3 At(PartItem i) => i.t.localPosition;
             if (next != null) to.Add(new Moving { item = next, x = nextZ });
@@ -670,7 +670,7 @@ namespace Factory
             if (main != null) to.Add(new Moving { item = main, spot = 1, a = stage == 0 ? -1 : phase >= 3 ? step + 1 : step, x = mainZ, at = at });
         }
 
-        internal void Unpack(Moving f)
+        void IWorkCell.Unpack(Moving f)
         {
             var item = f.item;
             Take(item, out _);
@@ -693,7 +693,7 @@ namespace Factory
             Aim();
         }
 
-        internal void Rejoin(System.Func<int, PartItem, bool> hold)
+        void IWorkCell.Rejoin(System.Func<int, PartItem, bool> hold)
         {
             for (int s = 0; s < 2; s++) if (reserved[s] != null && !hold(s, reserved[s])) reserved[s] = null;
         }

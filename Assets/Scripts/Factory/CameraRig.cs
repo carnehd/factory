@@ -207,7 +207,7 @@ namespace Factory
                 if (kb.sKey.isPressed || kb.downArrowKey.isPressed) m.z--;
                 if (kb.dKey.isPressed || kb.rightArrowKey.isPressed) m.x++;
                 if (kb.aKey.isPressed || kb.leftArrowKey.isPressed) m.x--;
-                v.pivot += Quaternion.Euler(0, v.yaw, 0) * m * (v.dist * 0.7f * Time.unscaledDeltaTime);
+                v.pivot += Quaternion.Euler(0, v.yaw, 0) * m * (v.dist * 0.7f * Setup.CameraPace * Time.unscaledDeltaTime);
                 if (place == 1)
                 {
                     v.pivot.x = Mathf.Clamp(v.pivot.x, home.x - Around, home.x + Around);

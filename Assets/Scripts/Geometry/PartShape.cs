@@ -5,7 +5,8 @@ namespace Factory
 {
     /// <summary>Rolo, Tábua e Chapa ainda só chegam na zona de testes das matérias-primas (Factory.exe -materiais).</summary>
     public enum RawForm { Cubo, Cilindro, Barra, Varão, Rolo, Tábua, Chapa }
-    public enum Substance { Madeira, Ferro, Vidro, Areia, Alumínio }
+    /// <summary>Guardados como número: os novos entram no fim.</summary>
+    public enum Substance { Madeira, Ferro, Vidro, Areia, Alumínio, Cobre, Plástico }
 
     /// <summary>Matéria-prima: um material numa das formas em que chega à fábrica.</summary>
     public readonly struct RawKind : System.IEquatable<RawKind>
@@ -16,6 +17,12 @@ namespace Factory
 
         /// <summary>A areia só chega em caixas, e só o forno a aceita.</summary>
         public static readonly RawKind Sand = new RawKind(RawForm.Cubo, Substance.Areia);
+        /// <summary>O plástico só chega em sacos de grão, para o depósito do forno de plástico. O volume é o de um saco.</summary>
+        public static readonly RawKind Grain = new RawKind(RawForm.Cubo, Substance.Plástico);
+        /// <summary>O fio de cobre, em rolos, para a enroladora.</summary>
+        public static readonly RawKind Wire = new RawKind(RawForm.Rolo, Substance.Cobre);
+        /// <summary>Não anda nos tapetes: a empilhadora leva-o da estante à máquina que o gasta.</summary>
+        public bool Bulk => this == Grain || this == Wire;
         /// <summary>As formas que a fábrica já encomenda. As outras só entram no jogo depois de aprovadas na zona de testes.</summary>
         public static readonly RawForm[] Classic = { RawForm.Cubo, RawForm.Cilindro, RawForm.Barra, RawForm.Varão };
         public static implicit operator RawKind(RawForm f) => new RawKind(f, Substance.Madeira);
@@ -24,7 +31,7 @@ namespace Factory
         public override int GetHashCode() => (int)form * 16 + (int)substance;
         public static bool operator ==(RawKind a, RawKind b) => a.Equals(b);
         public static bool operator !=(RawKind a, RawKind b) => !a.Equals(b);
-        public override string ToString() => substance == Substance.Areia ? "Caixa de areia" : form + " de " + substance.ToString().ToLower();
+        public override string ToString() => substance == Substance.Areia ? "Caixa de areia" : this == Grain ? "Saco de grão de plástico" : this == Wire ? "Rolo de fio de cobre" : form + " de " + substance.ToString().ToLower();
     }
 
     /// <summary>Um sólido fechado de um só material. Uma peça montada tem vários, encostados uns aos outros.</summary>
@@ -103,6 +110,8 @@ namespace Factory
         public const int Polished = 96, Engraved = 95;
         /// <summary>Chapa que rachou por ser dobrada com uma curva apertada de mais.</summary>
         public const int Cracked = 94;
+        /// <summary>Corte em metal a que já se tirou a rebarba.</summary>
+        public const int Clean = 93;
         public const int Sand = 99;
 
         public static readonly string[] PaintNames = { "Vermelho", "Azul", "Amarelo", "Verde", "Branco", "Preto" };
@@ -129,6 +138,8 @@ namespace Factory
 
         Mesh mesh;
         int[] submeshTags;
+        /// <summary>A base, para a sombra dela no tapete. Faz-se da primeira vez que é precisa.</summary>
+        internal PieceShade.Foot foot;
 
         public PartShape(List<Poly> source, out Vector3 center, Substance substance = Substance.Madeira)
             : this(new List<SolidPart> { new SolidPart(source, substance) }, out center) { }
@@ -177,7 +188,7 @@ namespace Factory
         {
             if (!raws.TryGetValue(kind, out var s))
             {
-                List<Poly> p = kind.substance == Substance.Areia ? SandBox() : kind.form switch
+                List<Poly> p = kind.substance == Substance.Areia ? SandBox() : kind == RawKind.Wire ? Solid.Cylinder(new V3d(0, -0.18, 0), new V3d(0, 0.18, 0), 0.3, 32, FaceTag.Raw) : kind.form switch
                 {
                     RawForm.Cilindro => Solid.Cylinder(new V3d(0, -0.5, 0), new V3d(0, 0.5, 0), 0.5, 32, FaceTag.Raw),
                     RawForm.Varão => Solid.Cylinder(new V3d(0, -0.6, 0), new V3d(0, 0.6, 0), 0.2, 32, FaceTag.Raw),

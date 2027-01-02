@@ -19,6 +19,7 @@ namespace Factory
         /// <summary>A peça que está em grande, ou null.</summary>
         PartShape inspectLarge;
         Label inspectSay, inspectCount, inspectNone;
+        VisualElement inspectParts;
         ListView inspectList;
         VisualElement inspectPages;
         Label inspectPage;
@@ -46,7 +47,7 @@ namespace Factory
 
         void RefreshInspect()
         {
-            var v = ringKey != null ? shown as Inspector : null;
+            var v = ringKey != null && !DrawerOpen ? shown as Inspector : null;
             if (v != inspected)
             {
                 inspected = v;
@@ -56,7 +57,6 @@ namespace Factory
                 FillInspect(v);
             }
             if (v == null) return;
-            inspect.EnableInClassList("beside", DrawerOpen);
             foreach (var a in inspectLive) a();
 
             // Quando para outra peça, é essa que interessa ver.
@@ -87,17 +87,18 @@ namespace Factory
             inspectCount.text = n == 1 ? "1 peça" : n > PastShown ? $"Últimas {PastShown} de {n.ToString("N0", Pt)}" : n + " peças";
             inspectNone.style.display = n == 0 ? DisplayStyle.Flex : DisplayStyle.None;
 
-            var kind = chosenPiece >= 0 && chosenPiece < n ? v.log.kinds[v.log.entries[chosenPiece].kind] : v.Holding ? v.Current : null;
+            var kind = chosenPiece >= 0 && chosenPiece < n ? v.log.kinds[v.log.entries[chosenPiece].kind] : v.Look;
             inspectPiece.style.display = kind != null ? DisplayStyle.Flex : DisplayStyle.None;
             // Com a peça à vista a lista fica mais baixa, para caber tudo sem deslizar o painel.
             inspectList.style.height = Mathf.Min(passed.Count * PieceRow, kind != null ? PieceRow * 3 : PieceRow * 7);
+            inspectList.style.display = passed.Count > 0 ? DisplayStyle.Flex : DisplayStyle.None;
             inspectLarge = kind?.shape;
             if (kind == null) { inspectView.Hide(); inspectShown = null; return; }
-            string key = $"{v.log.kinds.IndexOf(kind)}{kind.name}{chosenPiece}";
+            string key = $"{v.log.kinds.IndexOf(kind)}{kind.name}{chosenPiece}{v.Holding}{v.Here}";
             if (key != inspectShown)
             {
                 inspectShown = key;
-                if (chosenPiece < 0) inspectSay.text = "Peça parada";
+                if (chosenPiece < 0) inspectSay.text = v.Holding ? "Peça parada" : v.Here ? "Na máquina" : "Última que passou";
                 else
                 {
                     var (day, time) = InspectionLog.When(v.log.entries[chosenPiece].at);
@@ -107,6 +108,9 @@ namespace Factory
                 PieceView.Stuff(inspectOf, kind.shape);
                 PieceView.Chip(inspectOf, new Icon("min", 15), BeltRules.Kg(BeltRules.Kilos(kind.shape)));
                 PieceView.Chip(inspectOf, new Icon("list", 15), kind.name ?? "Sem pedido igual");
+                int n2 = kind.shape.bodies.Count;
+                inspectParts.Q<Label>().text = n2 > 1 ? $"Elementos ({n2})" : "Ver em grande";
+                inspectParts.tooltip = n2 > 1 ? "Separa a peça e mostra cada elemento com as medidas" : "Esta peça é de um só elemento";
             }
             inspectView.Show(kind.shape);
         }
@@ -184,6 +188,23 @@ namespace Factory
             inspectPiece.Add(head);
             inspectPiece.Add(inspectView.view);
             inspectPiece.Add(inspectOf = Ui.Box("ws-look-of"));
+            // Abrem a peça em grande: uma já separada, a outra com a régua na mão.
+            var more = Line();
+            more.style.marginTop = 5;
+            void Large(bool split, bool measure)
+            {
+                if (inspectLarge == null) return;
+                string called = v.log.kinds.Find(k => k.shape == inspectLarge)?.name;
+                OpenLarge(called ?? "Peça na inspeção", inspectLarge, split, measure);
+            }
+            inspectParts = PageButton("inspect-parts", "zoom", "Elementos", () => Large(true, false), Slab, true, 36);
+            var rule = PageButton("inspect-measure", "ruler", "Medir", () => Large(false, true), Slab, true, 36);
+            rule.tooltip = "Mede a distância entre dois pontos da peça";
+            foreach (var b in new[] { inspectParts, rule }) (b.style.paddingLeft, b.style.paddingRight, b.style.flexGrow) = (8, 8, 1);
+            inspectParts.style.marginRight = 6;
+            more.Add(inspectParts);
+            more.Add(rule);
+            inspectPiece.Add(more);
             inspectBody.Add(inspectPiece);
 
             var past = Ui.Box("inspect-past");

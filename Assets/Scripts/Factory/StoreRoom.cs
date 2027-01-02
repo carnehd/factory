@@ -28,7 +28,7 @@ namespace Factory
         public StoreRoom(Game game, Transform world) => (this.game, this.world) = (game, world);
 
         /// <summary>Vê-se por dentro: porque o jogador quis, ou porque o que está a fazer precisa.</summary>
-        public bool Open => game.StoreOpen || Needed;
+        public bool Open => game.StoreOpen || Needed || game.hud is { StoreShows: true };
         /// <summary>As paredes e o teto da sala, para os ensaios.</summary>
         internal GameObject Shell => shell;
         internal int Doors => doors.Count;
@@ -40,8 +40,8 @@ namespace Factory
                 if (game.Driving || game.Walking || game.Serving) return true;
                 var b = game.build;
                 if (b == null) return false;
-                return b.Mode == BuildMode.Shelf || b.Mode == BuildMode.Route || b.Mode == BuildMode.Dock || (b.Mode == BuildMode.Space && b.SpaceStore)
-                    || b.Moving is Shelf || b.Moving is Dock || game.hud?.Shown is Shelf;
+                return b.Mode == BuildMode.Shelf || b.Mode == BuildMode.Route || b.Mode == BuildMode.Dock || b.Mode == BuildMode.Load || (b.Mode == BuildMode.Space && b.SpaceStore)
+                    || b.Mode == BuildMode.Put && b.Line.shelves.Count + b.Line.entries.Count > 0 || b.Moving is Shelf || b.Moving is Dock || game.hud?.Shown is Shelf;
             }
         }
 

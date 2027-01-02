@@ -18,7 +18,7 @@ namespace Factory
 
         public static ToolStep Step() => new ToolStep { type = ToolType.Dobrar, yaw = 0, depth = 0.35f, angle = Most, tip = Wide };
         public static Vector3 Way(ToolStep s) => Quaternion.Euler(0, s.yaw, 0) * Vector3.right;
-        static bool Metal(Substance m) => m is Substance.Ferro or Substance.Alumínio;
+        static bool Metal(Substance m) => m is Substance.Ferro or Substance.Alumínio or Substance.Cobre;
 
         /// <summary>A dobra medida numa peça.</summary>
         public struct Fold
@@ -37,7 +37,7 @@ namespace Factory
         {
             var f = new Fold { way = Way(s), inner = s.tip, angle = Mathf.Clamp(s.angle, Least, Most) * Math.PI / 180 };
             f.along = Vector3.Cross(Vector3.up, f.way);
-            if (p.bodies.Exists(b => !Metal(b.substance))) { f.no = $"só se dobra ferro e alumínio, e a peça é de {(p.bodies.Find(b => !Metal(b.substance)).substance).ToString().ToLower()}"; return f; }
+            if (p.bodies.Exists(b => !Metal(b.substance))) { f.no = $"só se dobra metal, e a peça é de {(p.bodies.Find(b => !Metal(b.substance)).substance).ToString().ToLower()}"; return f; }
             V3d way = new V3d(f.way), along = new V3d(f.along);
             double end = p.size.x * Math.Abs(way.x) / 2 + p.size.z * Math.Abs(way.z) / 2;
             f.from = end - s.depth;

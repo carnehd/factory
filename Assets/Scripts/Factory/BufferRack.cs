@@ -69,6 +69,8 @@ namespace Factory
             public float heat, share, twist;
             public long since;
             public CheckerLog.Ticket ticket;
+            public int asks;
+            public Order asksOf;
             public (Mesh mesh, Material[] mats, Quaternion turn)? marks;
             /// <summary>Lá dentro também arrefece.</summary>
             public float Heat => heat <= 21 ? 20 : 20 + (heat - 20) * Mathf.Exp(-(Game.I.Steps - since) * Game.SimStep / Balance.Cooling);
@@ -285,7 +287,7 @@ namespace Factory
         static Vector3 Box(PartShape s) => s.size * PartItem.Scale;
 
         /// <summary>A mesma peça, venha virada como vier. Uma com mais um furo, ou de outra cor, já é outra.</summary>
-        static bool Same(PartShape a, PartShape b)
+        internal static bool Same(PartShape a, PartShape b)
         {
             if (ReferenceEquals(a, b)) return true;
             if (Mathf.Abs(a.volume - b.volume) > 0.001f * Mathf.Max(a.volume, b.volume)) return false;
@@ -391,6 +393,7 @@ namespace Factory
             foreach (var g in Seen()) g.item.Destroy();
             line.Clear();
             inside.Clear();
+            foreach (var k in kept) Game.I.flow.Drop(k.asks, k.asksOf);
             kept.Clear();
             (pushed, leaving) = (null, null);
             body.Dispose();
@@ -520,7 +523,7 @@ namespace Factory
 
         void Keep(PartItem i)
         {
-            var k = new Record { shape = i.Shape, heat = i.Heat, share = i.share, twist = i.twist, since = Game.I.Steps, ticket = i.ticket, marks = i.Marks };
+            var k = new Record { shape = i.Shape, heat = i.Heat, share = i.share, twist = i.twist, since = Game.I.Steps, ticket = i.ticket, marks = i.Marks, asks = i.asks, asksOf = i.asksOf };
             // Chegou atravessada: sai virada como as outras.
             Vector3 a = Box(kind), b = Box(k.shape);
             bool Near(float x, float y) => Mathf.Abs(x - y) < 0.004f;
@@ -530,6 +533,8 @@ namespace Factory
                 if (k.marks is var (mesh, mats, turn)) k.marks = (mesh, mats, Quaternion.Euler(0, 90, 0) * turn);
             }
             kept.Add(k);
+            // Continua a contar para o pedido, aqui guardada.
+            i.asks = 0;
             i.Destroy();
         }
 
@@ -553,6 +558,7 @@ namespace Factory
                 kept.RemoveAt(0);
                 var i = new PartItem(k.shape, go.transform.parent) { twist = k.twist, ticket = k.ticket };
                 (i.Heat, i.share) = (k.Heat, k.share);
+                (i.asks, i.asksOf) = (k.asks, k.asksOf);
                 if (k.marks is var (mesh, mats, turn)) { i.Mark(mesh, mats); i.TurnMarks(turn); }
                 leaving = Make(i);
                 leaving.at = new Vector3(RealVault.Deep + leaving.wide + 0.03f, 0, Out);

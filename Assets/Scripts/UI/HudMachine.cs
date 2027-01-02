@@ -12,10 +12,8 @@ namespace Factory
     public sealed partial class Hud
     {
         /// <summary>O que se abriu à esquerda, com os botões da máquina. Fica aberto ao passar para outra, até se fechar.</summary>
-        enum Sheet { None, Details, Repair, Improve }
+        enum Sheet { None, Details, Repair }
         Sheet sheet;
-        /// <summary>Os Detalhes abertos. Para os ensaios.</summary>
-        internal bool Details { get => sheet == Sheet.Details; set { sheet = value ? Sheet.Details : Sheet.None; RefreshRing(true); } }
 
         VisualElement about;
         Machine aboutOf;
@@ -24,10 +22,6 @@ namespace Factory
         /// <summary>Os Consumos ficam abertos ou fechados como se deixaram, ao passar de uma máquina para outra.</summary>
         bool spending;
         readonly List<Action> aboutLive = new List<Action>();
-        /// <summary>O último passo em que se viu a máquina a trabalhar.</summary>
-        long workedAt;
-        /// <summary>Entre duas peças a máquina para um instante. Só conta como parada ao fim de três segundos, para os números não saltarem.</summary>
-        const int Pause = 300;
 
         /// <summary>Os detalhes estão à vista.</summary>
         public bool AboutOpen => aboutOf != null || inspected != null || checking != null;
@@ -44,21 +38,20 @@ namespace Factory
         void RefreshAbout()
         {
             RefreshInspect();
-            var m = ringKey != null ? shown as Machine : null;
-            // Com a lista da Fábrica aberta, ou a andar a pé, os Detalhes abrem sozinhos.
-            var page = sheet == Sheet.None && (DrawerOpen || game.Walking) ? Sheet.Details : sheet;
+            // Pedir uma destas páginas fecha a lista da Fábrica, que ocupa o mesmo lugar.
+            if (DrawerOpen && sheet != Sheet.None && shown is Machine) { CloseDrawer(); return; }
+            var m = ringKey != null && !DrawerOpen ? shown as Machine : null;
+            // A andar a pé, os Detalhes abrem sozinhos.
+            var page = sheet == Sheet.None && game.Walking ? Sheet.Details : sheet;
             if (page == Sheet.None || m != null && !m.HasArm && page != Sheet.Details) m = null;
             if (m != aboutOf)
             {
                 aboutOf = m;
                 aboutKey = null;
-                workedAt = m != null && Accounts.Working(m) ? game.Steps : -Pause;
                 about.style.display = m != null ? DisplayStyle.Flex : DisplayStyle.None;
                 if (m == null) { about.Clear(); aboutLive.Clear(); return; }
             }
             if (m == null) return;
-            if (Accounts.Working(m)) workedAt = game.Steps;
-            about.EnableInClassList("beside", DrawerOpen);
             string key = $"{page}{m.Arm}{m.bp.id}{m.bp.color}{m.bp.Accepts}{spending}{m.Paid}";
             if (key != aboutKey && (aboutKey == null || !Pressing))
             {
@@ -81,7 +74,7 @@ namespace Factory
             top.Add(pic);
             var names = Ui.Box("about-names");
             names.Add(LiveText(aboutLive, () => NameOf(m), "about-name"));
-            names.Add(page == Sheet.Details ? LiveText(aboutLive, () => MaterialOf(m), "about-material") : Ui.Text(page == Sheet.Repair ? "Reparar" : "Melhorar", "about-material"));
+            names.Add(page == Sheet.Details ? LiveText(aboutLive, () => MaterialOf(m), "about-material") : Ui.Text("Reparar", "about-material"));
             top.Add(names);
             var close = Ui.IconButton("x", null, () =>
             {
@@ -96,7 +89,7 @@ namespace Factory
             var body = Ui.Box("about-body");
             if (page != Sheet.Details)
             {
-                var row = page == Sheet.Repair ? WearRow(m) : ArmRow(m);
+                var row = WearRow(m);
                 row.style.marginTop = 0;
                 body.Add(row);
                 about.Add(body);
@@ -145,44 +138,11 @@ namespace Factory
         VisualElement WearRow(Machine m)
         {
             var box = Ui.Box("about-state");
-            box.name = "about-wear";
-            box.style.backgroundColor = new Color(0.14f, 0.19f, 0.25f);
+            (box.style.backgroundColor, box.style.color) = (new Color(0.14f, 0.19f, 0.25f), Words);
             (box.style.marginTop, box.style.flexDirection, box.style.alignItems) = (6, FlexDirection.Column, Align.Stretch);
-            (box.style.paddingTop, box.style.paddingBottom, box.style.paddingRight) = (7, 7, 11);
-            var top = Ui.Box("row");
-            top.style.alignItems = Align.Center;
-            top.Add(new Icon("wrench", 18));
-            var words = Ui.Box("about-words");
-            words.Add(LiveText(aboutLive, () => $"Desgaste do braço: {Mathf.RoundToInt(m.Wear * 100)}%", "about-what"));
-            words.Add(LiveText(aboutLive, () => { int s = Balance.WearState(m.Wear); return s == 0 ? "Trabalha à velocidade normal." : $"{Balance.WearNames[s]}: trabalha a {Mathf.RoundToInt(Balance.WearSpeed(s) * 100)}% da velocidade."; }, "about-why"));
-            top.Add(words);
-            box.Add(top);
-            box.Add(WearBar(aboutLive, () => m.Wear));
-            if (game.Walking) return box;
-            var row = Ui.Box("row");
-            row.style.marginTop = 4;
-            Button Do(string name, bool hand, Action act, string tip)
-            {
-                var b = Ui.Button(name, act, "about-fix");
-                b.name = hand ? "about-care-hand" : "about-care-auto";
-                b.tooltip = tip;
-                (b.style.flexGrow, b.style.flexBasis, b.style.marginLeft) = (1, 0, hand ? 8 : 0);
-                b.style.justifyContent = Justify.Center;
-                void Read()
-                {
-                    var due = ArmCare.Due(m.wear);
-                    string say = due.Count > 0 ? $"{name} {Ui.Euro(ArmCare.Price(due, hand))}" : name;
-                    if (b.text != say) b.text = say;
-                    if (!hand) b.SetEnabled(due.Count > 0);
-                }
-                Read();
-                aboutLive.Add(Read);
-                row.Add(b);
-                return b;
-            }
-            Do("Automática", false, () => { if (game.CareArm(m)) { aboutKey = null; RefreshRing(true); } }, "Troca já as peças gastas, pelo preço inteiro");
-            Do("À mão", true, () => game.StartServing(m), "Abre o braço e troca tu as peças, por metade do preço");
-            box.Add(row);
+            (box.style.paddingTop, box.style.paddingBottom, box.style.paddingRight) = (9, 9, 11);
+            box.Add(WearRows(m, aboutLive));
+            if (!game.Walking) box.Add(CareButtons(m, aboutLive));
             return box;
         }
 
@@ -209,7 +169,7 @@ namespace Factory
         // ---------- Consumos ----------
 
         static int Whole(double v) => Mathf.RoundToInt((float)v);
-        bool Runs(Machine m) => !m.off && game.Steps - workedAt < Pause;
+        bool Runs(Machine m) => m.Running || Accounts.Working(m) && !m.off;
 
         /// <summary>O que a máquina gasta por dia como está agora, a contar com o chão onde assenta.</summary>
         Accounts.Rates SpendsOf(Machine m)
@@ -219,7 +179,7 @@ namespace Factory
             if (m.off) r.light = r.water = 0;
             r.light *= floor.light;
             // As peças do braço pagam-se quando se trocam: aqui é a média de um dia.
-            if (m.HasArm) r.upkeep = Runs(m) ? Balance.ArmDay : 0;
+            if (m.HasArm) r.upkeep = Runs(m) ? Balance.ArmDay * m.Strain : 0;
             r.upkeep *= floor.upkeep;
             return r;
         }
@@ -260,7 +220,7 @@ namespace Factory
             void Cost(string name, Func<Accounts.Rates, double> of, string look = null) => Row(name, () => Ui.Euro(Whole(of(SpendsOf(m)))), () => Each(m, of(SpendsOf(m))), look);
             Row("", () => "por dia", () => "por peça", "titles");
             Cost("Luz", r => r.light);
-            if (m.bp.IsFurnace || m.bp.IsGlass) Cost("Água", r => r.water);
+            if (m.bp.IsFurnace || m.bp.IsGlass || m.bp.IsPlastic) Cost("Água", r => r.water);
             Cost("Manutenção", r => r.upkeep);
             Cost("Total", r => r.light + r.water + r.upkeep, "total");
             void Line(string name, Func<string> value)
@@ -270,6 +230,9 @@ namespace Factory
                 r.Add(LiveText(aboutLive, value, "about-line-value"));
                 table.Add(r);
             }
+            if (m.bp.Winds && m.grain != null) Line("Fio no rolo", () => WireLeft(m));
+            else if (m.grain != null) Line("Grão no depósito", () => $"{m.grain.Stock.ToString("0.#", Pt)} de {m.grain.most} sacos");
+            if (m.bp.IsPlastic && m.bp.steps.Count > 0 && Plastic.Made(m.bp.steps[0]) is PartShape one) Line("Cada peça gasta", () => one.volume.ToString("0.00", Pt) + " sacos");
             if (m.bp.IsFurnace) Line("Cada caixa de areia dá", () => "1 peça");
             if (m.Paid > 0) Line("Se a venderes, recebes", () => Ui.Euro(m.Refund));
             box.Add(table);
@@ -283,6 +246,7 @@ namespace Factory
         {
             if (m.bp.IsFurnace) return Substance.Areia;
             if (m.bp.IsGlass) return Substance.Vidro;
+            if (m.bp.IsPlastic) return Substance.Plástico;
             var s = m.LastOut(m.OutCell(0))?.substance ?? game.warehouse.Wanted.substance;
             return s == Substance.Areia ? Substance.Vidro : s;
         }
@@ -292,9 +256,7 @@ namespace Factory
         /// <summary>Peças por minuto a trabalhar sem parar.</summary>
         int PaceOf(Machine m)
         {
-            float t = m.bp.CycleTime(Working(m), m.bp.IsGlass ? PairPart.Input(m.bp, game.orders, game.library) : null);
-            if (m.HasArm) t = 0.7f + (t - 0.7f) / Balance.WearSpeed(Balance.WearState(m.Wear));
-            return Mathf.Max(1, Mathf.FloorToInt(60 / t));
+            return Mathf.Max(1, Mathf.FloorToInt(60 / CycleOf(m)));
         }
 
         /// <summary>A saída parada por não ter tapete, ou null.</summary>
@@ -308,10 +270,11 @@ namespace Factory
 
         /// <summary>O que falta dizer sobre uma máquina parada, ou "".</summary>
         string WhyOf(Machine m) =>
-            m.off ? ""
-            : m.Thirst != null && m.Core.Empty ? m.Piped == 0 ? "Puxa um tubo de uma bomba até à cabine." : m.Chosen < 0 ? "Tem mais do que um tubo: escolhe em Cor." : "O tubo ainda vem vazio."
+            m.off ? m.eyeStopped ? "A câmara viu uma peça errada. Liga a máquina para a deixares passar." : ""
+            : m.Thirst != null && m.Core.Empty ? m.Piped == 0 ? "Puxa um tubo de uma bomba até à cabine." : m.Chosen < 0 ? "Tem mais do que um tubo: escolhe em Cor." : m.Drained ? "Clica no depósito e em Encher." : "O tubo ainda vem vazio."
             : (m.Core.Far ?? m.Refusing) is string far && far.StartsWith("o braço") ? $"{Capital(far)}. {m.ArmFix}"
             : m.Refusing is string big ? $"Está uma peça parada à entrada: {big}."
+            : m.Drying > 0 && m.Core.Empty ? $"A peça que está à entrada ainda tem a tinta molhada. Seca ao ar em {Mathf.CeilToInt(m.Drying)} s. Um túnel de secagem antes desta máquina é mais rápido."
             : m.Cooling > 0 && m.Core.Empty ? $"O vidro só se trabalha frio, abaixo de {Balance.Hot:0} graus. O que está à entrada arrefece ao ar em {Mathf.CeilToInt(m.Cooling)} s. Um túnel de arrefecer antes desta máquina é mais rápido."
             : m.Core.Problem != null ? Capital(m.Core.Problem.TrimEnd('.')) + "."
             : m.Core.Blocked && ColdAhead(m) ? "O vidro que já saiu ainda está a arrefecer à porta da máquina seguinte. Um túnel de arrefecer pelo meio despacha a linha."

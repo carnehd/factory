@@ -190,10 +190,22 @@ namespace Factory
             g.hud.ShowCard(k);
             yield return Until(() => k.log.Count(true, 1) == 5 && k.log.Count(true, 2) > 2 && k.log.Count(true, 0) > 1, 90);
             yield return Wait(0.5f);
-            Check(g.hud.PageOpen && Seen(Root.Q("checker")) && g.rig.cam.targetTexture != null, "um clique abre a página, com a máquina lá dentro");
+            Check(g.hud.PageOpen && Seen(Root.Q("checker")) && GameObject.Find("Câmara do controlo") != null && g.rig.cam.targetTexture == null, "um clique abre a página, com a máquina lá dentro e a fábrica por trás");
+            {
+                var bad = new List<string>();
+                var r = Root.Q("checker").worldBound;
+                foreach (var l in Root.Q("checker").Query<Label>().ToList().Where(l => Seen(l) && l.text != ""))
+                {
+                    bool wraps = l.resolvedStyle.whiteSpace == WhiteSpace.Normal;
+                    if (l.resolvedStyle.fontSize < 15.9f) bad.Add($"«{l.text}» pequeno");
+                    if (!wraps && l.MeasureTextSize(l.text, 0, VisualElement.MeasureMode.Undefined, 0, VisualElement.MeasureMode.Undefined).x > l.contentRect.width + 1.5f || l.worldBound.xMax > r.xMax || l.worldBound.yMax > r.yMax) bad.Add($"«{l.text}» não cabe");
+                }
+                if (Root.Q(className: "bar") is VisualElement bar && bar.worldBound.Overlaps(r)) bad.Add("tapa a barra");
+                Check(bad.Count == 0, "tudo no sítio: " + string.Join("; ", bad));
+            }
             foreach (int i in new[] { 0, 1, 2 }) Check(Seen(Root.Q("checker-exit-" + i)), $"o cartão da saída {Checker.Sides[i]} está à vista");
             string Says(string id) => string.Join(" ", Root.Q(id)?.Query<Label>().ToList().Select(l => l.text) ?? new string[0]);
-            Check(Says("checker-end-0") == "Acaba na saída dos camiões" && Says("checker-end-1") == "Não acaba em lado nenhum" && Says("checker-end-2") == "Acaba no triturador", $"diz onde acaba cada tapete: {Says("checker-end-0")}, {Says("checker-end-1")}, {Says("checker-end-2")}");
+            Check(Says("checker-end-0") == "Acaba nos camiões" && Says("checker-end-1") == "Não acaba em lado nenhum" && Says("checker-end-2") == "Acaba no triturador", $"diz onde acaba cada tapete: {Says("checker-end-0")}, {Says("checker-end-1")}, {Says("checker-end-2")}");
             Check(Root.Q("checker-end-0").ClassListContains("bad") == false && !Root.Q("checker-end-1").ClassListContains("bad"), "e nenhum está a vermelho: o do armazém ainda não tem onde acabar");
             Shot("controlo_pagina");
             yield return Wait(0.2f);
@@ -308,7 +320,7 @@ namespace Factory
             yield return Wait(0.4f);
             yield return ClickUi("checker-close");
             yield return Wait(0.4f);
-            Check(!g.hud.PageOpen && Root.Q("checker") == null && g.rig.cam.targetTexture == null && Seen(Root.Q("card-move")), "‹ Fábrica fecha, e a máquina fica escolhida, com Mover à mão");
+            Check(!g.hud.PageOpen && Root.Q("checker") == null && GameObject.Find("Câmara do controlo") == null && Seen(Root.Q("card-move")), "o X fecha, e a máquina fica escolhida, com Mover à mão");
             Shot("controlo_fechada");
             yield return Wait(0.2f);
             g.hud.ShowCard(null);

@@ -60,7 +60,7 @@ namespace Factory
         public HashSet<Entity> Touched(int level, RectInt r)
         {
             var all = new HashSet<Entity>();
-            foreach (var at in In(level, r)) for (int k = 0; k <= (game.grid.Raised > 0 ? FactoryGrid.Decks : 0); k++) if (game.grid[FactoryGrid.Up(at, k)] is Entity e && (e is Machine || e is Belt || e is LiftStation || e is Bin || e is Turner || e is Inspector || e is GlassPlant || e is Crossover || e is Checker || e is BufferRack)) all.Add(e);
+            foreach (var at in In(level, r)) for (int k = 0; k <= (game.grid.Raised > 0 ? FactoryGrid.Decks : 0); k++) if (game.grid[FactoryGrid.Up(at, k)] is Entity e && (e is Machine || e is Belt || e is LiftStation || e is Bin || e is Turner || e is Inspector || e is Feeder || e is GlassPlant || e is Gear || e is Crossover || e is Checker || e is Sorter || e is Oval || e is BufferRack || e is SenseBox)) all.Add(e);
             return all;
         }
 
@@ -70,7 +70,7 @@ namespace Factory
             if (off.RemoveWhere(c => !FactoryGrid.Inside(c)) > 0) redraw = true;
             foreach (var e in game.grid.entities)
             {
-                if (!(e is Machine || e is Belt || e is LiftStation || e is Bin || e is Turner || e is Inspector || e is GlassPlant || e is Crossover || e is Checker || e is BufferRack)) continue;
+                if (!(e is Machine || e is Belt || e is LiftStation || e is Bin || e is Turner || e is Inspector || e is Feeder || e is GlassPlant || e is Gear || e is Crossover || e is Checker || e is Sorter || e is Oval || e is BufferRack || e is SenseBox)) continue;
                 e.off = off.Count > 0 && e.cells.Exists(c => off.Contains(FactoryGrid.Ground(c)));
                 if (e is Belt b) b.Still(e.off);
             }

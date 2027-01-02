@@ -19,8 +19,11 @@ namespace Factory
             }
             if (throughCenter)
             {
-                pos = t < 0.5f ? a * (t - 0.5f) : b * (t - 0.5f);
-                rot = Quaternion.Slerp(Dir.Yaw(inDir), Dir.Yaw(outDir), Mathf.InverseLerp(0.4f, 0.85f, t));
+                // Vai a direito até ao meio, onde se sabe a saída, e daí sai para o lado sem dar um canto vivo.
+                if (t < 0.5f) { pos = a * (t - 0.5f); rot = Dir.Yaw(inDir); return; }
+                float u = 2 * t - 1;
+                pos = a * (0.15f * u * (1 - u) * (1 - u)) + b * (0.5f * u * u * (2 - u));
+                rot = Quaternion.Slerp(Dir.Yaw(inDir), Dir.Yaw(outDir), Mathf.SmoothStep(0, 1, Mathf.InverseLerp(0.1f, 1, u)));
                 return;
             }
             float ang = t * Mathf.PI * 0.5f;
@@ -53,7 +56,7 @@ namespace Factory
 
         /// <summary>Tapete oferecido pelo jogo: apagá-lo não dá dinheiro.</summary>
         public bool free;
-        public override int Refund => Worth(kind, resist, free) + Balance.BeltHeight(FactoryGrid.Deck(cell), climb);
+        public override int Refund => Worth(kind, resist, free) + Balance.BeltHeight(FactoryGrid.Deck(cell), climb) + (gauge != 0 ? Balance.GaugePrice : 0) + (Sense != null ? Sense.Price(Sense.kind) : 0);
         /// <summary>O que se recebe por uma célula. Da que foi oferecida só conta o que se lhe acrescentou.</summary>
         public static int Worth(ConveyorKind kind, int resist, bool free) => Mathf.Max(0, Balance.BeltPrice(kind) + Balance.BeltResistPrice(resist) - (free ? Price : 0));
         public bool IsSplitter => (outs & (outs - 1)) != 0;
@@ -116,6 +119,45 @@ namespace Factory
         /// <summary>A que andaria se estivesse novo.</summary>
         public float FullSpeed => Balance.BeltSpeed(kind, level) * Pace / Balance.NewPace;
 
+        /// <summary>O lado onde tem um ecrã, a contar de 1, ou zero.</summary>
+        public int gauge;
+        public Gauge Gauge { get; private set; }
+        /// <summary>Acerta o ecrã com o tapete à volta. Falso se ele deixou de ter onde ficar, e saiu.</summary>
+        internal bool FitGauge(FactoryGrid grid)
+        {
+            bool kept = true;
+            if (gauge != 0 && Gauge.Refuse(grid, this, gauge - 1) != null)
+            {
+                int other = gauge + 1 & 3;
+                kept = Gauge.Refuse(grid, this, other) == null;
+                gauge = kept ? other + 1 : 0;
+            }
+            if (gauge == 0)
+            {
+                if (Gauge != null) Kit.DestroyTree(Gauge.Root.gameObject);
+                Gauge = null;
+                return kept;
+            }
+            Gauge ??= new Gauge(this);
+            Gauge.Put(gauge - 1, Gauge.SlideOf(grid, this, gauge - 1));
+            return true;
+        }
+
+        /// <summary>O laser, o contador ou a câmara que tem ao lado, ou null.</summary>
+        public Sense Sense { get; private set; }
+        internal void Hang(Sense s) => (Sense = s).Sit(this);
+        internal void Unhang() { if (Sense == null) return; Kit.DestroyTree(Sense.Root.gameObject); Sense = null; }
+        /// <summary>Falso se deixou de ter onde ficar. Se só um dos lados serve, muda para ele.</summary>
+        internal bool FitSense(FactoryGrid grid)
+        {
+            if (Sense.Refuse(grid, this, Sense.side, Sense.kind) == null) return true;
+            int other = Sense.side + 1 & 3;
+            if (Sense.Refuse(grid, this, other, Sense.kind) != null) return false;
+            Sense.side = other;
+            Sense.Sit(this);
+            return true;
+        }
+
         /// <summary>Largura, faixa e direções, num número que BeltLanes lê. Zero é um tapete de uma célula.</summary>
         public int lanes;
         public int Wide => lanes == 0 ? 1 : lanes & 3;
@@ -158,6 +200,8 @@ namespace Factory
         public BeltLine line;
         /// <summary>As peças que estão em cima desta célula, a da frente primeiro.</summary>
         internal readonly List<Rider> on = new List<Rider>();
+        /// <summary>Até este passo do jogo as peças daqui não avançam: um braço está a tirar uma do meio delas.</summary>
+        internal long waits = -1;
         internal override IEnumerable<PartItem> Pieces { get { foreach (var r in on) yield return r.item; if (inside != null) yield return inside; } }
         /// <summary>Num tapete que junta peças: a célula a seguir, onde esta começa no modelo, e quanto ela mede nele.</summary>
         internal Belt after;
@@ -246,7 +290,7 @@ namespace Factory
             Ins = ins;
             InRun = Crossing = false;
             still = false;
-            for (int i = go.transform.childCount - 1; i >= 0; i--) Kit.DestroyTree(go.transform.GetChild(i).gameObject);
+            for (int i = go.transform.childCount - 1; i >= 0; i--) if (go.transform.GetChild(i) is var part && part != Gauge?.Root && part != Sense?.Root) Kit.DestroyTree(go.transform.GetChild(i).gameObject);
             spin.Clear();
             Device = null;
             int a = Only(ins), b = Only(outs);
@@ -347,6 +391,8 @@ namespace Factory
         public void Ride(PartItem item, Belt belt, int dir, float t)
         {
             if (belt.removed) { item.Destroy(); return; }
+            // Num canto que não a roda, a peça fica como estava e é o caminho que muda: a forma passa logo a ser a que vai sair de lado.
+            if (belt.DeviceFrom(dir) is CornerDevice { Spins: false } dev) item.Settle(-dev.Side);
             belt.inside = item;
             if (!belt.Queues) belt.occupant = item;
             else if (belt.occupant == item) belt.occupant = null;
@@ -355,6 +401,8 @@ namespace Factory
             item.t.localScale = Vector3.one * PartItem.Scale;
             riders.Add(r);
             belt.on.Add(r);
+            belt.Gauge?.Pass();
+            belt.Sense?.Pass(item);
             Place(r);
         }
 
@@ -383,6 +431,82 @@ namespace Factory
             }
         }
 
+        /// <summary>Onde esta peça está e para onde vai, em metros por segundo. Falso se já não está neste tapete.</summary>
+        internal bool Where(Belt b, PartItem item, out Vector3 at, out Quaternion turn, out Vector3 going)
+        {
+            var r = b.on.Find(o => o.item == item);
+            (at, turn, going) = (default, Quaternion.identity, default);
+            if (r == null) return false;
+            Pose(r, out at, out turn);
+            if (r.still || b.off || b.Halted) return true;
+            float was = r.t;
+            r.t = was < 0.98f ? was + 0.02f : was - 0.02f;
+            Pose(r, out var then, out _);
+            going = (then - at) / (r.t - was) * b.Speed;
+            r.t = was;
+            return true;
+        }
+
+        /// <summary>As peças deste tapete perto de um sítio: onde estão e como se mexem, por cada célula que ele anda.</summary>
+        internal static void Loads(Belt b, Vector3 near, List<RealSwivel.Load> to, bool mine = false)
+        {
+            foreach (var r in b.on)
+            {
+                Pose(r, out var p, out var q);
+                if (Mathf.Abs(p.x - near.x) + Mathf.Abs(p.z - near.z) > 1.7f) continue;
+                var size = r.item.Shape.size * (PartItem.Scale / 2);
+                var l = new RealSwivel.Load { at = p, yaw = q.eulerAngles.y, halfX = size.x, halfZ = size.z, exit = mine ? r.outDir + 1 : 0 };
+                if (!r.still && !b.off && !b.Halted)
+                {
+                    const float step = 0.01f;
+                    float was = r.t, way = was < 1 - step ? step : -step;
+                    r.t = was + way;
+                    Pose(r, out var then, out var turned);
+                    r.t = was;
+                    l.go = (then - p) / way;
+                    l.spin = Mathf.DeltaAngle(l.yaw, turned.eulerAngles.y) * Mathf.Deg2Rad / way;
+                }
+                to.Add(l);
+            }
+        }
+
+        /// <summary>Um braço tira esta peça do tapete, que continua a andar. O lugar que ela já tinha à frente fica livre.</summary>
+        internal bool Take(Belt b, PartItem item)
+        {
+            var r = b.on.Find(o => o.item == item);
+            if (r == null) return false;
+            if (r.outDir >= 0) r.next?.Unreserve(item);
+            Off(r);
+            if (b.occupant == item) b.occupant = null;
+            riders.Remove(r);
+            // Longe da vista, a peça pode ainda não ter sido posta no sítio.
+            Pose(r, out var p, out var q);
+            item.t.SetPositionAndRotation(p, q);
+            return true;
+        }
+
+        /// <summary>Tira estas peças dos tapetes, para sempre. As que não estão num tapete ficam. Devolve quantas saíram.</summary>
+        public int Clear(ICollection<PartItem> items)
+        {
+            var all = new HashSet<PartItem>(items);
+            int gone = 0;
+            for (int i = riders.Count - 1; i >= 0; i--)
+            {
+                var r = riders[i];
+                if (!all.Contains(r.item)) continue;
+                r.next?.Unreserve(r.item);
+                var b = r.belt;
+                Off(r);
+                if (b.occupant == r.item) b.occupant = null;
+                r.item.Destroy();
+                riders.RemoveAt(i);
+                gone++;
+            }
+            return gone;
+        }
+
+        public bool Holds(PartItem item) => riders.Exists(r => r.item == item);
+
         public void DropFrom(Belt b)
         {
             for (int i = riders.Count - 1; i >= 0; i--)
@@ -406,7 +530,7 @@ namespace Factory
             for (int i = 0; i < count; i++)
             {
                 var r = riders[i];
-                if (r.belt.off && r.outDir < 0) { r.still = true; continue; }
+                if (r.belt.off && r.outDir < 0 || r.belt.waits >= Game.I.Steps) { r.still = true; continue; }
                 if (r.belt.Queues) { if (!Flow(r, dt)) { riders.RemoveAt(i--); count--; } continue; }
                 var dev = r.belt.DeviceFrom(r.inDir);
                 float wait = Wait(r), was = r.t;
@@ -442,7 +566,8 @@ namespace Factory
                     count--;
                     r.item.offset = Vector3.zero;
                     Off(r);
-                    r.item.twist = dev != null && r.next is Belt ? Leaving(r, dev) : 0;
+                    if (dev != null) Leave(r, dev);
+                    if (dev == null || !(r.next is Belt)) r.item.twist = 0;
                     r.next.Enter(r.item, r.belt.Ahead(r.outDir), r.outDir, r.t - 1);
                     continue;
                 }
@@ -509,6 +634,7 @@ namespace Factory
         {
             runs.Show(time);
             foreach (var r in riders) if (r.late && Crowd.Sight(FactoryGrid.World(r.belt.cell) + Vector3.up, 3) < float.MaxValue) Put(r);
+            foreach (var e in grid.entities) if (e is Belt { Gauge: Gauge screen }) screen.Show();
             if (time <= 0) return;
             foreach (var s in surfaces)
                 if (s.Value) s.Value.SetTextureOffset("_BaseMap", new Vector2(0, Mathf.Repeat(s.Value.GetTextureOffset("_BaseMap").y - Balance.BeltSpeed(s.Key.kind, s.Key.level) * time, 1)));
@@ -525,12 +651,23 @@ namespace Factory
             if (r.belt.inside == r.item) r.belt.inside = on.Count > 0 ? on[on.Count - 1].item : null;
         }
 
-        /// <summary>Quanto a peça fica virada em relação ao tapete por onde sai de um canto com mecanismo.</summary>
-        static float Leaving(Rider r, CornerDevice dev)
+        /// <summary>Quanto a peça fica virada em relação ao tapete por onde sai de um canto com mecanismo, e quanto fica fora do meio dele.</summary>
+        static float Leaving(PartItem item, CornerDevice dev, out Vector3 aside)
         {
-            r.item.Halves(out float along, out float across);
-            dev.Pose(1, along, across, out _, out var turn);
-            return Mathf.DeltaAngle(r.outDir * 90, turn.eulerAngles.y + r.item.twist);
+            item.Halves(out float along, out float across);
+            dev.Pose(1, along, across, out aside, out var turn);
+            aside -= Dir.World(dev.Out) * 0.5f;
+            aside.y = 0;
+            return Mathf.DeltaAngle(dev.Out * 90, turn.eulerAngles.y + item.twist);
+        }
+
+        /// <summary>A peça sai do canto tal como lá estava: nem se endireita nem salta para o meio do tapete seguinte.</summary>
+        static void Leave(Rider r, CornerDevice dev)
+        {
+            r.item.twist = Leaving(r.item, dev, out var aside);
+            if (r.next is Belt || r.next is Machine) r.item.offset = aside;
+            // Uma peça gravada a meio do canto por uma versão de antes ainda traz a volta por fazer.
+            r.item.Settle(Mathf.RoundToInt(r.item.twist / 90));
         }
 
         // ---------- Peças em fila ----------
@@ -546,7 +683,7 @@ namespace Factory
         }
 
         /// <summary>Meio comprimento da peça. A que ainda está a endireitar-se conta pelo lado maior.</summary>
-        static float Half(PartItem p, out float across)
+        internal static float Half(PartItem p, out float across)
         {
             p.Halves(out float along, out across);
             if (p.twist != 0) along = across = Mathf.Max(along, across);
@@ -688,6 +825,16 @@ namespace Factory
         /// <summary>A direção por onde a peça pode sair agora, ou -1.</summary>
         int Exit(Rider r)
         {
+            // Para saber se cabe, conta virada como vai sair.
+            float was = r.item.twist;
+            if (was != 0 && r.belt.DeviceFrom(r.inDir) is CornerDevice dev) r.item.twist = Mathf.Round(Leaving(r.item, dev, out _));
+            int d = Way(r);
+            r.item.twist = was;
+            return d;
+        }
+
+        int Way(Rider r)
+        {
             for (int k = 0; k < 4; k++)
             {
                 int d = (r.belt.nextOut + k) & 3;
@@ -742,6 +889,7 @@ namespace Factory
             {
                 r.item.Halves(out float along, out float across);
                 dev.Pose(Mathf.Min(r.t, 1), along, across, out var at, out var turn);
+                at += r.item.offset * (1 - Mathf.SmoothStep(0, 1, r.t / 0.25f));
                 (p, q) = (FactoryGrid.World(r.belt.cell) + at + Vector3.up * (BeltPath.Top + r.item.HalfHeight), turn * Quaternion.Euler(0, r.item.twist, 0));
                 return;
             }

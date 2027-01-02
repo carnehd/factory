@@ -10,22 +10,25 @@ namespace Factory
     public sealed partial class Tubes
     {
         public const int PerCell = 3;
+        /// <summary>Quantos cabem nesta célula. Por cima de uma cabine só há pontas, e um canto dela recebe-as de dois lados.</summary>
+        public int Most(Vector2Int c) => Inlet(c) != null ? PerCell * 2 : PerCell;
 
         const string Crossing = "Os tubos não se cruzam. Cada um só sai para o lado onde está: dá a volta.";
         const string Along = "Este tubo já segue por aí. Puxa o ramal para o lado.";
         const string Full = "Nesta célula já passam três tubos. Não cabe mais nenhum.";
         const string OverPump = "Por cima de uma bomba só passa o tubo dela.";
-        const string OverBooth = "Por cima da cabine só passam os tubos que entram nela.";
+        const string OverBooth = "Por cima da cabine só ficam as pontas dos tubos que entram nela.";
+        const string SideFull = "Este lado da cabine já tem três tubos. Entra por outro lado.";
 
         /// <summary>Um tubo numa célula, só com o que é preciso para o desenhar.</summary>
         internal struct Shape
         {
             public int links, at;
-            /// <summary>Desce para a entrada da cabine que está por baixo.</summary>
-            public bool drop;
             /// <summary>Onde troca de lugar, a direito: 0 ao meio, 1 ou -1 junto a um dos lados, quando ao meio tocava noutro.</summary>
             public int jog;
-            /// <summary>O caminho até à boca, quando acaba numa misturadora ou num depósito.</summary>
+            /// <summary>Tem uma válvula: cada lado vem só até à boca dela.</summary>
+            public bool valve;
+            /// <summary>O caminho até à boca, quando acaba numa cabine, numa misturadora ou num depósito.</summary>
             public Vector3[] way;
         }
         internal static string Way(Shape s) => s.way == null ? "" : " " + string.Join(" ", System.Array.ConvertAll(s.way, p => p.ToString("F2")));
@@ -44,10 +47,8 @@ namespace Factory
             public readonly List<Tube>[] side = { new List<Tube>(), new List<Tube>(), new List<Tube>(), new List<Tube>() };
             readonly List<Tube> ends = new List<Tube>();
             readonly int[] start = new int[4];
-            readonly int corner;
 
-            /// <param name="booth">Direção da cabine que tem aqui uma entrada, ou -1. A entrada fica junto ao canto da frente à esquerda.</param>
-            public Ring(List<Tube> here, ICollection<Tube> moving, int booth, Tube drop)
+            public Ring(List<Tube> here, ICollection<Tube> moving)
             {
                 if (here != null) foreach (var t in here) if (moving == null || !moving.Contains(t)) tubes.Add(t);
                 for (int d = 0; d < 4; d++)
@@ -55,7 +56,6 @@ namespace Factory
                     foreach (var t in tubes) if (t.Has(d)) side[d].Add(t);
                     int s = d;
                     side[d].Sort((a, b) => a.Lane(s).CompareTo(b.Lane(s)));
-                    if (d == booth) { corner = ends.Count; if (drop != null && tubes.Contains(drop)) ends.Add(drop); }
                     start[d] = ends.Count;
                     if (d == 0 || d == 3) ends.AddRange(side[d]); else for (int i = side[d].Count; i-- > 0;) ends.Add(side[d][i]);
                 }
@@ -79,13 +79,12 @@ namespace Factory
 
             public bool Joined(int d, int gap, int to, int gap2) => Open(Place(d, gap), Place(to, gap2));
             public bool Reaches(int d, int gap, Tube t) { int at = ends.IndexOf(t); return at < 0 || Open(Place(d, gap), at, t); }
-            public bool ReachesInlet(int d, int gap) => Open(Place(d, gap), corner);
         }
 
-        Ring RingAt(Vector2Int c, ICollection<Tube> moving) => new Ring(All(c), moving, Inlet(c)?.rot ?? -1, Drop(c));
+        Ring RingAt(Vector2Int c, ICollection<Tube> moving) => new Ring(All(c), moving);
 
         /// <summary>Se um caminho pode começar ou acabar nesta célula por este espaço. Com tube, a juntar-se a ele.</summary>
-        bool Ends(Ring r, Vector2Int c, int d, int gap, Tube tube) => tube != null ? !tube.Has(d) && r.Reaches(d, gap, tube) : Inlet(c) == null || r.ReachesInlet(d, gap);
+        bool Ends(Ring r, Vector2Int c, int d, int gap, Tube tube) => tube == null || !tube.Has(d) && r.Reaches(d, gap, tube);
 
         static bool Any(bool[] a) { foreach (bool b in a) if (b) return true; return false; }
 
@@ -118,7 +117,7 @@ namespace Factory
             return all;
         }
 
-        int Count(Vector2Int c, ICollection<Tube> moving)
+        internal int Count(Vector2Int c, ICollection<Tube> moving)
         {
             int n = 0;
             if (All(c) is List<Tube> here) foreach (var t in here) if (moving == null || !moving.Contains(t)) n++;
@@ -126,7 +125,7 @@ namespace Factory
         }
 
         /// <summary>Se um tubo pode seguir por cima desta célula, ou só acabar nela.</summary>
-        public bool Passes(Vector2Int c, ICollection<Tube> moving = null) => Count(c, moving) is int n && n < PerCell && EndsAt(c) == null && !(n > 0 && Foot(c));
+        public bool Passes(Vector2Int c, ICollection<Tube> moving = null) => Count(c, moving) is int n && n < PerCell && !Valved(c) && EndsAt(c) == null && Inlet(c) == null && !(n > 0 && Foot(c));
 
         sealed class Plan
         {
@@ -142,22 +141,20 @@ namespace Factory
         {
             Plan No(string why) => new Plan { no = why };
             int last = path.Count - 1;
-            Machine first = Inlet(path[0]), final = Inlet(path[last]);
             for (int i = 0; i <= last; i++)
             {
                 var c = path[i];
                 if ((Shut(c) ?? Tall(c)) is string shut) return No(shut);
                 bool end = i == 0 || i == last;
                 int here = Count(c, moving);
-                if (Inlet(c) is Machine m)
+                if (Valved(c) && (!end || last == 0 && At(c).Ways > 2)) return No("Está aqui uma válvula: o tubo tem de dar a volta.");
+                if (Valved(c) && At(c).Ways > 2) return No("Esta válvula já tem três tubos.");
+                if (Inlet(c) != null)
                 {
-                    if (end && Drop(c) is Tube t && (moving == null || !moving.Contains(t))) return No("Esta entrada já tem um tubo.");
-                    // Do princípio até aqui, ou daqui até ao fim, tudo por cima da mesma cabine.
-                    bool ok = end;
-                    if (m == final) { ok = true; for (int k = i; k <= last; k++) ok &= Inlet(path[k]) == m; }
-                    if (!ok && m == first) { ok = true; for (int k = 0; k <= i; k++) ok &= Inlet(path[k]) == m; }
-                    if (!ok) return No(OverBooth);
-                    if (here >= PerCell) return No(Full);
+                    if (!end) return No(OverBooth);
+                    if (here >= Most(c)) return No(Full);
+                    if (last > 0 && Door(c, Dir.From(path[i == 0 ? 1 : last - 1] - c), moving) is string no) return No(no);
+                    if (last == 0 && !Room(c, moving)) return No(SideFull);
                 }
                 else if (EndsAt(c) is Vat v)
                 {
@@ -178,7 +175,7 @@ namespace Factory
             var ends = Hosts(path[last], moving, to);
             if (starts.Count == 0) starts.Add(null);
             // Uma ponta que não se pode juntar ao tubo que lá está fica ao lado dele, se couber.
-            bool beside = ends.Count > 0 && ends.Count < PerCell && !Foot(path[last]);
+            bool beside = ends.Count > 0 && ends.Count < PerCell && !Foot(path[last]) && !Valved(path[last]);
             if (ends.Count == 0 || beside) ends.Add(null);
             string why = null;
             int into = Dir.From(path[last - 1] - path[last]);
@@ -210,10 +207,12 @@ namespace Factory
                 if (end == null || no.ContainsKey(end)) continue;
                 var open = new List<Tube> { end };
                 no[end] = net.Add(end.kind);
+                // O ramal que chega a uma válvula fica fechado até se escolher: ainda não se junta a nada.
+                if (end.valve != null) continue;
                 for (int i = 0; i < open.Count; i++)
                     for (int d = 0; d < 4; d++)
                     {
-                        if (!(Next(open[i], d) is Tube n) || moving != null && moving.Contains(n)) continue;
+                        if (!(Stream(open[i], d) is Tube n) || moving != null && moving.Contains(n)) continue;
                         if (!no.ContainsKey(n)) { no[n] = net.Add(n.kind); open.Add(n); }
                         net.Link(no[open[i]], no[n]);
                     }
@@ -251,7 +250,8 @@ namespace Factory
         /// O caminho mais curto daqui até lá, pelos espaços onde ainda cabe um tubo e sem se cruzar com nenhum. Continua o que
         /// já está desenhado, e devolve só as células novas. Null se não há por onde.
         /// </summary>
-        public List<Vector2Int> Route(IReadOnlyList<Vector2Int> path, Vector2Int to, ICollection<Tube> moving = null, Tube from = null)
+        /// <param name="door">Numa cabine, o lado por onde tem de entrar. -1 se tanto faz.</param>
+        public List<Vector2Int> Route(IReadOnlyList<Vector2Int> path, Vector2Int to, ICollection<Tube> moving = null, Tube from = null, int door = -1)
         {
             var tail = path[path.Count - 1];
             if (FactoryGrid.Level(tail) != FactoryGrid.Level(to) || Shut(to) != null) return null;
@@ -259,8 +259,6 @@ namespace Factory
             if (taken.Contains(to) || path.Count > 1 && !Passes(tail, moving)) return null;
             var known = new Dictionary<Vector2Int, Ring>();
             Ring At(Vector2Int c) => known.TryGetValue(c, out var r) ? r : known[c] = RingAt(c, moving);
-            Machine goal = Inlet(to), begin = Inlet(path[0]);
-            if (goal != null && Drop(to) is Tube full && (moving == null || !moving.Contains(full))) return null;
 
             // De onde pode sair o que já está desenhado.
             var starts = Hosts(path[0], moving, from);
@@ -288,17 +286,16 @@ namespace Factory
                 // Primeiro a direito, para o lado em que falta mais.
                 var left = to - c;
                 int first = Mathf.Abs(left.x) >= Mathf.Abs(left.y) ? left.x > 0 ? 1 : 3 : left.y > 0 ? 0 : 2;
-                var over = Inlet(c);
                 for (int k = 0; k < 4 && end < 0; k++)
                 {
                     int d = first + k & 3;
                     var n = c + Dir.Cell(d);
-                    if (d == side || taken.Contains(n) || Shut(n) != null || Tall(n) != null || n != to && EndsAt(n) != null) continue;
+                    if (d == side || taken.Contains(n) || Shut(n) != null || Tall(n) != null || n != to && (EndsAt(n) != null || Inlet(n) != null)) continue;
                     var under = Inlet(n);
-                    // Para dentro da cabine só se vai se o tubo acabar nela, e já não se sai. Quem começa nela, sai e não volta.
-                    if (over != null && over == goal && under != over || under != null && under != goal && !(under == begin && over == begin)) continue;
+                    // Para uma cabine entra-se por um lado de fora que ainda tenha lugar, e sai-se da mesma maneira.
+                    if (Door(c, d, moving) != null || Door(n, d + 2, moving) != null || under != null && door >= 0 && door != (d + 2 & 3)) continue;
                     int here = Count(n, moving);
-                    if (n != to && (here >= PerCell || here > 0 && Foot(n)) || under != null && here >= PerCell) continue;
+                    if (n != to && (here >= PerCell || Valved(n) || here > 0 && Foot(n)) || under != null && here >= Most(n)) continue;
                     bool own = false;
                     for (int s = i; s >= 0 && !own; s = steps[s].from) own = steps[s].cell == n;
                     if (own) continue;
@@ -306,7 +303,7 @@ namespace Factory
                     for (int g = 0; g <= r.side[d].Count; g++)
                     {
                         if (!(i == 0 ? Leaves(d, g) : r.Joined(side, gap, d, g)) || !done.Add((n, d, g))) continue;
-                        if (n == to && !(under != null ? At(n).ReachesInlet(d + 2 & 3, g) : here < PerCell && !(Foot(n) && here > 0) && !(EndsAt(n) is Vat full2 && here >= full2.Holds) || Hosts(n, moving, null).Exists(t => !t.Has(d + 2) && At(n).Reaches(d + 2 & 3, g, t)))) continue;
+                        if (n == to && !(under != null || here < PerCell && !Valved(n) && !(Foot(n) && here > 0) && !(EndsAt(n) is Vat full2 && here >= full2.Holds) || Hosts(n, moving, null).Exists(t => !t.Has(d + 2) && At(n).Reaches(d + 2 & 3, g, t)))) continue;
                         steps.Add((n, d + 2 & 3, g, i));
                         if (n == to) { end = steps.Count - 1; break; }
                     }
@@ -336,15 +333,15 @@ namespace Factory
         /// <summary>Os tubos desta célula, com o sítio onde cada um troca de lugar. Pela ordem em que lá estão.</summary>
         List<Shape> Shapes(Vector2Int c)
         {
-            var all = All(c).ConvertAll(t => new Shape { links = t.links, at = t.at, drop = Drop(c) == t });
+            var all = All(c).ConvertAll(t => new Shape { links = t.links, at = t.at, valve = t.valve != null });
             Fit(c, all);
             return all;
         }
 
         float Fit(Vector2Int c, List<Shape> all)
         {
-            if (EndsAt(c) is Vat vat) vat.Ports(all);
             float sum = 0;
+            if (EndsAt(c) is Vat vat) vat.Ports(all); else if (Inlet(c) is Machine booth) sum = Ports(booth, c, all);
             bool bent = false;
             foreach (var s in all)
             {
@@ -353,8 +350,7 @@ namespace Factory
             }
             if (!bent || all.Count < 2) return sum;
             bool pump = Foot(c);
-            int booth = Inlet(c)?.rot ?? -1;
-            var lines = all.ConvertAll(s => RealTube.Legs(s, pump, booth, true));
+            var lines = all.ConvertAll(s => RealTube.Legs(s, pump, true));
             int Hits(int i, List<RealTube.Leg> mine)
             {
                 int n = 0;
@@ -370,7 +366,7 @@ namespace Factory
                 foreach (int jog in new[] { 1, -1 })
                 {
                     s.jog = jog;
-                    var other = RealTube.Legs(s, false, booth, true);
+                    var other = RealTube.Legs(s, false, true);
                     int now = Hits(i, other);
                     if (now >= hits) continue;
                     (hits, all[i], lines[i]) = (now, s, other);
@@ -394,7 +390,7 @@ namespace Factory
             int last = path.Count - 1;
             var can = Gaps(path, plan.rings, plan.from);
             var options = new List<List<(int gap, int[] spots, float cost, int from)>>();
-            Shape Of(Tube t) => new Shape { links = t.links, at = t.at, drop = Drop(t.cell) == t };
+            Shape Of(Tube t) => new Shape { links = t.links, at = t.at };
 
             // A célula i com esta escolha à entrada e esta à saída.
             float Cell(int i, (int gap, int[] spots)? into, (int gap, int[] spots)? outof)
@@ -402,7 +398,7 @@ namespace Factory
                 var r = plan.rings[i];
                 var host = i == 0 ? plan.from : i == last ? plan.to : null;
                 var all = new List<Shape>();
-                var mine = new Shape { drop = (i == 0 || i == last) && Inlet(path[i]) != null };
+                var mine = new Shape();
                 foreach (var t in r.tubes)
                 {
                     var s = Of(t);
@@ -505,7 +501,9 @@ namespace Factory
                 if (!better) break;
             }
             // Mudar só um lado pode passar o aperto para a célula seguinte: segue-se por aí até haver folga.
-            foreach (var c in cells)
+            var near = new List<Vector2Int>(cells);
+            foreach (var c in cells) for (int d = 0; d < 4; d++) if (All(c + Dir.Cell(d)) != null && !near.Contains(c + Dir.Cell(d))) near.Add(c + Dir.Cell(d));
+            foreach (var c in near)
             {
                 if (Now(c) < 40) continue;
                 int tries = 2000;
@@ -549,7 +547,7 @@ namespace Factory
                 var s = new Shape();
                 if (i > 0) { int d = Dir.From(path[i - 1] - path[i]); s.links |= 1 << d; s.at = WithLane(s.at, d, lanes[i - 1]); }
                 if (i + 1 < path.Count) { int d = Dir.From(path[i + 1] - path[i]); s.links |= 1 << d; s.at = WithLane(s.at, d, lanes[i]); }
-                foreach (var leg in RealTube.Legs(s, false, -1, false)) all.Add(System.Array.ConvertAll(leg.p, p => p + FactoryGrid.World(path[i])));
+                foreach (var leg in RealTube.Legs(s, false, false)) all.Add(System.Array.ConvertAll(leg.p, p => p + FactoryGrid.World(path[i])));
             }
             return all;
         }

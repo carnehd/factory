@@ -22,6 +22,7 @@ namespace Factory.Dev
                 ("inspeção", Balance.InspectorPrice, (c, r) => G.PlaceInspector(c, r)),
                 ("arrefecer", GlassPlant.Price(PlantKind.Arrefecer), (c, r) => G.PlacePlant(PlantKind.Arrefecer, c, r)),
                 ("controlo", -1, (c, r) => G.PlaceChecker(c, r)),
+                ("separador", Balance.SorterPrice, (c, r) => G.PlaceSorter(c, r)),
                 ("pulmão", BufferRack.Price(size), (c, r) => G.PlaceRack(size, c, r)),
                 ("lixo", Balance.BinPrice, (c, r) => G.PlaceBin(c, r)),
                 ("bomba", Balance.PumpPrice, (c, r) => G.PlacePump(0, c, r)),

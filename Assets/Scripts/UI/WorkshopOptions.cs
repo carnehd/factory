@@ -115,11 +115,11 @@ namespace Factory
             b.Insert(0, l);
         }
 
-        static readonly Substance[] Materials = { Substance.Madeira, Substance.Ferro, Substance.Alumínio, Substance.Vidro };
+        static readonly Substance[] Materials = { Substance.Madeira, Substance.Ferro, Substance.Alumínio, Substance.Cobre, Substance.Plástico, Substance.Vidro };
 
         internal static Color ColourOf(Substance m) => m switch
         {
-            Substance.Madeira => new Color(0.78f, 0.56f, 0.33f), Substance.Ferro => new Color(0.48f, 0.5f, 0.53f), Substance.Alumínio => new Color(0.8f, 0.83f, 0.86f), _ => new Color(0.55f, 0.82f, 0.86f)
+            Substance.Madeira => new Color(0.78f, 0.56f, 0.33f), Substance.Ferro => new Color(0.48f, 0.5f, 0.53f), Substance.Alumínio => new Color(0.8f, 0.83f, 0.86f), Substance.Cobre => new Color(0.8f, 0.46f, 0.28f), Substance.Plástico => new Color(0.24f, 0.46f, 0.8f), _ => new Color(0.55f, 0.82f, 0.86f)
         };
         internal static VisualElement Ball(Color c, float size = 15) => Dot(c, size);
 
@@ -183,6 +183,11 @@ namespace Factory
                     foreach (var (icon, name, i) in new[] { ("pAll", "Tudo", 0), ("pTop", "Topo", 1), ("pSide", "Lados", 2) }) Option(smooth, icon, name, s.faces == i, () => Do(() => s.faces = i));
                     break;
                 case ToolType.Dobrar: BendOptions(s); break;
+                case ToolType.Enrolar: WindOptions(s); break;
+                case ToolType.Rebarbar:
+                    var edges = Family(optLeft, "Peça", "Passa pela beira de todos os cortes e furos");
+                    Option(edges, "pAll", "Tudo", true, () => { });
+                    break;
                 case ToolType.Tinta:
                     var faces = Family(optLeft, "Peça", "Onde pinta");
                     foreach (var (icon, name, i) in new[] { ("pAll", "Tudo", 0), ("pTop", "Topo", 1), ("pSide", "Lados", 2) }) Option(faces, icon, name, s.faces == i, () => Do(() => s.faces = i));
@@ -208,12 +213,16 @@ namespace Factory
         {
             if (m == material && afterFrom == null) return;
             // O forno só faz vidro: mudar de material é começar uma máquina de braço.
-            if ((Draft.IsFurnace || Draft.IsGlass) && m != Substance.Vidro && !Sure("material" + m, $"{(Draft.IsFurnace ? "O forno só faz" : "Esta máquina só trabalha")} vidro. Clica outra vez para trocar por um braço robô.")) return;
+            bool melts = Draft.IsPlastic && m != Substance.Plástico;
+            if ((melts || (Draft.IsFurnace || Draft.IsGlass) && m != Substance.Vidro) && !Sure("material" + m, $"{(melts ? "O forno de plástico só faz" : Draft.IsFurnace ? "O forno só faz" : "Esta máquina só trabalha")} {(melts ? "plástico" : "vidro")}. Clica outra vez para trocar por um braço robô.")) return;
             Do(() =>
             {
-                if ((Draft.IsFurnace || Draft.IsGlass) && m != Substance.Vidro) { SetKind(MachineKind.Braço); Selected = -1; }
+                if (melts || (Draft.IsFurnace || Draft.IsGlass) && m != Substance.Vidro) { SetKind(MachineKind.Braço); Selected = -1; }
                 material = m;
                 afterFrom = null;
+                // Cada um vem do seu forno.
+                if (m is Substance.Vidro or Substance.Plástico && glassFrom != bought && !PairPart.Makes(glassFrom, m) || m == Substance.Plástico && glassFrom == bought)
+                    glassFrom = game.library.items.Find(b => PairPart.Makes(b, m));
             });
         }
 
@@ -462,7 +471,7 @@ namespace Factory
             var rest = Family(optMachine, "Máquina", "Sobra", 4);
             Option(rest, "trash", "Deitar fora", s.offcut == Offcut.Lixo, () => Do(() => s.offcut = Offcut.Lixo), "A sobra vai para o lixo");
             Exit(rest, 1, s.offcut == Offcut.Saida1, () => Do(() => s.offcut = Offcut.Saida1), "A sobra sai pelo mesmo lado da peça");
-            Exit(rest, 2, s.offcut == Offcut.Saida2, () => Do(() => s.offcut = Offcut.Saida2), "A sobra sai pelo outro lado da máquina");
+            if (!Draft.Winds) Exit(rest, 2, s.offcut == Offcut.Saida2, () => Do(() => s.offcut = Offcut.Saida2), "A sobra sai pelo outro lado da máquina");
             Option(rest, "swap", "Trocar", false, () => Do(swap), "Troca a peça que fica com a sobra").name = "ws-swap";
         }
 
@@ -555,6 +564,27 @@ namespace Factory
         /// <summary>A percentagem, só para se saber: nenhuma máquina trabalha com ela.</summary>
         static string Share(float part, string of) => $"{Mathf.RoundToInt(part * 100)}% da {of}";
 
+        /// <summary>O fio de cobre: à volta de que eixo, que grossura, quantas voltas e em que zona da peça.</summary>
+        void WindOptions(ToolStep s)
+        {
+            Axis("À volta de", s, "De pé", "Deitado", "De lado");
+            var wires = Family(optLeft, "Acessório", "Fio de cobre, igual em toda a máquina");
+            for (int i = 0; i < 3; i++)
+            {
+                int g = i;
+                Option(wires, "coil", Winding.Names[i], s.faces == i, () => Do(() => { foreach (var x in Draft.steps) if (x.type == ToolType.Enrolar) x.faces = g; }), $"Fio de {Measures.Cm(Winding.Gauges[i])}");
+            }
+            var zone = Family(optRight, "Zona");
+            int a = s.axis;
+            float all = DrillInput.size[a] * 100;
+            var fits = Option(zone, "swap", "Entre os batentes", Winding.Why(DrillInput, s) == null, () => Do(() => { var at = s.pos; if (Winding.Between(DrillInput, s) <= 0) { s.pos = at; game.hud.Toast("Esta peça não tem batentes: faz primeiro um rasgo à volta, com o torno.", true); } }), "Põe o fio na parte mais estreita da peça");
+            fits.name = "ws-wind-fit";
+            sync.Add(() => fits.On = Winding.Why(DrillInput, s) == null);
+            Number(zone, "Voltas", Winding.Least, Winding.Most, 5, "", () => Winding.Turns(s), v => s.count = Mathf.RoundToInt(v), null, "Quantas vezes o fio dá a volta à peça", () => Winding.Measure(DrillInput, s) is { why: null } f ? $"{f.layers} {(f.layers == 1 ? "camada" : "camadas")}, {f.metres:0} m de fio" : "");
+            Number(zone, "Largura", Winding.Shortest * 100, all, 1, " cm", () => s.length * 100, v => s.length = v / 100, null, "Largura da zona com fio");
+            Lettered(Number(zone, Places[a], -all / 2, all / 2, 1, " cm", () => Place(s, a), v => s.pos[a] = v / all + 0.5f, null, "Meio da zona, a contar do meio da peça"), a);
+        }
+
         void Axis(string detail, ToolStep s, string y, string x, string z)
         {
             var row = Family(optLeft, "Peça", detail);
@@ -585,11 +615,28 @@ namespace Factory
         void MouldOptions(ToolStep s)
         {
             bool block = s.profile == TurnProfile.Bloco, ball = s.profile == TurnProfile.Esfera;
+            if (Draft.IsPlastic)
+            {
+                var many = Family(optLeft, "Modo", "Peças de cada vez");
+                foreach (int n in Plastic.Counts)
+                {
+                    int nn = n;
+                    var room = Plastic.Room(n);
+                    Option(many, null, n.ToString(), Plastic.Count(s) == n, () => Do(() => s.count = nn), $"Cada uma até {room.x} cm de largura, {room.y} de altura e {room.z} de fundo").name = "ws-mould-" + n;
+                }
+            }
             var inside = Family(optLeft, "Peça", "Por dentro");
             Option(inside, "full", "Cheia", ball || !s.hollow, () => { if (!ball) Do(() => s.hollow = false); });
             if (ball) Dim(inside, "cup", "Oca", "A esfera sai sempre cheia"); else Option(inside, "cup", "Oca", s.hollow, () => Do(() => s.hollow = true));
             Profiles(s, TurnProfile.Cilindro, TurnProfile.Cone, TurnProfile.Esfera, TurnProfile.Desenho, TurnProfile.Bloco);
+            if (Draft.IsPlastic && block)
+            {
+                var edge = Family(optMiddle, "Cantos");
+                Option(edge, null, "Vivos", !s.soft, () => Do(() => s.soft = false)).name = "ws-edge-sharp";
+                Option(edge, null, "Redondos", s.soft, () => Do(() => s.soft = true)).name = "ws-edge-soft";
+            }
             var size = Family(optRight, "Medidas");
+            if (Draft.IsPlastic && s.hollow && !ball) Number(size, "Parede", Plastic.WallLeast, Plastic.WallMost, 1, " cm", () => Plastic.Wall(s) * 100, v => s.wall = v / 100, null, $"Do dobro da grossura demora o dobro a arrefecer. Para este tamanho, pelo menos {Plastic.Thinnest(s)} cm");
             if (block) Number(size, "Fundo", 5, 100, 1, " cm", () => s.size.z * 100, v => s.size.z = v / 100);
             if (s.profile == TurnProfile.Cone) Number(size, "Topo", 0, 100, 1, " cm", () => s.tip * s.size.x * 100, v => s.tip = Mathf.Min(1, v / (s.size.x * 100)), null, "Diâmetro do topo. Com 0 acaba em bico");
             if (ball) Reading(size, "Altura", () => (s.size.x * 100).ToString("0") + " cm", "A esfera é igual de todos os lados");
@@ -602,12 +649,13 @@ namespace Factory
             var fix = Family(optLeft, "Acessório", "Ligar com");
             foreach (var (icon, f, say) in new[]
             {
-                ("glue", Fixing.Cola, "Serve para madeira e vidro. É a que demora mais"),
+                ("glue", Fixing.Cola, "Serve para madeira, vidro e plástico. É a que demora mais"),
                 ("nail", Fixing.Pregos, "Só madeira com madeira. É rápida"),
                 ("plug", Fixing.Encaixe, "Para qualquer material: uma peça entra num furo da outra"),
-                ("bolt", Fixing.Solda, "Ferro com ferro ou alumínio com alumínio, com as faces encostadas")
-            }) Option(fix, icon, f.ToString(), s.fixing == f, () => Do(() => s.fixing = f), say);
-            Locked(fix, "wrench", "Parafusos", "Parafusos");
+                ("bolt", Fixing.Solda, "Duas peças do mesmo metal, com as faces encostadas"),
+                ("screw", Fixing.Parafusos, $"Madeira, metal e plástico, mesmo misturados. Mais {Ui.Euro(Tools.Cost(Fixing.Parafusos))}"),
+                ("rivet", Fixing.Rebites, $"Chapas de alumínio ou de cobre, até {Rivets.Most * 100:0} cm as duas juntas. Mais {Ui.Euro(Tools.Cost(Fixing.Rebites))}")
+            }) Option(fix, icon, f.ToString(), s.fixing == f, () => { if (s.fixing != f) Do(() => { s.fixing = f; if (Draft.pair.Count != 2) plain = null; }); }, say).name = "ws-fix-" + f;
             // Cada braço fica com a garra com que foi criado.
             bool made = game.library.Find(Draft.id) != null || Placed > 0;
             var claw = Family(optLeft, "Garra", made ? "Garra, fica a que tem" : "Garra, não se troca depois");
@@ -615,7 +663,8 @@ namespace Factory
             {
                 ("claw", Claw.Dedos, "Pega em tudo o que caiba entre os dedos. É a mais lenta"),
                 ("cups", Claw.Ventosas, $"Para faces planas e lisas com pelo menos {Claws.CupFace}: chapa, vidro, madeira lixada. Mais {Ui.Euro(Claws.Cost(Claw.Ventosas))}"),
-                ("magnet", Claw.Íman, $"Só ferro, e é a mais rápida. Mais {Ui.Euro(Claws.Cost(Claw.Íman))}")
+                ("magnet", Claw.Íman, $"Só ferro, e é a mais rápida. Mais {Ui.Euro(Claws.Cost(Claw.Íman))}"),
+                ("soft", Claw.Macia, $"Só vidro, de qualquer forma, até {Claws.SoftWide * 100:0} cm de largura. Mais {Ui.Euro(Claws.Cost(Claw.Macia))}")
             })
                 (made && s.claw != c ? Dim(claw, icon, Claws.Name(c), "Cada braço fica com a garra com que foi criado. Para outra, desenha uma máquina nova")
                     : Option(claw, icon, Claws.Name(c), s.claw == c, () => { if (s.claw != c) Do(() => s.claw = c); }, say)).name = "ws-claw-" + c;

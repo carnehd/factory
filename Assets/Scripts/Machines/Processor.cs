@@ -71,6 +71,8 @@ namespace Factory
                     return Each(shape, b => Solid.Map(b, v => new V3d(v.x * w, v.y * k, v.z * w)), moves: true);
                 }
                 case ToolType.Dobrar: return Bending.Apply(shape, s);
+                case ToolType.Enrolar: return Winding.Apply(shape, s);
+                case ToolType.Rebarbar: return Deburring.Apply(shape, s);
                 case ToolType.Lixa:
                 case ToolType.Polir: return Sanding.Apply(shape, s);
                 case ToolType.Rotador: return Mathf.Approximately(s.angle, 0) ? Missed(shape) : Each(shape, b => Rotate(b, s.axis, s.angle), moves: true);
@@ -315,21 +317,28 @@ namespace Factory
 
         /// <summary>Espessura das paredes do vidro oco.</summary>
         public const float GlassWall = 0.06f;
+        static float WallOf(ToolStep s) => s.wall > 0 ? s.wall : GlassWall;
 
         /// <summary>O oco precisa de uma boca por cima. Uma esfera ou um bico ficam cheios.</summary>
         public static bool CanBeHollow(ToolStep s)
         {
-            if (s.profile == TurnProfile.Esfera || s.size.y < GlassWall * 2) return false;
-            if (s.profile == TurnProfile.Bloco) return Mathf.Min(s.size.x, s.size.z) > GlassWall * 2.5f;
-            return MoldRadius(s, 1) > GlassWall * 1.25f;
+            if (s.profile == TurnProfile.Esfera || s.size.y < WallOf(s) * (s.wall > 0 ? 1.2f : 2)) return false;
+            if (s.profile == TurnProfile.Bloco) return Mathf.Min(s.size.x, s.size.z) > WallOf(s) * 2.5f;
+            return MoldRadius(s, 1) > WallOf(s) * 1.25f;
         }
 
-        static float MoldRadius(ToolStep s, float u) => s.size.x * 0.5f *
+        internal static float MoldRadius(ToolStep s, float u) => s.size.x * 0.5f *
             (s.profile == TurnProfile.Cone ? Mathf.Lerp(1, s.tip, u) : s.profile == TurnProfile.Desenho ? s.RadiusAt(u) : 1);
 
         /// <summary>A caixa de areia derrete e enche o molde desenhado pelo jogador.</summary>
         static StepResult Cast(PartShape shape, ToolStep s)
         {
+            if (shape.substance == Substance.Plástico)
+            {
+                if (Plastic.Why(s) != null) return Missed(shape);
+                var made = new PartShape(Mold(s), out _, Substance.Plástico);
+                return new StepResult { main = made, mainCenter = Vector3.up * (made.size.y - shape.size.y) * 0.5f };
+            }
             if (shape.substance != Substance.Areia) return Missed(shape);
             var main = new PartShape(Mold(s), out _, Substance.Vidro);
             return new StepResult { main = main, mainCenter = Vector3.up * (main.size.y - shape.size.y) * 0.5f };
@@ -340,12 +349,14 @@ namespace Factory
             const int sides = 32;
             double grow = 1 / System.Math.Cos(System.Math.PI / sides);
             bool hollow = s.hollow && CanBeHollow(s);
-            float h = s.size.y;
+            float h = s.size.y, thick = WallOf(s);
             if (s.profile == TurnProfile.Bloco)
             {
-                var box = Solid.Box(s.size.x, h, s.size.z, FaceTag.Raw);
+                List<Poly> Side(float x, float z, float round) => s.soft ? Slab(x, h, z, round) : Solid.Box(x, h, z, FaceTag.Raw);
+                float bend = Mathf.Min(s.size.x, s.size.z) * 0.2f;
+                var box = Side(s.size.x, s.size.z, bend);
                 if (!hollow) return box;
-                var inside = Solid.Map(Solid.Box(s.size.x - 2 * GlassWall, h, s.size.z - 2 * GlassWall, FaceTag.Raw), v => v + new V3d(0, GlassWall, 0));
+                var inside = Solid.Map(Side(s.size.x - 2 * thick, s.size.z - 2 * thick, Mathf.Max(bend - thick, 0.01f)), v => v + new V3d(0, thick, 0));
                 return Solid.SubtractConvex(box, inside, FaceTag.Raw);
             }
             int n = s.profile switch { TurnProfile.Esfera => 16, TurnProfile.Desenho => (ToolStep.ProfilePoints - 1) * (s.straight && !hollow ? 1 : 4), _ => 1 };
@@ -365,7 +376,31 @@ namespace Factory
                 return rings;
             }
             var outer = Rings(0, 0);
-            return hollow ? Solid.Cup(outer, Rings(GlassWall / h, GlassWall), sides, FaceTag.Raw) : Solid.Revolve(new V3d(0, 1, 0), outer, sides, FaceTag.Raw);
+            return hollow ? Solid.Cup(outer, Rings(thick / h, thick), sides, FaceTag.Raw) : Solid.Revolve(new V3d(0, 1, 0), outer, sides, FaceTag.Raw);
+        }
+
+        /// <summary>Um bloco com os quatro cantos de pé redondos.</summary>
+        static List<Poly> Slab(float x, float h, float z, float r)
+        {
+            const int bend = 6;
+            var ring = new List<(double x, double z)>();
+            for (int q = 0; q < 4; q++)
+                for (int i = 0; i <= bend; i++)
+                {
+                    double a = (q + i / (double)bend) * System.Math.PI / 2;
+                    ring.Add(((q is 0 or 3 ? 1 : -1) * (x / 2 - r) + System.Math.Cos(a) * r, (q < 2 ? 1 : -1) * (z / 2 - r) + System.Math.Sin(a) * r));
+                }
+            int n = ring.Count;
+            V3d At(int i, double y) => new V3d(ring[i % n].x, y, ring[i % n].z);
+            var all = new List<Poly>();
+            // Vista de cima, a volta anda de X para Z: o topo lê-se ao contrário, para ficar virado para fora.
+            for (int i = 0; i < n; i++) all.Add(new Poly(new[] { At(i, -h / 2), At(i, h / 2), At(i + 1, h / 2), At(i + 1, -h / 2) }, FaceTag.Raw, i % (bend + 1) != bend));
+            var top = new V3d[n];
+            var low = new V3d[n];
+            for (int i = 0; i < n; i++) (top[i], low[i]) = (At(n - 1 - i, h / 2), At(i, -h / 2));
+            all.Add(new Poly(top, FaceTag.Raw));
+            all.Add(new Poly(low, FaceTag.Raw));
+            return all;
         }
 
         static List<Poly> Rotate(List<Poly> polys, int axis, float degrees)

@@ -10,7 +10,7 @@ namespace Factory
     /// <summary>Janelas grandes: pedidos, encomendar material, melhorias, definições de uma entrada e adicionar máquinas.</summary>
     public sealed partial class Hud
     {
-        public enum Window { None, Material, Add, Accounts, Entry, Upgrades }
+        public enum Window { None, Material, Add, Accounts, Entry, Upgrades, Order, Machine, Improve, Parts }
 
         readonly VisualElement window;
         Window opened;
@@ -26,17 +26,18 @@ namespace Factory
 
         void Open(Window w, int onTab)
         {
+            bool hero = opened == Window.Order || w == Window.Order;
             opened = w;
+            if (hero) DressHero();
             tab = onTab;
             (leaving, gone, picked, sure) = (null, null, null, null);
             origin = Origin.None;
-            DressPage(w == Window.Add);
-            toast.EnableInClassList("in-window", w is not (Window.None or Window.Add));
+            DressPage(w);
+            (dayPick, listPage) = (-1, 0);
             window.style.display = w != Window.None ? DisplayStyle.Flex : DisplayStyle.None;
             if (w == Window.None) { window.Clear(); windowLive.Clear(); RefreshBar(); return; }
             CloseStrip();
             CloseDrawer();
-            CloseOrders();
             game.build.Drop();
             if (game.build.Mode != BuildMode.Select)
             {
@@ -62,6 +63,10 @@ namespace Factory
                 case Window.Accounts: BuildAccounts(); break;
                 case Window.Entry: BuildEntry(); break;
                 case Window.Upgrades: BuildUpgrades(); break;
+                case Window.Machine: BuildMachine(); break;
+                case Window.Improve: BuildImprove(); break;
+                case Window.Parts: BuildParts(); break;
+                case Window.Order: BuildOrder(); break;
             }
             // Refazer a lista não a faz saltar para o princípio.
             if (at != default && window.Q<ScrollView>() is ScrollView now) now.schedule.Execute(() => now.scrollOffset = at);
@@ -72,7 +77,13 @@ namespace Factory
             if (opened == Window.None) return;
             // Não se refaz nada enquanto se está a carregar num botão.
             if (structure != Structure() && (Mouse.current == null || !Mouse.current.leftButton.isPressed)) { Rebuild(); return; }
-            foreach (var a in windowLive) a();
+            // No gráfico dos dias, as setas do teclado passam de um para o outro.
+            if (opened == Window.Accounts && tab == 1 && !Typing && Keyboard.current is Keyboard keys && game.accounts.Past.Count > 0)
+            {
+                if (keys.leftArrowKey.wasPressedThisFrame && dayPick > 0) { PickDay(dayPick - 1); return; }
+                if (keys.rightArrowKey.wasPressedThisFrame && dayPick < game.accounts.Past.Count - 1) { PickDay(dayPick + 1); return; }
+            }
+            foreach (var a in windowLive.ToArray()) a();
         }
 
         /// <summary>O que obriga a refazer a janela: coisas a mais ou a menos na lista.</summary>
@@ -81,7 +92,10 @@ namespace Factory
             if (opened == Window.Accounts && tab > 0) return tab == 1 ? game.accounts.Today.day.ToString() : game.Delivered.ToString();
             if (opened == Window.Upgrades) return game.Restock.ToString() + game.care.Auto;
             if (opened == Window.Accounts) return game.InDebt + " " + (game.orders.Current == game.orders.simple);
-            if (opened == Window.Entry) return entry.removed ? "x" : entry.Wanted + " " + entry.Stopped + " " + game.warehouse.HasShelf(entry.Wanted) + " " + (entry.Count > 0);
+            if (opened == Window.Entry) return entry.removed ? "x" : entry.Wanted + " " + entry.Stopped + " " + game.warehouse.HasShelf(entry.Wanted) + " " + (entry.Count > 0) + StateOf(entry).text.StartsWith("Acabou");
+            if (opened is Window.Machine or Window.Improve) return MachineKey();
+            if (opened == Window.Parts) return "";
+            if (opened == Window.Material) return game.warehouse.HasShelf(Picked) + " " + game.LastOrder;
             return "";
         }
 
@@ -170,7 +184,7 @@ namespace Factory
         public void Pick(RawKind k)
         {
             Picked = k;
-            if (k.substance is not (Substance.Areia or Substance.Vidro)) lastForm = k.form;
+            if (!Warehouse.Single(k.substance)) lastForm = k.form;
             // A estante que se tem na mão passa a ser deste material.
             if (game.build.Mode == BuildMode.Shelf) game.build.SetMode(BuildMode.Shelf);
             RefreshRaw();
@@ -227,133 +241,8 @@ namespace Factory
 
         static RawKind Typical(Substance m) => m switch
         {
-            Substance.Madeira => new RawKind(RawForm.Rolo, m), Substance.Ferro => new RawKind(RawForm.Barra, m), Substance.Areia => RawKind.Sand, _ => new RawKind(RawForm.Chapa, m)
+            Substance.Madeira => new RawKind(RawForm.Rolo, m), Substance.Ferro => new RawKind(RawForm.Barra, m), Substance.Areia => RawKind.Sand, Substance.Plástico => RawKind.Grain, Substance.Cobre => new RawKind(RawForm.Varão, m), _ => new RawKind(RawForm.Chapa, m)
         };
-
-        /// <summary>O vidro só se vende numa forma: em vez das formas, mostra-a e diz para que serve.</summary>
-        VisualElement GlassSheet(string say)
-        {
-            var box = Ui.Box("inner", "grow", "sand");
-            box.name = "raw-sheet";
-            box.Add(thumbs.Load(new RawKind(RawForm.Chapa, Substance.Vidro)));
-            box.Add(Ui.Text(say, "wrap"));
-            return box;
-        }
-
-        void BuildMaterial()
-        {
-            var body = Frame("Encomendar material");
-            var w = game.warehouse;
-            var materials = Ui.Box("materials-col");
-            foreach (var m in Warehouse.Materials)
-            {
-                var mm = m;
-                var b = Ui.Button("", () => PickMaterial(mm), "material");
-                b.name = "raw-" + m;
-                b.Add(thumbs.Load(Typical(m)));
-                b.Add(Ui.Text(m.ToString(), "icon-name"));
-                b.EnableInClassList("on", Picked.substance == m);
-                materials.Add(b);
-            }
-            body.Add(materials);
-
-            var middle = Ui.Box("column", "grow", "forms-col");
-            if (Picked.substance == Substance.Areia)
-            {
-                var sand = Ui.Box("inner", "grow", "sand");
-                sand.Add(thumbs.Load(RawKind.Sand));
-                sand.Add(Ui.Text("A areia chega em caixas. Com um forno na linha, sai vidro com a forma que desenhares.", "wrap"));
-                middle.Add(sand);
-            }
-            else if (Picked.substance == Substance.Vidro) middle.Add(GlassSheet($"Chapas de vidro já feitas, a {Ui.Euro(Balance.RawPrice(Picked))} cada uma. Cortam-se com jato de água e furam-se com a broca de diamante. No forno, com areia, saem mais baratas."));
-            else
-            {
-                var forms = new List<VisualElement>();
-                foreach (var f in Warehouse.Forms)
-                {
-                    var k = new RawKind(f, Picked.substance);
-                    var b = Ui.Button("", () => Pick(k), "form");
-                    b.name = "raw-" + f;
-                    b.Add(thumbs.Raw(k));
-                    b.Add(Ui.Text(RawLoad.FormName(f, k.substance), "icon-name"));
-                    b.Add(Ui.Text(Ui.Euro(Balance.RawPrice(k)), "muted", "form-price"));
-                    b.EnableInClassList("on", Picked.form == f);
-                    forms.Add(b);
-                }
-                var grid = Ui.Box("grow", "forms");
-                Grid(grid, 4, forms, "fill-row");
-                middle.Add(grid);
-            }
-            middle.Add(Buying());
-            body.Add(middle);
-
-            var side = Ui.Box("inner", "coming");
-            side.Add(LiveBox(windowLive, Warning, () =>
-            {
-                var t = Ui.Text(Warning(), "warning-box", "wrap");
-                t.style.display = Warning() != "" ? DisplayStyle.Flex : DisplayStyle.None;
-                return t;
-            }));
-            side.Add(LiveBox(windowLive, () => game.LastOrder is var (k, n) ? $"{k}{n}{game.RefuseRaw(k, n)}{game.RefuseRaw(Picked, amount)}" : "", () => game.LastOrder is var (k, n) ? Again(k, n) : Ui.Box()));
-            var lists = Scroll("grow");
-            side.Add(lists);
-            lists.Add(Ui.Text("A caminho", "title"));
-            lists.Add(LiveBox(windowLive, () => { string k = ""; foreach (var c in w.yard.OnTheWay()) if (c.stage < 2) k += $"{c.kind}{c.count}{c.stage} "; return k; }, () =>
-            {
-                var box = Ui.Box();
-                var all = w.yard.OnTheWay().FindAll(c => c.stage < 2);
-                if (all.Count == 0) box.Add(Ui.Text("Nada. Encomenda e vem um camião.", "muted", "wrap"));
-                for (int i = 0; i < all.Count && i < 2; i++) box.Add(Way(all[i].kind, all[i].count, all[i].stage));
-                if (all.Count > 2) box.Add(Ui.Text($"e mais {all.Count - 2}", "muted"));
-                return box;
-            }));
-            giving = null;
-            lists.Add(LiveBox(windowLive, YardKey, YardList));
-            lists.Add(Ui.Text("Nas estantes", "title", "shelves-title"));
-            lists.Add(LiveBox(windowLive, () => { string k = ""; foreach (var s in w.shelves) k += $"{s.kind}{s.Count} "; return k; }, () =>
-            {
-                var box = Ui.Box();
-                var kinds = new List<RawKind>();
-                foreach (var s in w.shelves) if (!s.endless && !kinds.Contains(s.kind)) kinds.Add(s.kind);
-                foreach (var s in w.shelves) if (s.endless) box.Add(Ui.Text(s.kind.substance + ": sem fim", "muted"));
-                if (w.shelves.Count == 0) box.Add(Ui.Text("Ainda não há estantes.", "muted"));
-                foreach (var k in kinds)
-                {
-                    int room = w.shelves.FindAll(s => s.kind == k && !s.endless).Count * Shelf.Capacity;
-                    var r = Ui.Box("shelf-line");
-                    var names = Ui.Box("row", "between");
-                    names.Add(Ui.Text(Capital(RawLoad.Name(k)), "muted"));
-                    int has = w.shelves.FindAll(s => s.kind == k && !s.endless).Sum(s => s.Count);
-                    names.Add(Ui.Text($"{has} de {room}", "value"));
-                    r.Add(names);
-                    r.Add(Ui.Bar(has / (float)room));
-                    box.Add(r);
-                }
-                return box;
-            }));
-            body.Add(side);
-        }
-
-        /// <summary>O botão de repetir a última encomenda, com o preço de hoje ou o que a impede.</summary>
-        VisualElement Again(RawKind k, int n)
-        {
-            string no = game.RefuseRaw(k, n);
-            var b = Ui.IconButton("rot", null, () => { Pick(k); amount = n; Rebuild(); OrderRaw(); }, 26, "primary", "again");
-            b.name = "raw-again";
-            var t = Ui.Box("names", "grow");
-            t.Add(Ui.Text(RawLoad.Title(k, n), "value", "wrap"));
-            t.Add(Ui.Text("Repetir: " + Ui.Euro(Balance.RawTotal(k, n)), "again-price", "wrap"));
-            b.Add(t);
-            b.SetEnabled(no == null);
-            var box = Ui.Box();
-            box.Add(b);
-            // O mesmo motivo já está ao lado quando é este o material escolhido.
-            if (no == null || no == game.RefuseRaw(Picked, amount)) return box;
-            var why = Ui.Text(no, "below", "wrap", "raw-note");
-            why.name = "raw-again-no";
-            box.Add(why);
-            return box;
-        }
 
         /// <summary>A carga do pátio que se está quase a devolver: falta dizer que sim.</summary>
         RawLoad giving;
@@ -365,185 +254,7 @@ namespace Factory
             return k;
         }
 
-        /// <summary>As cargas pousadas no pátio, cada uma com o botão de a devolver.</summary>
-        VisualElement YardList()
-        {
-            var box = Ui.Box();
-            var yard = game.warehouse.yard;
-            var all = yard.Landings();
-            var head = Ui.Box("row", "between", "shelves-title");
-            head.Add(Ui.Text("No pátio", "title"));
-            head.Add(Ui.Text($"{all.Count} de {Yard.Bays}", "value"));
-            box.Add(head);
-            if (all.Count == 0) box.Add(Ui.Text("Vazio.", "muted"));
-            foreach (var (bay, load) in all)
-            {
-                int at = bay;
-                var l = load;
-                int back = Game.ReturnOf(l);
-                bool sure = l == giving;
-                var r = Ui.Box("way", "yard-load");
-                r.Add(Ui.Text(sure ? back > 0 ? $"Recebes {Ui.Euro(back).Replace(' ', '\u00a0')}" : "Não dá dinheiro" : RawLoad.Title(l.kind, l.count), "value", "grow", "wrap"));
-                void Press(string name, string text, Action act, params string[] classes)
-                {
-                    var b = Ui.Button(text, () => { act(); foreach (var a in windowLive) a(); }, classes);
-                    b.name = name + at;
-                    b.SetEnabled(!yard.Held(at));
-                    r.Add(b);
-                }
-                if (sure)
-                {
-                    Press("yard-yes-", "Sim", () => { giving = null; if (yard.LoadAt(at) == l) game.ReturnRaw(at); }, "small", "on");
-                    Press("yard-no-", "Não", () => giving = null, "small");
-                }
-                else Press("yard-back-", "Devolver", () => giving = l, "small");
-                box.Add(r);
-            }
-            return box;
-        }
-
-        /// <summary>Quantidade, encomendar, pôr estante e usar na linha.</summary>
-        VisualElement Buying()
-        {
-            var w = game.warehouse;
-            var buy = Ui.Box("inner", "buy");
-            var line = Ui.Box("row");
-            int at = Array.IndexOf(Warehouse.Amounts, amount);
-            void Step(string name, string icon, int to)
-            {
-                var b = Ui.IconButton(icon, null, () => { amount = Warehouse.Amounts[to]; Rebuild(); }, 19, "square", "white", "step-amount");
-                b.name = name;
-                b.SetEnabled(to >= 0 && to < Warehouse.Amounts.Length);
-                line.Add(b);
-            }
-            Step("amount-less", "minus", at - 1);
-            var number = Ui.Box("amount");
-            number.Add(Ui.Text(amount.ToString(), "amount-number"));
-            number.Add(Ui.Text(amount == Warehouse.LoadSize ? "1 carga" : amount / Warehouse.LoadSize + " cargas", "muted"));
-            line.Add(number);
-            Step("amount-more", "plus", at + 1);
-            var stock = Ui.Box("grow", "stock");
-            stock.Add(Ui.Text(Capital(RawLoad.Name(Picked)), "value"));
-            stock.Add(LiveText(windowLive, () => $"{(w.Unlimited(Picked) ? "Sem fim" : w.Stored(Picked).ToString())} nas estantes, {w.Outside(Picked)} a chegar", "muted"));
-            line.Add(stock);
-            int price = Balance.RawTotal(Picked, amount);
-            var order = Ui.IconButton("truck", "Encomendar: " + Ui.Euro(price), OrderRaw, 28, "primary", "order-button");
-            order.name = "raw-order";
-            void Allow() => order.SetEnabled(game.RefuseRaw(Picked, amount) == null);
-            Allow();
-            windowLive.Add(Allow);
-            line.Add(order);
-            buy.Add(line);
-
-            var second = Ui.Box("row", "buy-more");
-            var place = Ui.IconButton("plus", "Pôr estante", () => game.build.SetMode(BuildMode.Shelf), 15, "white");
-            place.name = "raw-shelf";
-            second.Add(place);
-            for (int i = 0; i < w.docks.Count; i++)
-            {
-                var d = w.docks[i];
-                bool used = d.Wanted == Picked;
-                string text = w.docks.Count == 1 ? used ? "Em uso na linha" : "Usar na linha" : w.NameOf(d);
-                var use = Ui.IconButton(used ? "check" : "play", text, () => game.SetRaw(Picked, d), 15, used ? "on" : "white");
-                use.name = i == 0 ? "raw-use" : "raw-use-" + i;
-                second.Add(use);
-            }
-            second.Add(Ui.Box("grow"));
-            int each = Balance.RawPrice(Picked), off = Balance.RawDiscount(amount);
-            var cost = Ui.Text($"{Ui.Euro(each)} cada{(price < each * amount ? $", menos {off}%" : "")}", "value", "raw-price");
-            cost.name = "raw-price";
-            second.Add(cost);
-            buy.Add(second);
-            // Uma linha só, quando há alguma coisa a dizer antes de comprar.
-            (string text, string look) Note() =>
-                game.RefuseRaw(Picked, amount) is string no ? (no, "below")
-                : game.InDebt ? ("Vai somar-se à dívida.", "below")
-                : game.Tight(price) is string tight ? (tight, "below")
-                : Over() is string over ? (over, "muted")
-                : game.orders.Current == game.orders.simple && Picked == game.orders.simple.raw ? ("O material da encomenda simples já vem incluído.", "muted") : ("", "muted");
-            buy.Add(LiveBox(windowLive, () => Note().text, () =>
-            {
-                var n = Ui.Text(Note().text, Note().look, "wrap", "raw-note");
-                n.style.display = Note().text == "" ? DisplayStyle.None : DisplayStyle.Flex;
-                return n;
-            }));
-            return buy;
-        }
-
         static readonly (string icon, string text)[] stages = { ("list", "Encomendado"), ("truck", "No camião"), ("box", "Lá fora, à espera da empilhadora"), ("check", "Na estante") };
-
-        static VisualElement Way(RawKind kind, int count, int stage)
-        {
-            var b = Ui.Box("way");
-            b.Add(Ui.Text($"{count} {RawLoad.Name(kind)}", "value"));
-            var r = Ui.Box("row", "way-line");
-            for (int i = 0; i < stages.Length; i++)
-            {
-                if (i > 0) { var l = Ui.Box("way-bar"); l.EnableInClassList("done", i <= stage); r.Add(l); }
-                var d = Ui.Box("way-dot");
-                d.EnableInClassList("done", i <= stage);
-                d.Add(new Icon(stages[i].icon, 16));
-                r.Add(d);
-            }
-            b.Add(r);
-            b.Add(Ui.Text(stages[stage].text, "muted"));
-            return b;
-        }
-
-        // ---------- Melhorias ----------
-
-        void BuildUpgrades()
-        {
-            var body = Frame("Melhorias");
-            var list = Scroll("grow");
-            body.Add(list);
-            var dot = Ui.Box("fork-dot", "upgrade-dot");
-            dot.Add(new Icon("truck", 34));
-            var r = Row(dot, false, null);
-            var about = Names("Reposição automática", "Cada estante tem um mínimo. Abaixo dele, o material encomenda-se sozinho.");
-            about.AddToClassList("wide");
-            r.Add(about);
-            r.Add(Ui.Box("grow"));
-            if (game.Restock)
-            {
-                r.Add(Ui.Chip("ok", "check", "Comprada"));
-                var shelves = Ui.IconButton("pen", "Escolher mínimos", () => { Open(Window.None); OpenDrawer(3); }, 18, "blue");
-                shelves.name = "upgrade-shelves";
-                r.Add(shelves);
-            }
-            else
-            {
-                r.Add(LiveBox(windowLive, () => game.Money < Balance.RestockPrice ? game.Short(Balance.RestockPrice) : "", () => Ui.Text(game.Money < Balance.RestockPrice ? game.Short(Balance.RestockPrice) : "", "below")));
-                var buy = Ui.IconButton("coin", Ui.Euro(Balance.RestockPrice), () => { if (game.BuyRestock()) Rebuild(); }, 20, "primary");
-                buy.name = "upgrade-restock";
-                void Allow() => buy.SetEnabled(game.Money >= Balance.RestockPrice);
-                Allow();
-                windowLive.Add(Allow);
-                r.Add(buy);
-            }
-            list.Add(r);
-
-            dot = Ui.Box("fork-dot", "upgrade-dot");
-            dot.Add(new Icon("gear", 34));
-            r = Row(dot, false, null);
-            about = Names("Manutenção automática", "Trata sozinha do desgaste dos tapetes e dos elevadores, para andarem sempre como novos.");
-            about.AddToClassList("wide");
-            r.Add(about);
-            r.Add(Ui.Box("grow"));
-            if (game.care.Auto) r.Add(Ui.Chip("ok", "check", "Comprada"));
-            else
-            {
-                string Short() => game.Money < Balance.CarePrice ? game.Short(Balance.CarePrice) : "";
-                r.Add(LiveBox(windowLive, Short, () => Ui.Text(Short(), "below")));
-                var buy = Ui.IconButton("coin", Ui.Euro(Balance.CarePrice), () => { if (game.BuyCare()) Rebuild(); }, 20, "primary");
-                buy.name = "upgrade-care";
-                void Allow() => buy.SetEnabled(game.Money >= Balance.CarePrice);
-                Allow();
-                windowLive.Add(Allow);
-                r.Add(buy);
-            }
-            list.Add(r);
-        }
 
         // ---------- Definições de uma entrada ----------
 
@@ -554,84 +265,6 @@ namespace Factory
         {
             entry = d;
             Open(Window.Entry);
-        }
-
-        void BuildEntry()
-        {
-            var d = entry;
-            if (d == null || d.removed) { window.schedule.Execute(() => Open(Window.None)); return; }
-            var w = game.warehouse;
-            var now = d.Wanted;
-            var body = Frame("Definições: " + w.NameOf(d).ToLower());
-
-            // O que recebe: carregar num material ou numa forma muda logo.
-            var materials = Ui.Box("materials-col");
-            foreach (var m in Warehouse.Materials)
-            {
-                var mm = m;
-                var b = Ui.Button("", () => { game.SetRaw(Warehouse.Kind(now.substance is Substance.Areia or Substance.Vidro ? Typical(mm).form : now.form, mm), d); Rebuild(); }, "material");
-                b.name = "entry-" + m;
-                b.Add(thumbs.Load(Typical(m)));
-                b.Add(Ui.Text(m.ToString(), "icon-name"));
-                b.EnableInClassList("on", now.substance == m);
-                materials.Add(b);
-            }
-            body.Add(materials);
-
-            var middle = Ui.Box("column", "grow", "forms-col");
-            middle.Add(Ui.Text("O que esta entrada recebe", "title"));
-            if (now.substance == Substance.Areia)
-            {
-                var sand = Ui.Box("inner", "grow", "sand");
-                sand.Add(thumbs.Load(RawKind.Sand));
-                sand.Add(Ui.Text("A areia chega em caixas.", "wrap"));
-                middle.Add(sand);
-            }
-            else if (now.substance == Substance.Vidro) middle.Add(GlassSheet("O vidro comprado chega em chapas."));
-            else
-            {
-                var forms = new List<VisualElement>();
-                foreach (var f in Warehouse.Forms)
-                {
-                    var k = new RawKind(f, now.substance);
-                    var b = Ui.Button("", () => { game.SetRaw(k, d); Rebuild(); }, "form");
-                    b.name = "entry-form-" + f;
-                    b.Add(thumbs.Raw(k));
-                    b.Add(Ui.Text(RawLoad.FormName(f, k.substance), "icon-name"));
-                    b.EnableInClassList("on", now.form == f);
-                    forms.Add(b);
-                }
-                var grid = Ui.Box("grow", "forms");
-                Grid(grid, 4, forms, "fill-row");
-                middle.Add(grid);
-            }
-            body.Add(middle);
-
-            var side = Ui.Box("inner", "placed-side");
-            var head = Ui.Box("row", "placed-head");
-            head.Add(Pic(thumbs.Dock(), null, "mid-pic"));
-            head.Add(Ui.Text(w.NameOf(d), "title", "wrap", "grow"));
-            side.Add(head);
-            side.Add(StateChip(windowLive, () => StateOf(d)));
-            side.Add(LiveFact(windowLive, "Recebe", () => RawLoad.Name(d.Wanted)));
-            side.Add(LiveFact(windowLive, "Na mesa", () => d.Count == 1 ? "1 peça" : d.Count + " peças"));
-            side.Add(LiveFact(windowLive, "Nas estantes", () => w.Unlimited(d.Wanted) ? "Sem fim" : w.Stored(d.Wanted).ToString()));
-            side.Add(LiveFact(windowLive, "Já mandou para a linha", () => d.Sent.ToString()));
-            side.Add(Ui.Box("grow"));
-            var box = Ui.Box("action-grid");
-            void Add(string name, string icon, string text, Action click, string colour, bool on = true)
-            {
-                var b = Ui.IconButton(icon, text, click, 17, colour);
-                b.name = "entry-" + name;
-                b.SetEnabled(on);
-                box.Add(b);
-            }
-            Add("halt", d.Stopped ? "play" : "pause", d.Stopped ? "Arrancar" : "Parar", () => { game.HaltEntry(d, !d.Stopped); Rebuild(); }, d.Stopped ? "primary" : "red");
-            Add("empty", "back", "Esvaziar mesa", () => { game.EmptyEntry(d); Rebuild(); }, "blue", d.Stopped && d.Count > 0);
-            Add("order", "truck", "Encomendar", () => { Pick(d.Wanted); Open(Window.Material); }, "blue");
-            Add("move", "move", "Mover", () => game.build.StartMove(d, true), "blue");
-            side.Add(box);
-            body.Add(side);
         }
 
         /// <summary>A linha vista de cima, em pequeno.</summary>
@@ -661,10 +294,14 @@ namespace Factory
                 foreach (var e in l.lifts) foreach (var p in LiftStation.Footprint((LiftKind)e.kind, e.cell, e.rot, e.era == 0)) Square(p, new Color(0.18f, 0.48f, 0.82f));
                 foreach (var b in l.bins) Square(b.cell, new Color(0.12f, 0.64f, 0.54f));
                 foreach (var t in l.turners) Square(t.cell, new Color(0.12f, 0.64f, 0.54f));
+                foreach (var f in l.feeders) Square(f.cell, new Color(0.12f, 0.64f, 0.54f));
+                foreach (var n in l.senses) if (!Sense.OnBelt((SenseKind)n.kind)) Square(n.cell, new Color(0.12f, 0.64f, 0.54f));
                 foreach (var v in l.inspectors) Square(v.cell, new Color(0.12f, 0.64f, 0.54f));
                 foreach (var x in l.crosses) foreach (var p in Crossover.Footprint((CrossKind)x.kind, x.cell, x.rot)) Square(p, new Color(0.45f, 0.5f, 0.56f));
                 foreach (var k in l.checkers) foreach (var p in Checker.Footprint(k.cell, k.rot)) Square(p, new Color(0.12f, 0.64f, 0.54f));
+                foreach (var k in l.sorters) foreach (var p in Sorter.Footprint(k.cell, k.rot)) Square(p, new Color(0.12f, 0.64f, 0.54f));
                 foreach (var k in l.racks) foreach (var p in BufferRack.Footprint(k.cell, k.rot, new RackSize(k.length, k.width, k.height))) Square(p, new Color(0.12f, 0.64f, 0.54f));
+                foreach (var q in l.gears) foreach (var p in Gear.Footprint((GearKind)q.kind, q.cell, q.rot)) Square(p, new Color(0.12f, 0.64f, 0.54f));
                 foreach (var q in l.plants) foreach (var p in GlassPlant.Footprint(q.cell, q.rot)) Square(p, new Color(0.12f, 0.64f, 0.54f));
                 foreach (var m in l.machines) foreach (var p in Machine.Footprint(m.cell, m.rot, l.designs[m.design])) Square(p, new Color(0.12f, 0.64f, 0.54f));
             };

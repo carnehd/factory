@@ -140,7 +140,7 @@ namespace Factory
         Sheet Open_ => Testing ? Sheet.Rates : asking ? Sheet.Ask : adding ? Sheet.Add
             : Draft.IsAssembler && pick > 0 ? other ? Sheet.Other : Sheet.Pick
             : folded ? Sheet.None
-            : Selected < 0 || Selected >= Draft.steps.Count ? other && !Draft.IsFurnace ? Sheet.Other : Sheet.Stuff : Sheet.Options;
+            : Selected < 0 || Selected >= Draft.steps.Count ? other && !Draft.IsFurnace && !Draft.IsPlastic ? Sheet.Other : Sheet.Stuff : Sheet.Options;
 
         static VisualElement Pane(string name, Color back, float radius)
         {
@@ -602,8 +602,8 @@ namespace Factory
             else
             {
                 bool sand = Draft.IsFurnace;
-                var mat = Card("ws-material", Seen(-1, "ws-0"), sand ? "Areia" : afterFrom != null ? afterFrom.name : material.ToString(), open is Sheet.Stuff or Sheet.Other, false, PressStuff, D(38), D(14));
-                mat.tooltip = sand ? "Entra areia, sai uma peça de vidro" : afterFrom != null ? RealPiece.Is(afterFrom) ? afterFrom.name == Comes ? "A peça que passa mesmo na fábrica" : "A forma que guardaste" : $"{(afterOut > 0 == afterFrom.Nests ? "A peça" : "O resto")} que sai de {afterFrom.name}" : "Material e forma que entra";
+                var mat = Card("ws-material", Draft.IsPlastic ? game.hud.Thumbs.Load(RawKind.Grain) : Seen(-1, "ws-0"), sand ? "Areia" : Draft.IsPlastic ? "Grão" : afterFrom != null ? afterFrom.name : material.ToString(), open is Sheet.Stuff or Sheet.Other, false, PressStuff, D(38), D(14));
+                mat.tooltip = Draft.IsPlastic ? "Entra grão de plástico em sacos, e só se gasta o volume de cada peça" : sand ? "Entra areia, sai uma peça de vidro" : afterFrom != null ? RealPiece.Is(afterFrom) ? afterFrom.name == Comes ? "A peça que passa mesmo na fábrica" : RealPiece.Source(afterFrom) != null ? $"A peça que a máquina «{afterFrom.name}» faz" : "A forma que guardaste" : $"{(afterOut > 0 == afterFrom.Nests ? "A peça" : "O resto")} que sai de {afterFrom.name}" : "Material e forma que entra";
                 H.Place(mat, Side, D(21), null, null, D(219), D(204));
                 bar.Add(mat);
                 Chevron(D(268));
@@ -843,6 +843,7 @@ namespace Factory
             }
             ui.EnableInClassList("drawn", drawing.childCount > 0);
             ShowNotice();
+            ShowMoved();
         }
 
         /// <summary>A ordem das áreas, sempre a mesma: o que se faz, com que forma, em que lado e com quê.</summary>
@@ -1041,7 +1042,7 @@ namespace Factory
             {
                 // Uma ponta tem forma e largura: dizem-se as duas.
                 var on = all.OfType<Knob>().Where(k => k.On).ToList();
-                string say = on.Count == 0 ? "Outro" : string.Join(", ", on.Select(k => string.Join(" ", k.Query<Label>().ToList().Select(l => l.text))));
+                string say = on.Count == 0 ? Selected >= 0 && Selected < Draft.steps.Count && Draft.steps[Selected].type == ToolType.Enrolar ? "Fora dos batentes" : "Outro" : string.Join(", ", on.Select(k => string.Join(" ", k.Query<Label>().ToList().Select(l => l.text))));
                 if (say == was) return;
                 was = now.text = say;
                 pic.Clear();
@@ -1143,11 +1144,11 @@ namespace Factory
                 bool mine = now != null && t.plant == null && now.type == t.type && t.mark == now.Marks && t.cell == Draft.cell && t.through == Draft.IsThrough;
                 H.Border(b, D(4), H.Words);
                 b.EnableInClassList("on", mine);
-                b.Add(new Icon(t.icon, D(tight ? 50 : 60)));
+                b.Add(new Icon(t.icon, D(t.name.Contains('\u00a0') ? 46 : tight ? 50 : 60)));
                 var l = H.Say(t.name.Replace('\u00a0', ' '), D(tight ? 30 : wide < D(215) ? 36 : 40));
                 (l.style.whiteSpace, l.style.unityTextAlign) = (WhiteSpace.Normal, TextAnchor.MiddleCenter);
                 b.Add(l);
-                string cost = t.plant is PlantKind p ? Ui.Euro(GlassPlant.Price(p)) : t.type == ToolType.Tinta ? Ui.Euro(Balance.BoothPrice) : t.cell == MachineKind.Jato ? Ui.Euro(Balance.JetPrice) : t.cell == MachineKind.Diamante ? Ui.Euro(Balance.CorePrice) : "+" + Ui.Euro(t.mark ? Tools.EngraveCost : Tools.Cost(t.type));
+                string cost = t.plant is PlantKind p ? Ui.Euro(GlassPlant.Price(p)) : t.type == ToolType.Tinta ? Ui.Euro(Balance.BoothPrice) : t.cell == MachineKind.Jato ? Ui.Euro(Balance.JetPrice) : t.cell == MachineKind.Plastico ? Ui.Euro(Balance.PlasticPrice) : t.cell == MachineKind.Diamante ? Ui.Euro(Balance.CorePrice) : "+" + Ui.Euro(t.mark ? Tools.EngraveCost : Tools.Cost(t.type));
                 b.Add(H.Say(cost, D(tight ? 28 : 33), H.Gold));
                 bool own = Array.IndexOf(apart, t) >= 0;
                 b.tooltip = t.plant != null ? "Compra-se pronta: escolhes logo o sítio na fábrica" : t.about ?? (own ? "É uma máquina à parte" : null);
@@ -1251,9 +1252,9 @@ namespace Factory
 
         void StuffSheet()
         {
-            if (Draft.IsFurnace)
+            if (Draft.IsFurnace || Draft.IsPlastic)
             {
-                var say = H.Say("Entra areia, sai uma peça de vidro.", D(36));
+                var say = H.Say(Draft.IsPlastic ? "Entra grão em sacos, que a empilhadora traz. Cada peça gasta só o volume dela." : "Entra areia, sai uma peça de vidro.", D(36));
                 say.style.marginLeft = say.style.marginRight = D(10);
                 sheet.Add(say);
                 return;
@@ -1265,14 +1266,25 @@ namespace Factory
                 top.Add(Tab("ws-material-" + m, m.ToString(), ColourOf(m), null, material == m && afterFrom == null, () => PickMaterial(mm)));
             }
             var from = Tab("ws-other", "Formas guardadas", null, "save", afterFrom != null, () => { other = true; seekPage = -1; BuildPanels(); });
-            (from.style.marginLeft, from.style.marginRight, from.tooltip) = (D(24), 0, "Uma forma que guardaste na Oficina: esta máquina continua a partir dela");
+            (from.style.marginLeft, from.style.marginRight, from.tooltip) = (D(24), 0, "A peça final de outra máquina, ou uma forma que guardaste: esta continua a partir dela");
             top.Add(from);
             sheet.Add(top);
             var row = Row();
             row.style.marginTop = D(18);
             float wide = D(216), tall = D(226);
-            if (material != Substance.Vidro)
-                foreach (var f in Warehouse.Forms)
+            if (material == Substance.Plástico)
+            {
+                // Plástico não se compra em peças: vem de um forno de plástico já desenhado.
+                var melts = game.library.items.FindAll(b => b.IsPlastic);
+                Leaf(row, "plasticos", melts, 7, wide, tall, b =>
+                {
+                    var made = PairPart.Cast(Substance.Plástico, b);
+                    row.Add(StuffCard("ws-glass-" + b.name, game.hud.Thumbs.Part("plastico" + b.steps[0].Key(), made), b.name, "do forno", glassFrom == b && afterFrom == null, "Plástico de " + b.name, () => Do(() => (glassFrom, afterFrom) = (b, null)), wide, tall));
+                });
+                if (melts.Count == 0) { var none = H.Say("Ainda não desenhaste nenhum forno de plástico.\nEsta peça é só um exemplo.", D(30), H.Faint); none.style.marginLeft = D(14); row.Add(none); }
+            }
+            else if (material != Substance.Vidro)
+                foreach (var f in Warehouse.PartsOf(material))
                 {
                     var ff = f;
                     var kind = new RawKind(f, material);
@@ -1319,6 +1331,8 @@ namespace Factory
         /// <summary>A folha à vista. Com -1, a da peça escolhida.</summary>
         int seekPage = -1;
         const int SeekFits = 6;
+        /// <summary>A parte da lista que se vê: as que se guardaram à mão, ou as das máquinas. Fica na última usada.</summary>
+        bool seekOwn;
 
         static string Plain(string s) => new string(s.Normalize(System.Text.NormalizationForm.FormD).Where(c => CharUnicodeInfo.GetUnicodeCategory(c) != UnicodeCategory.NonSpacingMark).ToArray()).ToLowerInvariant();
 
@@ -1327,8 +1341,18 @@ namespace Factory
             bool pair = Draft.IsAssembler;
             sheet.style.width = D(2060);
             sheet.style.paddingTop = sheet.style.paddingBottom = D(16);
-            var all = SavedForms();
-            bool Mine(Out x) => pair ? PartAt(pick - 1).Same(PairPart.From(x.bp, x.made)) : afterFrom == x.bp;
+            // As das máquinas fazem-se na hora. As outras são as do ficheiro.
+            List<Out> made = MadeForms(), kept = SavedForms();
+            var chosen = !pair ? afterFrom : PartAt(pick - 1) is { from: PairFrom.Máquina } its ? game.library.Find(its.machine) : null;
+            string source = RealPiece.Source(chosen);
+            bool Mine(Out x) => chosen != null && (x.by == null ? chosen == x.bp : x.by.Exists(b => b.id == source) && RealPiece.Same(RealPiece.Shape(chosen), x.made));
+            // Abre onde está a peça escolhida. Sem ela lá, na parte que tiver alguma coisa.
+            if (seekPage < 0)
+            {
+                if (made.Exists(Mine)) seekOwn = false;
+                else if (kept.Exists(Mine)) seekOwn = true;
+                else if ((seekOwn ? kept : made).Count == 0 && made.Count + kept.Count > 0) seekOwn = !seekOwn;
+            }
             void Take(Out x)
             {
                 if (pair) Choose(PairPart.From(x.bp, x.made)); else Do(() => (afterFrom, afterOut, material) = (x.bp, 0, x.made.substance));
@@ -1338,12 +1362,9 @@ namespace Factory
             var back = Btn("ws-seek-back", "left", pair ? "Peça " + pick : "Matéria-prima", () => { other = false; if (pair) pickTab = PickTab.Genéricas; BuildPanels(); }, D(58), D(20), D(31), D(26));
             back.style.marginRight = D(20);
             top.Add(back);
-            top.Add(H.Mark("save", D(34), D(14)));
-            top.Add(H.Say("Formas guardadas", D(38)));
-            var many = H.Say("", D(31), H.Faint);
-            many.style.marginLeft = D(20);
-            many.style.flexGrow = 1;
-            top.Add(many);
+            var halves = Row();
+            halves.style.flexGrow = 1;
+            top.Add(halves);
             var pager = Row();
             top.Add(pager);
             sheet.Add(top);
@@ -1380,12 +1401,25 @@ namespace Factory
             void Fill()
             {
                 var words = Plain(seek).Split(' ', StringSplitOptions.RemoveEmptyEntries);
-                found = all.FindAll(x => words.All(Plain(x.bp.name).Contains));
+                List<Out> In(bool own) => (own ? kept : made).FindAll(x => words.All(Plain(x.Names).Contains));
+                found = In(seekOwn);
+                var elsewhere = In(!seekOwn);
+                void Half(string id, string icon, string name, bool own, string tip)
+                {
+                    var b = Btn(id, icon, name, () => { (seekOwn, seekPage) = (own, 0); Fill(); }, D(58), D(20), D(34), D(30));
+                    (b.On, b.tooltip, b.style.marginRight) = (seekOwn == own, tip, D(10));
+                    var c = H.Say((own == seekOwn ? found : elsewhere).Count.ToString(), D(31), b.On ? H.Panel : H.Faint);
+                    c.style.marginLeft = D(12);
+                    b.Add(c);
+                    halves.Add(b);
+                }
+                halves.Clear();
+                Half("ws-seek-made", "arm", "Das máquinas", false, "A peça final de cada máquina desta fábrica. Aparece sozinha e muda com a máquina");
+                Half("ws-seek-kept", "save", "Guardadas por mim", true, "As que guardaste com Guardar forma");
                 shown = seekOf is Substance s ? found.FindAll(x => x.made.substance == s) : found;
                 int n = Mathf.Max(1, (shown.Count + SeekFits - 1) / SeekFits);
                 if (seekPage < 0) seekPage = Mathf.Max(0, shown.FindIndex(Mine)) / SeekFits;
                 seekPage = Mathf.Min(seekPage, n - 1);
-                many.text = shown.Count == 1 ? "1 forma" : shown.Count + " formas";
                 wipe.style.display = hintText.style.display = DisplayStyle.None;
                 if (seek != "") wipe.style.display = DisplayStyle.Flex; else hintText.style.display = DisplayStyle.Flex;
                 pager.Clear();
@@ -1417,11 +1451,17 @@ namespace Factory
                 {
                     var none = Ui.Box();
                     (none.style.width, none.style.height, none.style.alignItems, none.style.justifyContent) = (Length.Percent(100), Length.Percent(100), Align.Center, Justify.Center);
-                    none.Add(H.Say(all.Count == 0 ? "Ainda não guardaste nenhuma forma.\nEscolhe um passo de uma máquina e clica em Guardar forma." : "Nenhuma forma" + (seekOf is Substance m ? " de " + m.ToString().ToLower() : "") + (seek != "" ? $" com «{(seek.Length > 18 ? seek.Substring(0, 18) + "…" : seek)}»" : ""), D(37)));
+                    none.Add(H.Say((seekOwn ? kept : made).Count == 0 ? seekOwn ? "Ainda não guardaste nenhuma forma.\nEscolhe um passo de uma máquina e clica em Guardar forma." : "Nenhuma outra máquina desta fábrica faz ainda uma peça.\nPõe uma a trabalhar, e a peça final dela aparece aqui sozinha." : "Nenhuma forma" + (seekOf is Substance m ? " de " + m.ToString().ToLower() : "") + (seek != "" ? $" com «{(seek.Length > 18 ? seek.Substring(0, 18) + "…" : seek)}»" : ""), D(37)));
                     var ways = Row();
                     ways.style.marginTop = D(24);
                     if (found.Count > 0) ways.Add(Btn("ws-seek-any", null, $"Ver em todos: {found.Count}", () => { seekOf = null; seekPage = 0; Fill(); }, D(66), D(26), D(33)));
                     if (seek != "") { var w = Btn("ws-seek-clean", null, "Limpar pesquisa", () => type.value = "", D(66), D(26), D(33)); w.style.marginLeft = D(14); ways.Add(w); }
+                    if (elsewhere.Count > 0)
+                    {
+                        var w = Btn("ws-seek-else", null, $"{(seekOwn ? "Ver nas das máquinas" : "Ver nas guardadas por mim")}: {elsewhere.Count}", () => { (seekOwn, seekOf, seekPage) = (!seekOwn, null, 0); Fill(); }, D(66), D(26), D(33));
+                        w.style.marginLeft = ways.childCount > 0 ? D(14) : 0;
+                        ways.Add(w);
+                    }
                     none.Add(ways);
                     grid.Add(none);
                     return;
@@ -1430,9 +1470,9 @@ namespace Factory
                 int at = 0;
                 foreach (var x in shown.Skip(seekPage * SeekFits).Take(SeekFits))
                 {
-                    var b = new Knob(() => Take(x), D(10)) { name = (pair ? "ws-from-" : "ws-after-") + x.id, tooltip = $"{x.bp.name}: {x.made.substance.ToString().ToLower()}, {Sizes(x.made)}" };
+                    var b = new Knob(() => Take(x), D(10)) { name = (pair ? "ws-from-" : "ws-after-") + x.id, tooltip = $"{x.bp.name}: {x.made.substance.ToString().ToLower()}, {Sizes(x.made)}" + (x.by?.Count > 1 ? ". Também a fazem: " + string.Join(", ", x.by.Skip(1).Select(m => m.name)) : "") };
                     // A peça em cima, grande, e o nome com as medidas em baixo, como na página das Máquinas.
-                    float line = D(Mine(x) ? 7 : 4), foot = D(x.bp.name.Length > 16 ? 158 : 116);
+                    float line = D(Mine(x) ? 7 : 4), foot = D(x.Name.Length > 16 ? 158 : 116);
                     (b.style.width, b.style.height, b.style.marginRight, b.style.overflow) = (wide, D(344), ++at % SeekFits == 0 ? 0 : D(14), Overflow.Hidden);
                     (b.back, b.over) = (H.Dark, H.Slab);
                     b.On = Mine(x);
@@ -1445,14 +1485,17 @@ namespace Factory
                     var below = Ui.Box();
                     (below.style.height, below.style.justifyContent, below.style.alignItems, below.pickingMode) = (foot, Justify.Center, Align.Center, PickingMode.Ignore);
                     H.Place(below, D(4), null, D(4), 0);
-                    foreach (var l in new[] { H.Say(x.bp.name, D(36)), H.Say(Sizes(x.made), D(33), b.On ? H.Panel : H.Words) })
+                    foreach (var l in new[] { H.Say(x.Name, D(36)), H.Say(Sizes(x.made), D(33), b.On ? H.Panel : H.Words) })
                     {
                         (l.style.maxWidth, l.style.unityTextAlign) = (Length.Percent(100), TextAnchor.MiddleCenter);
                         below.Add(H.Cut(l));
                     }
                     // Um nome comprido parte-se em duas linhas.
-                    if (x.bp.name.Length > 16) below[0].style.whiteSpace = WhiteSpace.Normal;
+                    if (x.Name.Length > 16) below[0].style.whiteSpace = WhiteSpace.Normal;
                     b.Add(below);
+                    grid.Add(b);
+                    // A de uma máquina não se apaga: sai quando a máquina sair.
+                    if (x.by != null) continue;
                     var off = Btn("ws-drop-" + x.id, "trash", null, null, D(62), 0, 0, D(34));
                     off.back = H.Dark;
                     off.Paint();
@@ -1462,12 +1505,11 @@ namespace Factory
                         e.StopPropagation();
                         if (!Sure("forma" + x.id, $"Clica outra vez para apagar «{x.bp.name}»")) return;
                         game.shapes.Remove(x.id);
-                        all = SavedForms();
+                        kept = SavedForms();
                         Fill();
                     });
                     H.Place(off, null, D(6), D(6));
                     b.Add(off);
-                    grid.Add(b);
                 }
             }
             type.RegisterValueChangedCallback(e => { seek = e.newValue.Trim(); seekPage = 0; Fill(); });
@@ -1644,7 +1686,9 @@ namespace Factory
             {
                 if (Is("ws-after-") && Selected >= 0) Select(-1);
                 (adding, folded, other, seek, seekOf) = (false, false, true, "", null);
-                seekPage = Mathf.Max(0, SavedForms().FindIndex(x => id == "ws-after-" + x.id || id == "ws-from-" + x.id)) / SeekFits;
+                // Uma peça pelo nome está numa das partes; o resto da lista serve às duas.
+                if (Is("ws-after-", "ws-from-")) seekOwn = !Is("ws-after-" + FromMachine, "ws-from-" + FromMachine);
+                seekPage = Mathf.Max(0, (seekOwn ? SavedForms() : MadeForms()).FindIndex(x => id == "ws-after-" + x.id || id == "ws-from-" + x.id)) / SeekFits;
             }
             else if (Is("ws-material-", "ws-form-", "ws-other") || Is("ws-glass-") && id != "ws-glass-more" || id == "ws-more-fornos")
             {

@@ -34,7 +34,7 @@ namespace Factory
             IEnumerator Esc() { yield return Tap(Key.Escape); yield return Wait(0.25f); }
             IEnumerator Go(string id) { yield return ClickUi(id); yield return Wait(0.3f); }
 
-            yield return Opens("start-new");
+            yield return Go("start-new"); yield return Opens("start-begin");
             yield return Go("help-example");
             Game.I.Money = 123456;
             Game.I.simSpeed = 1;
@@ -66,6 +66,22 @@ namespace Factory
             yield return Go("menu-reflections");
             Check(Game.I.Reflections != mirror, "os reflexos trocam");
             yield return Go("menu-reflections");
+            yield return Go("options-tab-2");
+            Fits("os controlos");
+            Shot("definicoes_controlos");
+            yield return Wait(0.3f);
+            yield return Go("options-tab-0");
+            Fits("o som");
+            Shot("definicoes_som");
+            yield return Wait(0.3f);
+            yield return Go("options-tab-3");
+            Fits("o jogo");
+            Shot("definicoes_jogo");
+            yield return Wait(0.3f);
+            Check(Root.Q("options-warns") == null, "sem avisos à direita, a opção de os desligar também sai");
+            Setup.SaveEvery = Setup.Saves[1];
+            yield return Go("options-reset");
+            Check(Setup.SaveEvery == Setup.Saves[0], "e Repor volta ao de origem");
             yield return Go("menu-wall-2");
             Check(Hangar.Kind == 2 && Root.Q("menu-wall-2").ClassListContains("first"), "as paredes trocam");
             yield return Esc();
@@ -92,7 +108,7 @@ namespace Factory
             yield return Go("menu-start");
             yield return Opens("menu-yes");
             Check(Game.AtMenu, "Ir para o menu abre o menu inicial");
-            yield return Opens("start-new");
+            yield return Go("start-new"); yield return Opens("start-begin");
             yield return Go("help-example");
             Game.I.Money = 777;
             yield return Go("menu-open");
@@ -134,7 +150,16 @@ namespace Factory
             string to = Path.Combine(Game.I.Root, "copia");
             var before = Directory.GetFiles(Path.Combine(Game.I.Root, "jogos"), "*.json", SearchOption.AllDirectories).ToDictionary(f => f, File.ReadAllText);
             string last = SavedGames.CopyAll(Game.I.Root, to);
-            Check(SavedGames.All(to).Count == 2 && last == Path.Combine(to, "jogos", Path.GetFileName(SavedGames.Latest(Game.I.Root)?.folder ?? "1")) && before.All(f => File.ReadAllText(f.Key) == f.Value), "copia todos os jogos sem mexer nos originais: " + last);
+            // O que se jogou na cópia depois do original fica lá; o que é mais antigo dá lugar ao original.
+            string mine = Path.Combine(last, "fabrica.json"), was = File.ReadAllText(mine);
+            File.WriteAllText(mine, was + " ");
+            File.SetLastWriteTimeUtc(mine, System.DateTime.UtcNow.AddHours(1));
+            SavedGames.CopyAll(Game.I.Root, to);
+            bool stays = File.ReadAllText(mine) == was + " ";
+            File.SetLastWriteTimeUtc(mine, System.DateTime.UtcNow.AddYears(-1));
+            SavedGames.CopyAll(Game.I.Root, to);
+            Check(stays && File.ReadAllText(mine) == was, "abrir outra vez o jogo com correções não apaga o que lá se jogou depois");
+            Check(SavedGames.All(to).Count == 2 && last == Path.Combine(to, "jogos", Path.GetFileName(SavedGames.All(Game.I.Root)[0].folder)) && before.All(f => File.ReadAllText(f.Key) == f.Value), "copia todos os jogos sem mexer nos originais: " + last);
         }
     }
 }
