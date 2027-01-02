@@ -200,9 +200,9 @@ namespace Factory
             string tests = UnityEditor.SessionState.GetString("Factory.saveFolder", "");
             if (tests != "") { saveFolder = tests; start = testStart; }
 #endif
-            string folder = saveFolder ?? (Trying ? TryFolder() : Application.persistentDataPath);
+            string folder = saveFolder ?? (HundredTrial.On ? HundredTrial.Folder() : Trying ? TryFolder() : Application.persistentDataPath);
             Root = folder;
-            many = saveFolder == null ? !Trying || NewLook || Fixing : menuInTests;
+            many = saveFolder == null ? !Trying && !HundredTrial.On || NewLook || Fixing : menuInTests;
             string home = folder;
             if (many)
             {
@@ -270,6 +270,7 @@ namespace Factory
             if (!AtMenu) EndlessGift();
             // Um jogo novo aparece logo na lista.
             if (saves && many && saved == null) Save(true);
+            if (HundredTrial.On) HundredTrial.Begin(this);
             if (InspectorTrial.On) InspectorTrial.Begin(this);
             if (SandTrial.On) SandTrial.Begin(this);
             if (QueueTrial.On) QueueTrial.Begin(this);
@@ -2821,11 +2822,11 @@ namespace Factory
         /// Só para os ensaios: uma fábrica retangular deste tamanho, sem pagar. A entrega acompanha a parede e o tapete
         /// que lá chegava é esticado. Só recusa encolher por cima de máquinas.
         /// </summary>
-        public bool ResizeWarehouse(int width, int height)
+        public bool ResizeWarehouse(int width, int height, int most = FactoryGrid.MaxSize)
         {
-            int w = Mathf.Clamp(width, FactoryGrid.MinWidth, FactoryGrid.MaxSize), h = Mathf.Clamp(height, FactoryGrid.MinHeight, FactoryGrid.MaxSize);
+            int w = Mathf.Clamp(width, FactoryGrid.MinWidth, most), h = Mathf.Clamp(height, FactoryGrid.MinHeight, most);
             bool clamped = w != width || h != height;
-            if (clamped) hud.Toast($"A largura vai de {FactoryGrid.MinWidth} a {FactoryGrid.MaxSize} e o comprimento de {FactoryGrid.MinHeight} a {FactoryGrid.MaxSize}.", true);
+            if (clamped) hud.Toast($"A largura vai de {FactoryGrid.MinWidth} a {most} e o comprimento de {FactoryGrid.MinHeight} a {most}.", true);
             if (w == FactoryGrid.Width && h == FactoryGrid.Height && FactoryGrid.Count(0) == w * h) return !clamped;
 
             int oldIn = Delivery.In.x, newIn = w - 2;

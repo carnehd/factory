@@ -15,6 +15,13 @@ namespace Factory
         readonly List<int> tr = new List<int>();
         Matrix4x4 m = Matrix4x4.identity;
 
+        /// <summary>Larga as listas depois de a malha estar feita: num tapete são uns megabytes que já não servem.</summary>
+        internal void Free()
+        {
+            (v.Capacity, n.Capacity, uv.Capacity, place.Capacity, look.Capacity, tr.Capacity) = (Drop(v), Drop(n), Drop(uv), Drop(place), Drop(look), Drop(tr));
+            static int Drop<T>(List<T> l) { l.Clear(); return 0; }
+        }
+
         /// <summary>
         /// Ao longe: o mesmo modelo sem parafusos, roscas nem arestas quebradas, e com menos lados nas curvas. Serve também
         /// para a sombra.

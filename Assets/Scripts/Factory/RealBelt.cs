@@ -222,6 +222,8 @@ namespace Factory
                 Triangles += mold.Triangles;
             }
             foreach (var s in sets.Values) Split(s);
+            foreach (var m in new[] { red, white, galva, dark, cast, motor }) m.Free();
+            foreach (var s in sets.Values) foreach (var m in new[] { s.galva, s.bolts, s.steel, s.rubber, s.cast, s.far, s.spin, s.spinFar }) m.Free();
             if (Crowd.Ready) Crowd.Alike(t);
             if (brief) Crowd.Belt(t, briefNear, briefFar);
         }

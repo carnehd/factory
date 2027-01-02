@@ -104,6 +104,8 @@ namespace Factory
 
         /// <summary>Só para os ensaios: as estantes nunca se esvaziam.</summary>
         public bool Endless;
+        /// <summary>Só para os ensaios: as entradas enchem-se sozinhas, sem esperar pelas empilhadoras.</summary>
+        public bool SelfFed;
 
         public Warehouse(Transform world, FactoryGrid grid, Dock dock)
         {
@@ -181,6 +183,7 @@ namespace Factory
         public void Tick(float dt)
         {
             foreach (var s in shelves) if (s.endless) s.Tick(dt); else if (Endless && s.Count <= LoadSize) s.Add(LoadSize);
+            if (SelfFed) foreach (var d in docks) if (d.Count == 0 && !d.off && !d.Stopped) d.Unload(d.Wanted, LoadSize);
             yard.Tick(dt);
             foreach (var f in trucks) f.Tick(dt);
         }
@@ -503,6 +506,7 @@ namespace Factory
         /// <param name="low">Só conta com este número de peças ou menos.</param>
         public Dock NextDock(Vector3 from, Forklift who, int low = LoadSize / 2)
         {
+            if (SelfFed) return null;
             Dock best = null;
             int Coming(Dock d) { int n = 0; foreach (var f in trucks) if (f != who && f.Serving == d) n++; return n; }
             int Has(Dock d) => d.Count + Coming(d) * LoadSize;
