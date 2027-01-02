@@ -108,6 +108,7 @@ namespace Factory
             from = only;
             Draft = isNew ? new MachineBlueprint { color = game.library.items.Count % Pal.MachineColors.Length } : bp.Clone(false);
             IsOpen = true;
+            (gliding, solved) = (false, null);
             stage.gameObject.SetActive(true);
             otherKinds.Clear();
             undo.Clear();
@@ -348,6 +349,8 @@ namespace Factory
             StopTest();
             // No ecrã de desenho só se corta de novo este passo e os seguintes, sem parar o ecrã.
             if (Sketching && Drawn != null) { Recut(); if (panels) BuildSketchOptions(); return; }
+            // A peça 2 vai na mão: a conta faz-se à parte, para o ecrã não esperar.
+            if (!panels && Hauling && joint != null) { Ask(); (stale, changedAt) = (true, Time.unscaledTime); return; }
             Refresh();
             if (Sketching) { EndSketch(); return; }
             if (panels) BuildPanels(); else (stale, changedAt) = (true, Time.unscaledTime);
@@ -372,7 +375,7 @@ namespace Factory
             {
                 first = PairShape(0);
                 second = PairShape(1);
-                joint = Joint.Make(first, second, Draft.steps[0]);
+                joint = JoinNow();
                 temp.Add(joint.main);
             }
             var shape = Draft.IsAssembler ? joint.main : TestPiece();
@@ -445,12 +448,13 @@ namespace Factory
             if (offcut == null) offcut = new PartItem(second, stage);
             main.t.gameObject.SetActive(true);
             offcut.t.gameObject.SetActive(true);
-            main.SetShape(first);
-            offcut.SetShape(joint.second);
+            if (main.Shape != first) main.SetShape(first);
+            if (offcut.Shape != joint.second) offcut.SetShape(joint.second);
             main.t.localPosition = ToolVisual.Center(main.Shape);
             main.t.localRotation = Quaternion.identity;
             joiner.Preview(main, offcut, joint, Apart);
-            joinHandle = offcut.t.localPosition;
+            // Na mão, ou a descer, fica onde se está a ver.
+            if (gliding) joiner.Hold(offcut, claw ?? joint.grip, joinHandle); else joinHandle = offcut.t.localPosition;
             if (joint.patches.Count == 0) return;
             var k = new Kit();
             foreach (var p in joint.patches)
@@ -735,7 +739,9 @@ namespace Factory
         public void Tick(bool pointerFree)
         {
             if (Sketching) { TickSketch(); return; }
+            var clock = watch ? System.Diagnostics.Stopwatch.StartNew() : null;
             Follow();
+            Haul();
             Weigh();
             if (reachAt > 0 && Time.unscaledTime - reachAt > 0.12f && chainReady && !Draft.IsAssembler) Settle();
             // Com o rato parado, molda os tamanhos de serra que um arrasto pode pedir: um de cada vez, para não se notar.
@@ -770,7 +776,12 @@ namespace Factory
             PlaceMarkUi();
             PlaceDims();
             ShowWanted();
+            if (clock != null) Spent = (float)clock.Elapsed.TotalMilliseconds;
         }
+
+        /// <summary>Para os ensaios: quanto gastou a última imagem, em milésimos de segundo.</summary>
+        internal float Spent { get; private set; }
+        internal bool watch;
 
         // ---------- Pegas sobre a vista 3D ----------
 
@@ -805,21 +816,6 @@ namespace Factory
         {
             var size = ui.panel.visualTree.layout.size;
             return game.rig.cam.ViewportPointToRay(new Vector3(panelPos.x / size.x, 1 - panelPos.y / size.y, 0));
-        }
-
-        /// <summary>Desliza a peça 2 ao longo da face onde vai encostar.</summary>
-        void DragJoint(Vector2 panelPos, bool fine)
-        {
-            var s = Draft.steps[0];
-            var ray = PanelRay(panelPos);
-            if (!new Plane(Joint.Normal(s.face), StepPoint()).Raycast(ray, out float d)) return;
-            Vector3 p = (ray.GetPoint(d) - Stage - joiner.BaseAt) / S;
-            float step = fine ? 0.01f : 0.05f;
-            s.shiftA = Snap(Mathf.Clamp(p.x, -MaxShift, MaxShift), step);
-            s.shiftB = s.face == JointFace.Topo ? Snap(Mathf.Clamp(p.z, -MaxShift, MaxShift), step)
-                : Snap(Mathf.Clamp(p.y + (first.size.y - joint.second.size.y) * 0.5f, 0, 1), step);
-            Changed(false);
-            Say(panelPos, $"{s.shiftA * 100:0} · {s.shiftB * 100:0} cm");
         }
 
         const float MaxShift = 0.6f;

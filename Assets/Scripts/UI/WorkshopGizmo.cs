@@ -72,7 +72,7 @@ namespace Factory
             {
                 if (e.button != 0 || Over(e.localPosition) is not Pull p) return;
                 (heldPull, heldKey, pulled, heldFrom, heldAt, heldLast) = (p, p.key, false, p.get(), 0, 0);
-                if (!At(p, e.position, out heldLast)) heldKey = null; else layer.CapturePointer(e.pointerId);
+                if (!At(p, e.position, out heldLast)) heldKey = null; else { Grab(e.position); layer.CapturePointer(e.pointerId); }
                 e.StopPropagation();
             });
             layer.RegisterCallback<PointerMoveEvent>(e =>
@@ -293,6 +293,7 @@ namespace Factory
                 to = min + ToMark(p.axis, at / 100, all / 100, on / 100) * 100;
             }
             to = p.wrap ? min + Mathf.Repeat(to - min, max - min) : Mathf.Clamp(to, min, max);
+            if (Draft.IsAssembler && p.arrow) DragAlong(p.letter == "X" ? 0 : 1, Mathf.Clamp(heldFrom + heldAt, min, max) / 100);
             if (Mathf.Abs(to - p.get()) > 1e-3f)
             {
                 if (!pulled) Mark();
@@ -517,6 +518,20 @@ namespace Factory
             if (pulls.Find(p => p.key == key) is not { dead: false } x) return null;
             return new Vector2(x.tip.x / ui.layout.width * Screen.width, (1 - x.tip.y / ui.layout.height) * Screen.height);
         }
+
+        /// <summary>Para os ensaios: as duas peças, e onde se vê a de cima.</summary>
+        internal (PartShape a, PartShape b) PairNow => (first, joint.second);
+        internal Vector2 PairOnScreen => game.rig.cam.WorldToScreenPoint(Stage + offcut.t.localPosition);
+        /// <summary>A peça de cima está no sítio que as contas dão, e estas são as mesmas que se fariam de novo.</summary>
+        internal bool PairSettled
+        {
+            get
+            {
+                var again = Joint.Make(first, second, Draft.steps[0]);
+                return !gliding && (joinHandle - joiner.RestAt(Apart)).magnitude < 1e-3f && (again.at - joint.at).magnitude < 1e-5f && again.problem == joint.problem && Mathf.Abs(again.contact - joint.contact) < 0.01f;
+            }
+        }
+        internal void PutPair(float a, float b) { (Draft.steps[0].shiftA, Draft.steps[0].shiftB) = (a, b); Changed(true); }
 
         /// <summary>Para que lado se puxa uma pega, no ecrã.</summary>
         internal Vector2 PullWay(string key) => pulls.Find(p => p.key == key) is { } x && (x.tip - x.line[0]).magnitude > 1 ? Vector2.Scale(x.tip - x.line[0], new Vector2(1, -1)).normalized : Vector2.right;

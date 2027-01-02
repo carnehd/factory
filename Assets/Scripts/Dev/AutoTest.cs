@@ -42,7 +42,7 @@ namespace Factory
             if (part != null && (part.StartsWith("elevador") || part == "formas")) { Game.saveInTests = Game.trialMoneyInTests = true; }
             ThumbStore.aside = Path.Combine(folder, "imagens");
             Hud.noWarm = part == "imagensantes";
-            if (part is "areacheia" or "fabricantes" or "medidasguardadas" or "quadro" or "imagens" or "imagensantes" or "reflexos" && File.Exists(Path.Combine(folder, "fabrica.json"))) Game.saveInTests = true;
+            if (part is "areacheia" or "arrastarpeca" or "fabricantes" or "medidasguardadas" or "quadro" or "imagens" or "imagensantes" or "reflexos" && File.Exists(Path.Combine(folder, "fabrica.json"))) Game.saveInTests = true;
             Lantern.forced = part is "lampiao" or "desenhar";
             ShapesTower.forced = part is "quadro" or "torre" or "lupa" or "arrastar" or "elementos";
             // O ensaio continua mesmo que se use o computador para outra coisa.
@@ -3181,6 +3181,8 @@ namespace Factory
                 End();
                 yield break;
             }
+            if (part == "arrastarpeca") { yield return PairDrags(); End(); yield break; }
+            if (part == "cola") { yield return GlueLook(); End(); yield break; }
             if (part == "elementos")
             {
                 yield return ElementClicks();

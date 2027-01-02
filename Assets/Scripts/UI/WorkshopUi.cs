@@ -287,7 +287,10 @@ namespace Factory
         {
             var a = follow;
             follow = null;
-            if (DraggingHandle) a?.Invoke();
+            if (!DraggingHandle || a == null) return;
+            a();
+            // Com o rato a mexer, mesmo devagar, comparar com o pedido fica para depois.
+            if (judgeAt > 0) judgeAt = Time.unscaledTime + 0.12f;
         }
 
         void Compare(PartShape final)
@@ -581,7 +584,7 @@ namespace Factory
             h.tooltip = say + ". Com Shift, passos mais finos";
             h.Add(new Icon(icon, 21));
             bool moved = false;
-            h.RegisterCallback<PointerDownEvent>(e => { moved = false; h.CapturePointer(e.pointerId); e.StopPropagation(); });
+            h.RegisterCallback<PointerDownEvent>(e => { moved = false; Grab(e.position); h.CapturePointer(e.pointerId); e.StopPropagation(); });
             h.RegisterCallback<PointerMoveEvent>(e =>
             {
                 if (!h.HasPointerCapture(e.pointerId)) return;

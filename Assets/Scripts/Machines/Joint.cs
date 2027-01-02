@@ -26,6 +26,11 @@ namespace Factory
         /// <summary>Volta à junta, por onde passam a solda, os pregos e a cola.</summary>
         public readonly Vector3[] seam = new Vector3[Joint.SeamPoints];
         public Vector3 middle;
+        /// <summary>Por onde passa o fio de cola, antes de a peça 2 lá chegar.</summary>
+        public readonly Vector3[] bead = new Vector3[Joint.SeamPoints];
+        /// <summary>Num furo, a pistola desce a esta fundura (sunk). Se inclinada não cabe, vai a direito (upright) e fica a esta altura da cola (lift). Em metros a sério.</summary>
+        public bool upright;
+        public float sunk, lift;
         public Grip grip;
         /// <summary>Onde entram os rebites, se for com eles que se fixa.</summary>
         public Rivets rivets;
@@ -40,11 +45,13 @@ namespace Factory
             return marks;
         }
 
-        public Vector3 Seam(float u)
+        public Vector3 Seam(float u) => Round(seam, u);
+
+        internal static Vector3 Round(Vector3[] ring, float u)
         {
-            float x = Mathf.Repeat(u, 1) * seam.Length;
-            int i = (int)x % seam.Length;
-            return Vector3.Lerp(seam[i], seam[(i + 1) % seam.Length], x - (int)x);
+            float x = Mathf.Repeat(u, 1) * ring.Length;
+            int i = (int)x % ring.Length;
+            return Vector3.Lerp(ring[i], ring[(i + 1) % ring.Length], x - (int)x);
         }
     }
 
@@ -120,9 +127,10 @@ namespace Factory
             return p;
         }
 
-        public static JointResult Make(PartShape a, PartShape b, ToolStep s)
+        /// <param name="turned">A peça 2 já vem rodada: assim a conta pode fazer-se noutra linha de trabalho.</param>
+        public static JointResult Make(PartShape a, PartShape b, ToolStep s, bool turned = false)
         {
-            var r = new JointResult { second = Processor.Turned(b, s.turn) };
+            var r = new JointResult { second = turned ? b : Processor.Turned(b, s.turn) };
             Vector3 n = Normal(s.face), from = Place(a, r.second, s);
             // Pára na mesa ou, de lado, quando a ponta chega ao outro lado da peça 1.
             float far = Along(a.size, n);
@@ -137,7 +145,7 @@ namespace Factory
 
             var touch = Contact(a, r, n);
             r.contact = touch.all * 10000;
-            FindSeam(r, n);
+            if (s.fixing == Fixing.Cola) GlueBed.Lay(r, a, s, n); else FindSeam(r, n, r.patches, false);
             // A garra escolhe por onde agarra: pelos lados, ou pela frente e por trás se aí não couber.
             r.grip = HoldBy(r, s, false);
             bool hits = GripHits(a, r);
@@ -422,11 +430,12 @@ namespace Factory
         /// </summary>
         public static Vector3 Along(JointResult r, ToolStep s, float k, out Vector3 outward)
         {
-            float u = s.face == JointFace.Topo ? k : Mathf.Lerp(-0.03f, 0.53f, k);
-            Vector3 p = r.Seam(u), n = Normal(s.face), flat = Vector3.ProjectOnPlane(p - r.middle, n);
+            Vector3 p = r.Seam(Turn(s, k)), n = Normal(s.face), flat = Vector3.ProjectOnPlane(p - r.middle, n);
             outward = ((flat.sqrMagnitude > 1e-6f ? flat.normalized : Vector3.up) + Vector3.up * 0.9f).normalized;
             return p;
         }
+
+        internal static float Turn(ToolStep s, float k) => s.face == JointFace.Topo ? k : Mathf.Lerp(-0.03f, 0.53f, k);
 
         /// <summary>Malha das marcas, centrada como a peça já junta.</summary>
         public static Mesh MarksMesh(JointResult r, ToolStep s, out Material[] mats)
@@ -554,12 +563,12 @@ namespace Factory
             return p.ConvertAll(v => v.ToVector3()).ToArray();
         }
 
-        /// <summary>Contorno da zona de contacto, visto na direção da junta.</summary>
-        static void FindSeam(JointResult r, Vector3 n)
+        /// <summary>Contorno da zona de contacto, visto na direção da junta. Com <paramref name="high"/>, numa parede fica o ponto mais alto.</summary>
+        internal static void FindSeam(JointResult r, Vector3 n, List<Vector3[]> patches, bool high)
         {
             Vector3 c = default;
             int count = 0;
-            foreach (var p in r.patches) foreach (var v in p) { c += v; count++; }
+            foreach (var p in patches) foreach (var v in p) { c += v; count++; }
             r.middle = c = count > 0 ? c / count : r.at;
             Solid.Basis(new V3d(n), out var bu, out var bw);
             Vector3 u = bu.ToVector3(), w = bw.ToVector3();
@@ -569,7 +578,7 @@ namespace Factory
                 Vector3 dir = u * Mathf.Cos(ang) + w * Mathf.Sin(ang), side = Vector3.Cross(n, dir);
                 Vector3 best = c;
                 float far = -1;
-                foreach (var p in r.patches)
+                foreach (var p in patches)
                     for (int k = 0; k < p.Length; k++)
                     {
                         // Onde o raio que sai do meio cruza cada aresta.
@@ -578,7 +587,7 @@ namespace Factory
                         if (sa * sb > 0) continue;
                         Vector3 q = Mathf.Abs(sa - sb) < 1e-6f ? a : Vector3.Lerp(a, b, sa / (sa - sb));
                         float d = Vector3.Dot(q, dir);
-                        if (d > far) { far = d; best = c + q; }
+                        if (high ? d > far + 1e-3f || d > far - 1e-3f && Vector3.Dot(c + q - best, n) > 0 : d > far) { far = d; best = c + q; }
                     }
                 r.seam[i] = best;
             }

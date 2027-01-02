@@ -1,7 +1,7 @@
 // Estado de cada agente. A Marta atualiza este ficheiro a cada notícia; a página lê-o sozinha.
 // estado: "trabalhar", "espera" ou "parado"
 recebeSala([
-  {"id":"rui","atualizado":"2027-01-02T14:30:56Z","desde":"2027-01-02T14:30:56Z","estado":"espera","nome":"Rui","ordem":0,"papel":"Implementador","tarefa":"À espera que experimentes os andares de 4 metros","ultima":"Andares de 4 metros, com fundo liso só com luzes","ultimaNota":"No jogo principal; sem commit"},
+  {"id":"rui","atualizado":"2027-01-02T17:29:41Z","desde":"2027-01-02T17:29:41Z","estado":"espera","nome":"Rui","ordem":0,"papel":"Implementador","tarefa":"Sem tarefa, à espera do próximo pedido","ultima":"Arrastar suave na Oficina e cola no fundo do furo","ultimaNota":"No jogo principal; sem commit"},
   {"id":"tiago","atualizado":"2026-12-31T22:21:50Z","desde":"2026-12-31T22:21:50Z","estado":"parado","nome":"Tiago","ordem":1,"papel":"Menus","tarefa":"","ultima":"Todos os menus novos","ultimaNota":"No jogo principal desde 31 de dezembro; sem commit"},
   {"id":"miguel","atualizado":"2027-01-01T20:54:20Z","desde":"2027-01-01T20:54:20Z","estado":"espera","nome":"Miguel","ordem":2,"papel":"Modelos 3D","tarefa":"Sem tarefa, à espera do próximo pedido","ultima":"Teto, chão pintado e grampo mais leve","ultimaNota":"Aprovados; decoração fora do jogo"},
   {"id":"pedro","atualizado":"2026-12-27T20:27:00Z","desde":"","estado":"espera","nome":"Pedro","ordem":3,"papel":"Sons","tarefa":"Ouvir as três versões do som do braço e escolher uma","ultima":"Três versões rápidas do som do braço","ultimaNota":"por ouvir"},

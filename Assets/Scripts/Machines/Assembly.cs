@@ -48,6 +48,8 @@ namespace Factory
         readonly Transform palm;
         GameObject flame;
         readonly List<Transform> beads = new List<Transform>();
+        /// <summary>Fio que cai da pistola quando ela não cabe até ao fundo do furo.</summary>
+        Transform drip;
         Mesh hot, cold;
         Material[] hotMats, coldMats;
         readonly Clamp[] clamps;
@@ -159,6 +161,8 @@ namespace Factory
                     Part.Get("Pistola de cola", RealTips.Glue).Show(t.transform, g);
                     length[Fixer] = 0.31f;
                     cold = new Kit().Cyl(new Vector3(0, -0.004f, 0), 0.02f, 0.008f, 0.014f, 8, Pal.Cream).ToMesh("Cola", out coldMats);
+                    drip = Kit.Show("Fio de cola", root, new Kit().Cyl(Vector3.zero, 0.005f, 0.005f, 1, 8, Pal.Cream).ToMesh("Fio de cola", out var dripMats), dripMats).transform;
+                    drip.gameObject.SetActive(false);
                     break;
                 case Fixing.Pregos:
                     Part.Get("Pistola de pregos", RealTips.Nailer).Show(t.transform, g);
@@ -390,8 +394,8 @@ namespace Factory
 
             if (j.Ok && step.fixing == Fixing.Cola)
             {
-                Add(Fixer, Travel, _ => Glue(0), Settle, true);
-                Add(Fixer, Spread, u => Glue(u), u => Beads(u, false));
+                Add(Fixer, Travel, _ => Nozzle(0), Settle, true);
+                Add(Fixer, Spread, Nozzle, Pour);
                 Add(Gripper, Travel, _ => Hold(start + up * 0.12f, 0), _ => Fingers(g, 0.04f, 0), true);
             }
             else Add(Gripper, Travel, _ => Hold(start + up * 0.12f, 0), u => { Fingers(g, 0.04f, 0); Settle(u); }, true);
@@ -498,6 +502,7 @@ namespace Factory
         public void Reset()
         {
             foreach (var b in beads) b.gameObject.SetActive(false);
+            if (drip) drip.gameObject.SetActive(false);
             foreach (var c in clamps) c.Set(0);
             if (flame) flame.SetActive(false);
             foreach (var p in pins) p.gameObject.SetActive(false);
@@ -514,12 +519,21 @@ namespace Factory
             Layout(main, j, false);
             Settle(1);
             Vector3 at = final + Joint.Normal(step.face) * apart;
+            Hold(second, j.grip, at);
+        }
+
+        /// <summary>A peça 2 na garra, neste sítio da vista.</summary>
+        public void Hold(PartItem second, Grip g, Vector3 at)
+        {
             second.t.localPosition = at;
             second.t.localRotation = Quaternion.identity;
-            Fingers(j.grip, 0, 0);
+            Fingers(g, 0, 0);
             Touch(0);
-            Place(Gripper, new Pose(at + Vector3.up * (j.grip.palm * S) + j.grip.from * S, j.grip.front ? front : Quaternion.identity), 1);
+            Place(Gripper, new Pose(at + Vector3.up * (g.palm * S) + g.from * S, g.front ? front : Quaternion.identity), 1);
         }
+
+        /// <summary>Onde a peça 2 espera, afastada, na vista da Oficina.</summary>
+        public Vector3 RestAt(float apart) => final + Joint.Normal(step.face) * apart;
 
         /// <summary>Centro da peça 1 na vista da Oficina.</summary>
         public Vector3 BaseAt => baseAt;
@@ -566,12 +580,34 @@ namespace Factory
 
         Pose Glue(float u)
         {
-            Vector3 p = Joint.Along(joint, step, u, out var d), n = Joint.Normal(step.face);
-            p = joint.middle + (p - joint.middle) * 0.8f;
-            // Num furo a cola fica na borda.
-            if (step.face == JointFace.Topo) p.y = Mathf.Max(p.y, main.Shape.size.y * 0.5f);
-            Vector3 outward = (n * 1.4f + Vector3.up + Vector3.ProjectOnPlane(d, n) * 0.5f).normalized;
+            Vector3 p = GlueBed.At(joint, step, u, out var outward);
             return new Pose(baseAt + p * S + outward * 0.008f, Quaternion.FromToRotation(Vector3.up, outward));
+        }
+
+        /// <summary>Parte da volta gasta a descer ao furo, e outra igual a sair.</summary>
+        const float Dip = 0.2f;
+        float Poured(float u) => joint.sunk > 0 ? Mathf.InverseLerp(Dip, 1 - Dip, u) : u;
+
+        /// <summary>A pistola: num furo desce a direito, dá a volta lá em baixo e volta a subir.</summary>
+        Pose Nozzle(float u)
+        {
+            var p = Glue(Poured(u));
+            if (joint.sunk <= 0) return p;
+            float away = Mathf.Max(1 - Ease(Mathf.Min(1, u / Dip)), Ease(Mathf.Clamp01((u - 1 + Dip) / Dip)));
+            p.position += Joint.Normal(step.face) * Mathf.Lerp(joint.lift, joint.sunk + 0.03f, away);
+            return p;
+        }
+
+        void Pour(float u)
+        {
+            float k = Poured(u);
+            Beads(k, false);
+            bool falls = joint.lift > 0.01f && u < 1 && k > 0 && k < 1;
+            if (drip.gameObject.activeSelf != falls) drip.gameObject.SetActive(falls);
+            if (!falls) return;
+            var p = Glue(k);
+            drip.SetLocalPositionAndRotation(p.position, p.rotation);
+            drip.localScale = new Vector3(1, joint.lift, 1);
         }
 
         Pose Torch(float u, float away)
